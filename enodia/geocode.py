@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from enodia import __version__
-from enodia.netlog import read_log, records_for_outing
+from enodia.netlog import counted, read_log, records_for_outing
 from enodia.reconcile import (
     DATE_DIRECTIVE,
     MARKED_LINE,
@@ -451,9 +451,13 @@ def open_socket(
     try:
         socks = import_socks("socks")
     except ImportError as exc:
+        # Both ways, and the installed one first. `uv sync` only means anything
+        # inside a clone, and the README installs Enodia with `uv tool install`:
+        # told to sync, somebody who had done that ran it in whatever directory
+        # they were in and was no nearer to a proxy.
         raise GeocodeError(
-            "a SOCKS proxy needs PySocks, which is not installed. "
-            "Install it with: uv sync --extra socks"
+            "a SOCKS proxy needs PySocks, which is not installed. Install the socks extra: "
+            'uv tool install "enodia[socks]", or uv sync --extra socks in a clone'
         ) from exc
     through = socks.socksocket()
     through.settimeout(timeout)
@@ -873,8 +877,18 @@ def geocode_notebook(
     fetch: Callable[..., dict[str, Any]] | None = None,
     max_speed_ms: float = MAX_WALKING_SPEED_MS,
     drawing: bool = False,
+    target: str | Path | None = None,
 ) -> Geocoding:
     """Look every crossing in a notebook up, and work out which answers to trust.
+
+    `target` is where the notebook with coordinates is going to be written, for
+    a caller that means to write one. If it is already there and there is a
+    corner left to look up, that is said here, before anything is asked.
+    `write_geocoded` refuses the same file, but it can only do so afterwards: a
+    second run beside the first one's result sent its requests, two of them
+    with `surroundings`, and then kept none of the answer, the streets
+    included. A notebook placed whole has nothing to look up and so nothing to
+    write, and whatever is at `target` is not in its way.
 
     `drawing` asks for the streets of every corner, the ones that already carry
     coordinates too, since the shapes are wanted whether or not the corners
@@ -918,6 +932,8 @@ def geocode_notebook(
             continue
         corners[one.line] = pair
 
+    if target is not None and corners and Path(target).exists():
+        raise GeocodeError(f"{_left_alone(Path(target))} Nothing was asked of OpenStreetMap.")
     # One street however many ways the notebook spells it: asking Overpass for
     # both "Rivera" and "rivera" costs a clause and finds the same ways.
     for pair in corners.values():
@@ -1005,6 +1021,11 @@ def geocoded_path(path: str | Path) -> Path:
     return source.with_name(source.stem + ".geo" + source.suffix)
 
 
+def _left_alone(out: Path) -> str:
+    """What is said of a notebook with coordinates that is already where one would go."""
+    return f"{out} is already there and was left alone. Delete it, or name another with --out."
+
+
 def write_geocoded(source: str | Path, target: str | Path, result: Geocoding) -> int:
     """Write the second notebook and return how many lines gained coordinates.
 
@@ -1014,13 +1035,14 @@ def write_geocoded(source: str | Path, target: str | Path, result: Geocoding) ->
 
     Refuses a target that already exists. The realistic second run is the one
     after you have filled four stubborn corners in by hand, and overwriting that
-    without asking is the kind of loss nobody gets back.
+    without asking is the kind of loss nobody gets back. `geocode_notebook`
+    asks the same thing earlier, when it is told the target, so as not to send
+    a request for an answer that could not be kept; it is asked again here
+    because this is where the file is written.
     """
     out = Path(target)
     if out.exists():
-        raise GeocodeError(
-            f"{out} is already there and was left alone. Delete it, or name another with --out."
-        )
+        raise GeocodeError(_left_alone(out))
     changed = {
         one.line: f"{one.raw[: one.at]} @ {found.lat:.6f}, {found.lon:.6f}{one.raw[one.at :]}"
         for one in result.crossings
@@ -1045,9 +1067,9 @@ def format_geocoding(result: Geocoding, target: Path, written: int) -> str:
         if result.streets
         else "nothing to ask OpenStreetMap"
     )
-    lines = [f"{len(result.crossings)} crossings, {asked}."]
+    lines = [f"{counted(len(result.crossings), 'crossing')}, {asked}."]
     if written:
-        lines.append(f"{written} lines gained coordinates, written to {target}.")
+        lines.append(f"{counted(written, 'line')} gained coordinates, written to {target}.")
     elif result.crossings and all(one.placed for one in result.crossings):
         lines.append("Every line already carries coordinates, so none was looked up again.")
     else:

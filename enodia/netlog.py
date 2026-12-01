@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -257,6 +258,44 @@ def address(value: Any) -> str | None:
     """
     found = text(value)
     return None if found is None else found.casefold()
+
+
+def counted(number: int, one: str, many: str | None = None) -> str:
+    """A count with its noun: "1 network", "2 networks", "1 stretch", "3 stretches".
+
+    `many` is the plural when adding an s does not make it. A sentence that
+    always wrote the plural read "1 outings" on the first line of the report on
+    the first real map, which is the line somebody with a new map reads first.
+    """
+    return f"{number} {one if number == 1 else many or one + 's'}"
+
+
+def shown(name: str) -> str:
+    """A name as it can be printed: whatever in it is not printable, written out.
+
+    A network's name is thirty-two bytes chosen by a stranger, and it gets here
+    from the air. Printed as it came, a name holding an escape sequence cleared
+    or recoloured the terminal it was listed on, and one holding a newline put
+    a line of its own wording into a reconciliation report, shaped like every
+    other row of it. So each character `str.isprintable` refuses, the control
+    characters and the ones that turn the direction of the text round among
+    them, is written the way Python would escape it, `\\x1b` or `\\n` or
+    `\\u202e`. The name can still be told from its neighbour, and it is seen for
+    what it holds rather than obeyed. A space of another width is left as it
+    is, though Python counts it among them: it moves nothing but itself, and a
+    name written in Japanese has one in the middle as a matter of course.
+
+    Only for what a person reads. The log, the map and the GeoJSON keep every
+    name exactly as it was heard: those are for a program to read back.
+    """
+    if name.isprintable():
+        return name
+    return "".join(
+        ch
+        if ch.isprintable() or unicodedata.category(ch) == "Zs"
+        else ch.encode("unicode_escape").decode("ascii")
+        for ch in name
+    )
 
 
 def text(value: Any) -> str | None:

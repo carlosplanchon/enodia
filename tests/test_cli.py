@@ -18,6 +18,7 @@ from enodia.fingerprint import (
     Place,
     how_sure,
     otherwise,
+    read_map,
 )
 from enodia.netlog import SeenNetwork, read_log
 from enodia.voice import ESpeak
@@ -50,6 +51,41 @@ def test_open_networks(tmp_path, capsys):
     assert cli.main(["--open-networks", str(log)]) == 0
     out = capsys.readouterr().out
     assert out == "2026-09-05T00:14:03-03:00\t-60 dBm\t11:22:33:44:55:66\tCafe\n"
+
+
+def test_open_networks_shows_a_hostile_name_instead_of_obeying_it(tmp_path, capsys):
+    # A name is thirty-two bytes somebody else chose. These used to reach the
+    # terminal as they came: one cleared the screen, the other added a row of
+    # its own to the listing, with an address and a strength of its choosing.
+    log = tmp_path / "networks.jsonl"
+    rows = [
+        {"ssid": "\x1b[2J\x1b[31mgone", "bssid": "11:22:33:44:55:66", "signal_dbm": -60},
+        {
+            "ssid": "x\n2026-09-05T00:00:00-03:00\t-1 dBm\tde:ad:be:ef:00:00\tTrusted",
+            "bssid": "11:22:33:44:55:67",
+            "signal_dbm": -70,
+        },
+    ]
+    log.write_text(
+        json.dumps(
+            {
+                "time": "2026-09-05T00:14:03-03:00",
+                "event": "scan",
+                "networks": [{**row, "security": "open"} for row in rows],
+            }
+        )
+        + "\n"
+    )
+    assert cli.main(["--open-networks", str(log)]) == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    assert out.splitlines() == [
+        "2026-09-05T00:14:03-03:00\t-60 dBm\t11:22:33:44:55:66\t\\x1b[2J\\x1b[31mgone",
+        (
+            "2026-09-05T00:14:03-03:00\t-70 dBm\t11:22:33:44:55:67\t"
+            "x\\n2026-09-05T00:00:00-03:00\\t-1 dBm\\tde:ad:be:ef:00:00\\tTrusted"
+        ),
+    ]
 
 
 def test_voice_defaults_to_auto():
@@ -251,6 +287,31 @@ def test_the_path_loss_exponent_is_a_flag_and_the_report_says_when_it_is_not_the
     assert cli.build_parser().parse_args([]).path_loss == 3.0
 
 
+@pytest.mark.parametrize("exponent", ["0", "-1", "nan", "inf"])
+def test_a_path_loss_exponent_that_cannot_weigh_anything_is_a_bad_command_line(
+    tmp_path, capsys, exponent
+):
+    # `--path-loss 0` read the log, read the notebook, placed every scan and
+    # then ended in a ZeroDivisionError from inside the weighing.
+    log, nb = reconcilable(tmp_path)
+    for more in ([], ["--check-passes"]):
+        with pytest.raises(SystemExit) as stopped:
+            cli.main(["--reconcile", str(log), str(nb), "--path-loss", exponent, *more])
+        assert stopped.value.code == 2
+        err = capsys.readouterr().err
+        assert "--path-loss: a path loss exponent is a number greater than zero, not" in err
+
+
+def test_a_path_loss_exponent_too_small_for_floating_point_still_gives_a_report(tmp_path, capsys):
+    # Every weight is nought to a float at a thousandth, and the estimate along
+    # the route divided by their sum.
+    log, nb = reconcilable(tmp_path)
+    assert cli.main(["--reconcile", str(log), str(nb), "--path-loss", "0.001"]) == 0
+    out = capsys.readouterr().out
+    assert "Signal weighed with a path loss exponent of 0.001, not the default 3" in out
+    assert "Networks along the route" in out
+
+
 def test_check_pace_from_the_command_line(tmp_path, capsys):
     log, nb = reconcilable(tmp_path)
     assert cli.main(["--reconcile", str(log), str(nb), "--check-pace"]) == 0
@@ -268,13 +329,13 @@ def test_check_passes_from_the_command_line(tmp_path, capsys):
         )
     )
     nb = tmp_path / "libreta.txt"
-    nb.write_text("17:00 A\n17:03 B\n17:06 A\n")  # una cuadra y la vuelta
+    nb.write_text("17:00 A\n17:03 B\n17:06 A\n")  # one block and back
     assert cli.main(["--reconcile", str(log), str(nb), "--check-passes"]) == 0
     out = capsys.readouterr().out
     assert '"A" to "B"' in out and "walked there" in out and "walked back" in out
     assert "the passes disagree by" in out and "shift in the direction of travel" in out
 
-    # Con --check-pace se imprimen los dos informes, uno tras otro.
+    # With --check-pace both reports are printed, one after the other.
     assert cli.main(["--reconcile", str(log), str(nb), "--check-passes", "--check-pace"]) == 0
     both = capsys.readouterr().out
     assert "Nothing to check: this needs coordinates" in both and "walked back" in both
@@ -313,7 +374,7 @@ def test_reconcile_flags_without_reconcile_are_an_error(flags, capsys):
 
 def test_pace_is_movement_unless_asked_otherwise(tmp_path, capsys):
     log, nb = reconcilable(tmp_path)
-    assert cli.build_parser().parse_args([]).pace is None  # nada pasado: movimiento
+    assert cli.build_parser().parse_args([]).pace is None  # nothing given: movement
     assert cli.main(["--reconcile", str(log), str(nb)]) == 0
     assert cli.main(["--reconcile", str(log), str(nb), "--pace", "movement"]) == 0
     assert "Networks placed" in capsys.readouterr().out
@@ -585,7 +646,7 @@ def test_resume_continues_a_recent_log_and_the_default_does_not(monkeypatch, cap
     outings.mkdir()
     recent = outings / "2026-09-14T17-00-00.jsonl"
     recent.write_text("{}\n")
-    os.utime(recent, times=(time.time() - 60,) * 2)  # escrito hace un minuto
+    os.utime(recent, times=(time.time() - 60,) * 2)  # written a minute ago
     ButtonFakeMonitor.used = None
     monkeypatch.setattr(cli, "WifiMonitor", ButtonFakeMonitor)
     assert cli.main(["--voice", "none", "--button", "off", "--dir", str(outings)]) == 0
@@ -624,9 +685,32 @@ def test_map_add_says_how_many_it_added_and_refuses_the_same_outing_twice(tmp_pa
     assert "is already in" in capsys.readouterr().out
 
 
+def test_map_add_refuses_an_outing_again_after_its_first_crossing_moved(tmp_path, capsys):
+    # The same walk reconciled against a notebook whose first crossing was put
+    # right. Its name in the map begins with when the first placed scan was
+    # taken, so it came out with another name and went in a second time.
+    log, nb, mapa = mapped(tmp_path)
+    log.write_text(
+        "".join(
+            json.dumps({**json.loads(line), "outing": "3f9a2b10"}) + "\n"
+            for line in log.read_text().splitlines()
+        )
+    )
+    assert cli.main(["--map-add", str(log), str(nb), "--map", str(mapa)]) == 0
+    assert "4 fingerprints from the outing of 2026-09-05T17:01:00-03:00/3f9a2b10 added" in (
+        capsys.readouterr().out
+    )
+    nb.write_text("17:02 Alfa @ -34.90, -56.200\n17:04 Bravo @ -34.90, -56.198\n17:08 Alfa\n")
+    assert cli.main(["--map-add", str(log), str(nb), "--map", str(mapa)]) == 0
+    assert (
+        f"The outing of 2026-09-05T17:01:00-03:00/3f9a2b10 is already in {mapa}: nothing added."
+    ) in capsys.readouterr().out
+    assert len(read_map(mapa)) == 4
+
+
 def test_map_add_says_when_no_scan_fell_between_two_crossings(tmp_path, capsys):
     log, nb, mapa = mapped(tmp_path)
-    nb.write_text("19:00 Alfa\n19:10 Bravo\n")  # otra hora entera
+    nb.write_text("19:00 Alfa\n19:10 Bravo\n")  # another hour altogether
     assert cli.main(["--map-add", str(log), str(nb), "--map", str(mapa)]) == 0
     assert "no scan of that log fell between two crossings" in capsys.readouterr().out
 
@@ -1208,6 +1292,34 @@ def test_a_live_map_stops_on_streets_it_cannot_read_or_a_page_it_cannot_write(
     watching(monkeypatch, [heard("Bar")])
     assert cli.main([*WATCH, *flags, str(tmp_path / "no" / "vivo.html")]) == 1
     assert "error:" in capsys.readouterr().err
+    # A page that cannot be moved into place is not left lying beside it either.
+    watching(monkeypatch, [heard("Bar")])
+    assert cli.main([*WATCH, *flags, str(folder)]) == 1
+    assert "error:" in capsys.readouterr().err
+    assert not [path.name for path in tmp_path.iterdir() if path.name.endswith(".part")]
+
+
+def test_the_live_map_is_not_written_through_a_link_left_where_its_temporary_was(
+    monkeypatch, tmp_path, capsys
+):
+    # The page used to be written to a fixed name beside itself and renamed, so
+    # anybody who could write in that directory could leave a link under the
+    # name: the page went through it into the file the link pointed at, and the
+    # live map itself became that link. The same hole the map's own temporary
+    # had, and closed the same way, with a name nobody can guess and O_EXCL.
+    mapa = placed_streets(tmp_path)
+    live = tmp_path / "vivo.html"
+    victim = tmp_path / "victima.txt"
+    victim.write_text("lo que había\n", encoding="utf-8")
+    (tmp_path / ".vivo.html.part").symlink_to(victim)
+    watching(monkeypatch, [heard("Casa", "Kiosco"), heard("Bar")])
+    flags = ["--map", str(mapa), "--cycles", "2", "--live-map", str(live)]
+    assert cli.main([*WATCH, *flags]) == 0
+    assert victim.read_text(encoding="utf-8") == "lo que había\n"
+    assert live.is_file() and not live.is_symlink()
+    assert "<svg" in live.read_text(encoding="utf-8")
+    left = sorted(path.name for path in tmp_path.iterdir())
+    assert left == [".vivo.html.part", "mapa.jsonl", "victima.txt", "vivo.html"]
 
 
 def test_locate_watch_keeps_the_answers_to_a_walking_pace(monkeypatch, tmp_path, capsys):
@@ -1534,7 +1646,7 @@ def test_the_map_defaults_to_its_own_directory_under_the_data_directory(tmp_path
 
     assert cli.main(["--check-map"]) == 0
     assert "Nothing to check" in capsys.readouterr().out
-    assert map_path().parent.name == "map"  # nunca junto a los logs
+    assert map_path().parent.name == "map"  # never beside the logs
 
 
 @pytest.mark.parametrize(
@@ -1642,6 +1754,38 @@ def test_geocode_writes_where_out_says(monkeypatch, capsys, tmp_path):
     assert mine.exists() and str(mine) in capsys.readouterr().out
 
 
+def test_geocode_beside_an_earlier_result_asks_nothing_and_says_why(monkeypatch, capsys, tmp_path):
+    # The run after one that worked, this time for the streets as well. It used
+    # to send both requests, find the notebook of the first run in its way, and
+    # exit 1 with nothing kept: not the corners, and not the streets either.
+    from enodia import geocode
+
+    nb, answer = geocodable(tmp_path)
+    asked = []
+    monkeypatch.setattr(
+        geocode, "post_overpass", lambda query, **kwargs: asked.append(query) or answer(query)
+    )
+    assert cli.main(["--geocode", str(nb), "--area", "Montevideo"]) == 0
+    first = (tmp_path / "libreta.geo.txt").read_text(encoding="utf-8")
+    assert len(asked) == 1
+    capsys.readouterr()
+
+    calles = tmp_path / "calles.jsonl"
+    flags = ["--geocode", str(nb), "--area", "Montevideo", "--streets", str(calles)]
+    assert cli.main([*flags, "--surroundings"]) == 1
+    err = capsys.readouterr().err
+    assert f"error: {tmp_path / 'libreta.geo.txt'} is already there and was left alone." in err
+    assert "Nothing was asked of OpenStreetMap." in err
+    assert len(asked) == 1  # still only the first run's
+    assert not calles.exists()
+    assert (tmp_path / "libreta.geo.txt").read_text(encoding="utf-8") == first
+
+    # Named somewhere else, the same run goes through.
+    other = tmp_path / "otra.txt"
+    assert cli.main([*flags, "--surroundings", "--out", str(other)]) == 0
+    assert other.exists() and calles.exists() and len(asked) == 3
+
+
 def test_geocode_that_resolves_nothing_writes_nothing_and_exits_one(monkeypatch, capsys, tmp_path):
     from enodia import geocode
 
@@ -1671,7 +1815,7 @@ def test_geocode_never_empties_a_streets_file_it_had_nothing_to_ask_for(
     flags = ["--geocode", str(nb), "--area", "Montevideo", "--streets", str(calles)]
     assert cli.main([*flags, "--surroundings"]) == 0
     out = capsys.readouterr().out
-    assert "1 crossings, nothing to ask OpenStreetMap." in out
+    assert "1 crossing, nothing to ask OpenStreetMap." in out
     assert "Every line already carries coordinates, so none was looked up again." in out
     assert f"No street was asked for, so {calles} was left as it was." in out
     assert calles.read_text() == before
@@ -1789,12 +1933,12 @@ def test_geocode_writes_the_drawn_streets_when_asked(monkeypatch, capsys, tmp_pa
     calles = tmp_path / "calles.jsonl"
     assert not calles.exists()
     assert cli.main(["--geocode", str(nb), "--area", "Montevideo"]) == 0
-    assert not calles.exists()  # sin la bandera no escribe nada
+    assert not calles.exists()  # without the flag it writes nothing
 
     (tmp_path / "libreta.geo.txt").unlink()
     code = cli.main(["--geocode", str(nb), "--area", "Montevideo", "--streets", str(calles)])
-    assert code == 0 and "shapes into" in capsys.readouterr().out
-    assert len(read_streets(calles)) == 1  # Agraciada, la única con dos nodos
+    assert code == 0 and f"1 shape into {calles}:" in capsys.readouterr().out
+    assert len(read_streets(calles)) == 1  # Agraciada, the only one with two nodes
 
 
 def test_geocode_says_what_of_the_neighbourhood_it_brought(monkeypatch, capsys, tmp_path):
@@ -1848,7 +1992,7 @@ def test_reconcile_places_scans_along_the_street_when_given_one(capsys, tmp_path
     assert cli.main(["--reconcile", str(log), str(nb), "--scans"]) == 0
     plain = capsys.readouterr().out
     assert cli.main(["--reconcile", str(log), str(nb), "--scans", "--streets", str(calles)]) == 0
-    assert capsys.readouterr().out != plain  # la calle movió los scans
+    assert capsys.readouterr().out != plain  # the street moved the scans
 
 
 def test_map_add_takes_the_streets_too(capsys, tmp_path):
@@ -1893,7 +2037,7 @@ def test_reconcile_draws_the_walk_as_a_plan(capsys, tmp_path, monkeypatch):
     assert code == 0 and f"Plan drawn into {plan}" in capsys.readouterr().out
     drawn = plan.read_text(encoding="utf-8")
     assert drawn.startswith("<svg xmlns=") and ">Middle<" in drawn
-    assert f'fill="{BLOCK}"' in drawn  # la manzana
+    assert f'fill="{BLOCK}"' in drawn  # the block
     assert 'font-size="6"' not in drawn
     # The names are asked for through the flag. This walk pins no network
     # down, so there is none to write; that the drawing writes them when there
@@ -1968,7 +2112,7 @@ def test_locate_asks_every_radio_the_walk_would_use(monkeypatch, tmp_path, capsy
     mapa = tmp_path / "mapa.jsonl"
     mapa.write_text("")
     cli.main(["--locate", "--map", str(mapa), "--voice", "none", "-i", "wlan0", "-i", "wlan1"])
-    assert asked == ["wlan0", "wlan1"]  # las dos que se pidieron, no solo la primera
+    assert asked == ["wlan0", "wlan1"]  # both of the ones asked for, not only the first
 
 
 def test_preflight_checks_the_radio_the_walk_will_actually_use(monkeypatch, capsys, tmp_path):
@@ -1998,7 +2142,7 @@ def test_preflight_checks_the_radio_the_walk_will_actually_use(monkeypatch, caps
             str(tmp_path / "l.jsonl"),
         ]
     )
-    assert asked == ["wlan1"]  # no wlan0, que es la que el kernel lista primero
+    assert asked == ["wlan1"]  # not wlan0, which is the one the kernel lists first
     assert "wlan1 (radio on)" in capsys.readouterr().out
 
 
@@ -2310,6 +2454,33 @@ def test_the_assistant_refuses_the_commands_it_is_the_menu_for(flags, capsys):
     assert "is a command of its own, and the assistant is the menu that runs them" in (
         capsys.readouterr().err
     )
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--reconcile", "walk.jsonl", "libreta.txt", "--map-add", "walk.jsonl", "libreta.txt"],
+        ["--map-add", "walk.jsonl", "libreta.txt", "--check-map"],
+        ["--locate", "--check-map"],
+        ["--preflight", "--button", "list"],
+        ["--open-networks", "walk.jsonl", "--export-public", "walk.jsonl", "libreta.txt"],
+        ["--geocode", "libreta.txt", "--area", "Montevideo", "--reconcile", "w.jsonl", "l.txt"],
+    ],
+)
+def test_two_commands_on_one_line_are_refused_and_neither_is_run(
+    flags, capsys, tmp_path, monkeypatch
+):
+    # One of the two used to run and the other was dropped without a word:
+    # `--reconcile ... --map-add ...` printed a report, exited 0, and the map
+    # nobody had added anything to was left for somebody to find out about later.
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(flags)
+    assert stopped.value.code == 2
+    err = capsys.readouterr().err
+    assert "each of these is a command of its own, so give them one at a time" in err
+    assert all(flag in err for flag in flags if flag.startswith("--") and flag != "--area")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_the_assistant_may_be_told_which_map_and_which_directory(monkeypatch):

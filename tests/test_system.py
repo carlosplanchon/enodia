@@ -307,7 +307,7 @@ def test_listing_the_logs_of_a_directory_creates_nothing(tmp_path):
     os.utime(older, (1_700_000_000, 1_700_000_000))
     os.utime(newer, (1_700_000_100, 1_700_000_100))
     (here / "libreta.txt").write_text("no es un log\n")
-    assert session_logs(here) == [newer, older]  # el más reciente primero
+    assert session_logs(here) == [newer, older]  # most recent first
 
     # A name that matches and cannot be asked when it was written costs itself
     # and not the listing. A link to a log that was moved away is the ordinary

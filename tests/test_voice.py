@@ -142,6 +142,18 @@ def test_controller_silent_only_prints(capsys):
     assert "Say (Silent: True) > Now connected to" in capsys.readouterr().out
 
 
+def test_what_is_printed_of_a_name_cannot_drive_the_terminal(capsys):
+    # The line is printed for every name said, and a name is whatever the
+    # stranger who chose it put in it. The voice still gets it as it came.
+    fake = FakeVoice()
+    VoiceController(fake).say("\x1b[2Jgone\nMark 7", lang="es-ES", print_statement=True)
+    assert fake.spoken == [("\x1b[2Jgone\nMark 7", "es-ES")]
+    out = capsys.readouterr().out
+    assert "Say (Silent: False) > \\x1b[2Jgone\\nMark 7\n" in out
+    assert "Enodia > \\x1b[2Jgone\\nMark 7\n" in out  # and the line for each sentence as well
+    assert "\x1b" not in out
+
+
 def test_controller_speaks_each_sentence_as_written(capsys):
     fake = FakeVoice()
     VoiceController(fake).say("Hello World. New network found!", lang="es-ES", print_statement=True)
@@ -234,7 +246,7 @@ def test_default_voice_none(monkeypatch):
     assert default_voice() is None
 
 
-# --- BackgroundVoice: la voz no debe frenar el ciclo de escaneo -----------------
+# --- BackgroundVoice: the voice must not hold up the scan cycle -----------------
 
 
 class BlockingController(VoiceController):
@@ -267,7 +279,7 @@ def test_background_voice_speaks_in_order_and_returns_at_once():
     voice = BackgroundVoice(controller)
     queued(voice, controller, "first")
     voice.say("second")
-    assert voice.pending == 1  # "first" ya salio de la cola: say() no espera al audio
+    assert voice.pending == 1  # "first" has left the queue: say() does not wait for the audio
     controller.gate.set()
     voice.close()
     assert controller.said == ["first", "second"]
@@ -291,7 +303,7 @@ def test_background_voice_makes_room_for_what_must_be_said():
     queued(voice, controller, "first")
     voice.say("network a", optional=True)
     voice.say("network b", optional=True)
-    voice.say("17 hours, 45 minutes, 0 seconds")  # la hora entra; el nombre mas viejo cae
+    voice.say("17 hours, 45 minutes, 0 seconds")  # the time goes in; the oldest name drops out
     assert (voice.pending, voice.dropped) == (2, 1)
     controller.gate.set()
     voice.close()
@@ -307,7 +319,7 @@ def test_background_voice_keeps_the_newest_when_nothing_is_optional():
     voice.say("c")
     controller.gate.set()
     voice.close()
-    assert controller.said == ["first", "b", "c"]  # "a", la mas vieja, se descarto
+    assert controller.said == ["first", "b", "c"]  # "a", the oldest, was dropped
 
 
 def test_background_voice_silent_and_empty_are_never_queued(capsys):
@@ -319,10 +331,10 @@ def test_background_voice_silent_and_empty_are_never_queued(capsys):
 
 
 def test_background_voice_without_an_engine_starts_no_thread():
-    voice = BackgroundVoice(VoiceController())  # sin voz cargada
+    voice = BackgroundVoice(VoiceController())  # no voice loaded
     voice.say("nobody hears this")
     assert voice.pending == 0 and not voice.available
-    voice.close()  # no hay hilo que cerrar
+    voice.close()  # no thread to close
 
 
 def test_background_voice_ignores_speech_after_close():
@@ -376,7 +388,7 @@ def test_idle_is_false_while_speaking_even_with_an_empty_queue():
     controller = BlockingController()
     voice = BackgroundVoice(controller)
     queued(voice, controller, "first")
-    assert voice.pending == 0 and not voice.idle  # la cola esta vacia, pero se esta hablando
+    assert voice.pending == 0 and not voice.idle  # the queue is empty, but it is speaking
     controller.gate.set()
     voice.close()
 

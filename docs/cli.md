@@ -62,7 +62,8 @@ your route is not a matter of opinion: `--check-pace` below measures it.
 `10 ** (RSSI / 10n)`. The default is 3, a street with buildings on both sides. Lower makes the
 strongest sighting count for more, and at 1 it is weighing by received power. It moves the
 access points and what `--check-passes` compares, and nothing about where the scans are, and
-the report says which exponent was used whenever it is not the default. On the Dolores
+the report says which exponent was used whenever it is not the default. It has to be a number
+above zero, and anything else is refused before the log is read. On the Dolores
 outing, six access points of one house at known coordinates came out 28 m off on average at
 3 and 22 m at 1. One house, which is why it is a flag and the default has not moved.
 
@@ -136,7 +137,8 @@ networks` lost none, and where both answered it was no more exact. It is there t
 not to be relied on. `--weigh rarity` is that weighing, and the default. `--weigh alike` counts
 every network the same, which is what the matching did before the weights, and is there so that
 a real map can measure them the way the sample did: run `--check-map` with each and compare the
-two tables. An outing already in the map is not added twice.
+two tables. An outing already in the map is not added twice, and that is asked of its scans
+and not of its name, so it stays true after the notebook's first crossing is put right.
 
 `--along levels` is experimental. The place along the stretch is otherwise the middle of the
 fingerprints that matched; with it, each network heard on the stretch gets a curve of how its
@@ -281,7 +283,9 @@ the shapes or the neighbourhood afterwards. When there is no street to ask about
 left as it was rather than written empty.
 
 The original notebook is never touched. Without `--out`, the result goes beside it with `.geo`
-before the suffix. `--proxy` sends the one request through SOCKS5 and the proxy resolves the
+before the suffix. A result that is already there is never written over, and with a corner
+still to look up the command says so before it asks OpenStreetMap anything, not after.
+`--proxy` sends the one request through SOCKS5 and the proxy resolves the
 hostname, never this machine. `ALL_PROXY` and the rest of the environment are deliberately never
 read, and if the proxy cannot be reached nothing is sent. It needs the `socks` extra:
 `uv tool install "enodia[socks]"`, or `uv sync --extra socks` in a clone.
@@ -439,6 +443,11 @@ says which flag is the odd one.
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 
 Each of those exits with status 2, the way a bad command line does.
+
+The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
+`--locate`, `--check-map`, `--geocode`, `--open-networks`, `--export-public` and `--button list`
+are each a whole run, so two of them on one line are refused the same way, instead of one of
+them running and the other being dropped without a word.
 
 ## Where things are written
 

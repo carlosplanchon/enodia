@@ -184,7 +184,7 @@ def test_ctrl_c_at_a_prompt_returns_to_the_menu_and_does_not_end_the_program(
         ["--assistant", "--voice", "none", "--button", "off", "--dir", str(tmp_path / "logs")]
     )
     assert run_assistant(args, ask=ask, isatty=lambda: True) == 0
-    assert capsys.readouterr().out.count("ENODIA") == 2  # se volvió a dibujar
+    assert capsys.readouterr().out.count("ENODIA") == 2  # drawn again
 
 
 def test_an_unknown_key_asks_again_instead_of_guessing(capsys, tmp_path, monkeypatch):
@@ -194,7 +194,7 @@ def test_an_unknown_key_asks_again_instead_of_guessing(capsys, tmp_path, monkeyp
     assert started(tmp_path, "zzz", "", "q", monkeypatch=monkeypatch) == 0
     out = capsys.readouterr().out
     assert "'zzz' is not one of these." in out
-    assert "Nothing chosen." in out  # y un Enter sin sugerencia tampoco elige nada
+    assert "Nothing chosen." in out  # and Enter with nothing suggested chooses nothing either
 
 
 # --- what it can say about an outing -------------------------------------------
@@ -229,7 +229,7 @@ def test_a_log_that_cannot_be_read_is_listed_as_unreadable_and_not_skipped(tmp_p
 def test_an_outing_with_no_time_in_it_says_so_rather_than_inventing_one(tmp_path):
     one = Outing(Path("x.jsonl"), "", None, None, 0, 0, False)
     assert "no time in it" in one.describe()
-    assert one.name == "x"  # sin token, el nombre del archivo
+    assert one.name == "x"  # with no token, the file's name
 
 
 @as_root
@@ -280,7 +280,7 @@ def test_a_notebook_is_offered_and_never_assumed(tmp_path):
     logs = walked(tmp_path)
     found = notebook_candidates(logs, tmp_path)
     assert [path.name for path, _ in found] == ["libreta.txt"]
-    assert found[0][1] == 2  # dos cruces
+    assert found[0][1] == 2  # two crossings
 
     # A text file that is not a notebook is not offered, and the log never is.
     (logs / "vacio.txt").write_text("\n\n# solo comentarios\n")
@@ -534,7 +534,7 @@ def test_a_walk_that_ends_offers_the_outing_it_just_recorded(capsys, tmp_path, m
     assert seen[0].reconcile[1] == str(logs / "libreta.txt")
     assert seen[0].reconcile[0] != str(
         next(logs.glob("2026-09-17*.jsonl"))
-    )  # el nuevo, no el viejo
+    )  # the new one, not the old
     assert seen[0].outing == "new22222"
 
 
@@ -771,7 +771,7 @@ def test_every_walk_of_a_file_is_offered_and_not_only_the_last(capsys, tmp_path,
     # menu whose whole job is to let you pick one.
     walk = two_walks_in_one_file(tmp_path)
     found = outing_summaries([walk], set())
-    assert [one.token for one in found] == ["new22222", "old11111"]  # el más nuevo primero
+    assert [one.token for one in found] == ["new22222", "old11111"]  # newest first
 
     monkeypatch.setattr(assistant, "machine_checks", lambda args: READY)
     seen = taken(monkeypatch, "run_reconcile")
@@ -781,7 +781,7 @@ def test_every_walk_of_a_file_is_offered_and_not_only_the_last(capsys, tmp_path,
     run_assistant(args, ask=scripted("3", "2", "1", "", "m", "q"), isatty=lambda: True)
     out = capsys.readouterr().out
     assert "old11111" in out and "new22222" in out
-    assert seen[0].outing == "old11111"  # y el comando lee la que se eligió
+    assert seen[0].outing == "old11111"  # and the command reads the one that was chosen
 
 
 def test_a_walk_that_recorded_nothing_does_not_end_somebody_elses_outing(
@@ -795,7 +795,7 @@ def test_a_walk_that_recorded_nothing_does_not_end_somebody_elses_outing(
     started(tmp_path, "1", "q", monkeypatch=monkeypatch)
     out = capsys.readouterr().out
     assert "Nothing was recorded in" in out
-    assert "OUTING COMPLETE" not in out  # y menos aún con la salida anterior adentro
+    assert "OUTING COMPLETE" not in out  # and least of all with the earlier outing in it
 
 
 @as_root
@@ -843,7 +843,7 @@ def test_the_screens_that_count_the_map_say_when_they_could_not_read_it(
     out = capsys.readouterr().out
     assert "is there and cannot be read, so what it holds is not known" in out
     assert "THE MAP CANNOT BE READ" in out
-    assert seen == []  # y no se mide nada
+    assert seen == []  # and nothing is measured
 
 
 def test_an_empty_map_says_it_places_nothing(capsys, tmp_path, monkeypatch):

@@ -31,9 +31,11 @@ import tempfile
 import textwrap
 from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import cached_property
 from itertools import pairwise
 from math import cos, exp, log, radians, sqrt
 from pathlib import Path
@@ -46,6 +48,7 @@ from enodia.geocode import MAX_WALKING_SPEED_MS
 from enodia.netlog import (
     SeenNetwork,
     _refuse_constant,
+    counted,
     network_from_json,
     number,
     parse_timestamp,
@@ -156,12 +159,19 @@ class Fingerprint:
     walk: str = ""
     time: datetime | None = None
 
-    @property
-    def keys(self) -> set[str]:
-        return {network.key for network in self.networks if network.identified}
+    # Both worked out once and kept, as `StreetMap.runs` is. A fingerprint never
+    # changes, and each of these is asked for again every time a scan is set
+    # against it: on the first real map a single column of `--check-map` built
+    # half a million of these sets out of the same five hundred fingerprints,
+    # and that was about half of the time it took. Neither is a field, so
+    # neither is part of what makes two fingerprints equal, and the set is
+    # frozen so that nobody handed the kept one can change it for everybody else.
+    @cached_property
+    def keys(self) -> frozenset[str]:
+        return frozenset(network.key for network in self.networks if network.identified)
 
-    @property
-    def signals(self) -> dict[str, float | None]:
+    @cached_property
+    def signals(self) -> Mapping[str, float | None]:
         return {
             n.key: (n.strength if n.has_signal else None) for n in self.networks if n.identified
         }
@@ -193,6 +203,34 @@ def outing_name(result: Reconciliation) -> str:
     if when is None:  # pragma: no cover - reconcile places no scan without a time
         return ""
     return f"{when.isoformat()}/{scan.outing}" if scan.outing else when.isoformat()
+
+
+def outing_token(name: str) -> str:
+    """The token of the walk an outing of the map came from, or "" when its name has none.
+
+    The part of an outing's name the walk itself wrote. The date in front of it
+    is for the person reading the map, and it is the notebook's doing as much
+    as the walk's: it is when the first scan the notebook placed was taken.
+    """
+    return name.partition("/")[2]
+
+
+def _held_as(known: Iterable[Fingerprint], name: str, times: AbstractSet[datetime]) -> str | None:
+    """The name a map already holds these scans under, or None when it does not hold them.
+
+    Under this very name, or under another one of the same walk with a scan
+    taken at one of `times`: the same walk and the same moment is the same scan,
+    whatever the outing was called when it went in. See `add_to_map`.
+    """
+    token = outing_token(name)
+    for one in known:
+        if not one.outing:
+            continue
+        if one.outing == name:
+            return one.outing
+        if token and one.time in times and outing_token(one.outing) == token:
+            return one.outing
+    return None
 
 
 def fingerprints_from(result: Reconciliation, outing: str) -> list[Fingerprint]:
@@ -303,19 +341,21 @@ def write_map(
     Either the whole walk is on the map or none of it is, and the second is a
     state the same command can still repair.
     """
-    rows = [json.dumps(_record(one), ensure_ascii=False) for one in fingerprints]
+    prints = list(fingerprints)
+    rows = [json.dumps(_record(one), ensure_ascii=False) for one in prints]
     if not rows:
         return 0
     target = Path(path)
+    times = frozenset(one.time for one in prints if one.time is not None)
     with map_locked(target):
-        return _write_map_locked(target, rows, unless_outing)
+        return _write_map_locked(target, rows, unless_outing, times)
 
 
-def _write_map_locked(target: Path, rows: list[str], unless_outing: str | None) -> int:
+def _write_map_locked(
+    target: Path, rows: list[str], unless_outing: str | None, times: AbstractSet[datetime]
+) -> int:
     """The read, the change and the write, with the map held for all three."""
-    if unless_outing is not None and unless_outing in {
-        one.outing for one in read_map(target) if one.outing
-    }:
+    if unless_outing is not None and _held_as(read_map(target), unless_outing, times) is not None:
         # Asked under the lock and not before it, so that two runs adding the
         # same outing cannot both find it absent and both put it on.
         return 0
@@ -439,7 +479,20 @@ def add_to_map(
     An outing already in the map is refused rather than added again: appending
     it twice would double every fingerprint it holds and pull the neighbours
     towards it, and it would break the one thing `check_map` relies on, that a
-    walk appears once.
+    walk appears once. The outing returned is then the name the map holds it
+    under, which is not always the one it would have been given now.
+
+    Already in the map is asked of the scans, and not of the name alone. The
+    name begins with when the first placed scan was taken, and that is the
+    notebook's doing: correct the time of the first crossing by ten seconds and
+    the same walk begins at another second, under another name. By its name it
+    was then a new outing. The map took it a second time, every fingerprint of
+    it doubled, and `check_map` held each copy out against the other and
+    reported a map that knew the street from another day. So a scan of the same
+    walk, by the token the walk wrote, taken at the same moment as one the map
+    holds, is the outing being there already. Two notebooks for two parts of
+    one walk share no scan and both go in, as they always did, and a name with
+    no token in it, from a log written before there was one, is compared whole.
     """
     result = reconcile(
         log_path, notebook_path, by_movement=by_movement, streets=streets, outing=outing
@@ -447,12 +500,15 @@ def add_to_map(
     name = outing_name(result)
     if not name:
         return 0, ""
-    # Asked twice on purpose: once here, to save reconciling a walk the map
-    # already holds, and once inside the lock, where the answer cannot go stale
-    # between the asking and the writing.
-    if name in {fingerprint.outing for fingerprint in read_map(map_path)}:
-        return 0, name
-    return write_map(map_path, fingerprints_from(result, name), unless_outing=name), name
+    prints = fingerprints_from(result, name)
+    # Asked twice on purpose: once here, to say which outing the map holds it
+    # as, and once inside the lock, where the answer cannot go stale between the
+    # asking and the writing.
+    times = frozenset(one.time for one in prints if one.time is not None)
+    held = _held_as(read_map(map_path), name, times)
+    if held is not None:
+        return 0, held
+    return write_map(map_path, prints, unless_outing=name), name
 
 
 # --- Finding yourself on it --------------------------------------------------
@@ -733,13 +789,17 @@ def _candidates(
     by_signal: bool = False,
     neighbours: int = NEIGHBOURS,
     floor: float = SIMILARITY_FLOOR,
-    by_rarity: bool = True,
+    by_rarity: bool | Rarity = True,
 ) -> list[Candidate]:
     """The stretches a scan could be on, best first, or nothing when the map does not know.
 
     `by_rarity` weighs each network by how rare it is in the map (`Rarity`);
     off, every network counts the same, which is the matching as it was before
-    the weights and is kept so that a real map can measure them.
+    the weights and is kept so that a real map can measure them. It is also
+    where a caller that asks the same map again and again hands in the
+    `Rarity` it has already worked out for it, `key_weights(fingerprints)`,
+    rather than have the whole map counted through again for every scan: a
+    live run and `check_map` both do.
 
     Each walk of the map speaks once, with its best look (`Look`), and the
     `neighbours` best looks are grouped by stretch. A stretch is ranked on its
@@ -751,7 +811,10 @@ def _candidates(
     query = {n.key: (n.strength if n.has_signal else None) for n in networks if n.identified}
     if not query:
         return []
-    weights = key_weights(fingerprints) if by_rarity else None
+    if isinstance(by_rarity, Rarity):
+        weights: Rarity | None = by_rarity
+    else:
+        weights = key_weights(fingerprints) if by_rarity else None
     by_walk: dict[object, list[tuple[float, Fingerprint]]] = {}
     for one in fingerprints:
         score = similarity(query, one, by_signal, weights)
@@ -850,7 +913,7 @@ def locate_scan(
     by_signal: bool = False,
     neighbours: int = NEIGHBOURS,
     floor: float = SIMILARITY_FLOOR,
-    by_rarity: bool = True,
+    by_rarity: bool | Rarity = True,
 ) -> Location | None:
     """Where a scan puts you on the map, or None when the map does not know.
 
@@ -886,7 +949,7 @@ def locate_sequence(
     by_signal: bool = False,
     neighbours: int = NEIGHBOURS,
     floor: float = SIMILARITY_FLOOR,
-    by_rarity: bool = True,
+    by_rarity: bool | Rarity = True,
 ) -> Location | None:
     """Where the last of a run of scans puts you, with the scans before it having a say.
 
@@ -965,7 +1028,7 @@ def _along_the_path(
     by_signal: bool,
     neighbours: int,
     floor: float,
-    by_rarity: bool = True,
+    by_rarity: bool | Rarity = True,
 ) -> Location | None:
     """Where the last of a run of scans puts you, on the likeliest path through all of them.
 
@@ -1421,7 +1484,7 @@ def follow(
     scans: Iterable[Iterable[SeenNetwork]],
     sequence: str = "tie",
     by_signal: bool = False,
-    by_rarity: bool = True,
+    by_rarity: bool | Rarity = True,
 ) -> Iterator[Location | None]:
     """Where each scan of a live run puts you, with the scans before it having a say.
 
@@ -1435,9 +1498,12 @@ def follow(
     knew, and one cycle without a radio does not throw away the walk.
     """
     run: deque[list[SeenNetwork]] = deque(maxlen=LOOK_BACK + 1)
+    # The map is the same one for the whole run, so what its networks weigh is
+    # worked out here and not again for every scan handed in.
+    weigh = key_weights(fingerprints) if by_rarity is True else by_rarity
     for scan in scans:
         run.append(list(scan))
-        yield locate_sequence(fingerprints, list(run), sequence, by_signal, by_rarity=by_rarity)
+        yield locate_sequence(fingerprints, list(run), sequence, by_signal, by_rarity=weigh)
 
 
 # --- One card against another ---------------------------------------------
@@ -1511,7 +1577,7 @@ class Calibration:
         self,
         fingerprints: Sequence[Fingerprint],
         networks: Iterable[SeenNetwork],
-        by_rarity: bool = True,
+        by_rarity: bool | Rarity = True,
     ) -> None:
         """Set this scan's levels against the map's, where the map is sure where it was taken."""
         heard = list(networks)
@@ -1620,7 +1686,7 @@ class RadioBlocked(RuntimeError):
     """The Wi-Fi radio is switched off, so a scan would hear nothing."""
 
 
-def scan_now(interfaces: Sequence[str] | None = None) -> list[SeenNetwork]:
+def scan_now(interfaces: Sequence[str] | str | None = None) -> list[SeenNetwork]:
     """One fresh scan of what is in view, from every radio, as one set of networks.
 
     Every interface and not just the first, and the same union the capture path
@@ -1628,7 +1694,13 @@ def scan_now(interfaces: Sequence[str] | None = None) -> list[SeenNetwork]:
     cards' views together, so looking yourself up with one card's half is
     training on the whole and asking with a fraction: the overlap that decides
     where you are comes out low for no reason but which radio answered.
+
+    `interfaces` names the cards to ask, and without it every Wi-Fi interface
+    is asked. One name on its own is one card: a string is a sequence too, of
+    its letters, and `scan_now("wlan0")` went looking for a radio called `w`.
     """
+    if isinstance(interfaces, str):
+        interfaces = [interfaces]
     cards = list(interfaces) if interfaces else ifpeek.get_wifi_interfaces()
     if not cards:
         raise RadioBlocked("no Wi-Fi interface found")
@@ -1804,8 +1876,9 @@ class MapSummary:
 
     def describe(self) -> str:
         return (
-            f"Map: {self.fingerprints} fingerprints, {self.walks} walks over "
-            f"{self.stretches} stretches, {len(self.outings)} outings."
+            f"Map: {counted(self.fingerprints, 'fingerprint')}, {counted(self.walks, 'walk')} "
+            f"over {counted(self.stretches, 'stretch', 'stretches')}, "
+            f"{counted(len(self.outings), 'outing')}."
         )
 
 
@@ -1817,6 +1890,30 @@ def map_summary(fingerprints: Sequence[Fingerprint]) -> MapSummary:
         len({one.place.key for one in fingerprints}),
         tuple(sorted({one.outing for one in fingerprints if one.outing})),
     )
+
+
+def doubled_walks(fingerprints: Sequence[Fingerprint]) -> list[tuple[str, ...]]:
+    """The names under which a map holds the same scans of one walk more than once.
+
+    One tuple of names for each walk it happened to. `add_to_map` no longer lets
+    it happen, and a map can be older than that: an outing added again after the
+    first crossing of its notebook moved went in a second time under a second
+    name. Nothing here repairs it, since which of the two placings is the right
+    one is not something the map knows. It is found so that it can be said.
+    """
+    held: dict[str, dict[datetime, list[str]]] = {}
+    for one in fingerprints:
+        token = outing_token(one.outing)
+        if token and one.time is not None:
+            names = held.setdefault(token, {}).setdefault(one.time, [])
+            if one.outing not in names:
+                names.append(one.outing)
+    found = []
+    for moments in held.values():
+        twice = {name for names in moments.values() if len(names) > 1 for name in names}
+        if twice:
+            found.append(tuple(sorted(twice)))
+    return found
 
 
 def _by_outing(fingerprints: Sequence[Fingerprint]) -> bool:
@@ -1884,6 +1981,9 @@ def check_map(
     calibration = Calibration() if calibrate else None
     for key, held in groups.items():
         rest = [one for one in fingerprints if (one.outing if by_outing else one.walk) != key]
+        # What the rest of the map's networks weigh, once for the whole group
+        # held out and not once for every scan of it.
+        weigh = key_weights(rest) if by_rarity else False
         pace = Pace.of(rest) if keep_pace else None
         levels = Levels.of(rest) if along == "levels" else None
         if calibrate and by_outing:
@@ -1893,16 +1993,16 @@ def check_map(
             scan = shifted(one.networks, card_offset) if card_offset else list(one.networks)
             corrected = None
             if calibration is not None:
-                calibration.learn(rest, scan, by_rarity)
+                calibration.learn(rest, scan, weigh)
                 corrected = calibration.offset
                 scan = calibration.correct(scan)
             heard.append(scan)
             if sequence is None and pace is None:
-                found = locate_scan(rest, scan, by_signal, by_rarity=by_rarity)
+                found = locate_scan(rest, scan, by_signal, by_rarity=weigh)
             else:
                 run = heard[max(0, index - LOOK_BACK) : index + 1]
                 how = sequence or "tie"
-                found = locate_sequence(rest, run, how, by_signal, by_rarity=by_rarity)
+                found = locate_sequence(rest, run, how, by_signal, by_rarity=weigh)
             if levels is not None:
                 found = levels.place(found, scan)
             if pace is not None:
@@ -2165,5 +2265,15 @@ def format_map_check(
             f"  {alone} of {len(answered)} answers were backed only by the outing the scan "
             "came from,\n  which flatters this result: that is the map recognising a walk, "
             "not a place.\n  Walk these streets again on another day and run this again."
+        )
+    for names in doubled_walks(fingerprints):
+        lines.append("")
+        lines.append(
+            "  One walk is in this map more than once, the same scans under each of these names:\n"
+            + "".join(f"    {name}\n" for name in names)
+            + "  It was added again after its notebook changed, when that still gave it a new "
+            "name.\n  Each copy was located from the other, which flatters this result, and "
+            "every\n  fingerprint of it counts twice. Take the lines of all but one of those "
+            "names out\n  of the map file, and run this again."
         )
     return "\n".join(lines)

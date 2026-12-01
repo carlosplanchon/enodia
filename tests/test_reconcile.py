@@ -1,5 +1,6 @@
 """Tests for reading logs back and reconciling them with a notebook of timed crossings."""
 
+import csv
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -18,6 +19,7 @@ from enodia.reconcile import (
     _step,
     check_pace,
     check_passes,
+    checked_path_loss,
     confusable_crossings,
     distance_metres,
     format_confusable,
@@ -322,10 +324,10 @@ def test_reconcile_end_to_end(tmp_path, monkeypatch):
     )
     assert rows[1].startswith("X,aa:bb:cc:dd:ee:01,psk,2412,1,-50,")
     assert ",2026-09-05T17:50:00-03:00,3," in rows[1]  # strongest at 17:50, seen three times
-    assert "2412" in rows[1]  # la frecuencia cruda, no solo el canal derivado
+    assert "2412" in rows[1]  # the raw frequency, not only the derived channel
     assert rows[3].startswith("Open,,open,,,,40,2026-09-05T18:00:00-03:00,1,"), rows[3]
     assert ",B,C,0.500,-34.100000,-56.200000,-34.100000,-56.200000,0," in rows[3], rows[3]
-    # Un solo avistamiento: el mismo sitio sobre el recorrido, y sin fijar.
+    # A single sighting: the same place along the route, and not pinned down.
     assert rows[3].endswith(",B,C,0.500,0.000,yes"), rows[3]
 
 
@@ -401,7 +403,7 @@ def test_two_interfaces_seeing_one_network_count_as_one_sighting(tmp_path, monke
     # so they are folded into one before anything is placed or paced.
     assert len(result.placed) == 2
     assert [one.scan.interface for one in result.placed] == [None, None]
-    assert result.networks[0].seen == 2  # vista en dos momentos, no en cuatro
+    assert result.networks[0].seen == 2  # seen at two moments, not at four
 
 
 def test_the_network_you_were_on_is_marked_in_the_report(tmp_path, monkeypatch):
@@ -411,7 +413,7 @@ def test_the_network_you_were_on_is_marked_in_the_report(tmp_path, monkeypatch):
         monkeypatch,
         [
             ("2026-09-05T17:45:00-03:00", [connected_ap, ap("Vecino", bssid="aa:bb:cc:dd:ee:02")]),
-            # Más tarde ya no es la nuestra, pero lo fue: el informe lo recuerda.
+            # Later it is no longer ours, but it was: the report remembers that.
             ("2026-09-05T17:50:00-03:00", [ap("Home"), ap("Vecino", bssid="aa:bb:cc:dd:ee:02")]),
         ],
     )
@@ -431,9 +433,9 @@ def test_the_network_you_were_on_is_marked_in_the_report(tmp_path, monkeypatch):
 
 def test_network_turnover_measures_how_much_the_view_changed():
     assert network_turnover({"a", "b"}, {"a", "b"}) == 0.0  # quieto
-    assert network_turnover({"a", "b"}, {"c", "d"}) == 1.0  # nada en común
+    assert network_turnover({"a", "b"}, {"c", "d"}) == 1.0  # nothing in common
     assert network_turnover({"a", "b"}, {"b", "c"}) == pytest.approx(1 - 1 / 3)
-    assert network_turnover(set(), set()) == 0.0  # sin datos, sin movimiento
+    assert network_turnover(set(), set()) == 0.0  # no data, no movement
 
 
 def seen(*names):
@@ -593,6 +595,58 @@ def test_a_lower_path_loss_exponent_pulls_the_estimate_to_the_strongest_sighting
     assert check_passes(log, nb, path_loss=1.0) == []  # nothing walked twice, but it runs
 
 
+@pytest.mark.parametrize("exponent", [0, 0.0, -1.0, float("nan"), float("inf"), "3", True, None])
+def test_a_path_loss_exponent_that_cannot_weigh_anything_is_refused_at_the_door(tmp_path, exponent):
+    # Nought divided by nothing from inside `signal_weight`, after the log and
+    # the notebook had been read and every scan placed. A negative one weighs
+    # the faintest sighting most, and a NaN reaches the report as a place. All
+    # of them are stopped before a file is opened: neither of these exists.
+    with pytest.raises(ValueError, match="a path loss exponent is a number greater than zero"):
+        reconcile(tmp_path / "no.jsonl", tmp_path / "no.txt", path_loss=exponent)
+    with pytest.raises(ValueError, match="greater than zero"):
+        check_passes(tmp_path / "no.jsonl", tmp_path / "no.txt", path_loss=exponent)
+    with pytest.raises(ValueError):
+        checked_path_loss(exponent)
+
+
+def test_a_usable_path_loss_exponent_comes_back_as_it_was_given():
+    assert checked_path_loss(3.0) == 3.0
+    assert checked_path_loss(1) == 1
+    assert checked_path_loss(0.5) == 0.5
+
+
+def test_an_exponent_too_small_for_floating_point_leaves_no_estimate_rather_than_a_crash(
+    tmp_path, monkeypatch
+):
+    # Ten to the minus five thousand is nought to a float, so at an exponent
+    # of a thousandth every sighting weighs nothing. The estimate on the map
+    # already answered None to that; the one along the route divided by it.
+    # With no coordinates in the notebook, the route is the only estimate.
+    log = write_log(
+        tmp_path / "networks.jsonl",
+        monkeypatch,
+        [
+            ("2026-09-05T17:02:00-03:00", [ap("A", dbm=-40)]),
+            ("2026-09-05T17:08:00-03:00", [ap("A", dbm=-80)]),
+        ],
+    )
+    nb = tmp_path / "libreta.txt"
+    nb.write_text("17:00 Start\n17:10 End\n")
+    assert reconcile(log, nb).networks[0].route_estimate is not None
+    found = reconcile(log, nb, path_loss=0.001).networks[0]
+    assert found.route_estimate is None and found.estimate is None
+    # Where it came in strongest is still there, which is what an exponent
+    # that small was asking for anyway.
+    assert found.position.fraction == pytest.approx(0.2)
+    assert "A aa:bb:cc:dd:ee:01  -40 dBm, seen 2x" in format_report(
+        reconcile(log, nb, path_loss=0.001)
+    )
+
+    nb.write_text("17:00 Start @ -34.90, -56.190\n17:10 End @ -34.90, -56.170\n")
+    found = reconcile(log, nb, path_loss=0.001).networks[0]
+    assert found.route_estimate is None and found.estimate is None
+
+
 def test_check_pace_holds_out_a_crossing_and_measures_both_methods(tmp_path, monkeypatch):
     # The operator stood near the first crossing for six minutes, then walked
     # fast. The middle crossing is a fifth of the way along, not halfway, so
@@ -610,7 +664,7 @@ def test_check_pace_holds_out_a_crossing_and_measures_both_methods(tmp_path, mon
     nb = tmp_path / "libreta.txt"
     nb.write_text(
         "17:00 Start @ -34.90, -56.190\n"
-        "17:05 Middle @ -34.90, -56.186\n"  # un quinto del camino
+        "17:05 Middle @ -34.90, -56.186\n"  # a fifth of the way
         "17:10 End @ -34.90, -56.170\n"
     )
 
@@ -618,8 +672,8 @@ def test_check_pace_holds_out_a_crossing_and_measures_both_methods(tmp_path, mon
     assert len(checks) == 1
     held = checks[0]
     assert held.waypoint.name == "Middle"
-    assert held.by_movement == pytest.approx(0, abs=1)  # lo clava
-    assert held.by_time > 500  # el reloj lo manda media cuadra más allá
+    assert held.by_movement == pytest.approx(0, abs=1)  # it nails it
+    assert held.by_time > 500  # the clock sends it half a block further on
     assert held.better
 
     report = format_pace_check(checks)
@@ -759,7 +813,7 @@ def test_the_access_point_is_placed_from_every_sighting_not_just_the_best(tmp_pa
     item = reconcile(log, nb).networks[0]
     assert item.estimate is not None
     assert item.estimate.sightings == 3
-    assert item.estimate.lon == pytest.approx(-56.1900, abs=0.0002)  # la mitad
+    assert item.estimate.lon == pytest.approx(-56.1900, abs=0.0002)  # halfway
     assert not item.estimate.few_sightings
 
 
@@ -767,8 +821,8 @@ def test_the_estimate_leans_towards_the_strong_sightings(tmp_path, monkeypatch):
     # Same three places, but strongest at the eastern end: the estimate moves there.
     log, nb = walked(tmp_path, monkeypatch, [(2, -85), (10, -75), (18, -45)])
     east = reconcile(log, nb).networks[0].estimate
-    assert east.lon > -56.185  # empujada hacia el este
-    assert east.spread_m > 0  # los avistamientos no estaban todos en un punto
+    assert east.lon > -56.185  # pushed towards the east
+    assert east.spread_m > 0  # the sightings were not all at one point
 
 
 def test_without_coordinates_there_is_no_estimate(tmp_path, monkeypatch):
@@ -777,7 +831,7 @@ def test_without_coordinates_there_is_no_estimate(tmp_path, monkeypatch):
     nb.write_text("17:00 West\n17:20 East\n")
     item = reconcile(log, nb).networks[0]
     assert item.estimate is None
-    # Sin estimación, el informe sigue diciendo dónde estabas.
+    # With no estimate, the report still says where you were.
     assert "AP near" not in format_report(reconcile(log, nb))
 
 
@@ -792,7 +846,7 @@ def test_a_network_with_no_signal_at_all_gets_no_estimate(tmp_path):
     result = reconcile(log, nb)
     item = result.networks[0]
     assert not item.network.has_signal and item.estimate is None
-    # Sin estimación, el informe cae a decir dónde estabas.
+    # With no estimate, the report falls back to saying where you were.
     assert "AP near" not in format_report(result)
     assert "[-34.90000," in format_report(result)
 
@@ -807,7 +861,63 @@ def test_the_estimate_reaches_the_csv(tmp_path, monkeypatch):
     assert row.split(",")[-8].startswith("-34.90")
     assert float(row.split(",")[-6]) >= 0
     assert row.split(",")[-5:-3] == ["West", "East"]
-    assert row.split(",")[-1] == ""  # oído de cerca al pasar: bien fijado
+    assert row.split(",")[-1] == ""  # heard from close by in passing: well pinned down
+
+
+def test_a_hostile_name_is_shown_in_the_report_and_is_not_a_formula_in_the_csv(
+    tmp_path, monkeypatch
+):
+    # Three names a stranger might choose. The first two used to reach the
+    # terminal as they came, and the second added a row of its own to the
+    # report. The third is a formula to the spreadsheet the table is made for.
+    forged = "x\n  17:00:00  Trusted aa:aa:aa:aa:aa:aa  -30 dBm, seen 9x"
+    log = write_log(
+        tmp_path / "networks.jsonl",
+        monkeypatch,
+        [
+            (
+                "2026-09-05T17:02:00-03:00",
+                [
+                    ap("\x1b[2Jgone", bssid="aa:bb:cc:dd:ee:01"),
+                    ap(forged, bssid="aa:bb:cc:dd:ee:02"),
+                    ap('=HYPERLINK("http://example.invalid","x")', bssid="aa:bb:cc:dd:ee:03"),
+                    ap("@home", bssid="aa:bb:cc:dd:ee:04"),
+                    ap("Casa -1", bssid="aa:bb:cc:dd:ee:05"),
+                ],
+            ),
+        ],
+    )
+    nb = tmp_path / "libreta.txt"
+    nb.write_text("17:00 Start @ -34.90, -56.190\n17:10 End @ -34.90, -56.170\n")
+    result = reconcile(log, nb)
+
+    report = format_report(result)
+    assert "\x1b" not in report
+    assert "  17:02:00  \\x1b[2Jgone aa:bb:cc:dd:ee:01  -60 dBm, seen 1x" in report
+    assert "  17:02:00  x\\n  17:00:00  Trusted aa:aa:aa:aa:aa:aa  -30 dBm, seen 9x " in report
+    listed = report[report.index("Networks along the route") :].splitlines()
+    assert len(listed) == 1 + 5  # the heading and a row a network, none of them forged
+
+    out = tmp_path / "out.csv"
+    result.write_csv(out)
+    with out.open(newline="", encoding="utf-8") as f:
+        names = [row[0] for row in csv.reader(f)][1:]
+    assert names == [
+        "\\x1b[2Jgone",
+        "x\\n  17:00:00  Trusted aa:aa:aa:aa:aa:aa  -30 dBm, seen 9x",
+        '\'=HYPERLINK("http://example.invalid","x")',
+        "'@home",
+        "Casa -1",  # only where the cell begins
+    ]
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 1 + 5
+    # The file made for programs keeps every name as it was heard.
+    walk = tmp_path / "walk.geojson"
+    result.write_geojson(walk)
+    kept = {
+        feature["properties"].get("ssid")
+        for feature in json.loads(walk.read_text(encoding="utf-8"))["features"]
+    }
+    assert {"\x1b[2Jgone", forged, "@home"} <= kept
 
 
 def test_the_report_says_how_many_access_points_it_placed(tmp_path, monkeypatch):
@@ -920,7 +1030,7 @@ def test_reconcile_takes_the_times_from_the_buttons_marks(tmp_path, monkeypatch)
     assert [w.name for w in result.waypoints] == ["Agraciada y Freire", "Agraciada y San Fructuoso"]
     assert result.placed[0].position.fraction == pytest.approx(0.5)
     assert "no timestamped" not in format_report(result)
-    assert check_pace(log.path, nb) == []  # sin coordenadas no hay nada que medir
+    assert check_pace(log.path, nb) == []  # without coordinates there is nothing to measure
 
 
 def test_button_marks_skips_malformed_records():
@@ -1020,7 +1130,7 @@ def test_the_access_point_is_placed_along_the_route_without_any_coordinates(tmp_
     nb = tmp_path / "libreta.txt"
     nb.write_text("17:00 A\n17:10 B\n17:20 C\n")
     item = reconcile(log, nb, by_movement=False).networks[0]
-    assert item.estimate is None  # sin coordenadas no hay mapa
+    assert item.estimate is None  # without coordinates there is no map
     assert item.route_estimate is not None
     place = item.route_estimate.position
     assert (place.start.name, place.end.name) == ("A", "B")
@@ -1048,8 +1158,8 @@ def test_the_route_estimate_belongs_to_the_stretch_it_was_loudest_on(tmp_path, m
     placed = {item.network.ssid: item for item in reconcile(log, nb, by_movement=False).networks}
     across, last = placed["Across"], placed["Last"]
     assert across.route_estimate is not None and last.route_estimate is not None
-    assert across.route_estimate.stretch.name_from == "B"  # el tramo donde sonó fuerte
-    assert across.route_estimate.sightings == 2  # el avistamiento débil de A a B no cuenta
+    assert across.route_estimate.stretch.name_from == "B"  # the stretch it was loud on
+    assert across.route_estimate.sightings == 2  # the faint sighting from A to B does not count
     assert across.route_estimate.position.describe().startswith('between "B" and "C"')
     # The very end of the walk is the end of the last stretch, not the start of
     # one past it.
@@ -1126,7 +1236,7 @@ def test_two_passes_over_one_stretch_are_compared_in_the_same_direction(tmp_path
     (stretch,) = check_passes(log, nb, by_movement=False)
     assert (stretch.name_from, stretch.name_to) == ("A", "B")
     assert [one.forwards for one in stretch.passes] == [True, False]
-    assert stretch.shared == ["aa:bb:cc:dd:ee:aa"]  # "Once" solo se oyó en una pasada
+    assert stretch.shared == ["aa:bb:cc:dd:ee:aa"]  # "Once" was heard on one pass only
     # A network with no signal at all cannot be weighted, so no pass places it.
     assert not any("aa:bb:cc:dd:ee:cc" in one.places for one in stretch.passes)
     there, back = (one.places["aa:bb:cc:dd:ee:aa"] for one in stretch.passes)
@@ -1152,7 +1262,7 @@ def test_the_pass_check_reports_metres_when_the_crossings_have_coordinates(tmp_p
     assert '"A" to "B", 182 m' in report
     assert "17:00:30 to 17:01:30, walked there" in report
     assert "17:02:30 to 17:03:30, walked back" in report
-    assert "1 networks heard on more than one pass" in report
+    assert "1 network heard on more than one pass" in report
     assert "the passes disagree by 38% of the stretch (69 m) on average" in report
     assert "shift in the direction of travel: 19% (34 m), which is what a scan's lag" in report
     assert "Mean disagreement over 1 stretch: 38% of a stretch." in report
@@ -1173,7 +1283,7 @@ def test_a_stretch_walked_twice_the_same_way_has_no_shift_to_measure(tmp_path, m
     )
     (stretch,) = check_passes(log, nb, by_movement=False)
     assert [one.forwards for one in stretch.passes] == [True, True]
-    assert stretch.disagreement == pytest.approx(0.0, abs=0.001)  # el mismo sesgo en ambas
+    assert stretch.disagreement == pytest.approx(0.0, abs=0.001)  # the same bias in both
     assert stretch.shift is None
     report = format_pass_check([stretch])
     assert "every pass went the same way: no shift to measure" in report
@@ -1292,7 +1402,7 @@ def test_a_corner_written_both_ways_round_is_reported_and_not_merged():
         ("Rivera e Italia", "italia  E  RIVERA")
     ]
     assert confusable_crossings(["Agraciada / Freire", "Freire y Agraciada"]) != []
-    assert confusable_crossings(["A y B y C", "C y B y A"]) == []  # tres mitades, no es esquina
+    assert confusable_crossings(["A y B y C", "C y B y A"]) == []  # three halves, not a corner
     # With a comma the street with a "y" in its name is one half, and both ways round is caught.
     assert confusable_crossings(["Treinta y Tres, Zorrilla", "Zorrilla, Treinta y Tres"]) == [
         ("Treinta y Tres, Zorrilla", "Zorrilla, Treinta y Tres")
@@ -1350,7 +1460,7 @@ def test_two_interfaces_standing_still_are_not_walking(tmp_path, monkeypatch):
     nb.write_text("17:00 Start\n17:10 End\n")
 
     placed = reconcile(log.path, nb).placed
-    assert len(placed) == 2  # dos ciclos, no cuatro registros
+    assert len(placed) == 2  # two cycles, not four records
     # Standing still, so the clock is all there is to go on and the two land
     # where it puts them. Before the fix they were spread down the block by a
     # turnover of 1.0 that came from swapping radios.
@@ -1409,10 +1519,10 @@ def test_two_radios_are_never_a_step_even_when_a_cycle_straddles_a_second():
 
     wlan0 = LogRecord("scan", interface="wlan0", networks=[net(c) for c in "ABCDE"])
     wlan1 = LogRecord("scan", interface="wlan1", networks=[net(c) for c in "XYZ"])
-    assert _step(wlan0, wlan1) is None  # dos radios: ninguna evidencia, ni de quietud
-    assert _step(wlan0, wlan0) == 0.0  # el mismo radio, la misma vista
+    assert _step(wlan0, wlan1) is None  # two radios: no evidence, not even of standing still
+    assert _step(wlan0, wlan0) == 0.0  # the same radio, the same view
     moved = LogRecord("scan", interface="wlan0", networks=[net(c) for c in "XYZ"])
-    assert _step(wlan0, moved) == 1.0  # el mismo radio, otra vista: eso sí es caminar
+    assert _step(wlan0, moved) == 1.0  # the same radio, another view: that is walking
 
 
 def test_a_cycle_that_straddles_a_second_is_still_one_cycle(tmp_path):
@@ -1449,7 +1559,7 @@ def test_a_cycle_that_straddles_a_second_is_still_one_cycle(tmp_path):
     placed = reconcile(log, nb).placed
     assert len(placed) == 2
     assert [len(one.scan.networks) for one in placed] == [6, 6]
-    assert [one.scan.time.second for one in placed] == [0, 5]  # la hora del primero del ciclo
+    assert [one.scan.time.second for one in placed] == [0, 5]  # the time of the first of the cycle
     # And the two cycles saw nothing in common, which is a whole block walked.
     assert _step(placed[0].scan, placed[1].scan) == 1.0
 
@@ -1500,9 +1610,7 @@ def test_a_cycle_number_reused_after_a_restart_would_fold_two_places_into_one(tm
         + "\n"
     )
     folded = merged_scans([r for r in read_log(log) if r.is_scan])
-    assert (
-        len(folded) == 1 and len(folded[0].networks) == 3
-    )  # lo que NO puede pasar en un log nuestro
+    assert len(folded) == 1 and len(folded[0].networks) == 3  # what can NOT happen in a log of ours
 
     # Numbered the way the monitor numbers them, they stay two places.
     log.write_text(
@@ -1722,7 +1830,7 @@ def test_a_network_with_no_identity_is_logged_and_not_placed(tmp_path):
     nb.write_text("17:00 A\n17:10 B\n")
     result = reconcile(log, nb)
     assert [item.network.ssid for item in result.networks] == ["Real"]
-    assert len(result.placed[0].scan.networks) == 2  # en el log siguen estando las dos
+    assert len(result.placed[0].scan.networks) == 2  # both are still in the log
 
 
 def test_a_line_that_carries_its_own_date_moves_the_day_with_it(tmp_path):

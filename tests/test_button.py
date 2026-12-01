@@ -273,8 +273,8 @@ def test_two_presses_read_together_are_timed_by_when_they_happened():
         [],
         on_press=lambda code, ago: presses.append(code),
         debounce=1.0,
-        clock=lambda: 100.0,  # el reloj de proceso no se mueve entre las dos
-        age_of=lambda at: None,  # ningun reloj reclama un sello inventado
+        clock=lambda: 100.0,  # the process clock does not move between the two
+        age_of=lambda at: None,  # no clock claims a stamp that was made up
     )
     drained(
         marker,
@@ -320,7 +320,7 @@ def test_an_event_that_carries_no_time_is_timed_by_the_reading_clock():
         [], on_press=lambda code, ago: presses.append(code), debounce=1.0, clock=clock
     )
     drained(marker, event(EV_KEY, KEY_PLAYPAUSE, 1), event(EV_KEY, KEY_PLAYPAUSE, 1))
-    assert presses == [KEY_PLAYPAUSE]  # ambas por el reloj de lectura, y muy juntas
+    assert presses == [KEY_PLAYPAUSE]  # both by the clock they were read on, and close together
 
     # And now one of each, a tenth of a second apart on two different clocks.
     drained(marker, event(EV_KEY, KEY_PLAYPAUSE, 1, at=100.15))
@@ -370,7 +370,7 @@ def test_a_press_after_the_kernel_dropped_input_is_not_a_crossing():
         event(EV_SYN, SYN_REPORT, 0, at=12.0),
         event(EV_KEY, KEY_PLAYPAUSE, 1, at=13.0),
     )
-    assert presses == [KEY_PLAYPAUSE, KEY_PLAYPAUSE]  # la de antes y la de después del SYN_REPORT
+    assert presses == [KEY_PLAYPAUSE, KEY_PLAYPAUSE]  # one before the SYN_REPORT and one after
     assert told == ["overran"]
 
 

@@ -38,7 +38,7 @@ def test_a_point_along_a_line_is_found_by_distance_walked_not_by_vertex():
     assert point_along(BEND, 0.0) == BEND[0]
     assert point_along(BEND, 1.0) == BEND[-1]
     middle = point_along(BEND, 0.5)
-    assert middle[0] == pytest.approx(-34.8993, abs=0.0002)  # sobre la curva, no en la cuerda
+    assert middle[0] == pytest.approx(-34.8993, abs=0.0002)  # on the curve, not on the chord
     assert point_along(BEND, -1.0) == BEND[0] and point_along(BEND, 2.0) == BEND[-1]
 
 
@@ -116,7 +116,7 @@ def test_the_closest_drawing_wins_when_more_than_one_could_serve():
     near = Street("Cerca", (BEND[0], BEND[-1]))
     far = Street("Lejos", ((-34.90015, -56.20000), (-34.90015, -56.19500)))
     chosen = StreetMap((far, near)).between(BEND[0], BEND[-1])
-    assert chosen is not None and len(chosen) == 4  # los dos cruces más los dos vértices
+    assert chosen is not None and len(chosen) == 4  # the two crossings plus the two vertices
 
 
 def test_a_street_split_into_several_ways_is_one_line_for_the_block_between_them():
@@ -131,7 +131,7 @@ def test_a_street_split_into_several_ways_is_one_line_for_the_block_between_them
         assert line_length_m(drawn) == pytest.approx(
             distance_metres(*a, *m) + distance_metres(*m, *b), abs=1
         )
-        assert len(streets) == 2  # el archivo sigue teniendo dos ways
+        assert len(streets) == 2  # the file still has two ways
     # Three ways, chained whatever order the file lists them in.
     three = StreetMap(
         (Street("Curva", (a, BEND[1])), Street("Curva", (m, b)), Street("Curva", (BEND[1], m)))
@@ -173,7 +173,7 @@ def test_a_line_of_the_streets_file_that_is_not_a_street_is_skipped(tmp_path):
     )
     back = read_streets(path)
     assert len(back) == 1 and back.streets[0].name == "Buena"
-    assert len(back.streets[0].line) == 2  # el punto torcido no entró
+    assert len(back.streets[0].line) == 2  # the malformed point was left out
 
 
 # --- what it changes about a reconciliation -----------------------------------
@@ -228,7 +228,7 @@ def test_a_whole_reconciliation_places_its_scans_along_the_street(tmp_path, monk
     middle_plain = plain.placed[1].position.coordinates
     middle_drawn = drawn.placed[1].position.coordinates
     assert middle_plain is not None and middle_drawn is not None
-    assert middle_drawn[0] > middle_plain[0]  # sobre la curva, al norte de la cuerda
+    assert middle_drawn[0] > middle_plain[0]  # on the curve, north of the chord
 
 
 def test_the_report_says_how_many_blocks_followed_the_drawing(tmp_path, monkeypatch):

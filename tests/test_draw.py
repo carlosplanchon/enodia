@@ -103,9 +103,9 @@ def test_the_plan_carries_the_crossings_the_route_and_a_scale_bar():
     assert picture is not None
     assert picture.startswith("<svg xmlns=") and picture.endswith("</svg>")
     assert 'viewBox="0 0 1200' in picture
-    assert ">C0<" in picture and ">C1<" in picture  # los cruces, rotulados
-    assert " m</text>" in picture  # la barra de escala
-    assert picture.count("<path") == 1  # la ruta, sin calles que dibujar
+    assert ">C0<" in picture and ">C1<" in picture  # the crossings, labelled
+    assert " m</text>" in picture  # the scale bar
+    assert picture.count("<path") == 1  # the route, with no streets to draw
 
 
 def test_the_streets_and_the_blocks_are_drawn_when_there_are_any():
@@ -117,7 +117,7 @@ def test_the_streets_and_the_blocks_are_drawn_when_there_are_any():
     drawn = svg_map(walked(streets=streets))
     assert plain is not None and drawn is not None
     assert drawn.count("<path") > plain.count("<path")
-    assert f'fill="{BLOCK}"' in drawn  # la manzana rellena
+    assert f'fill="{BLOCK}"' in drawn  # the block, filled in
 
 
 def luminance(colour):
@@ -146,7 +146,7 @@ def test_geometry_outside_the_frame_is_left_out_of_the_file():
         (((-34.95, -56.30), (-34.951, -56.30), (-34.951, -56.301), (-34.95, -56.30)),),
     )
     picture = svg_map(walked(streets=far))
-    assert picture is not None and picture.count("<path") == 1  # solo la ruta
+    assert picture is not None and picture.count("<path") == 1  # the route alone
 
 
 def test_a_street_map_handed_in_beats_the_one_the_reconciliation_carries():
@@ -161,7 +161,7 @@ def test_a_pinned_network_is_a_dot_and_a_loose_one_is_a_ring():
     loose = svg_map(walked([network("Lejos", middle, spread=35.0, plain=40.0)]))
     assert pinned is not None and loose is not None
     assert "stroke-dasharray" not in pinned and '#b8442a"/>' in pinned
-    assert "stroke-dasharray" in loose  # el anillo, sin punto en el medio
+    assert "stroke-dasharray" in loose  # the ring, with no dot in the middle
     assert "only heard from around there" in loose
 
 
@@ -277,7 +277,7 @@ def test_the_neighbourhood_is_drawn_from_the_water_up():
     water = picture.index(f'fill="{WATER}" fill-rule="evenodd"')
     park = picture.index('fill="#cdebb0"')
     road = picture.index('stroke="#fdfcfa"')
-    assert water < park < road  # agua, parques, calles, de abajo hacia arriba
+    assert water < park < road  # water, parks, streets, from the bottom up
     assert picture.count(" Z") >= 3  # the shore and its island in one even-odd path
     assert f'stroke="{WATER}" stroke-width="4"' in picture  # the river as a line
     assert "\u00a9 OpenStreetMap contributors" in picture

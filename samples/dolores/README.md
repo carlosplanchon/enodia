@@ -94,7 +94,7 @@ is what turns this into the honest test.
 
 `tests/test_samples.py` rebuilds every one of these files from the outing and compares it byte
 for byte, and checks that no network in the outing or the map has anything but a pseudonym. The
-map checks take minutes and the pace check a few seconds, so those three run only when asked
+map checks take minutes and the pace check most of one, so those three run only when asked
 for, as one job of the CI does on every push:
 
 ```bash

@@ -128,6 +128,13 @@ def test_network_key_prefers_bssid():
     assert network_key(ap("Home", bssid=None)) == "Home"
 
 
+def test_network_key_is_the_key_the_log_gives_the_network_back_under():
+    # A backend may spell an address in capitals, as NetworkManager does, and
+    # the log keeps it folded. Those are one network, and one key.
+    assert network_key(ap("Home", bssid="AA:BB:CC:DD:EE:01")) == "aa:bb:cc:dd:ee:01"
+    assert network_key(ap("Home", bssid="AA:BB:CC:DD:EE:01")) == netlog.seen_network(ap("Home")).key
+
+
 def test_defaults():
     mon = WifiMonitor()
     assert isinstance(mon.voice, VoiceController)
@@ -209,7 +216,7 @@ def test_starting_disconnected_says_nothing_about_the_connection(mon, net):
     mon.scan_networks()
     assert "Now disconnected" not in mon.voice.texts()
     assert "Now connected to" not in mon.voice.texts()
-    assert log_events(mon) == ["scan", "scan"]  # el ciclo queda registrado, sin redes
+    assert log_events(mon) == ["scan", "scan"]  # the cycle is recorded, with no networks
     assert all(not r.networks for r in log_blocks(mon))
 
 
@@ -342,7 +349,7 @@ def test_auto_scan_runs_in_a_thread(net, tmp_path):
     assert "Scanning" in mon.voice.texts()
 
 
-# --- parada y cierre -----------------------------------------------------------
+# --- stopping and closing ------------------------------------------------------
 
 
 class ClosableVoice(RecordingVoice):
@@ -372,7 +379,7 @@ def test_auto_scan_is_a_daemon_and_stops_on_request(net, tmp_path):
         log=NetworkLog(tmp_path / "n.txt"),
         time_between_scans=0.01,
     )
-    thread = mon.auto_scan()  # sin límite de ciclos: pararía solo con stop()
+    thread = mon.auto_scan()  # no limit of cycles: only stop() would end it
     assert thread.daemon
     mon.stop()
     thread.join(timeout=5)
@@ -406,11 +413,11 @@ def test_close_without_a_thread_or_a_closable_voice(net, tmp_path):
         log=NetworkLog(tmp_path / "n.txt"),
         sleep=lambda seconds: None,
     )
-    mon.close()  # no hay hilo, y VoiceController no tiene close()
+    mon.close()  # there is no thread, and VoiceController has no close()
     assert mon._thread is None
 
 
-# --- fidelidad de los datos ----------------------------------------------------
+# --- fidelity of the data ------------------------------------------------------
 
 
 def test_roaming_is_logged_but_not_spoken(mon, net, tmp_path):
@@ -456,9 +463,33 @@ def test_resume_from_log_seeds_the_networks_already_seen(mon, net):
         sleep=lambda seconds: None,
     )
     assert restarted.resume_from_log() == 2
-    assert restarted.resume_from_log() == 0  # ya estaban, no se recuentan
-    assert restarted.scan_networks() == []  # nada es nuevo: no se anuncia
+    assert restarted.resume_from_log() == 0  # already there: not counted a second time
+    assert restarted.scan_networks() == []  # nothing is new, so nothing is announced
     assert "New network found" not in restarted.voice.texts()
+
+
+def test_resuming_recognises_a_network_whose_address_the_backend_spells_in_capitals(mon, net):
+    # The log keeps an address folded and the backend was asked for it raw, so
+    # with a backend that answers "AA:BB:..." every network recovered from the
+    # log was new again on the first scan after --resume: the whole street said
+    # a second time, and a second `new` record written for it.
+    net.aps = [ap("Home", bssid="AA:BB:CC:DD:EE:01"), ap("Cafe", bssid="AA:BB:CC:DD:EE:02")]
+    assert len(mon.scan_networks()) == 2
+
+    restarted = WifiMonitor(voice=RecordingVoice(), log=mon.log, sleep=lambda seconds: None)
+    assert restarted.resume_from_log() == 2
+    assert restarted.scan_networks() == []
+    assert "2 new networks" not in restarted.voice.texts()
+    assert log_events(mon).count("new") == 1
+
+
+def test_one_network_in_view_is_printed_as_one_network(mon, net, capsys):
+    net.aps = [ap("Home")]
+    mon.scan_networks()
+    assert "wlan0: 1 network\n" in capsys.readouterr().out
+    net.aps = [ap("Home"), ap("Cafe", bssid="aa:bb:cc:dd:ee:02")]
+    mon.scan_networks()
+    assert "wlan0: 2 networks\n" in capsys.readouterr().out
 
 
 def test_resume_from_a_log_that_is_not_there(tmp_path):
@@ -548,7 +579,7 @@ def test_scans_record_the_frequency_and_which_network_is_ours(mon, net):
     home, cafe = [r for r in log_blocks(mon) if r.is_scan][-1].networks
     assert home.frequency == 5955 and home.connected
     assert cafe.frequency == 2412 and not cafe.connected
-    # Ambos caen en el canal 1: solo la frecuencia dice en qué banda están.
+    # Both fall on channel 1: only the frequency says which band they are on.
     assert home.channel == 1 and cafe.channel == 1
 
 
@@ -567,7 +598,7 @@ def test_the_suite_refuses_to_read_the_real_radio(tmp_path):
         )
 
 
-# --- fallos que antes eran silenciosos ----------------------------------------------
+# --- failures that used to be silent ------------------------------------------------
 
 
 def test_a_failed_scan_is_spoken_and_recorded(mon, net):
@@ -577,7 +608,7 @@ def test_a_failed_scan_is_spoken_and_recorded(mon, net):
     failed = [r for r in log_blocks(mon) if r.event == "scan_failed"]
     assert len(failed) == 1 and failed[0].interface == "wlan0"
     assert "not in group" in failed[0].reason
-    assert "scan" not in log_events(mon)  # un fallo no es un escaneo vacío
+    assert "scan" not in log_events(mon)  # a failure is not an empty scan
 
 
 def test_a_persistent_failure_is_reminded_not_repeated(mon, net):
@@ -681,7 +712,7 @@ def test_a_stand_in_clock_alone_turns_suspend_detection_off(net, tmp_path):
 def test_the_real_clocks_are_paired_by_default(net, tmp_path, monkeypatch):
     mon = WifiMonitor(voice=RecordingVoice(), log=NetworkLog(tmp_path / "n.jsonl"))
     assert mon._boot_clock is monitor._boottime
-    assert monitor._boottime() >= time.monotonic() - 1  # el de arranque nunca va por detrás
+    assert monitor._boottime() >= time.monotonic() - 1  # the boot clock is never behind
     # Where the kernel has no boot clock, it falls back to monotonic and never sees a suspend.
     monkeypatch.delattr(monitor.time, "CLOCK_BOOTTIME")
     assert abs(monitor._boottime() - time.monotonic()) < 1
@@ -725,7 +756,7 @@ def test_use_button_wires_the_marker_and_close_stops_it(mon, net):
 
 
 def test_one_new_network_is_announced_and_named(mon, net):
-    net.essid = None  # sin asociación: lo único que se oye es la red nueva
+    net.essid = None  # not associated: the only thing heard is the new network
     net.aps = [ap("Cafe")]
     mon.scan_networks()
     said = [s for s in mon.voice.texts() if s not in ("Scanning",)]
@@ -748,7 +779,7 @@ def test_many_new_networks_are_counted_and_only_the_open_ones_named(mon, net):
     said = mon.voice.texts()
     assert "10 new networks" in said and "2 open" in said
     assert "Cafe libre" in said and "Plaza" in said
-    assert not any(s.startswith("net") for s in said)  # los cerrados no se leen
+    assert not any(s.startswith("net") for s in said)  # the closed ones are not read out
 
 
 def test_many_new_networks_with_none_open_is_just_the_count(mon, net):
@@ -798,6 +829,21 @@ def test_battery_warnings_are_said_once_each_on_the_way_down(net, tmp_path):
     mon.scan_networks_loop(cycles=6)
     said = [s for s in mon.voice.texts() if s.startswith("Battery")]
     assert said == ["Battery at 20 percent", "Battery at 10 percent"]
+
+
+def test_a_walk_begun_on_a_low_battery_is_told_so_once(net, tmp_path):
+    # Under both thresholds from the first reading. Taken one threshold a cycle,
+    # that was "Battery at 8 percent" for the 20 and, five seconds later, the
+    # same sentence again for the 10.
+    mon = WifiMonitor(
+        voice=RecordingVoice(),
+        log=NetworkLog(tmp_path / "n.jsonl"),
+        sleep=lambda seconds: None,
+        clock=lambda: 0.0,
+        battery_reader=lambda: (8, "Discharging"),
+    )
+    mon.scan_networks_loop(cycles=3)
+    assert [s for s in mon.voice.texts() if s.startswith("Battery")] == ["Battery at 8 percent"]
 
 
 @pytest.mark.parametrize("reading", [(15, "Charging"), (5, "Full"), (15, "Not charging"), None])
@@ -870,7 +916,7 @@ def test_say_signal_speaks_the_signal_quality(net, tmp_path):
     mon.scan_networks()
     mon.scan_networks()
     assert ("Signal quality is 62", "en-US", False) in mon.voice.said
-    assert ("Scanning", "en-US", True) in mon.voice.said  # sin --say-status sigue callado
+    assert ("Scanning", "en-US", True) in mon.voice.said  # without --say-status it stays quiet
 
 
 # --- the time on a fixed beat -----------------------------------------------------
@@ -916,8 +962,8 @@ def test_say_time_every_replaces_the_per_cycle_time(net, tmp_path):
     )
     mon.scan_networks_loop(cycles=3)
     times = [text for text, _, _ in mon.voice.said if text.endswith("seconds")]
-    assert len(times) == 1  # una sola, la del compás, no tres
-    assert mon.voice.status_of["Scanning"] is True  # y "Scanning" sigue siendo estado
+    assert len(times) == 1  # only one, the one on the beat, not three
+    assert mon.voice.status_of["Scanning"] is True  # and "Scanning" is still a status
 
 
 def test_without_say_time_every_the_time_is_status_once_per_cycle(net, tmp_path):
@@ -953,7 +999,7 @@ def test_quiet_says_the_time_and_nothing_about_networks(net, tmp_path):
     mon.scan_networks_loop(cycles=2)
     spoken = [text for text, _, silent in mon.voice.said if not silent]
     printed = [text for text, _, silent in mon.voice.said if silent]
-    assert spoken and all(text.endswith("seconds") for text in spoken)  # solo la hora
+    assert spoken and all(text.endswith("seconds") for text in spoken)  # only the time
     for text in ("Scanning", "Now connected to", "Home", "2 new networks", "Cafe libre"):
         assert text in printed  # impreso, no dicho
 
@@ -994,7 +1040,7 @@ def test_no_hour_silences_the_time_even_in_quiet(net, tmp_path):
     mon.scan_networks_loop(cycles=2)
     mon.mark()
     spoken = [text for text, _, silent in mon.voice.said if not silent]
-    assert spoken == ["Mark 1"]  # nada más que la marca
+    assert spoken == ["Mark 1"]  # nothing but the mark
     assert any(text.endswith("seconds") for text, _, silent in mon.voice.said if silent)
 
 
@@ -1083,7 +1129,7 @@ def test_a_broken_association_read_does_not_end_the_walk(mon, net, capsys):
     finally:
         monitor.ifpeek.access_point_essid = original
     assert "Could not read the association of wlan0" in capsys.readouterr().out
-    assert "scan" in log_events(mon)  # y el escaneo se hizo igual
+    assert "scan" in log_events(mon)  # and the scan was made all the same
 
 
 def test_a_hand_edited_cycle_does_not_stop_the_walk_from_starting(tmp_path, net):
@@ -1298,5 +1344,5 @@ def test_a_button_that_already_says_it_lost_events_is_left_alone(mon, net):
     marker.on_lost_events()
     assert told == ["mine"]
     assert "Button overflow, a mark may be missing" not in mon.voice.texts()
-    assert not mon.log.path.exists()  # y nada se escribió en su nombre
+    assert not mon.log.path.exists()  # and nothing was written in its name
     marker.close()

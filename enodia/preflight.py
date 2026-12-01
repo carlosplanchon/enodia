@@ -18,6 +18,7 @@ from typing import Any
 import ifpeek
 
 from enodia.button import ButtonMarker
+from enodia.netlog import counted
 from enodia.system import (
     OFF,
     ON,
@@ -122,7 +123,7 @@ def _one_scan(interface: str) -> Check:
         return Check("scan", FAIL, f"{interface}: {exc}")
     if not seen:
         return Check("scan", WARN, f"{interface}: the daemon scanned, but found no networks")
-    return Check("scan", OK, f"{interface}: {len(seen)} networks found by a fresh scan")
+    return Check("scan", OK, f"{interface}: {counted(len(seen), 'network')} found by a fresh scan")
 
 
 def check_voice(voice: VoiceController | None, langs: Sequence[str] = ("en-US",)) -> Check:

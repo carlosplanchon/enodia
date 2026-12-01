@@ -56,7 +56,7 @@ You are between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 53% of
   from evidence last gathered 2026-09-17 17:02
 ```
 
-That one is synthetic: real streets of Montevideo, invented radios, made to show the workflow ([how it was made](samples/synthetic_montevideo/README.md)). The walk in Dolores is real. To see how well its map finds its own passes, which takes about two minutes:
+That one is synthetic: real streets of Montevideo, invented radios, made to show the workflow ([how it was made](samples/synthetic_montevideo/README.md)). The walk in Dolores is real. To see how well its map finds its own passes, which takes about three minutes:
 
 ```bash
 enodia --check-map --map samples/dolores/dolores-map.jsonl

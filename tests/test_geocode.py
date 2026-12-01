@@ -2,6 +2,7 @@
 
 import ast
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -118,15 +119,15 @@ def test_a_byte_order_mark_does_not_swallow_the_first_crossing(tmp_path):
 
 def test_a_corner_is_split_with_the_accents_and_capitals_it_was_written_with():
     assert corner_streets("Yaguarón y 18 de Julio") == ("Yaguarón", "18 de Julio")
-    assert corner_streets("Agraciada Y Freire") == ("Agraciada", "Freire")  # la Y mayúscula
+    assert corner_streets("Agraciada Y Freire") == ("Agraciada", "Freire")  # the capital Y
     assert corner_streets("Rivera e Italia") == ("Rivera", "Italia")
     assert corner_streets("Agraciada / Freire") == ("Agraciada", "Freire")
 
 
 def test_a_name_that_is_not_two_streets_is_not_a_corner():
     assert corner_streets("Plaza Independencia") is None
-    assert corner_streets("A y B y C") is None  # tres mitades
-    assert corner_streets("Agraciada y agraciada") is None  # una calle consigo misma
+    assert corner_streets("A y B y C") is None  # three halves
+    assert corner_streets("Agraciada y agraciada") is None  # a street with itself
 
 
 def test_a_comma_splits_a_corner_and_nothing_else_does():
@@ -135,8 +136,8 @@ def test_a_comma_splits_a_corner_and_nothing_else_does():
     assert corner_streets("Treinta y Tres, Zorrilla") == ("Treinta y Tres", "Zorrilla")
     assert corner_streets("Zorrilla ,Treinta y Tres") == ("Zorrilla", "Treinta y Tres")
     assert corner_streets("Treinta y Tres y Zorrilla") is None
-    assert corner_streets("Treinta y Tres,") is None  # una mitad vacía
-    assert corner_streets("A, B, C") is None  # dos comas
+    assert corner_streets("Treinta y Tres,") is None  # an empty half
+    assert corner_streets("A, B, C") is None  # two commas
     assert corner_streets("Zorrilla, zorrilla") is None
 
 
@@ -155,7 +156,7 @@ def test_a_corner_written_with_a_comma_is_looked_up_as_two_whole_streets(tmp_pat
 def test_every_street_is_asked_for_by_exact_name_because_overpass_regex_is_not_unicode():
     query = overpass_query(["Yaguarón", "Freire"], "Montevideo")
     assert '["name"="Yaguarón"]' in query
-    assert "~" not in query.split("[highway!~")[1].split("]")[1]  # ningún regex sobre los nombres
+    assert "~" not in query.split("[highway!~")[1].split("]")[1]  # no regex over the names
     assert query.count("way(area.a)") == 2 * len(geocode.NAME_TAGS)
     assert 'area[name="Montevideo"]->.a;' in query
     assert ".w out body;" in query and "node(w.w);" in query and "out skel;" in query
@@ -203,7 +204,7 @@ def test_two_streets_that_share_one_node_make_a_junction_there():
 
 def test_a_street_is_recognised_by_any_of_the_names_the_map_gave_it():
     streets = ways_by_street(ANSWER["elements"], ["Agraciada"])
-    assert list(streets) == ["agraciada"]  # casó por alt_name
+    assert list(streets) == ["agraciada"]  # matched through alt_name
     assert ways_by_street(ANSWER["elements"], ["AGRACIADA"]) == {"agraciada": [[10, 11, 12]]}
     assert ways_by_street(ANSWER["elements"], ["Ninguna"]) == {}
 
@@ -434,7 +435,12 @@ def test_the_socks_extra_being_missing_says_how_to_install_it():
     def missing(name):
         raise ImportError(f"no module named {name}")
 
-    with pytest.raises(GeocodeError, match="uv sync --extra socks"):
+    # Both ways of getting it, the installed one first: `uv sync` means nothing
+    # outside a clone, and the README installs Enodia with `uv tool install`.
+    with pytest.raises(
+        GeocodeError,
+        match=re.escape('uv tool install "enodia[socks]", or uv sync --extra socks in a clone'),
+    ):
         open_socket(
             "overpass-api.de",
             443,
@@ -680,7 +686,7 @@ def test_a_notebook_is_looked_up_in_one_request_and_written_beside_itself(tmp_pa
         "17:04:00 Plaza Independencia",
         "17:06:00 Freire y Solari @ -34.9000, -56.1900",
     ]
-    assert path.read_text(encoding="utf-8") == WALK  # el original, intacto
+    assert path.read_text(encoding="utf-8") == WALK  # the original, untouched
     assert seen["query"].count("way(area.a)") == 3 * len(geocode.NAME_TAGS)
 
 
@@ -693,7 +699,7 @@ def test_the_geocoded_notebook_reads_back_with_the_coordinates_it_was_given(tmp_
     write_geocoded(path, target, result)
     points = read_notebook(target, datetime(2026, 9, 5, tzinfo=TZ).date(), TZ)
     assert points[0].coordinates == (-34.9, -56.2)
-    assert points[2].coordinates is None  # Plaza Independencia sigue sin nada
+    assert points[2].coordinates is None  # Plaza Independencia still has nothing
 
 
 def test_a_notebook_with_no_suffix_still_gets_a_geo_file_beside_it(tmp_path):
@@ -711,6 +717,46 @@ def test_a_geocoded_notebook_that_already_exists_is_refused_rather_than_overwrit
     assert target.read_text(encoding="utf-8") == "lo que arreglé a mano\n"
 
 
+def test_a_geocoded_notebook_already_there_is_said_before_anything_is_asked(tmp_path):
+    # `write_geocoded` refuses it, but only once the answer is in: the request
+    # had gone out, a second one too with the surroundings, and none of it was
+    # kept. Told where the result is going, the lookup refuses before it asks.
+    path = notebook(tmp_path, WALK)
+    target = geocoded_path(path)
+    target.write_text("lo que arreglé a mano\n", encoding="utf-8")
+
+    def refuse(*args, **kwargs):  # pragma: no cover - the point is that it is never called
+        raise AssertionError("asked Overpass for an answer that could not be written")
+
+    with pytest.raises(GeocodeError, match="already there and was left alone") as stopped:
+        geocode_notebook(path, "Montevideo", fetch=refuse, surroundings=True, target=target)
+    assert "Nothing was asked of OpenStreetMap." in str(stopped.value)
+    assert target.read_text(encoding="utf-8") == "lo que arreglé a mano\n"
+
+    # A target that is not there yet is no reason to refuse anything.
+    target.unlink()
+    result = geocode_notebook(path, "Montevideo", fetch=answering(), target=target)
+    assert result.found and not target.exists()
+
+
+def test_a_notebook_placed_whole_is_not_stopped_by_what_is_at_the_target(tmp_path):
+    # Nothing to look up means nothing to write, so the file there is in nobody's
+    # way: this is the run that fetches the streets of a notebook already done.
+    path = notebook(tmp_path, "17:00 A y B @ -34.9, -56.2\n17:02 C y D @ -34.9, -56.19\n")
+    target = geocoded_path(path)
+    target.write_text("otra cosa\n", encoding="utf-8")
+    asked = []
+    result = geocode_notebook(
+        path,
+        "Montevideo",
+        fetch=lambda query, **kwargs: asked.append(query) or {"elements": []},
+        drawing=True,
+        target=target,
+    )
+    assert len(asked) == 1 and result.streets == 4 and result.found == {}
+    assert target.read_text(encoding="utf-8") == "otra cosa\n"
+
+
 def test_line_endings_and_a_missing_last_newline_survive_the_rewrite(tmp_path):
     path = notebook(tmp_path, "17:00:00 Agraciada y Freire\r\n17:02:00 Agraciada y Solari")
     result = geocode_notebook(path, "Montevideo", fetch=answering())
@@ -718,8 +764,8 @@ def test_line_endings_and_a_missing_last_newline_survive_the_rewrite(tmp_path):
     write_geocoded(path, target, result)
     with target.open(encoding="utf-8", newline="") as written:
         text = written.read()
-    assert text.endswith("-56.198000")  # sigue sin salto final
-    assert text.count("\r\n") == 1  # y el final de línea de Windows quedó como estaba
+    assert text.endswith("-56.198000")  # still no final newline
+    assert text.count("\r\n") == 1  # and the Windows line ending stayed as it was
 
 
 def test_a_notebook_with_no_crossings_at_all_is_an_error(tmp_path):
@@ -730,7 +776,7 @@ def test_a_notebook_with_no_crossings_at_all_is_an_error(tmp_path):
 def test_a_notebook_whose_lines_are_all_placed_asks_for_nothing(tmp_path):
     path = notebook(tmp_path, "17:00 A y B @ -34.9, -56.2\n17:02 C y D @ -34.9, -56.19\n")
 
-    def refuse(*args, **kwargs):  # pragma: no cover - nunca debería llamarse
+    def refuse(*args, **kwargs):  # pragma: no cover - it should never be called
         raise AssertionError("nothing left to ask about")
 
     result = geocode_notebook(path, "Montevideo", fetch=refuse)
@@ -754,14 +800,14 @@ def test_the_same_corner_written_twice_is_looked_up_once_and_written_both_times(
     )
     result = geocode_notebook(path, "Montevideo", fetch=answering())
     assert len(result.found) == 3
-    assert result.found[1] == result.found[3]  # la misma esquina, escrita al revés
+    assert result.found[1] == result.found[3]  # the same corner, written the other way round
     report = format_geocoding(result, geocoded_path(path), 3)
     assert "written both ways round here" in report
     assert '"Agraciada y Freire" and "freire Y agraciada"' in report
 
 
 def test_a_corner_the_walk_says_could_not_have_been_reached_is_dropped(tmp_path):
-    # Freire y Solari se resolvería a 900 m de la anterior, en dos minutos.
+    # Freire y Solari would resolve 900 m from the one before it, two minutes later.
     far = {
         "elements": [
             way(1, "Agraciada", [10, 12]),
@@ -773,7 +819,7 @@ def test_a_corner_the_walk_says_could_not_have_been_reached_is_dropped(tmp_path)
     }
     path = notebook(tmp_path, "17:00:00 Agraciada y Freire\n17:00:10 Agraciada y Solari\n")
     result = geocode_notebook(path, "Montevideo", fetch=answering(far))
-    assert result.found == {}  # ninguno de los dos, porque no se sabe cuál está mal
+    assert result.found == {}  # neither of the two, since there is no telling which is wrong
     assert any("m/s" in one.reason for one in result.skipped)
 
 
@@ -826,7 +872,7 @@ def test_a_bounding_box_is_drawn_around_what_was_placed():
     box = around([(-34.9000, -56.2000), (-34.9010, -56.1980)], margin_m=0.0)
     assert box == "-34.901000,-56.200000,-34.900000,-56.198000"
     padded = around([(-34.9000, -56.2000), (-34.9010, -56.1980)])
-    assert padded != box  # el margen deja aire alrededor
+    assert padded != box  # the margin leaves room around it
     query = surroundings_query(box)
     assert f"[bbox:{box}]" in query and query.endswith("out geom;\n")
     for asked in (

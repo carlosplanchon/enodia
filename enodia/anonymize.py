@@ -59,6 +59,7 @@ from enodia.netlog import (
     SUSPENDED_EVENT,
     LogRecord,
     SeenNetwork,
+    counted,
     outings,
     read_log_counting,
     records_for_outing,
@@ -886,7 +887,7 @@ def _commit(out: Path, *files: tuple[str, str]) -> str | None:
 def format_export(done: Exported) -> str:
     """What was written, and the three things the word cannot promise."""
     lines = [
-        f"{done.log}  {done.scans} scans, {done.networks} access points",
+        f"{done.log}  {counted(done.scans, 'scan')}, {counted(done.networks, 'access point')}",
         f"{done.notebook}  {done.crossings} crossings",
     ]
     if done.unconfirmed:

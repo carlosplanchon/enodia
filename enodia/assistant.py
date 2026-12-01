@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from enodia.fingerprint import Fingerprint, map_summary, read_map
+from enodia.fingerprint import Fingerprint, map_summary, outing_token, read_map
 from enodia.geocode import read_crossings
 from enodia.netlog import outings, read_log, records_for_outing
 from enodia.preflight import Check, check_battery, check_interfaces, check_lid, check_scan_mac
@@ -105,9 +105,10 @@ def map_tokens(map_file: Path) -> set[str] | None:
     A map's `outing` is `"<when it began>/<token>"`, so the token after the
     slash says which walk it came from without reconciling anything. Cheap, and
     only an indication: `add_to_map` decides for real, and it decides by the
-    whole name. A menu that said "already added" and was wrong would only be
-    wrong in the direction of not offering something, which the operator can
-    still ask for.
+    scans themselves, so that two notebooks for two parts of one walk can both
+    go in. A menu that said "already added" and was wrong would only be wrong
+    in the direction of not offering something, which the operator can still
+    ask for.
 
     None when the map is there and cannot be read, which is not the same answer
     as an empty map and must not become one: every rule that asks whether an
@@ -117,7 +118,7 @@ def map_tokens(map_file: Path) -> set[str] | None:
         known = read_map(map_file)
     except OSError:
         return None
-    return {one.outing.rsplit("/", 1)[-1] for one in known if one.outing}
+    return {outing_token(one.outing) or one.outing for one in known if one.outing}
 
 
 def outing_summaries(logs: Sequence[Path], on_map: set[str] | None) -> list[Outing]:

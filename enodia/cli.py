@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import sys
 import time
 from collections import deque
@@ -53,13 +54,22 @@ from enodia.geocode import (
     write_geocoded,
 )
 from enodia.monitor import WifiMonitor
-from enodia.netlog import NetworkLog, SeenNetwork, find_open_networks, outings, read_log
+from enodia.netlog import (
+    NetworkLog,
+    SeenNetwork,
+    counted,
+    find_open_networks,
+    outings,
+    read_log,
+    shown,
+)
 from enodia.preflight import format_preflight, run_preflight
 from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
     NotebookError,
     check_pace,
     check_passes,
+    checked_path_loss,
     folded,
     format_pace_check,
     format_pass_check,
@@ -303,7 +313,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="with --geocode: send the one request through a SOCKS5 proxy "
         "('socks5://127.0.0.1:9050' for Tor). The proxy resolves the hostname, never this "
         "machine, and if it cannot be reached nothing is sent. ALL_PROXY and the rest of "
-        "the environment are deliberately never read. Needs: uv sync --extra socks",
+        "the environment are deliberately never read. Needs the socks extra: "
+        'uv tool install "enodia[socks]", or uv sync --extra socks in a clone',
     )
     parser.add_argument(
         "--export-public",
@@ -687,11 +698,25 @@ def run_watch(
             written=time.time(),
             band=band,
         )
-        part = target.with_name(f".{target.name}.part")
-        part.write_text(page, encoding="utf-8")
-        # Renamed into place, so a browser reloading mid-write reads the page
-        # before or the page after and never half of one.
-        os.replace(part, target)
+        # A name nobody can guess, made with O_EXCL, for the reason the map's
+        # own temporary is. A fixed name beside the page, opened for writing
+        # every five seconds, is a path anybody else who can write in that
+        # directory can leave a link waiting under, and the page was then
+        # poured through the link into whatever it pointed at. O_EXCL refuses a
+        # path that is already there, a link included. The mode is still what
+        # the umask says: this one is a page for a browser to open.
+        part = target.with_name(f".{target.name}.{secrets.token_hex(8)}.part")
+        handle = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as f:
+                f.write(page)
+            # Renamed into place, so a browser reloading mid-write reads the
+            # page before or the page after and never half of one.
+            os.replace(part, target)
+        finally:
+            # Gone already after a move that worked, and not left lying beside
+            # the page after one that did not.
+            part.unlink(missing_ok=True)
 
     def fresh() -> Iterator[list[SeenNetwork]]:
         nonlocal blocked_since, cycle
@@ -930,6 +955,7 @@ def run_geocode(args: argparse.Namespace) -> int:
             surroundings=args.surroundings,
             max_speed_ms=args.max_speed,
             drawing=args.streets is not None,
+            target=target,
         )
         # Nothing resolved means nothing to write: a copy of the notebook with no
         # coordinates in it would only be a second file to keep in step.
@@ -962,7 +988,7 @@ def run_geocode(args: argparse.Namespace) -> int:
             if found
         ]
         extra = "".join(f", {one}" for one in kinds)
-        print(f"{shapes} shapes into {args.streets}: the streets it asked about{extra}")
+        print(f"{counted(shapes, 'shape')} into {args.streets}: the streets it asked about{extra}")
     # Nothing to do is not a failure: a notebook placed whole has nothing left
     # to look up, and asking it only for its streets is what that run was for.
     done = bool(written) or all(one.placed for one in result.crossings)
@@ -988,7 +1014,9 @@ def run_map(args: argparse.Namespace, map_file: Path) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         if added:
-            print(f"{added} fingerprints from the outing of {outing} added to {map_file}")
+            print(
+                f"{counted(added, 'fingerprint')} from the outing of {outing} added to {map_file}"
+            )
         elif not outing:
             print("Nothing added: no scan of that log fell between two crossings.")
         else:
@@ -1217,8 +1245,8 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
             recovered = monitor.resume_from_log()
             if recovered or monitor.marks:
                 print(
-                    f"Carrying on from {log_path}: {recovered} networks already seen, "
-                    f"{monitor.marks} marks made."
+                    f"Carrying on from {log_path}: {counted(recovered, 'network')} already "
+                    f"seen, {counted(monitor.marks, 'mark')} made."
                 )
         button = make_button(args.button)
         if button is not None:
@@ -1267,6 +1295,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
     if reconcile_only and not args.reconcile:
         parser.error(f"{', '.join(reconcile_only)}: only meaningful together with --reconcile")
+    try:
+        # Asked here, with every other thing the command line can get wrong,
+        # and not found out by the weighing: `--path-loss 0` used to read the
+        # log, read the notebook, place every scan and then end in a traceback.
+        checked_path_loss(args.path_loss)
+    except ValueError as exc:
+        parser.error(f"--path-loss: {exc}")
     geocode_only = [
         flag
         for flag, given in (
@@ -1382,6 +1417,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"--assistant: {', '.join(commands)} is a command of its own, and the assistant "
             "is the menu that runs them"
         )
+    if len(commands) > 1:
+        # Each of these is a whole run with an exit status of its own, and the
+        # dispatch below reaches one of them and returns. The other used to be
+        # dropped without a word: `--reconcile LOG NOTEBOOK --map-add LOG
+        # NOTEBOOK` printed its report, exited 0, and left the map as it was.
+        parser.error(
+            f"{', '.join(commands)}: each of these is a command of its own, so give them "
+            "one at a time"
+        )
 
     if args.assistant:
         # Imported here and not at the top: the assistant is a leaf this entry
@@ -1408,7 +1452,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if network.signal_dbm is not None
                 else f"{network.signal_percent}%"
             )
-            print(f"{when}\t{signal}\t{network.bssid or '?'}\t{network.ssid or '<hidden>'}")
+            # Through `shown`: a name is a stranger's to choose, and a tab or a
+            # newline in one is a column or a row of this listing.
+            address, name = shown(network.bssid or "?"), shown(network.ssid) or "<hidden>"
+            print(f"{when}\t{signal}\t{address}\t{name}")
         return 0
 
     if args.export_public:

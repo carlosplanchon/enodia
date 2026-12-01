@@ -21,6 +21,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+from enodia.netlog import shown
+
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -55,8 +57,13 @@ def split_into_sentences(text: str) -> list[str]:
 
 
 def say_print(text: str, silent: bool, silent_text: str = "Say") -> None:
-    """Print the text about to be said and whether it is only printed."""
-    print(f"{silent_text} (Silent: {silent}) > {text}")
+    """Print the text about to be said and whether it is only printed.
+
+    Through `shown`, since what is said is often a network's name, and a name
+    is whatever the stranger who chose it put in it: this line is printed for
+    every one of them, on the terminal the walk was started from.
+    """
+    print(f"{silent_text} (Silent: {silent}) > {shown(text)}")
 
 
 def _which(*names: str) -> str | None:
@@ -209,7 +216,7 @@ class VoiceController:
         statements = split_into_sentences(text) if split_sentences else [text]
         for statement in statements:
             if print_statement:
-                print(f"{self.prefix}{statement}")
+                print(f"{self.prefix}{shown(statement)}")
             try:
                 self.selected_voice.say(text=statement, lang=lang)
             except VoiceUnavailable as exc:

@@ -29,6 +29,7 @@ from enodia.fingerprint import (
     add_to_map,
     canonical,
     check_map,
+    doubled_walks,
     fingerprints_from,
     folded,
     follow,
@@ -41,6 +42,7 @@ from enodia.fingerprint import (
     map_summary,
     otherwise,
     outing_name,
+    outing_token,
     read_map,
     scan_now,
     scans_from_log,
@@ -118,7 +120,7 @@ def walk_log(tmp_path, monkeypatch, scans, notebook, outing=""):
 def test_a_place_is_stored_in_one_frame_whichever_way_it_was_walked():
     assert canonical("Alfa", "Bravo", 0.25) == ("Alfa", "Bravo", 0.25)
     assert canonical("Bravo", "Alfa", 0.25) == ("Alfa", "Bravo", 0.75)
-    # Un tramo degenerado (el mismo cruce anotado dos veces) se deja como está.
+    # A degenerate stretch (the same crossing noted twice) is left as it is.
     assert canonical("Alfa", "Alfa", 0.4) == ("Alfa", "Alfa", 0.4)
 
 
@@ -190,7 +192,7 @@ def test_a_map_survives_a_round_trip_through_the_file(tmp_path):
         "bssid": "aa:bb:cc:dd:ee:43",
         "signal_dbm": -55,
     }
-    assert written["networks"][1]["signal_percent"] == 40  # una red sin dBm conserva su fuerza
+    assert written["networks"][1]["signal_percent"] == 40  # one with no dBm keeps its strength
 
 
 def test_a_fingerprint_with_nothing_but_a_place_round_trips_too(tmp_path):
@@ -285,7 +287,7 @@ def test_a_fingerprint_with_no_levels_ranks_below_one_whose_levels_match():
     query = {"aa:bb:cc:dd:ee:41": -50.0}
     assert similarity(query, silent, by_signal=True) == pytest.approx(0.75)
     assert similarity(query, measured, by_signal=True) == pytest.approx(1.0)
-    assert similarity(query, silent) == 1.0  # sin el término de señal son iguales
+    assert similarity(query, silent) == 1.0  # without the signal term they are the same
 
 
 def test_nothing_against_nothing_is_nothing_in_common():
@@ -324,7 +326,7 @@ def test_a_weak_best_match_abstains_instead_of_guessing():
     query = [net("A"), *[net(name) for name in "VWXYZ"]]
     assert similarity({n.key: n.strength for n in query}, here) < 0.15
     assert locate_scan([here], query) is None
-    assert locate_scan([here], query, floor=0.0) is not None  # el piso es lo que se abstiene
+    assert locate_scan([here], query, floor=0.0) is not None  # the floor is what abstains
 
 
 def test_two_candidate_streets_are_both_reported_instead_of_averaged():
@@ -479,7 +481,7 @@ def test_the_report_names_the_other_candidate_street():
     ]
     report = format_location(locate_scan(here, [net("A"), net("B")]), "mapa.jsonl")
     assert "Uncertain: it could as easily be" in report
-    assert " m)" not in report  # sin largo de cuadra no hay metros que dar
+    assert " m)" not in report  # with no length for the block there are no metres to give
     assert "evidence last gathered" not in report
 
 
@@ -504,11 +506,16 @@ def test_a_live_scan_asks_every_radio_and_puts_their_views_together(monkeypatch)
     found = {one.ssid: one for one in scan_now()}
     assert asked == [("wlan0", True), ("wlan1", True)]
     assert set(found) == {"Casa", "Bar"}
-    assert found["Casa"].signal_dbm == -44  # la lectura más fuerte de las dos
+    assert found["Casa"].signal_dbm == -44  # the stronger reading of the two
 
     asked.clear()
     scan_now(["wlan1"])
-    assert asked == [("wlan1", True)]  # y solo las que se le piden
+    assert asked == [("wlan1", True)]  # and only the ones it is asked for
+
+    # One name on its own is one card, and not a card for each of its letters.
+    asked.clear()
+    scan_now("wlan1")
+    assert asked == [("wlan1", True)]
 
 
 def test_every_radio_blocked_stops_a_live_scan(monkeypatch):
@@ -590,7 +597,7 @@ def test_the_check_holds_out_a_whole_walk_not_a_single_scan():
     assert len(results) == 2
     assert all(not r.abstained and not r.wrong_stretch for r in results)
     assert all(r.error_fraction == pytest.approx(0.05) for r in results)
-    assert all(r.error_m == pytest.approx(5.0) for r in results)  # 5% de 100 m
+    assert all(r.error_m == pytest.approx(5.0) for r in results)  # 5% of 100 m
 
 
 def test_a_map_with_one_walk_has_nothing_to_check():
@@ -638,7 +645,7 @@ def test_a_scan_at_a_mark_answered_on_the_next_stretch_is_placed_across_it():
     assert held.truth.fraction == 0.98
     assert held.across_mark and not held.wrong_stretch and not held.abstained
     assert held.error_fraction == pytest.approx(0.04)
-    assert held.error_m == pytest.approx(4.0)  # dos metros hasta la marca y dos después
+    assert held.error_m == pytest.approx(4.0)  # two metres to the mark and two past it
 
 
 def test_an_error_across_a_mark_is_the_straight_distance_when_both_have_coordinates():
@@ -650,7 +657,7 @@ def test_an_error_across_a_mark_is_the_straight_distance_when_both_have_coordina
     )
     held = check_map([before, after])[0]
     assert held.across_mark and held.error_fraction == pytest.approx(0.04)
-    assert held.error_m == pytest.approx(3.65, abs=0.1)  # 0.00004 grados de longitud
+    assert held.error_m == pytest.approx(3.65, abs=0.1)  # 0.00004 degrees of longitude
 
 
 def test_an_error_across_a_mark_has_no_metres_when_a_stretch_has_no_length():
@@ -699,7 +706,7 @@ def test_the_check_reports_both_methods_side_by_side():
         check_map(walks, keep_pace=True),
         check_map(walks, by_signal=True, calibrate=True),
     )
-    assert "Map: 2 fingerprints, 2 walks over 1 stretches, 1 outings." in report
+    assert "Map: 2 fingerprints, 2 walks over 1 stretch, 1 outing." in report
     assert "Each walk held out in turn" in report
     assert "by networks" in report and "and by signal" in report
     assert "scans held out                          2              2" in report
@@ -708,7 +715,7 @@ def test_the_check_reports_both_methods_side_by_side():
     assert "mean error, of a stretch               5%             5%" in report
     assert "mean error in metres                  5 m            5 m" in report
     assert "median error in metres                5 m            5 m" in report
-    assert "The distances cover" not in report  # todos los tramos tienen largo
+    assert "The distances cover" not in report  # every stretch has a length
     assert "counted apart rather than averaged" in report
 
 
@@ -728,7 +735,7 @@ def test_the_check_reports_fractions_when_no_stretch_has_a_length():
     )
     assert "mean error, of a stretch              20%            20%" in report
     assert "mean error in metres                    -              -" in report
-    assert "The distances cover" not in report  # ninguno tiene largo, nada que aclarar
+    assert "The distances cover" not in report  # none has a length, so nothing to explain
 
 
 def test_the_check_reports_nothing_measurable_when_every_scan_missed():
@@ -757,7 +764,7 @@ def test_the_median_of_an_even_and_an_odd_number_of_errors():
         mark(0.2, net("A"), walk="paseo#1"),
         mark(0.6, net("A"), walk="paseo#2"),
     ]
-    # Tres pasadas, tres errores: la mediana es el del medio, no un promedio.
+    # Three passes, three errors: the median is the middle one, not an average.
     report = format_map_check(
         walks,
         check_map(walks),
@@ -782,12 +789,12 @@ def test_a_crossing_spelled_a_little_differently_is_the_same_stretch():
     # A notebook is written by hand, weeks apart. Accents and case drift, and a
     # map that took the drift for a different street would split in two silently.
     assert folded("  Yaguarón   y  18 de Julio ") == folded("yaguaron y 18 de julio")
-    # "bravo" plegado va antes que "yaguaron", así que el tramo se da vuelta.
+    # Folded, "bravo" sorts before "yaguaron", so the stretch is turned round.
     assert canonical("yaguaron", "Bravo", 0.25) == ("Bravo", "yaguaron", 0.75)
     here = Place("Yaguarón", "Bravo", 0.2)
     there = Place("yaguaron", "bravo", 0.2)
-    assert here.stretch != there.stretch  # los nombres se guardan como se escribieron
-    assert here.key == there.key  # pero es una sola calle
+    assert here.stretch != there.stretch  # the names are kept as they were written
+    assert here.key == there.key  # but it is one street
 
 
 def test_the_folded_name_is_what_groups_the_neighbours():
@@ -813,7 +820,7 @@ def test_an_outing_whose_scans_all_fell_outside_the_notebook_adds_nothing(tmp_pa
     log, nb = walk_log(
         tmp_path,
         monkeypatch,
-        [("2026-09-05T19:00:00-03:00", [ap("Casa")])],  # después del último cruce
+        [("2026-09-05T19:00:00-03:00", [ap("Casa")])],  # after the last crossing
         "17:00 Alfa\n17:10 Bravo\n",
     )
     assert outing_name(reconcile(log, nb, by_movement=False)) == ""
@@ -859,7 +866,7 @@ def test_the_map_lives_where_resuming_a_log_will_never_find_it(tmp_path):
 
     environ = {"XDG_DATA_HOME": str(tmp_path)}
     where = map_path(environ)
-    assert where.parent != data_dir(environ)  # o --resume lo tomaría por un log
+    assert where.parent != data_dir(environ)  # or --resume would take it for a log
     write_map(where, [Fingerprint(Place("Alfa", "Bravo", 0.5), ())])
     chosen, continuing = session_log_path(data_dir(environ), resume=True)
     assert chosen != where and not continuing
@@ -885,8 +892,8 @@ def test_a_map_of_mixed_notebooks_does_not_average_metres_over_a_subset():
         check_map(walks, by_signal=True, calibrate=True),
     )
     assert "placed on the right stretch             4              4" in report
-    assert "mean error, of a stretch              30%            30%" in report  # las cuatro
-    assert "mean error in metres                 10 m           10 m" in report  # solo dos
+    assert "mean error, of a stretch              30%            30%" in report  # all four
+    assert "mean error in metres                 10 m           10 m" in report  # only two
     assert "The distances cover the 2 of 4 answers whose stretch has a known length" in report
 
 
@@ -1174,7 +1181,7 @@ def test_a_map_of_two_outings_finds_one_of_them_from_the_other(tmp_path, monkeyp
         check_map(fingerprints, keep_pace=True),
         check_map(fingerprints, by_signal=True, calibrate=True),
     )
-    assert "Map: 8 fingerprints, 2 walks over 1 stretches, 2 outings." in report
+    assert "Map: 8 fingerprints, 2 walks over 1 stretch, 2 outings." in report
     assert "backed only by the outing" not in report
     assert "recognising a walk, not a place" not in report
 
@@ -1198,7 +1205,7 @@ def test_one_outing_alone_can_only_recognise_itself(tmp_path, monkeypatch):
         check_map(fingerprints, keep_pace=True),
         check_map(fingerprints, by_signal=True, calibrate=True),
     )
-    assert "1 outings." in report and "recognising a walk, not a place" in report
+    assert "1 outing." in report and "recognising a walk, not a place" in report
 
 
 def test_the_score_belongs_to_the_street_that_won():
@@ -1244,9 +1251,9 @@ def test_the_score_belongs_to_the_street_that_won():
     query = [net("A"), net("B"), net("C")]
     found = locate_scan(here, query)
     assert found is not None and not found.uncertain
-    assert found.place.stretch == ("Alfa", "Bravo")  # la mirada pareja le gana al golpe de suerte
+    assert found.place.stretch == ("Alfa", "Bravo")  # the steady look beats the lucky reading
     steady_match = similarity({n.key: None for n in query}, steady[0], weights=key_weights(here))
-    assert found.score == pytest.approx(steady_match) and found.score < 1.0  # no el 1.0 de la otra
+    assert found.score == pytest.approx(steady_match) and found.score < 1.0  # not the other's 1.0
     assert found.place.fraction == pytest.approx(0.3)  # the middle of the look, not of the map
 
 
@@ -1459,8 +1466,8 @@ def test_a_map_line_with_a_number_that_is_not_one_is_refused(tmp_path):
         '{"from": "A", "to": "B", "fraction": 0.5, "length_m": "largo", "networks": []}\n'
     )
     kept = read_map(path)
-    assert len(kept) == 3  # la primera, la de lat fuera de rango, y la de length_m
-    assert all(one.place.coordinates is None for one in kept)  # media coordenada no es una
+    assert len(kept) == 3  # the first, the one whose lat is out of range, and the length_m one
+    assert all(one.place.coordinates is None for one in kept)  # half a coordinate is not one
     assert all(one.place.length_m is None for one in kept)
 
 
@@ -1488,7 +1495,7 @@ def test_two_places_that_share_a_pair_of_names_are_not_averaged_into_one():
     ]
     found = locate_scan(here, [net("A"), net("B")])
     assert found is not None and found.scattered
-    assert found.place.coordinates is None  # el punto inventado no sale de acá
+    assert found.place.coordinates is None  # the made-up point does not come out of here
     assert found.scattered_m == pytest.approx(420_000, rel=0.1)
     report = format_location(found, "mapa.jsonl")
     assert "420 km apart" in report and "have to be unique across a map" in report
@@ -1524,8 +1531,131 @@ def test_two_walks_that_began_in_the_same_second_are_two_outings(tmp_path, monke
     mapa = tmp_path / "mapa.jsonl"
     assert add_to_map(mapa, casa, nb_a)[0] == 1
     assert add_to_map(mapa, bar, nb_b)[0] == 1
-    assert add_to_map(mapa, casa, nb_a)[0] == 0  # la misma sigue siendo la misma
+    assert add_to_map(mapa, casa, nb_a)[0] == 0  # the same one is still the same one
     assert sorted(n.ssid for one in read_map(mapa) for n in one.networks) == ["Bar", "Casa"]
+
+
+def test_an_outing_added_again_after_its_first_crossing_moved_is_not_added_twice(
+    tmp_path, monkeypatch
+):
+    # The name begins with when the first placed scan was taken, and that is
+    # the notebook's doing. Move the first crossing past one scan and the same
+    # walk had another name: the map took it a second time, every fingerprint
+    # doubled, and check_map held each copy out against the other. It is the
+    # same walk at the same moments, whatever it was called when it went in.
+    scans = [(f"2026-09-05T17:05:{second:02d}-03:00", [ap("Casa")]) for second in (0, 5, 10, 15)]
+    log, nb = walk_log(tmp_path, monkeypatch, scans, "17:00 Alfa\n17:10 Bravo\n", outing="3f9a2b10")
+    mapa = tmp_path / "mapa.jsonl"
+    # Something else already there, with no outing to its name, in nobody's way.
+    write_map(mapa, [Fingerprint(Place("Yi", "Zabala", 0.5), (net("Z"),))])
+    first = "2026-09-05T17:05:00-03:00/3f9a2b10"
+    assert add_to_map(mapa, log, nb) == (4, first)
+
+    nb.write_text("17:05:03 Alfa\n17:10 Bravo\n")
+    moved = outing_name(reconcile(log, nb))
+    assert moved == "2026-09-05T17:05:05-03:00/3f9a2b10" != first
+    # Refused, and named as the map holds it.
+    assert add_to_map(mapa, log, nb) == (0, first)
+    assert [one.outing for one in read_map(mapa)] == ["", first, first, first, first]
+    assert doubled_walks(read_map(mapa)) == []
+
+
+def test_two_notebooks_for_two_parts_of_one_walk_both_go_onto_the_map(tmp_path, monkeypatch):
+    # Walked two blocks, took a bus, walked two more: one run of the loop, one
+    # token, and a notebook for each part, since a notebook has no way to say
+    # "not on foot here". They share a walk and not a single scan, so neither
+    # is the other one over again.
+    scans = [(f"2026-09-05T17:{minute}:00-03:00", [ap("Casa")]) for minute in ("05", "25")]
+    log, nb = walk_log(tmp_path, monkeypatch, scans, "17:00 Alfa\n17:10 Bravo\n", outing="3f9a2b10")
+    mapa = tmp_path / "mapa.jsonl"
+    assert add_to_map(mapa, log, nb) == (1, "2026-09-05T17:05:00-03:00/3f9a2b10")
+    nb.write_text("17:20 Charlie\n17:30 Delta\n")
+    assert add_to_map(mapa, log, nb) == (1, "2026-09-05T17:25:00-03:00/3f9a2b10")
+    assert add_to_map(mapa, log, nb) == (0, "2026-09-05T17:25:00-03:00/3f9a2b10")
+    assert len(read_map(mapa)) == 2 and doubled_walks(read_map(mapa)) == []
+
+
+def test_the_token_is_what_the_walk_wrote_and_the_date_is_not_part_of_it():
+    assert outing_token("2026-09-05T17:05:00-03:00/3f9a2b10") == "3f9a2b10"
+    assert outing_token("2026-09-05T17:05:00-03:00") == ""  # a log from before the token
+    assert outing_token("2026-09-05T17:05:00-03:00/a/b") == "a/b"  # the date holds no slash
+    assert outing_token("") == ""
+
+
+def test_the_same_scan_is_refused_under_the_lock_too_whatever_its_outing_is_called(tmp_path):
+    # The second asking, the one that cannot go stale: `add_to_map` asks before
+    # it takes the lock, and another run may have put the outing on by then.
+    mapa = tmp_path / "mapa.jsonl"
+    when = datetime(2026, 9, 5, 17, 5, tzinfo=TZ)
+
+    def scan(name, moment):
+        return Fingerprint(Place("A", "B", 0.5), (net("A"),), name, f"{name}#0", moment)
+
+    assert write_map(mapa, [scan("lunes/3f9a2b10", when)], unless_outing="lunes/3f9a2b10") == 1
+    assert write_map(mapa, [scan("martes/3f9a2b10", when)], unless_outing="martes/3f9a2b10") == 0
+    later = when + timedelta(minutes=20)
+    assert write_map(mapa, [scan("martes/3f9a2b10", later)], unless_outing="martes/3f9a2b10") == 1
+    # Another walk at the very same second is another walk.
+    assert write_map(mapa, [scan("lunes/c41d77e2", when)], unless_outing="lunes/c41d77e2") == 1
+    assert len(read_map(mapa)) == 3
+
+
+def test_a_map_that_holds_one_walk_twice_is_told_so_by_the_check():
+    # What the map was left with by an outing added again under a second name:
+    # the same scans twice. Nothing repairs it, since which placing is right is
+    # not something the map knows, and the report says it rather than measuring
+    # each copy against the other and calling that a result.
+    start = datetime(2026, 9, 5, 17, 5, tzinfo=TZ)
+
+    def copy(name, shift=0.0):
+        return [
+            Fingerprint(
+                Place("Alfa", "Bravo", 0.2 * step + shift, None, None, 100.0),
+                (net("A"), net("B")),
+                name,
+                f"{name}#0",
+                start + timedelta(seconds=5 * step),
+            )
+            for step in range(4)
+        ]
+
+    once, again = "2026-09-05T17:05:00-03:00/3f9a2b10", "2026-09-05T17:05:05-03:00/3f9a2b10"
+    doubled = [*copy(once), *copy(again, 0.01)[1:]]
+    assert doubled_walks(doubled) == [(once, again)]
+    report = format_map_check(
+        doubled,
+        check_map(doubled),
+        check_map(doubled, by_signal=True),
+        check_map(doubled, sequence="tie"),
+        check_map(doubled, sequence="path"),
+        check_map(doubled, keep_pace=True),
+        check_map(doubled, by_signal=True, calibrate=True),
+    )
+    assert "One walk is in this map more than once, the same scans under each of these names:" in (
+        report
+    )
+    assert f"    {once}\n    {again}\n  It was added again after its notebook changed" in report
+    assert "Take the lines of all but one of those names out\n  of the map file" in report
+
+    # Two outings on two days, and two parts of one walk, are neither of them that.
+    other = "2026-09-12T17:05:00-03:00/c41d77e2"
+    apart = [*copy(once), *copy(other)]
+    assert doubled_walks(apart) == []
+    parts = [*copy(once)[:2], *copy(again)[2:]]
+    assert doubled_walks(parts) == []
+    # A fingerprint with no time, or of a walk with no token, is nothing to go by.
+    assert doubled_walks([replace(one, time=None) for one in doubled]) == []
+    assert doubled_walks([replace(one, outing="lunes") for one in doubled]) == []
+    report = format_map_check(
+        apart,
+        check_map(apart),
+        check_map(apart, by_signal=True),
+        check_map(apart, sequence="tie"),
+        check_map(apart, sequence="path"),
+        check_map(apart, keep_pace=True),
+        check_map(apart, by_signal=True, calibrate=True),
+    )
+    assert "more than once" not in report
 
 
 def test_a_log_written_before_the_token_existed_is_still_named_by_its_clock(tmp_path, monkeypatch):
@@ -1658,7 +1788,7 @@ def test_a_map_takes_a_whole_outing_or_none_of_it(tmp_path, monkeypatch):
         Fingerprint(Place("Alfa", "Bravo", index / 3), (net("A"),), "deadbeef", f"deadbeef#{index}")
         for index in range(3)
     ]
-    assert write_map(mapa, prints[:1]) == 1  # una salida anterior, ya en el mapa
+    assert write_map(mapa, prints[:1]) == 1  # an earlier outing, already in the map
 
     calls = {"n": 0}
     real = fingerprint.json.dumps
@@ -1673,8 +1803,8 @@ def test_a_map_takes_a_whole_outing_or_none_of_it(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="disk full"):
         write_map(mapa, prints)
     monkeypatch.undo()
-    assert len(mapa.read_text(encoding="utf-8").splitlines()) == 1  # nada a medias
-    assert write_map(mapa, prints) == 3  # y se puede volver a intentar
+    assert len(mapa.read_text(encoding="utf-8").splitlines()) == 1  # nothing half done
+    assert write_map(mapa, prints) == 3  # and it can be tried again
 
 
 def test_a_map_written_to_with_nothing_is_left_alone(tmp_path):
@@ -1699,7 +1829,7 @@ def test_the_map_keeps_the_permissions_it_had(tmp_path):
     # corners they sit near, so who can read it is not a detail.
     mapa = tmp_path / "mapa.jsonl"
     write_map(mapa, [Fingerprint(Place("A", "B", 0.5), (net("A"),), "o1", "o1#0")])
-    assert stat.S_IMODE(mapa.stat().st_mode) == 0o600  # y uno nuevo nace cerrado
+    assert stat.S_IMODE(mapa.stat().st_mode) == 0o600  # and a new one is born shut
 
     mapa.chmod(0o640)
     write_map(mapa, [Fingerprint(Place("A", "B", 0.6), (net("B"),), "o2", "o2#0")])
@@ -1747,7 +1877,7 @@ def test_a_map_can_be_counted_without_being_checked(tmp_path):
     assert counted.fingerprints == 2
     assert counted.walks == 2 and counted.stretches == 1
     assert counted.outings == ("paseo",)
-    assert counted.describe() == "Map: 2 fingerprints, 2 walks over 1 stretches, 1 outings."
+    assert counted.describe() == "Map: 2 fingerprints, 2 walks over 1 stretch, 1 outing."
     assert counted.describe() in format_map_check(
         walks,
         check_map(walks),

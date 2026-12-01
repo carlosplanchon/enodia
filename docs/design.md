@@ -599,6 +599,17 @@ walks can begin inside one, and then the map refused the second as already added
 A log written before the token existed still falls back to the clock, the same way a log written
 before `cycle` falls back to it for grouping.
 
+The name is not what decides that an outing is already in the map. It was, and the date in it is
+when the first scan the notebook placed was taken, which is the notebook's doing: move the first
+crossing ten seconds and the same walk begins at another second, under another name. The map
+then took it a second time, every fingerprint of it doubled, and `--check-map` held each copy
+out against the other and reported a map that knew the street from another day. So it is asked
+of the scans: one of the same walk, by its token, taken at the same moment as one the map holds
+is the outing being there already, whatever it was called when it went in. Two notebooks for two
+parts of one walk share no scan, and both still go in. A map that already holds a walk twice is
+not repaired, since which of the two placings is the right one is not something it knows, and
+`--check-map` names the two instead of measuring one against the other in silence.
+
 A network with nothing to identify it is kept in the log and left out of all of this. A network
 is known by its BSSID, or by its name when the backend gives no BSSID, which iwd sometimes does
 not, and a network that also hides its name leaves neither. Two of those are not the same

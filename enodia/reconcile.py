@@ -41,7 +41,16 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-from enodia.netlog import MARK_EVENT, LogRecord, SeenNetwork, read_log, records_for_outing
+from enodia.netlog import (
+    MARK_EVENT,
+    LogRecord,
+    SeenNetwork,
+    counted,
+    read_log,
+    records_for_outing,
+    shown,
+)
+from enodia.netlog import number as finite  # `number` is a line's number in `read_notebook`
 from enodia.streets import Line, StreetMap, distance_metres, line_length_m, point_along
 
 NOTEBOOK_LINE = re.compile(
@@ -627,7 +636,7 @@ def _share_out(scans: Sequence[LogRecord], start: Waypoint, end: Waypoint) -> li
     ]
     head = rate * (times[0] - start.time).total_seconds()
     tail = rate * (end.time - times[-1]).total_seconds()
-    total = head + sum(filled) + tail  # > 0: walked ya lo es, y head y tail no son negativos
+    total = head + sum(filled) + tail  # > 0: walked is, and head and tail are never negative
 
     fractions = []
     travelled = head
@@ -691,6 +700,21 @@ def signal_weight(dbm: float, exponent: float = PATH_LOSS_EXPONENT) -> float:
     sighting and tells you nothing the strongest sighting did not.
     """
     return 10 ** (dbm / (10 * exponent))
+
+
+def checked_path_loss(exponent: float) -> float:
+    """The exponent, when `signal_weight` can use it. Raises ValueError when it cannot.
+
+    A finite number above nought, asked for at the door. Nought divides by
+    nothing, and `--path-loss 0` ended a reconciliation in a traceback from
+    inside the weighing. A negative one turns the weighing round, so that the
+    faintest sighting of a network counts for most, and a NaN is not refused by
+    any arithmetic on the way: it arrives in the report as where the access
+    point stands.
+    """
+    if finite(exponent) is None or exponent <= 0:
+        raise ValueError(f"a path loss exponent is a number greater than zero, not {exponent!r}")
+    return exponent
 
 
 @dataclass(frozen=True)
@@ -906,7 +930,15 @@ def _route_estimate_from(
         return None
     loudest = max(by_stretch, key=lambda s: sum(weight for _, weight in by_stretch[s]))
     points = by_stretch[loudest]
-    total = sum(weight for _, weight in points)  # > 0: signal_weight nunca da cero
+    total = sum(weight for _, weight in points)
+    if total <= 0:
+        # On paper a weight is ten to a power and never nought. In floating
+        # point it is, once the exponent is small enough to push every sighting
+        # under the smallest number there is, and then no sighting says more
+        # than another and there is nothing to average. No estimate, which is
+        # what `_estimate_from` answers to the same weights, and the report
+        # still has where the network came in strongest.
+        return None
     along = sum(place * weight for place, weight in points) / total
     spread = sum(weight * abs(place - along) for place, weight in points) / total
     plain_along = sum(place for place, _ in points) / len(points)
@@ -915,6 +947,25 @@ def _route_estimate_from(
 
 
 # --- Joining the log with the notebook ---------------------------------------
+
+# What a spreadsheet takes for the beginning of a formula. A tab and a carriage
+# return do it too, and `shown` has already written those out by then.
+FORMULA_STARTS = ("=", "+", "-", "@")
+
+
+def _cell(name: str) -> str:
+    """A name some radio sent, as a cell of the CSV: shown, and never a formula.
+
+    The table is made to be opened in a spreadsheet, and a spreadsheet reads a
+    cell that begins with one of `FORMULA_STARTS` as something to work out and
+    not something to show, so a network called `=HYPERLINK(...)` was a formula
+    in the table of whoever walked past it. An apostrophe in front makes it
+    text again. The price is that a network honestly called `@home` is written
+    `'@home` in this one file; the log and the GeoJSON keep every name exactly
+    as it was heard.
+    """
+    plain = shown(name)
+    return f"'{plain}" if plain.startswith(FORMULA_STARTS) else plain
 
 
 @dataclass(frozen=True)
@@ -1066,8 +1117,8 @@ class Reconciliation:
                 placed = e or r
                 writer.writerow(
                     [
-                        n.ssid,
-                        n.bssid or "",
+                        _cell(n.ssid),
+                        _cell(n.bssid or ""),
                         n.security or "",
                         "" if n.frequency is None else n.frequency,
                         "" if n.channel is None else n.channel,
@@ -1119,8 +1170,10 @@ def reconcile(
     :param path_loss: the exponent the sightings are weighed with when an
         access point is placed, see `signal_weight`. Lower makes the strongest
         sighting count for more. It changes where the access points come out
-        and nothing about where the scans are.
+        and nothing about where the scans are. A finite number above nought,
+        or this raises ValueError before it reads anything.
     """
+    path_loss = checked_path_loss(path_loss)
     records = records_for_outing(read_log(log_path), outing)
     if outing is not None and not records:
         raise NotebookError(f"{log_path}: no walk called {outing!r} in it")
@@ -1364,9 +1417,11 @@ def format_report(result: Reconciliation, with_scans: bool = False) -> str:
         flag = "  OPEN" if n.open else ""
         if item.connected:
             flag += "  CONNECTED"
+        # Through `shown`: a name is a stranger's to choose, and one with a
+        # newline in it used to add a row of its own to this list.
         lines.append(
-            f"  {item.best_seen.strftime('%H:%M:%S')}  {n.ssid or '<hidden>'}"
-            f"{' ' + n.bssid if n.bssid else ''}  {signal}, seen {item.seen}x  "
+            f"  {item.best_seen.strftime('%H:%M:%S')}  {shown(n.ssid) or '<hidden>'}"
+            f"{' ' + shown(n.bssid) if n.bssid else ''}  {signal}, seen {item.seen}x  "
             f"{where}{coords}{flag}"
         )
     return "\n".join(lines)
@@ -1688,7 +1743,7 @@ def format_pass_check(stretches: Sequence[RepeatedStretch]) -> str:
                 f"    {one.first.strftime('%H:%M:%S')} to {one.last.strftime('%H:%M:%S')}, "
                 f"walked {'there' if one.forwards else 'back'}"
             )
-        lines.append(f"    {len(stretch.shared)} networks heard on more than one pass")
+        lines.append(f"    {counted(len(stretch.shared), 'network')} heard on more than one pass")
         disagreement = stretch.disagreement
         if disagreement is None:
             lines.append("    nothing heard on two passes: nothing to compare")

@@ -116,7 +116,7 @@ def test_the_same_address_gets_the_same_pseudonym_everywhere_in_one_export(tmp_p
     addresses = [one["bssid"] for row in rows for one in row["networks"]]
     assert len(set(addresses)) == 2
     assert all(one.startswith("ap-") for one in addresses)
-    assert addresses.count(addresses[0]) == 3  # una vez por scan, siempre la misma
+    assert addresses.count(addresses[0]) == 3  # once per scan, always the same one
 
 
 def test_two_kinds_of_identifier_that_happen_to_match_do_not_share_a_pseudonym():
@@ -148,8 +148,8 @@ def test_a_mac_shaped_pseudonym_is_locally_administered_and_not_multicast(tmp_pa
     address = first["networks"][0]["bssid"]
     assert address != "aa:bb:cc:dd:ee:ff"
     leading = int(address.split(":")[0], 16)
-    assert leading & 0b0000_0010  # administrada localmente: nadie la tiene asignada
-    assert not leading & 0b0000_0001  # y no es multicast, porque es una tarjeta
+    assert leading & 0b0000_0010  # locally administered: assigned to nobody
+    assert not leading & 0b0000_0001  # and not multicast, since it stands for a card
 
 
 # --- the key -------------------------------------------------------------------
@@ -312,7 +312,7 @@ def test_a_notebook_that_starts_before_the_log_does_not_go_negative(tmp_path):
     # before zero.
     _, _, paper = exported(tmp_path)
     times = [line.split()[0] for line in paper.splitlines()[1:]]
-    assert times == ["00:00:00", "00:06:30"]  # el primer cruce es el origen
+    assert times == ["00:00:00", "00:06:30"]  # the first crossing is the origin
 
 
 def test_the_coordinates_keep_their_distances_from_each_other(tmp_path):
@@ -323,7 +323,7 @@ def test_the_coordinates_keep_their_distances_from_each_other(tmp_path):
         places.append((float(lat), float(lon)))
     before = distance_metres(-34.8600, -56.2100, -34.8610, -56.2090)
     after = distance_metres(*places[0], *places[1])
-    assert abs(before - after) < 0.5  # medio metro sobre ciento cuarenta y cuatro
+    assert abs(before - after) < 0.5  # half a metre in a hundred and forty-four
     assert "-34.86" not in paper and "-56.21" not in paper
 
 
@@ -337,7 +337,7 @@ def test_the_crossings_keep_their_streets_apart_and_lose_their_names(tmp_path):
     assert "Agraciada" not in paper and "Freire" not in paper
     named = [line.split(" @ ")[0].split(" ", 1)[1] for line in paper.splitlines()[1:]]
     first, second = (one.split(" y ") for one in named)
-    assert first[0] == second[0]  # Agraciada, la misma calle en las dos esquinas
+    assert first[0] == second[0]  # Agraciada, the same street at both corners
     assert first[1] != second[1]
     assert all(one.startswith("street-") for one in (*first, *second))
 
@@ -530,7 +530,7 @@ def test_the_key_file_can_be_named_on_the_command_line(capsys, tmp_path):
         ]
     )
     assert code == 0
-    assert not key_path().exists()  # y no se creó ninguna otra
+    assert not key_path().exists()  # and no other one was made
     rows = (tmp_path / "public" / f"outing-{EPOCH.date().isoformat()}.jsonl").read_text()
     assert '"bssid": "ap-' in rows
 
@@ -563,7 +563,7 @@ def test_a_log_line_that_is_not_a_record_costs_only_itself(tmp_path):
     ]
     done, _, _ = exported(tmp_path, files=outing(tmp_path, rows=rows))
     assert done.scans == 2
-    # El registro sin hora y el `[1, 2]`: los dos estaban en el archivo y no salieron.
+    # The record with no time and the `[1, 2]`: both were in the file and neither came out.
     assert done.withheld == 2
 
 
@@ -665,7 +665,7 @@ def test_the_walk_that_was_asked_for_is_the_only_one_that_leaves(tmp_path):
     done = export_outing(log, paper, tmp_path / "public", KEY, outing="new22222")
     rows = [json.loads(line) for line in done.log.read_text(encoding="utf-8").splitlines()]
     assert len({row["outing"] for row in rows}) == 1
-    assert len(rows) == 2  # los dos scans de esa caminata y nada más
+    assert len(rows) == 2  # the two scans of that walk and nothing more
     addresses = {one["bssid"] for row in rows for one in row["networks"]}
     assert addresses == {Names(key=KEY).of("bssid", "22:22:22:22:22:22")}
 
@@ -756,7 +756,7 @@ def test_an_export_that_dies_halfway_leaves_nothing_to_clean_up(tmp_path, monkey
 
     def flaky(handle):
         calls["n"] += 1
-        if calls["n"] == 2:  # el segundo archivo, la libreta
+        if calls["n"] == 2:  # the second file, the notebook
             raise OSError("disk full")
         return real(handle)
 
@@ -834,9 +834,9 @@ def test_a_network_is_read_through_the_same_door_every_other_reader_uses(tmp_pat
     ]
     _, log, _ = exported(tmp_path, files=outing(tmp_path, rows=rows), ssid="keep")
     (one,) = json.loads(log.splitlines()[0])["networks"]
-    assert one["bssid"] is None and one["ssid"] == ""  # ninguno era texto
+    assert one["bssid"] is None and one["ssid"] == ""  # neither was text
     assert one["frequency"] is None and one["signal_dbm"] is None
-    assert one["signal_percent"] is None  # fuera de rango, como en cualquier lectura
+    assert one["signal_percent"] is None  # out of range, as in any reading
     assert one["security"] == "psk" and one["connected"] is False
     assert "vendor" not in one
 
@@ -854,7 +854,7 @@ def test_an_export_never_writes_a_line_enodia_would_refuse_to_read(tmp_path):
     done, log, _ = exported(tmp_path, files=outing(tmp_path, rows=rows))
     assert "NaN" not in log
     assert done.scans == 1 and done.withheld == 1
-    assert len(read_log(done.log)) == done.scans  # lo que dice y lo que se lee coinciden
+    assert len(read_log(done.log)) == done.scans  # what it says and what reads back agree
     assert "was not something this could publish" in format_export(done)
 
 
@@ -1278,7 +1278,7 @@ def test_a_key_is_never_seen_half_written(tmp_path):
         named.wait(5)
         try:
             seen.append(len(read_key(where)[0]))
-        except ExportError as exc:  # pragma: no cover - lo que esto existe para evitar
+        except ExportError as exc:  # pragma: no cover - what this exists to prevent
             seen.append(str(exc))
         looked.set()
 
@@ -1353,7 +1353,7 @@ def test_a_claim_that_could_not_be_built_on_is_given_back(tmp_path):
         with pytest.raises(OSError, match="No space left"):
             export_outing(log, paper, out, KEY)
     assert not out.exists()
-    assert export_outing(log, paper, out, KEY).log.exists()  # y el mismo comando funciona
+    assert export_outing(log, paper, out, KEY).log.exists()  # and the same command works
 
 
 def test_an_export_that_is_written_is_not_reported_as_one_that_was_not(tmp_path):

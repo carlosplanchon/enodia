@@ -1,6 +1,7 @@
 """Tests for the JSON Lines log, the reader for the old text format, and open networks."""
 
 import json
+import unicodedata
 
 from ifpeek import AccessPoint
 
@@ -11,6 +12,7 @@ from enodia.netlog import (
     SeenNetwork,
     _record_from_json,
     channel_for,
+    counted,
     find_open_networks,
     integer,
     last_cycle,
@@ -23,6 +25,7 @@ from enodia.netlog import (
     record_to_json,
     records_for_outing,
     seen_network,
+    shown,
 )
 
 
@@ -105,7 +108,7 @@ def test_each_event_is_written_as_one_json_object(tmp_path, monkeypatch):
     )
     assert records[1]["interface"] == "wlan1"
     assert records[2]["networks"][0]["security"] == "open"
-    assert "interface" not in records[2]  # las redes nuevas son de todas las interfaces
+    assert "interface" not in records[2]  # the new networks belong to every interface
     # Every record says which walk wrote it, the marks included: one file can
     # hold several, and reading it as one gave a notebook the other walk's times.
     assert len({r["outing"] for r in records}) == 1
@@ -133,10 +136,10 @@ def test_hostile_ssids_survive_the_round_trip(tmp_path, monkeypatch):
     path = tmp_path / "networks.jsonl"
     NetworkLog(path).record_scan([ap(ssid=nasty)])
 
-    assert len(path.read_text(encoding="utf-8").splitlines()) == 1  # sigue siendo una linea
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 1  # still one line
     blocks = read_log(path)
     assert len(blocks) == 1 and blocks[0].networks[0].ssid == nasty
-    assert not blocks[0].networks[0].open  # el 'Encryption: NONE' del nombre no confunde nada
+    assert not blocks[0].networks[0].open  # the 'Encryption: NONE' in the name confuses nothing
 
 
 def test_non_latin_ssids_are_written_readable(tmp_path, monkeypatch):
@@ -212,8 +215,8 @@ def test_find_open_networks_keeps_the_strongest_sighting(tmp_path, monkeypatch):
     )
 
     found = find_open_networks(path)
-    assert [f.network.ssid for f in found] == ["Cafe", "Plaza"]  # ordenadas por senal
-    assert found[0].network.signal_dbm == -40  # el mejor avistamiento
+    assert [f.network.ssid for f in found] == ["Cafe", "Plaza"]  # sorted by signal
+    assert found[0].network.signal_dbm == -40  # the best sighting
     assert found[0].time.isoformat() == "2026-09-05T00:00:05-03:00"
     assert "Home" not in [f.network.ssid for f in found]
 
@@ -301,7 +304,7 @@ def test_scan_failed_and_suspended_round_trip(tmp_path, monkeypatch):
         "org.freedesktop.DBus.Error.AccessDenied",
     )
     assert (slept.event, slept.seconds) == ("suspended", 612.3)
-    assert not failed.is_scan and not slept.is_scan  # ninguno cuenta como observación
+    assert not failed.is_scan and not slept.is_scan  # neither counts as an observation
 
 
 def test_a_mark_round_trips_with_its_number(tmp_path, monkeypatch):
@@ -420,7 +423,7 @@ def test_a_name_that_is_not_a_name_does_not_travel_to_the_report(tmp_path):
         + "\n"
     )
     (record,) = read_log(path)
-    assert record.event == "" and not record.is_scan  # nada que no sea texto es un evento
+    assert record.event == "" and not record.is_scan  # nothing that is not text is an event
     assert record.interface is None
     assert [(n.ssid, n.bssid) for n in record.networks] == [
         ("", None),
@@ -534,7 +537,7 @@ def test_a_log_of_several_walks_is_read_one_walk_at_a_time(tmp_path):
     assert outings(records) == ["aaaa1111", "bbbb2222"]
     assert len(records_for_outing(records, "aaaa1111")) == 2
     assert len(records_for_outing(records, "bbbb2222")) == 1
-    assert len(records_for_outing(records)) == 1  # la última, sin pedir ninguna
+    assert len(records_for_outing(records)) == 1  # the last one, with none asked for
     assert records_for_outing(records, "no-existe") == []
     assert records_for_outing([]) == []
 
@@ -564,7 +567,7 @@ def test_a_record_that_lost_its_token_does_not_become_a_walk_of_its_own(tmp_path
     records = read_log(path)
     assert outings(records) == ["aaaa1111"]
     assert last_outing(path) == "aaaa1111"
-    assert records_for_outing(records) == records  # las dos definiciones coinciden
+    assert records_for_outing(records) == records  # the two definitions agree
 
     # And the old prefix of a file that later started writing tokens is its own
     # walk, the one called "", which is what a whole legacy log is.
@@ -681,3 +684,38 @@ def test_json_that_is_not_a_record_at_all_is_a_line_that_could_not_be_used(tmp_p
     path = tmp_path / "networks.jsonl"
     path.write_text('[1, 2, 3]\n"hola"\n42\nno es json\n')
     assert read_log_counting(path) == ([], 3)
+
+
+def test_a_count_is_written_with_the_noun_it_counts():
+    # "1 outings" was the first line of the report on the first real map.
+    assert counted(1, "network") == "1 network"
+    assert [counted(n, "network") for n in (0, 2, 31)] == [
+        "0 networks",
+        "2 networks",
+        "31 networks",
+    ]
+    assert counted(1, "stretch", "stretches") == "1 stretch"
+    assert counted(31, "stretch", "stretches") == "31 stretches"
+
+
+def test_a_name_is_shown_with_whatever_is_not_printable_written_out():
+    # A name is a stranger's to choose. One with an escape sequence in it
+    # cleared the terminal it was listed on, and one with a newline wrote a row
+    # of its own into a report.
+    assert shown("Casa Rivas") == "Casa Rivas"
+    assert shown("Ñandú 📶 café") == "Ñandú 📶 café"
+    assert shown("\x1b[2J\x1b[31mgone") == "\\x1b[2J\\x1b[31mgone"
+    assert shown("one\ntwo\rthree\tfour") == "one\\ntwo\\rthree\\tfour"
+    assert shown("\x9b31m and \x7f") == "\\x9b31m and \\x7f"
+    # The ones that turn the direction of the text round, or end a line where
+    # no newline is.
+    assert shown("abc\u202edef") == "abc\\u202edef"
+    assert shown("a\u2028b") == "a\\u2028b"
+    assert shown("") == ""
+    # A space of another width moves nothing but itself, and is left alone: a
+    # name written in Japanese has an ideographic one in the middle.
+    assert shown("ホーム\u3000Wi-Fi") == "ホーム\u3000Wi-Fi"
+    assert shown("Casa\xa0Rivas\x1b[0m") == "Casa\xa0Rivas\\x1b[0m"
+    everything = shown("".join(map(chr, range(0x3100))))
+    assert all(ch.isprintable() or unicodedata.category(ch) == "Zs" for ch in everything)
+    assert not any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in everything)

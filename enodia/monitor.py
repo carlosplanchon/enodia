@@ -14,10 +14,12 @@ from enodia.button import ButtonMarker
 from enodia.netlog import (
     MARK_EVENT,
     NetworkLog,
+    counted,
     last_cycle,
     last_outing,
     read_log,
     records_for_outing,
+    seen_network,
 )
 from enodia.system import battery
 from enodia.voice import Speaker, VoiceController
@@ -37,25 +39,30 @@ def _boottime() -> float:
     return time.monotonic()
 
 
-def _count(number: int, unit: str) -> str:
-    return f"{number} {unit}" if number == 1 else f"{number} {unit}s"
-
-
 def describe_duration(seconds: float) -> str:
     """'45 seconds', '12 minutes', '2 hours, 5 minutes': a duration for the ear."""
     whole = round(seconds)
     if whole < 60:
-        return _count(whole, "second")
+        return counted(whole, "second")
     minutes, _ = divmod(whole, 60)
     if minutes < 60:
-        return _count(minutes, "minute")
+        return counted(minutes, "minute")
     hours, minutes = divmod(minutes, 60)
-    return f"{_count(hours, 'hour')}, {_count(minutes, 'minute')}"
+    return f"{counted(hours, 'hour')}, {counted(minutes, 'minute')}"
 
 
 def network_key(ap: Any) -> str:
-    """Identity of a scanned network: its BSSID, or the SSID when the backend (iwd) gives none."""
-    return ap.bssid or ap.ssid
+    """Identity of a scanned network: its BSSID, or the SSID when the backend (iwd) gives none.
+
+    Through `seen_network`, the door a scan goes into the log by, so that this
+    is the key the log hands the same network back under. Read straight off the
+    access point it was the address as the backend happened to spell it, and a
+    backend may spell one in capitals, as NetworkManager does, where the log
+    keeps it folded. `--resume` then recovered every network of the street and
+    recognised none of them: each was announced a second time and written into
+    a second `new` record, which is the one thing resuming is there to prevent.
+    """
+    return seen_network(ap).key
 
 
 class WifiMonitor:
@@ -356,12 +363,18 @@ class WifiMonitor:
         percent, status = reading
         if status in ("Charging", "Full", "Not charging"):  # on mains, one way or another
             return
-        for threshold in BATTERY_WARNINGS:
-            if percent <= threshold and threshold not in self._battery_warned:
-                self._battery_warned.add(threshold)
-                print(f"Battery at {percent} percent.")
-                self.voice.say(f"Battery at {percent} percent", lang=self.lang)
-                break
+        crossed = [
+            threshold
+            for threshold in BATTERY_WARNINGS
+            if percent <= threshold and threshold not in self._battery_warned
+        ]
+        if crossed:
+            # Every threshold this reading is under, taken together. Taken one at
+            # a time, a walk begun at 8% was told so on its first cycle, for the
+            # 20, and told the same thing again five seconds later, for the 10.
+            self._battery_warned.update(crossed)
+            print(f"Battery at {percent} percent.")
+            self.voice.say(f"Battery at {percent} percent", lang=self.lang)
 
     def scan_access_points(self, interface: str) -> list[Any] | None:
         """Nearby access points as the Wi-Fi daemon sees them; None if it could not scan."""
@@ -452,7 +465,7 @@ class WifiMonitor:
             ap_list = self.scan_access_points(interface)
             if ap_list is None:
                 continue
-            print(f"{interface}: {len(ap_list)} networks")
+            print(f"{interface}: {counted(len(ap_list), 'network')}")
             if self.log_every_scan:
                 self.log.record_scan(ap_list, interface, self._cycle)
             for ap in ap_list:

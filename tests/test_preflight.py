@@ -228,7 +228,7 @@ def test_run_and_format(tmp_path, monkeypatch):
         "battery",
         "log",
     ]
-    assert [c.name for c in checks if c.status != OK] == ["scan mac"]  # sin daemon conocido
+    assert [c.name for c in checks if c.status != OK] == ["scan mac"]  # no known daemon
     report = format_preflight(checks)
     assert report.endswith("Ready to go.") and "OK    interfaces  wlan0 (radio on)" in report
 
@@ -273,7 +273,7 @@ def test_log_check_continues_a_recent_log_only_when_asked(tmp_path, monkeypatch)
     outings.mkdir()
     recent = outings / "2026-09-14T17-00-00.jsonl"
     recent.write_text("{}\n")
-    os.utime(recent, times=(time.time() - 60,) * 2)  # escrito hace un minuto
+    os.utime(recent, times=(time.time() - 60,) * 2)  # written a minute ago
     assert check_log(None, outings).detail.startswith("new outing: ")
     assert check_log(None, outings, resume=True).detail == f"continuing {recent}"
     assert run_preflight(None, None, "off", None, log_dir=outings, resume=True)[-1].detail == (
@@ -380,7 +380,7 @@ def test_a_log_that_cannot_be_written_to_fails_before_the_walk(tmp_path):
     # of the outing fail, two hours later, with the screen shut in a bag.
     good = tmp_path / "walk.jsonl"
     assert check_log(good) == Check("log", OK, str(good))
-    assert good.exists()  # abierto de verdad, no mirado
+    assert good.exists()  # really opened, not just looked at
 
     nowhere = tmp_path / "no-existe" / "walk.jsonl"
     found = check_log(nowhere)

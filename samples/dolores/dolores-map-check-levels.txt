@@ -1,4 +1,4 @@
-Map: 518 fingerprints, 38 walks over 31 stretches, 1 outings.
+Map: 518 fingerprints, 38 walks over 31 stretches, 1 outing.
 
 Each walk held out in turn, and its scans located from the rest of the map, each answer
 placed along its stretch by the levels, which is experimental:
