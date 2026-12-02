@@ -132,7 +132,7 @@ toml = [
 
 [[package]]
 name = "enodia"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "." }
 dependencies = [
     { name = "ifpeek", extra = ["scan"] },
@@ -153,7 +153,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ifpeek", extras = ["scan"], specifier = ">=1.3.0" },
+    { name = "ifpeek", extras = ["scan"], specifier = ">=1.5.0" },
     { name = "pysocks", marker = "extra == 'socks'", specifier = ">=1.7.1" },
 ]
 provides-extras = ["socks"]
@@ -168,14 +168,14 @@ dev = [
 
 [[package]]
 name = "ifpeek"
-version = "1.3.0"
+version = "1.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pyroute2" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1b/49/7119513e91effe7c01e744e73e7a39bd4173c8b1f935dc7bbf0e103dd5df/ifpeek-1.3.0.tar.gz", hash = "sha256:283f54c9919b060f8abd875c1114c78ce6b7269cba7a0905524651d71657ad0f", size = 30408, upload-time = "2026-09-17T22:51:12.932Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/21/00/d6e322b28dd5e46544cfa188e5fab6293600a3be5cab1a7e788e3cb7c722/ifpeek-1.5.0.tar.gz", hash = "sha256:e2af69e5e466c3c64307faf5ec86c2024ee7c34aa99147fbc65941a979875e3e", size = 59660, upload-time = "2026-12-02T22:32:46.672Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/57/01/ac15cce3503b1e2d13793eb95cb0d1792c5315030b0266962598d818ad3c/ifpeek-1.3.0-py3-none-any.whl", hash = "sha256:cad1bea95e565794445f4071e038e22f4e87c096b2d29858fef2efb1b463ceb5", size = 16765, upload-time = "2026-09-17T22:51:11.575Z" },
+    { url = "https://files.pythonhosted.org/packages/98/95/57187a2b949b1c496ffb8f60932e4b3042f2e5eec9b40a42c0b002e0727b/ifpeek-1.5.0-py3-none-any.whl", hash = "sha256:6554797e684c2bc9369567a931bb8dbb9b75dc8e8283e6a807c1373a782df866", size = 26583, upload-time = "2026-12-02T22:32:45.31Z" },
 ]
 
 [package.optional-dependencies]
