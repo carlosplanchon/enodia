@@ -17,6 +17,7 @@ from enodia.netlog import (
     counted,
     last_cycle,
     last_outing,
+    number,
     read_log,
     records_for_outing,
     seen_network,
@@ -92,6 +93,8 @@ class WifiMonitor:
     ) -> None:
         """
         :param interfaces: Wi-Fi interfaces to watch; None discovers them each cycle.
+        :param time_between_scans: seconds from the start of one cycle to the
+            start of the next. A finite number, or this raises ValueError.
         :param lang: language of the announcements.
         :param ssid_lang: language used to pronounce network names.
         :param log_every_scan: record the full access point list on every cycle,
@@ -131,6 +134,14 @@ class WifiMonitor:
         :param rfkill_reader: whether the radio behind an interface is switched
             off: "hard", "soft" or None. The kernel's rfkill switches by default.
         """
+        if number(time_between_scans) is None:
+            # Asked for here, and not found out by the wait. A loop told to wait
+            # for infinity scanned once and then ended in an OverflowError from
+            # inside the sleep, a cycle into a walk, and one told NaN did not
+            # wait at all.
+            raise ValueError(
+                f"time_between_scans is a finite number of seconds, not {time_between_scans!r}"
+            )
         self.voice: Speaker = voice if voice is not None else VoiceController()
         self.log = log if log is not None else NetworkLog()
         self.interfaces = list(interfaces) if interfaces else None

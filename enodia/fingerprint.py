@@ -1961,16 +1961,22 @@ def check_map(
 
     `card_offset` hears every held-out scan as a card reading that many dB
     higher would, in every way of matching, which is what another card costs
-    each of them. `calibrate` then learns the offset back on the run, the way
-    `--locate --watch --match signal` does: one `Calibration` for each outing
-    held out, which is one run, or one for the whole map when what is held out
-    is the passes of a single outing, since those are one run too.
+    each of them. A finite number, or this raises ValueError. `calibrate` then
+    learns the offset back on the run, the way `--locate --watch --match
+    signal` does: one `Calibration` for each outing held out, which is one run,
+    or one for the whole map when what is held out is the passes of a single
+    outing, since those are one run too.
 
     `along="levels"` places each answer along its stretch by `Levels`, fitted
     from the rest of the map, instead of the middle of what matched.
     """
     if along not in ("matches", "levels"):
         raise ValueError(f"along is 'matches' or 'levels', not {along!r}")
+    if number(card_offset) is None:
+        # Refused here, where it is one line. A NaN or an infinity got as far as
+        # `shifted` rounding the first level to a whole decibel, and came back
+        # from there as a ValueError or an OverflowError about a conversion.
+        raise ValueError(f"card_offset is a finite number of decibels, not {card_offset!r}")
     by_outing = _by_outing(fingerprints)
     groups: dict[str, list[Fingerprint]] = {}
     for one in fingerprints:

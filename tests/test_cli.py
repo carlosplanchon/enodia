@@ -302,6 +302,51 @@ def test_a_path_loss_exponent_that_cannot_weigh_anything_is_a_bad_command_line(
         assert "--path-loss: a path loss exponent is a number greater than zero, not" in err
 
 
+@pytest.mark.parametrize(
+    ("flags", "said"),
+    [
+        (
+            ["--interval", "inf"],
+            "--interval: the seconds between scans are a finite number, not inf",
+        ),
+        (
+            ["--interval", "nan"],
+            "--interval: the seconds between scans are a finite number, not nan",
+        ),
+        (
+            ["--locate", "--watch", "--interval", "inf"],
+            "--interval: the seconds between scans are a finite number, not inf",
+        ),
+        (
+            ["--check-map", "--card-offset", "nan"],
+            "--card-offset: a card's offset is a finite number of decibels, not nan",
+        ),
+        (
+            ["--check-map", "--card-offset", "inf"],
+            "--card-offset: a card's offset is a finite number of decibels, not inf",
+        ),
+        (
+            ["--check-map", "--card-offset=-inf"],
+            "--card-offset: a card's offset is a finite number of decibels, not -inf",
+        ),
+    ],
+)
+def test_a_number_that_is_not_finite_is_a_bad_command_line(flags, said, capsys, monkeypatch):
+    # `--interval inf` scanned once and then ended in an OverflowError from
+    # inside the wait, and `--check-map --card-offset nan` read the whole map
+    # and ended in a ValueError from inside the rounding of the first level.
+    # Both are refused where `--path-loss 0` is, before anything is built or read.
+    def built(*args, **kwargs):  # pragma: no cover - the point is that it is never called
+        raise AssertionError("something ran before the command line was refused")
+
+    monkeypatch.setattr(cli, "WifiMonitor", built)
+    monkeypatch.setattr(cli, "read_map", built)
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--voice", "none", "--button", "off", *flags])
+    assert stopped.value.code == 2
+    assert said in capsys.readouterr().err
+
+
 def test_a_path_loss_exponent_too_small_for_floating_point_still_gives_a_report(tmp_path, capsys):
     # Every weight is nought to a float at a thousandth, and the estimate along
     # the route divided by their sum.

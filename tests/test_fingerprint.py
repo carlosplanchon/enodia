@@ -2327,6 +2327,20 @@ def test_the_check_hears_another_card_and_learns_it_back_on_the_run():
     assert "heard as a card" not in never
 
 
+@pytest.mark.parametrize("offset", [float("nan"), float("inf"), float("-inf"), "6", None])
+def test_a_card_offset_that_is_not_a_finite_number_is_refused_at_the_door(offset):
+    # A NaN got as far as `shifted` rounding the first level to a whole decibel
+    # and came back from there as "cannot convert float NaN to integer", which
+    # says nothing about which argument was wrong. An infinity, as an OverflowError.
+    walks = [
+        Fingerprint(Place("Alfa", "Bravo", 0.2, None, None, 100.0), (net("A"),), "lunes", "l#0"),
+        Fingerprint(Place("Alfa", "Bravo", 0.3, None, None, 100.0), (net("A"),), "martes", "m#0"),
+    ]
+    with pytest.raises(ValueError, match="card_offset is a finite number of decibels"):
+        check_map(walks, card_offset=offset)
+    assert len(check_map(walks, card_offset=-6.0)) == 2  # a number that is one goes through
+
+
 # --- along the levels (experimental) ----------------------------------------------
 
 A_BSSID, B_BSSID = "aa:bb:cc:dd:0a:01", "aa:bb:cc:dd:0b:01"

@@ -59,6 +59,7 @@ from enodia.netlog import (
     SeenNetwork,
     counted,
     find_open_networks,
+    number,
     outings,
     read_log,
     shown,
@@ -1302,6 +1303,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         checked_path_loss(args.path_loss)
     except ValueError as exc:
         parser.error(f"--path-loss: {exc}")
+    if number(args.interval) is None:
+        # The same door, for the same reason. `--interval inf` scanned once and
+        # then ended in an OverflowError from inside the wait, and a NaN did not
+        # wait at all and called every cycle "nan seconds longer than the interval".
+        parser.error(
+            f"--interval: the seconds between scans are a finite number, not {args.interval:g}"
+        )
+    if number(args.card_offset) is None:
+        # `--card-offset nan` read the whole map and ended in a ValueError at the
+        # first level it had to round to a decibel, and inf in an OverflowError.
+        parser.error(
+            "--card-offset: a card's offset is a finite number of decibels, "
+            f"not {args.card_offset:g}"
+        )
     geocode_only = [
         flag
         for flag, given in (

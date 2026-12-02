@@ -447,7 +447,9 @@ Each of those exits with status 2, the way a bad command line does.
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
 `--locate`, `--check-map`, `--geocode`, `--open-networks`, `--export-public` and `--button list`
 are each a whole run, so two of them on one line are refused the same way, instead of one of
-them running and the other being dropped without a word.
+them running and the other being dropped without a word. And a number that cannot be used is
+refused there too, before anything is read: `--path-loss` has to be above zero, and
+`--interval` and `--card-offset` have to be finite.
 
 ## Where things are written
 

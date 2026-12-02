@@ -142,6 +142,20 @@ def test_defaults():
     assert mon.interfaces is None
 
 
+@pytest.mark.parametrize("seconds", [float("inf"), float("-inf"), float("nan"), "5", None])
+def test_an_interval_that_is_not_a_finite_number_is_refused_when_the_monitor_is_built(
+    tmp_path, seconds
+):
+    # Found out by the wait instead, a loop told to wait for infinity scanned
+    # once and then ended in an OverflowError from inside the sleep: a cycle
+    # into a walk, with the laptop already shut in the backpack.
+    with pytest.raises(ValueError, match="time_between_scans is a finite number of seconds"):
+        WifiMonitor(
+            voice=RecordingVoice(), log=NetworkLog(tmp_path / "n.jsonl"), time_between_scans=seconds
+        )
+    assert not (tmp_path / "n.jsonl").exists()  # and nothing was written on the way
+
+
 def test_first_cycle_announces_connection_and_new_networks(mon, net):
     net.aps = [ap("Home"), ap("Cafe", bssid="aa:bb:cc:dd:ee:02", security="open")]
     new = mon.scan_networks()
