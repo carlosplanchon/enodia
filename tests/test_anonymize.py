@@ -199,6 +199,27 @@ def test_the_association_records_are_left_out_because_they_are_the_walkers_own(t
     )
 
 
+def test_when_each_network_was_heard_is_withheld_because_it_names_the_walkers_own(tmp_path):
+    # The card goes back to its own network's channel every few hundred
+    # milliseconds through a sweep, so the network heard a moment ago, scan
+    # after scan, is the association the export already drops.
+    rows = [
+        scan(
+            45 + minute,
+            [
+                {**network("Casa Planchon", "aa:bb:cc:dd:ee:ff"), "seen_ms_ago": 120},
+                {**network("ANTEL_4821", "11:22:33:44:55:66"), "seen_ms_ago": 3150},
+            ],
+        )
+        for minute in range(3)
+    ]
+    done, log, _ = exported(tmp_path, files=outing(tmp_path, rows=rows))
+    sent = [one for line in log.splitlines() for one in json.loads(line)["networks"]]
+    assert len(sent) == 6 and all(one["seen_ms_ago"] is None for one in sent)
+    # Which is a walk from before Enodia 0.7.0: every network where its scan ended.
+    assert reconcile(done.log, done.notebook).timed == 0
+
+
 def test_a_failure_reason_from_the_daemon_never_reaches_the_export(tmp_path):
     # `reason` is str(exc) from D-Bus, and those carry object paths, device
     # names and now and then an SSID. It is not worth reading to find out.

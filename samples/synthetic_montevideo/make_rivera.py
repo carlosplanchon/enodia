@@ -14,7 +14,9 @@ weights sightings assuming a path loss exponent of 3; the world here falls off
 with 2.5, every router has its own transmit power, and every sighting carries
 noise. A scan hears the world from where the walker was three seconds before
 the time it is stamped with, the way a real sweep ends after it began: that lag
-is what `--check-passes` measures, and this is what puts it there.
+is what `--check-passes` measures, and this is what puts it there. The scans do
+not say so. Every network's `seen_ms_ago` is null, as from a radio that cannot
+tell, which leaves the lag in the log for the check to find.
 """
 
 from __future__ import annotations

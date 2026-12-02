@@ -46,7 +46,9 @@ heard faintly and placed badly. Their signal falls off with a path loss exponent
 router with its own transmit power, a decibel of noise on every sighting and a little drift
 between days, and nothing weaker than -90 dBm is heard. Enodia estimates with an exponent of 3,
 so the world is not the model looking at itself. Every scan hears the world from where the
-walker was three seconds before its timestamp, the way a real sweep ends after it began.
+walker was three seconds before its timestamp, the way a real sweep ends after it began, and
+does not say so: `seen_ms_ago` is null on every network, as from a radio that cannot tell, so
+the lag stays in the log for `--check-passes` to measure.
 
 - `rivera-2026-09-14`: Soca to Obligado at 1.3 m/s, stopping for half a minute forty percent
   of the way down the middle block. 67 scans.

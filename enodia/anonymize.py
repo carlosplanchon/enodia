@@ -490,6 +490,14 @@ def public_network(names: Names, seen: SeenNetwork, ssid: str) -> dict[str, Any]
     # The flag that says which of these the walker was on, which is a thing
     # about the walker and not about the street.
     out["connected"] = False
+    # And when each was heard, because it says the same thing. A card goes back
+    # to the channel of the network it is on every few hundred milliseconds
+    # right through a sweep, so that network is heard last in every scan, and
+    # the one sighting heard a moment ago, scan after scan, is the association
+    # this already drops. Withheld for every network alike, so that none stands
+    # out by having it: the walk reconciles as a log from before Enodia 0.7.0
+    # does, every network where its scan ended.
+    out["seen_ms_ago"] = None
     return out
 
 

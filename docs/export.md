@@ -58,6 +58,16 @@ the walker was on, which is their home rather than a neighbour's, and it is the 
 walk to the walker. Nothing in a reconciliation reads them, so leaving them out costs the
 dataset nothing.
 
+**When each network was heard does not leave either.** A log written since Enodia 0.7.0 says,
+for every network, how many milliseconds before its scan was written the radio last heard it,
+and the network the walker was on gives itself away there. The card goes back to that network's
+channel every few hundred milliseconds right through a sweep, so it is the one heard a moment ago
+in scan after scan: the association again, by another route. `seen_ms_ago` goes out as `null`
+for every network alike, so that none stands out by having it, and the published walk reconciles
+the way a log from before 0.7.0 does, every network where its scan ended. That costs each
+sighting a few metres of its place, which is the price of not publishing whose network was
+whose.
+
 **Coordinates move in metres, not in degrees.** Subtracting degrees would change the cosine of
 the latitude and move every east-west distance by about a percent, which on a hundred-metre
 block is a metre, in a project that reports errors of eight. So the offsets are worked out in

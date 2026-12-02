@@ -122,6 +122,33 @@ def test_the_sample_artifacts_are_still_what_the_commands_produce(tmp_path, caps
     assert capsys.readouterr().out == checked
 
 
+def test_the_lag_the_sample_puts_in_comes_out_once_the_log_says_when_it_heard(tmp_path, capsys):
+    # The generator hears the world three seconds before each scan's stamp and
+    # writes null, as a radio that cannot tell would. Written into the log the
+    # way a radio that can tell writes it, the lag is what `--check-passes`
+    # stops finding, which is what methodology.md and `RepeatedStretch` quote.
+    outing = "rivera-2026-09-17"
+    rows = [
+        json.loads(line)
+        for line in (MONTEVIDEO / f"{outing}.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    for row in rows:
+        for one in row.get("networks", []):
+            one["seen_ms_ago"] = round(generator().LAG_S * 1000)
+    timed = tmp_path / f"{outing}.jsonl"
+    timed.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    notebook = str(MONTEVIDEO / f"{outing}.txt")
+    untimed = MONTEVIDEO / f"{outing}.jsonl"
+    for log, pace, said in (
+        (untimed, "clock", "2% (3 m), which is what a scan's lag looks like"),
+        (timed, "movement", "3% (4 m), with the scans' lag already taken out"),
+        (timed, "clock", "0% (0 m), with the scans' lag already taken out"),
+    ):
+        command = ["--reconcile", str(log), notebook, *STREETS, "--check-passes", "--pace", pace]
+        assert cli.main(command) == 0
+        assert f"shift in the direction of travel: {said}" in capsys.readouterr().out
+
+
 def test_the_sample_map_is_what_the_two_outings_build(tmp_path):
     # The map is checked in so that --locate can be run against it without
     # building anything first, which makes it the one artifact most able to

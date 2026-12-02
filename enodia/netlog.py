@@ -91,6 +91,14 @@ class SeenNetwork:
     signal_dbm: int | None
     signal_percent: int | None
     connected: bool = False
+    # How long before its record's time the radio last heard this network, in
+    # milliseconds, or None when nothing says. A sweep of every channel takes
+    # seconds and its record is written when the sweep ends, so this is what
+    # puts a network where it was heard rather than where the sweep finished.
+    # It is never negative as heard or as read back. `merged_scans` counts it
+    # from the first record of a cycle instead, and a network that a later card
+    # heard after that first record was written comes out below nought.
+    seen_ms_ago: int | None = None
 
     @property
     def channel(self) -> int | None:
@@ -197,6 +205,11 @@ PERCENT = (0.0, 100.0)
 # odd one. Nothing here does arithmetic on a frequency, only `channel_for`,
 # which answers None for anything it does not recognise.
 FREQUENCY_MHZ = (100.0, 100_000.0)
+# The kernel counts how long ago it heard a network in 32 bits of milliseconds,
+# a little under fifty days, so nothing it reports is longer. A longer one is
+# not a reading, and it is refused here rather than where it is turned into a
+# moment: a year of milliseconds is an OverflowError out of `datetime`.
+SEEN_MS_AGO = (0.0, float(2**32 - 1))
 
 
 def number(value: Any, low: float | None = None, high: float | None = None) -> float | None:
@@ -326,6 +339,9 @@ def network_from_json(fields: dict[str, Any]) -> SeenNetwork:
         # string, and turning it into a network you were associated to is the
         # one kind of answer this whole boundary exists to refuse.
         connected=fields.get("connected") is True,
+        # Absent from every log written before Enodia 0.7.0, which reads as it
+        # always did: each network heard when its scan was written.
+        seen_ms_ago=whole(fields.get("seen_ms_ago"), *SEEN_MS_AGO),
     )
 
 
@@ -417,6 +433,7 @@ def network_to_json(seen: SeenNetwork) -> dict[str, Any]:
         "signal_dbm": seen.signal_dbm,
         "signal_percent": seen.signal_percent,
         "connected": seen.connected,
+        "seen_ms_ago": seen.seen_ms_ago,
     }
 
 
@@ -438,6 +455,11 @@ def seen_network(ap: Any) -> SeenNetwork:
     Anything the backend does not report -- iwd gives no BSSID or frequency --
     is None. Security is kept as the backend spells it, lowercased, with
     "open" for an unencrypted network.
+
+    `seen_ms_ago` is how long before the scan returned the kernel last heard
+    the network, which ifpeek reads off the kernel for every backend. It is
+    None for one the kernel holds no reading of: after a fresh scan, a network
+    the daemon lists from an earlier one.
     """
     security = (ap.security or "").lower()
     # Checked on the way in as well as on the way out. A driver that reports a
@@ -451,6 +473,7 @@ def seen_network(ap: Any) -> SeenNetwork:
         signal_dbm=whole(ap.signal_dbm, *SIGNAL_DBM),
         signal_percent=whole(ap.signal_percent, *PERCENT),
         connected=bool(ap.connected),
+        seen_ms_ago=whole(ap.seen_ms_ago, *SEEN_MS_AGO),
     )
 
 

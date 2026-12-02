@@ -12,7 +12,11 @@ from enodia import cli, netlog
 from enodia.netlog import LogRecord, NetworkLog, SeenNetwork, parse_timestamp, read_log
 from enodia.reconcile import (
     NotebookError,
+    Pass,
+    PlacedScan,
     Position,
+    RepeatedStretch,
+    Stretch,
     UntimedNotebook,
     Waypoint,
     _in_view,
@@ -26,12 +30,14 @@ from enodia.reconcile import (
     format_pace_check,
     format_pass_check,
     format_report,
+    heard_at,
     locate,
     merged_scans,
     network_turnover,
     read_notebook,
     reconcile,
     route_stretches,
+    sightings,
     signal_weight,
 )
 
@@ -1974,3 +1980,251 @@ def test_marks_that_cannot_cover_the_notebook_are_a_mismatch_not_unknown_times(t
     # And with no marks at all it is the ordinary state of a button notebook.
     with pytest.raises(UntimedNotebook):
         read_notebook(nb, datetime(2026, 9, 17).date(), TZ)
+
+
+# --- when each network was heard -------------------------------------------------------
+
+
+def at(clock):
+    """A moment of the afternoon these walks are on, from "17:00:30"."""
+    hour, minute, second = (int(part) for part in clock.split(":"))
+    return datetime(2026, 9, 5, hour, minute, second, tzinfo=TZ)
+
+
+def heard(name, ago=None, dbm=-60):
+    """A network some scan heard `ago` milliseconds before it was written down."""
+    bssid = f"aa:bb:cc:dd:{ord(name[0]):02x}:{ord(name[-1]):02x}"
+    return SeenNetwork(name, bssid, "psk", 2412, dbm, None, False, ago)
+
+
+def placed_by_clock(waypoints, *scans):
+    """Scans of (time, networks), placed on the clock the way `--pace clock` places them."""
+    return [
+        PlacedScan(
+            LogRecord("scan", at(clock), networks=list(networks)), locate(at(clock), waypoints)
+        )
+        for clock, networks in scans
+    ]
+
+
+def lagged(scans, ago):
+    """The same scans, from a radio that says each network was heard `ago` ms before."""
+    return [
+        (stamp, [one._replace(seen_ms_ago=ago) for one in networks]) for stamp, networks in scans
+    ]
+
+
+def test_a_network_is_heard_when_the_log_says_and_not_when_its_scan_ended():
+    scan = LogRecord("scan", at("17:00:30"))
+    # A log from before Enodia 0.7.0, read as every log was before it.
+    assert heard_at(scan, heard("Old")) == at("17:00:30")
+    assert heard_at(scan, heard("New", 2500)) == at("17:00:30") - timedelta(seconds=2.5)
+
+
+def test_a_network_heard_before_its_scan_ended_is_placed_where_the_walk_was_then():
+    a, b = Waypoint(at("17:00:00"), "A"), Waypoint(at("17:01:40"), "B")
+    placed = placed_by_clock(
+        [a, b],
+        ("17:00:20", [heard("Before")]),
+        ("17:00:30", [heard("Own"), heard("Zero", 0), heard("Early", 5000)]),
+    )
+    _, (own, zero, early) = sightings(placed, [a, b])
+    # Heard when the scan was written down is where the scan is, the very place.
+    assert own.position is placed[1].position and own.when == at("17:00:30")
+    assert zero.position is placed[1].position
+    # Five seconds before a scan at 30% of a hundred-second block is half way
+    # back to the scan before it, at 20%.
+    assert early.when == at("17:00:25") and early.segment == 0
+    assert (early.position.start, early.position.end) == (a, b)
+    assert early.position.fraction == pytest.approx(0.25)
+
+
+def test_a_network_heard_before_the_corner_belongs_to_the_block_before_it():
+    a, b, c = (
+        Waypoint(at(clock), name)
+        for clock, name in (("17:00:00", "A"), ("17:00:50", "B"), ("17:01:40", "C"))
+    )
+    placed = placed_by_clock(
+        [a, b, c],
+        ("17:00:40", [heard("Back")]),
+        ("17:00:52", [heard("Corner", 4000), heard("Turn", 1000)]),
+    )
+    _, (corner, turn) = sightings(placed, [a, b, c])
+    # Heard at 17:00:48, two seconds before the corner the sweep ended past: on
+    # the block before it, between the scan at 80% of it and the corner itself.
+    assert corner.segment == 0 and (corner.position.start, corner.position.end) == (a, b)
+    assert corner.position.fraction == pytest.approx(0.96)
+    # Heard a second after the corner: between the corner and the scan at 4%.
+    assert turn.segment == 1 and turn.position.fraction == pytest.approx(0.02)
+
+
+def test_a_network_heard_off_the_walk_is_left_out_the_way_a_scan_is():
+    a, b = Waypoint(at("17:00:00"), "A"), Waypoint(at("17:00:50"), "B")
+    placed = placed_by_clock(
+        [a, b],
+        ("17:00:02", [heard("Early", 3000), heard("Kept", 1000)]),
+        # Below nought only after `merged_scans` counted a later card's
+        # networks from the cycle's first record: heard after it was written.
+        ("17:00:40", [heard("Later", -5000), heard("Gone", -20000)]),
+    )
+    first, second = sightings(placed, [a, b])
+    # 16:59:59 is before the walk began, and nothing says where that was.
+    assert [one.network.ssid for one in first] == ["Kept"]
+    assert first[0].position.fraction == pytest.approx(0.02)
+    # And 17:01:00 is after it ended.
+    assert [one.network.ssid for one in second] == ["Later"]
+    assert second[0].when == at("17:00:45") and second[0].position.fraction == pytest.approx(0.9)
+
+
+def test_between_two_scans_placed_by_movement_the_pace_is_theirs_and_not_the_clocks():
+    a, b = Waypoint(at("17:00:00"), "A"), Waypoint(at("17:01:40"), "B")
+    placed = [
+        PlacedScan(LogRecord("scan", at("17:00:20")), Position(a, b, 0.5)),
+        PlacedScan(
+            LogRecord("scan", at("17:00:30"), networks=[heard("Mid", 5000)]), Position(a, b, 0.6)
+        ),
+    ]
+    _, (mid,) = sightings(placed, [a, b])
+    assert mid.position.fraction == pytest.approx(0.55)  # the clock would say 25%
+
+
+def test_a_folded_cycle_keeps_when_each_network_was_heard():
+    anonymous = SeenNetwork("", None, None, None, None, 40, False, 500)
+    first = LogRecord("scan", at("17:00:30"), "wlan0", cycle=4, networks=[heard("Own", 1500)])
+    later = LogRecord(
+        "scan",
+        at("17:00:33"),
+        "wlan1",
+        cycle=4,
+        networks=[heard("Later", 1000), heard("Untold"), anonymous],
+    )
+    same = LogRecord("scan", at("17:00:30"), "wlan2", cycle=4, networks=[heard("Same", 700)])
+    (folded,) = merged_scans([first, later, same])
+    assert folded.time == at("17:00:30")
+    by_name = {one.ssid: one for one in folded.networks}
+    assert by_name["Own"].seen_ms_ago == 1500
+    # Heard at 17:00:32, by a card that finished after the first one did.
+    assert by_name["Later"].seen_ms_ago == -2000
+    assert heard_at(folded, by_name["Later"]) == at("17:00:32")
+    assert by_name["Untold"].seen_ms_ago is None
+    assert by_name["Same"] is same.networks[0]  # nothing to count again
+    assert by_name[""].seen_ms_ago == -2500
+
+
+def test_the_access_point_is_placed_from_where_each_sighting_was_heard(tmp_path, monkeypatch):
+    # The same walk twice: one radio saying when within each sweep it heard the
+    # network, four and a half seconds before the end, and one saying nothing.
+    walk = [
+        ("2026-09-05T17:00:20-03:00", [ap("Casa", dbm=-70)]),
+        ("2026-09-05T17:00:50-03:00", [ap("Casa", dbm=-40)]),
+        ("2026-09-05T17:01:20-03:00", [ap("Casa", dbm=-70)]),
+    ]
+    nb = tmp_path / "libreta.txt"
+    nb.write_text("17:00:00 A @ -34.9000, -56.2000\n17:01:40 B @ -34.9000, -56.1980\n")
+    untimed = reconcile(
+        write_log(tmp_path / "untimed.jsonl", monkeypatch, walk), nb, by_movement=False
+    )
+    timed = reconcile(
+        write_log(tmp_path / "timed.jsonl", monkeypatch, lagged(walk, 4500)), nb, by_movement=False
+    )
+    (before,), (after,) = untimed.networks, timed.networks
+    # Four and a half seconds of a hundred-second block is 4.5% of it, at the
+    # strongest sighting, at the centroid of all three, and on the map.
+    assert before.position.fraction == pytest.approx(0.5)
+    assert after.position.fraction == pytest.approx(0.455)
+    assert after.route_estimate.fraction == pytest.approx(before.route_estimate.fraction - 0.045)
+    assert after.estimate.lon == pytest.approx(before.estimate.lon - 0.045 * 0.002)
+    assert after.best_seen == at("17:00:45") + timedelta(seconds=0.5)
+    assert (after.first_seen, after.last_seen) == (
+        at("17:00:15") + timedelta(seconds=0.5),
+        at("17:01:15") + timedelta(seconds=0.5),
+    )
+    assert (untimed.sighted, untimed.timed) == (3, 0)
+    assert (timed.sighted, timed.timed) == (3, 3)
+    # The report says which kind of log it read, since the two look alike.
+    assert "Sightings placed where they were heard" not in format_report(untimed)
+    assert (
+        "Sightings placed where they were heard, not where their scan ended: 3 of 3"
+        in format_report(timed)
+    )
+    # Written to the second, which is what the log keeps time to.
+    timed.write_csv(tmp_path / "networks.csv")
+    (row,) = csv.DictReader((tmp_path / "networks.csv").open(encoding="utf-8"))
+    assert (row["first_seen"], row["best_seen"], row["last_seen"]) == (
+        "2026-09-05T17:00:15-03:00",
+        "2026-09-05T17:00:45-03:00",
+        "2026-09-05T17:01:15-03:00",
+    )
+    timed.write_geojson(tmp_path / "walk.geojson")
+    features = json.loads((tmp_path / "walk.geojson").read_text(encoding="utf-8"))["features"]
+    (network,) = [one["properties"] for one in features if one["properties"]["kind"] == "network"]
+    assert network["best_seen"] == "2026-09-05T17:00:45-03:00"
+
+
+def test_a_log_that_says_when_each_network_was_heard_has_no_lag_left_to_measure(
+    tmp_path, monkeypatch
+):
+    # An access point half way down the block, loudest from right in front of
+    # it, heard by a radio that writes each scan down ten seconds after it heard.
+    walk = [
+        (f"2026-09-05T17:{clock}-03:00", [ap("Mid", bssid="aa:bb:cc:dd:ee:aa", dbm=dbm)])
+        for clock, dbm in (
+            ("00:40", -70),
+            ("01:10", -40),
+            ("01:40", -70),
+            ("02:40", -70),
+            ("03:10", -40),
+            ("03:40", -70),
+        )
+    ]
+    notebook = "17:00 A\n17:02 B\n17:04 A\n"
+    (tmp_path / "untimed").mkdir()
+    (tmp_path / "timed").mkdir()
+    log, nb = out_and_back(tmp_path / "untimed", monkeypatch, walk, notebook)
+    (late,) = check_passes(log, nb, by_movement=False)
+    assert late.shift == pytest.approx(1 / 12) and not late.timed  # ten seconds of 120
+    log, nb = out_and_back(tmp_path / "timed", monkeypatch, lagged(walk, 10_000), notebook)
+    (timed,) = check_passes(log, nb, by_movement=False)
+    assert timed.timed
+    assert timed.shift == pytest.approx(0.0, abs=1e-9)
+    assert timed.disagreement == pytest.approx(0.0, abs=1e-9)
+    assert "with the scans' lag already taken out" in format_pass_check([timed])
+    assert "which is what a scan's lag looks like" in format_pass_check([late])
+
+
+def test_a_pass_too_short_for_a_scan_of_its_own_still_counts_what_it_heard(tmp_path, monkeypatch):
+    # Back from the corner in six seconds, and the one scan that heard the way
+    # back ended past the next corner. What it heard there was heard there.
+    log, nb = out_and_back(
+        tmp_path,
+        monkeypatch,
+        [
+            ("2026-09-05T17:00:20-03:00", [ap("Mid", bssid="aa:bb:cc:dd:ee:aa", dbm=-50)]),
+            ("2026-09-05T17:00:40-03:00", [ap("Mid", bssid="aa:bb:cc:dd:ee:aa", dbm=-50)]),
+            *lagged(
+                [("2026-09-05T17:01:10-03:00", [ap("Mid", bssid="aa:bb:cc:dd:ee:aa", dbm=-50)])],
+                7000,
+            ),
+        ],
+        "17:00:00 A\n17:01:00 B\n17:01:06 A\n17:02:00 C\n",
+    )
+    (stretch,) = check_passes(log, nb, by_movement=False)
+    there, back = stretch.passes
+    assert there.forwards and not back.forwards
+    assert (back.first, back.last) == (at("17:01:03"), at("17:01:03"))
+    assert back.places["aa:bb:cc:dd:ee:aa"] == pytest.approx(0.5)
+    assert stretch.disagreement == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_shift_too_small_to_print_is_no_shift_and_not_one_the_other_way():
+    # With the lag taken out a shift is a hair either side of nothing, and a
+    # format printed the hair below as "-0%".
+    a, b = Waypoint(at("17:00:00"), "A"), Waypoint(at("17:02:00"), "B")
+    stretch = Stretch("A", "B", a, b, (0, 1), (True, False), None)
+    there = Pass(0, a, b, True, {"k": 0.500}, at("17:00:10"), at("17:01:50"))
+    back = Pass(1, b, a, False, {"k": 0.502}, at("17:02:10"), at("17:03:50"))
+    one = RepeatedStretch(stretch, [there, back], ["k"], timed=True)
+    assert one.shift == pytest.approx(-0.001)
+    report = format_pass_check([one])
+    assert "shift in the direction of travel: 0%, with the scans' lag already taken out" in report
+    assert "-0%" not in report

@@ -18,6 +18,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | why an answer is missing rather than approximate | *Not knowing is an answer* |
 | why five scans of one pass are one witness, and a router heard everywhere counts for little | *One walk, one look* |
 | why a scan after a hole in the log is not placed too early | *A hole in the scans is not a step* |
+| how a network heard partway through a sweep is placed | *When each network was heard* |
 | how a scan that could be at either of two corners is placed | *A tie is settled by the walk, not by the scan* |
 | why the live answer moves at a walk and not scan by scan | *A walk has a pace* |
 | how far off an answer may be, and why the pace cannot say | *How far off an answer may be* |
@@ -132,6 +133,43 @@ still for four cycles with one card failing once, the scans landed at 0.2, 0.2, 
 the stretch, since that missing half was the only movement the stretch appeared to hold. A
 step between a look one card made and a look two cards made, or between looks from different
 cards, is no evidence either way, and is filled like a hole.
+
+## When each network was heard
+
+A scan is written down when its sweep ends, and a sweep of every channel takes about five
+seconds on a card that covers 2.4 and 5 GHz, a little over a tenth of a second per channel. Every
+network in it was heard somewhere in those seconds, and until Enodia 0.7.0 every one was placed
+where the walk was when the sweep ended: on foot, up to seven metres past where it was heard,
+always in the direction of travel. `--check-passes` measured exactly that, as the shift between
+two passes walked opposite ways, and could do nothing about it but report it.
+
+ifpeek 1.5.0 reads off the kernel, for every network, how long before the scan returned it was
+last heard, and the log keeps that on each network as `seen_ms_ago`. It stays relative to the
+record's `time` rather than becoming a time of its own: it is the number the kernel measured, it
+says nothing of the day or the hour, and whatever moves a record's time moves its networks with
+it. When the kernel held no reading it is written `null`, like every other field a backend could
+not fill, because after a fresh scan that is a finding: a network the daemon listed from an
+earlier scan.
+
+A sighting is placed at its own moment, between the two places the walk has on either side of
+it, in proportion to the time. Those are scans or crossings, so a network heard two seconds
+before a corner, by a sweep that ended past it, lands on the block before the corner, where it
+was heard. Between two scans the pace is whatever placed them, the clock or the turnover of the
+networks, and the sighting gets the steady pace from one to the next that both already assume
+inside a step. A sighting whose moment falls before the first crossing or after the last is left
+out, the way a scan there is, since nothing says where the walk was. When `merged_scans` folds
+the records of a cycle's cards into one look with the first one's time, the networks of a later
+card are counted again from that time, so one heard after the first card finished comes out
+below nought milliseconds ago rather than losing the seconds between the two.
+
+Three things stay as they were. A log without the field reconciles byte for byte as it did, the
+Dolores outing and the bundled sample included, because a network with no moment of its own is
+where its scan is. The map is still made of scans, each placed where its sweep ended, because a
+scan located against it is a sweep that has just ended too. And the record's time is still kept
+to the second, so a sighting's moment carries the same second of doubt every scan and every mark
+always has. The report says when a log carried these times, the pass check says that the shift
+it finds is what is left with the lag taken out, and the export withholds them for a reason of
+its own, which [Publishing a walk](export.md) gives.
 
 ## A tie is settled by the walk, not by the scan
 

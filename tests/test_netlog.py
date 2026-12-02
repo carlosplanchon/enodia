@@ -77,6 +77,46 @@ def test_a_scanned_access_point_becomes_the_network_the_rest_of_the_code_uses():
     )
 
 
+def test_a_network_keeps_how_long_before_the_scan_returned_it_was_heard():
+    # ifpeek 1.5.0 reads it off the kernel for every network, and it is what
+    # puts a network where it was heard rather than where the sweep ended.
+    assert seen_network(ap(seen_ms_ago=3150)).seen_ms_ago == 3150
+    assert seen_network(ap(seen_ms_ago=12.7)).seen_ms_ago == 12  # a measurement, like a dBm
+    # The kernel holding no reading of it, which is a finding and not a zero.
+    assert seen_network(ap()).seen_ms_ago is None
+    # The kernel counts it in 32 bits of milliseconds, so nothing it says is
+    # longer, and a year of them is an OverflowError once it is made a moment.
+    for nonsense in (-1, 2**32, 10**20, float("nan"), True, "3150"):
+        assert seen_network(ap(seen_ms_ago=nonsense)).seen_ms_ago is None, nonsense
+
+
+def test_how_long_ago_a_network_was_heard_is_written_and_read_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(netlog, "now_iso", lambda ago=0.0: "2026-09-14T17:45:03-03:00")
+    path = tmp_path / "networks.jsonl"
+    NetworkLog(path).record_scan([ap(seen_ms_ago=3150), ap(bssid="aa:bb:cc:dd:ee:01")])
+    heard, unknown = written(path)[0]["networks"]
+    # Written as null when nothing says, like every other field of a network:
+    # after a fresh scan that is a network the daemon listed and the kernel did
+    # not hear in it, which a file without the field could not tell apart from
+    # a log written before the field existed.
+    assert heard["seen_ms_ago"] == 3150 and unknown["seen_ms_ago"] is None
+    assert [one.seen_ms_ago for one in read_log(path)[0].networks] == [3150, None]
+
+
+def test_a_network_from_before_the_field_existed_reads_as_heard_with_its_scan(tmp_path):
+    path = tmp_path / "networks.jsonl"
+    rows = [
+        {"ssid": "Old", "bssid": "aa:bb:cc:dd:ee:01"},
+        {"ssid": "Edited", "bssid": "aa:bb:cc:dd:ee:02", "seen_ms_ago": -40},
+        {"ssid": "Typed", "bssid": "aa:bb:cc:dd:ee:03", "seen_ms_ago": "3150"},
+        {"ssid": "Kept", "bssid": "aa:bb:cc:dd:ee:04", "seen_ms_ago": 0},
+    ]
+    path.write_text(
+        json.dumps({"time": "2026-09-14T17:45:03-03:00", "event": "scan", "networks": rows}) + "\n"
+    )
+    assert [one.seen_ms_ago for one in read_log(path)[0].networks] == [None, None, None, 0]
+
+
 def test_what_a_backend_does_not_report_is_none_and_not_a_guess():
     network = seen_network(
         ap(bssid=None, frequency=None, signal_dbm=None, security="open", signal_percent=30)
@@ -591,7 +631,7 @@ def test_a_record_written_and_read_again_is_the_same_record():
     # finding its bugs while it was reading the raw file behind both of them.
     when = parse_timestamp("2026-09-14T17:45:03-03:00")
     networks = [
-        SeenNetwork("Casa", "aa:bb:cc:dd:ee:ff", "wpa2", 2412, -47, 55, False),
+        SeenNetwork("Casa", "aa:bb:cc:dd:ee:ff", "wpa2", 2412, -47, 55, False, 3150),
         SeenNetwork("", None, None, None, None, 30, False),
     ]
     for record in (

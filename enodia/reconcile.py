@@ -450,6 +450,23 @@ def _when(scan: LogRecord) -> datetime:
     return scan.time
 
 
+def heard_at(scan: LogRecord, network: SeenNetwork) -> datetime:
+    """When one network of a scan was heard: its own moment, when the log says.
+
+    A scan is written down when its sweep ends, and a sweep of every channel
+    takes seconds, about five on a card that sweeps 2.4 and 5 GHz, so the
+    record's time is when the last channel was done with and not when any one
+    network was heard. Since Enodia 0.7.0 the log says how long before then
+    each one was (`seen_ms_ago`). A log written before that, or a radio that
+    could not say, does not, and the network is taken to have been heard when
+    its scan was written, which is how every log was read before.
+    """
+    when = _when(scan)
+    if network.seen_ms_ago is None:
+        return when
+    return when - timedelta(milliseconds=network.seen_ms_ago)
+
+
 def segment_of(moment: datetime, waypoints: Sequence[Waypoint]) -> int | None:
     """Index of the stretch between crossings that `moment` falls in, or None."""
     last = len(waypoints) - 2
@@ -553,6 +570,12 @@ def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
     and worth nothing as evidence, which loses the movement instead of
     inventing it. Logs written before the field existed fall back to the
     timestamp, which is what they have.
+
+    The folded look has the time of the cycle's first record, and every network
+    keeps when it was heard through the fold: a record counts `seen_ms_ago`
+    back from its own time, so a later card's networks are counted again from
+    the first one's, and one that card heard after the first record was
+    written comes out below nought.
     """
     together: dict[object, list[LogRecord]] = {}
     for scan in scans:
@@ -562,10 +585,12 @@ def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
         if len(cycle) == 1:
             folded.append(cycle[0])
             continue
+        first = min(scan.time for scan in cycle if scan.time is not None)
         networks: dict[str, SeenNetwork] = {}
         anonymous: list[SeenNetwork] = []
         for scan in cycle:
-            for network in scan.networks:
+            for heard in scan.networks:
+                network = _counted_from(first, scan, heard)
                 if not network.identified:
                     # Nothing to fold it onto, and nothing it can be folded onto
                     # either: every anonymous network answers to the same empty
@@ -579,7 +604,7 @@ def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
         folded.append(
             LogRecord(
                 cycle[0].event,
-                min(scan.time for scan in cycle if scan.time is not None),
+                first,
                 cycle=cycle[0].cycle,
                 outing=cycle[0].outing,
                 networks=[*networks.values(), *anonymous],
@@ -588,6 +613,14 @@ def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
     # Back in the order the walk happened in: the cycles come out of a dict, and
     # everything downstream reads consecutive scans as consecutive moments.
     return sorted(folded, key=_when)
+
+
+def _counted_from(first: datetime, scan: LogRecord, network: SeenNetwork) -> SeenNetwork:
+    """`network` with how long ago it was heard counted from `first`, not from its own record."""
+    if network.seen_ms_ago is None or scan.time is None:
+        return network
+    later = (scan.time - first) // timedelta(milliseconds=1)
+    return replace(network, seen_ms_ago=network.seen_ms_ago - later) if later else network
 
 
 # A step longer than this many of the usual ones is a hole in the scans, not a
@@ -975,10 +1008,107 @@ class PlacedScan:
 
 
 @dataclass(frozen=True)
+class Sighting:
+    """One network in one placed scan, and where the walk was when it was heard.
+
+    `segment` is the index of the stretch between two crossings that `position`
+    is on: the scan's own, or another one when the network was heard on the
+    other side of a crossing from where its sweep ended.
+    """
+
+    network: SeenNetwork
+    when: datetime
+    position: Position
+    segment: int
+
+
+def sightings(
+    placed: Sequence[PlacedScan],
+    waypoints: Sequence[Waypoint],
+    streets: StreetMap | None = None,
+) -> list[list[Sighting]]:
+    """Every network of every placed scan, where the walk was when it was heard.
+
+    One list per scan, in the order of `placed`, each in the order of its
+    scan's networks. A network heard when its scan was written down is where
+    the scan is, and that is every network of a log written before Enodia
+    0.7.0, which is why such a log reconciles exactly as it always did. One
+    heard at another moment (see `heard_at`) is placed between the two places
+    the walk has for either side of that moment, a scan or a crossing each, in
+    proportion to the time: the steady pace from one neighbour to the next that
+    placing the scans already assumes inside a step, by the clock or by
+    movement alike.
+
+    A sighting whose moment falls before the first crossing or after the last
+    is left out, the way a scan is: nothing says where the walk was then.
+    """
+    segments = [waypoints.index(one.position.start) for one in placed]
+    members: dict[int, list[int]] = {}
+    for index, segment in enumerate(segments):
+        members.setdefault(segment, []).append(index)
+    # Every moment the walk has a place for, in the order it was walked: each
+    # crossing, once as the end of a stretch and once as the start of the next,
+    # and every scan in between. Each is (time, stretch, fraction of it).
+    timeline: list[tuple[datetime, int, float]] = []
+    own = [0] * len(placed)
+    for segment, (start, end) in enumerate(pairwise(waypoints)):
+        timeline.append((start.time, segment, 0.0))
+        for index in members.get(segment, ()):
+            own[index] = len(timeline)
+            timeline.append((_when(placed[index].scan), segment, placed[index].position.fraction))
+        timeline.append((end.time, segment, 1.0))
+    lines: dict[int, Line | None] = {}
+
+    def where(moment: datetime, index: int) -> tuple[Position, int] | None:
+        here = own[index]
+        if moment == timeline[here][0]:
+            return placed[index].position, segments[index]
+        # Out from the scan towards the moment, to the two places either side
+        # of it. They are always on one stretch: the only neighbours on two
+        # stretches are the two halves of a crossing, which share its time, and
+        # the two found here never share theirs.
+        if moment < timeline[here][0]:
+            before = here
+            while timeline[before][0] > moment:
+                if before == 0:
+                    return None
+                before -= 1
+            after = before + 1
+        else:
+            after = here
+            while timeline[after][0] < moment:
+                if after == len(timeline) - 1:
+                    return None
+                after += 1
+            before = after - 1
+        (then, segment, fraction), (later, _, onwards) = timeline[before], timeline[after]
+        part = (moment - then) / (later - then)
+        start, end = waypoints[segment], waypoints[segment + 1]
+        if segment not in lines:
+            lines[segment] = block_line(start, end, streets)
+        return Position(start, end, fraction + (onwards - fraction) * part, lines[segment]), segment
+
+    found = []
+    for index, placed_scan in enumerate(placed):
+        heard = []
+        for network in placed_scan.scan.networks:
+            moment = heard_at(placed_scan.scan, network)
+            spot = where(moment, index)
+            if spot is not None:
+                heard.append(Sighting(network, moment, *spot))
+        found.append(heard)
+    return found
+
+
+@dataclass(frozen=True)
 class PlacedNetwork:
     """A network, where you were when it came in strongest, and an estimate of
     where the access point stands: on the map when the notebook has
-    coordinates, and along the route either way."""
+    coordinates, and along the route either way.
+
+    Every time and place here is a sighting's own (see `sightings`), which for
+    a log that says when each network was heard is not where its scan ended.
+    `seen` counts the scans whose sighting of it was placed."""
 
     network: SeenNetwork
     position: Position
@@ -1001,6 +1131,11 @@ class Reconciliation:
     networks: list[PlacedNetwork]
     streets: StreetMap | None = None
     path_loss: float = PATH_LOSS_EXPONENT  # what the sightings were weighed with
+    # How many sightings of an identified network were placed, and how many of
+    # those at a moment of their own rather than their scan's, which is none at
+    # all for a log written before Enodia 0.7.0. See `sightings`.
+    sighted: int = 0
+    timed: int = 0
 
     def route_order(self, position: Position) -> tuple[int, float]:
         return (self.waypoints.index(position.start), position.fraction)
@@ -1041,9 +1176,12 @@ class Reconciliation:
                         "best_signal_percent": n.signal_percent,
                         "seen": item.seen,
                         "connected": item.connected,
-                        "first_seen": item.first_seen.isoformat(),
-                        "last_seen": item.last_seen.isoformat(),
-                        "best_seen": item.best_seen.isoformat(),
+                        # To the second, which is what the log keeps time to:
+                        # a sighting's own moment is a scan's time less some
+                        # milliseconds, and those are not worth a column.
+                        "first_seen": item.first_seen.isoformat(timespec="seconds"),
+                        "last_seen": item.last_seen.isoformat(timespec="seconds"),
+                        "best_seen": item.best_seen.isoformat(timespec="seconds"),
                         "placed_by": placed_by,
                         "spread_m": None if e is None else round(e.spread_m),
                         "sightings": None if e is None else e.sightings,
@@ -1124,11 +1262,11 @@ class Reconciliation:
                         "" if n.channel is None else n.channel,
                         "" if n.signal_dbm is None else n.signal_dbm,
                         "" if n.signal_percent is None else n.signal_percent,
-                        item.best_seen.isoformat(),
+                        item.best_seen.isoformat(timespec="seconds"),
                         item.seen,
                         "yes" if item.connected else "",
-                        item.first_seen.isoformat(),
-                        item.last_seen.isoformat(),
+                        item.first_seen.isoformat(timespec="seconds"),
+                        item.last_seen.isoformat(timespec="seconds"),
                         p.start.name,
                         p.end.name,
                         f"{p.fraction:.3f}",
@@ -1208,11 +1346,12 @@ def reconcile(
     seen_from: dict[str, list[tuple[float, float, float]]] = {}
     seen_along: dict[str, dict[Stretch, list[tuple[float, float]]]] = {}
     frames = route_frames(waypoints, streets)
-    for placed_scan in placed:
-        scan, position = placed_scan.scan, placed_scan.position
-        when, place = _when(scan), position.coordinates
-        stretch, forwards = frames[waypoints.index(position.start)]
-        along = position.fraction if forwards else 1.0 - position.fraction
+    sighted = timed = 0
+    for placed_scan, heard in zip(placed, sightings(placed, waypoints, streets), strict=True):
+        # The scan's own place, worked out once: it is where every network is in
+        # a log that does not say when each one was heard.
+        own = placed_scan.position
+        here = own.coordinates
         # A network listed twice in one look was heard once, from one place. The
         # question is per scan and nothing wider, and the difference matters:
         # this used to be a set of (network, timestamp) across the whole walk,
@@ -1222,19 +1361,25 @@ def reconcile(
         # clock threw the second one away. The clock has one second of
         # resolution and a cycle takes less than that.
         counted: set[str] = set()
-        for network in scan.networks:
+        for sighting in heard:
+            network, when, position = sighting.network, sighting.when, sighting.position
             if not network.identified:
                 # It cannot be placed, because placing a network means gathering
                 # every sighting of it, and there is no telling which sightings
                 # were of this one. It stays in the log and out of the report.
                 continue
+            sighted += 1
+            timed += network.seen_ms_ago is not None
             again = network.key in counted
             counted.add(network.key)
             if not again and network.has_signal:
                 weight = signal_weight(network.strength, path_loss)
+                stretch, forwards = frames[sighting.segment]
+                along = position.fraction if forwards else 1.0 - position.fraction
                 seen_along.setdefault(network.key, {}).setdefault(stretch, []).append(
                     (along, weight)
                 )
+                place = here if position is own else position.coordinates
                 if place is not None:
                     seen_from.setdefault(network.key, []).append((place[0], place[1], weight))
             current = best.get(network.key)
@@ -1267,7 +1412,9 @@ def reconcile(
         )
         for key, item in best.items()
     }
-    result = Reconciliation(waypoints, scans, placed, before, after, [], streets, path_loss)
+    result = Reconciliation(
+        waypoints, scans, placed, before, after, [], streets, path_loss, sighted, timed
+    )
     result.networks = sorted(located.values(), key=lambda item: result.route_order(item.position))
     return result
 
@@ -1360,6 +1507,15 @@ def format_report(result: Reconciliation, with_scans: bool = False) -> str:
             lines.index(""),
             f"Signal weighed with a path loss exponent of {result.path_loss:g}, "
             f"not the default {PATH_LOSS_EXPONENT:g}",
+        )
+    if result.timed:
+        # The same reason again. A log that does not say when each network was
+        # heard reconciles too, with every one where its scan ended, and the two
+        # reports would otherwise look alike.
+        lines.insert(
+            lines.index(""),
+            f"Sightings placed where they were heard, not where their scan ended: "
+            f"{result.timed} of {result.sighted}",
         )
     if with_scans:
         lines.append("Scans along the route:")
@@ -1588,11 +1744,22 @@ class RepeatedStretch:
     absorbs whatever else differed between the passes (which side of the street,
     which shoulder the laptop hung from), so it is an upper bound on the lag,
     not a clean measurement of it.
+
+    `timed` says the lag has already been taken out. A log that says when each
+    network was heard within its sweep (since Enodia 0.7.0) has every sighting
+    placed where it was heard, see `sightings`, and the shift left over is the
+    rest: the other differences between the passes, how the pace placed the
+    scans themselves, and what the clock's one second of resolution leaves in.
+    On the bundled sample's out and back, with the generator's three seconds
+    written into the log, it went from 5% to 3% of the stretch placed by
+    movement, and from 2% to nothing placed by the clock, which is the pace
+    that walk was actually walked at.
     """
 
     stretch: Stretch
     passes: list[Pass]
     shared: list[str]
+    timed: bool = False
 
     @property
     def name_from(self) -> str:
@@ -1640,24 +1807,31 @@ def _one_pass(
     segment: int,
     forwards: bool,
     placed_scans: Sequence[PlacedScan],
+    heard: Sequence[Sighting],
     waypoints: Sequence[Waypoint],
     path_loss: float = PATH_LOSS_EXPONENT,
 ) -> Pass:
-    """Where one walk along one stretch put each of the networks it heard."""
+    """Where one walk along one stretch put each of the networks it heard.
+
+    `heard` is every sighting made on the stretch, whichever scan it came in: a
+    network heard just before a corner belongs to the block it was heard on,
+    though the sweep that heard it ended round the corner. The pass runs from
+    the first of its scans and sightings to the last.
+    """
     weighted: dict[str, float] = {}
     totals: dict[str, float] = {}
-    for placed_scan in placed_scans:
-        fraction = placed_scan.position.fraction
+    for sighting in heard:
+        network = sighting.network
+        if not network.has_signal or not network.identified:
+            continue
+        fraction = sighting.position.fraction
         if not forwards:
             fraction = 1.0 - fraction
-        for network in placed_scan.scan.networks:
-            if not network.has_signal or not network.identified:
-                continue
-            weight = signal_weight(network.strength, path_loss)
-            totals[network.key] = totals.get(network.key, 0.0) + weight
-            weighted[network.key] = weighted.get(network.key, 0.0) + weight * fraction
+        weight = signal_weight(network.strength, path_loss)
+        totals[network.key] = totals.get(network.key, 0.0) + weight
+        weighted[network.key] = weighted.get(network.key, 0.0) + weight * fraction
     places = {key: weighted[key] / total for key, total in totals.items() if total > 0}
-    times = [_when(placed_scan.scan) for placed_scan in placed_scans]
+    times = [_when(one.scan) for one in placed_scans] + [one.when for one in heard]
     return Pass(
         segment,
         waypoints[segment],
@@ -1672,29 +1846,47 @@ def _one_pass(
 def repeated_stretches(result: Reconciliation) -> list[RepeatedStretch]:
     """The stretches this route walked more than once, and what each pass said."""
     scans_of: dict[int, list[PlacedScan]] = {}
-    for placed_scan in result.placed:
+    heard_on: dict[int, list[Sighting]] = {}
+    found = sightings(result.placed, result.waypoints, result.streets)
+    for placed_scan, heard in zip(result.placed, found, strict=True):
         segment = result.waypoints.index(placed_scan.position.start)
         scans_of.setdefault(segment, []).append(placed_scan)
+        for sighting in heard:
+            heard_on.setdefault(sighting.segment, []).append(sighting)
 
     repeated = []
     for stretch in route_stretches(result.waypoints, result.streets):
         walked = [
             (segment, forwards)
             for segment, forwards in zip(stretch.segments, stretch.forwards, strict=True)
-            if segment in scans_of
+            if segment in scans_of or segment in heard_on
         ]
         if len(walked) < 2:
             continue
         passes = [
-            _one_pass(segment, forwards, scans_of[segment], result.waypoints, result.path_loss)
+            _one_pass(
+                segment,
+                forwards,
+                scans_of.get(segment, []),
+                heard_on.get(segment, []),
+                result.waypoints,
+                result.path_loss,
+            )
             for segment, forwards in walked
         ]
-        heard: dict[str, int] = {}
+        heard_in: dict[str, int] = {}
         for one in passes:
             for key in one.places:
-                heard[key] = heard.get(key, 0) + 1
+                heard_in[key] = heard_in.get(key, 0) + 1
+        timed = any(
+            sighting.network.seen_ms_ago is not None
+            for segment, _ in walked
+            for sighting in heard_on.get(segment, [])
+        )
         repeated.append(
-            RepeatedStretch(stretch, passes, sorted(key for key, n in heard.items() if n > 1))
+            RepeatedStretch(
+                stretch, passes, sorted(key for key, n in heard_in.items() if n > 1), timed
+            )
         )
     return repeated
 
@@ -1756,9 +1948,18 @@ def format_pass_check(stretches: Sequence[RepeatedStretch]) -> str:
         )
         shift = stretch.shift
         if shift is not None:
+            # Rounded to the percent it is printed at by `round`, which never
+            # gives a negative nought. A format does, and with the lag taken out
+            # "-0%" is what a shift of nothing at all came out as, which reads as
+            # a lag the other way.
             lines.append(
-                f"    shift in the direction of travel: {shift:.0%}"
-                f"{_and_metres(stretch, abs(shift))}, which is what a scan's lag looks like"
+                f"    shift in the direction of travel: {round(shift * 100)}%"
+                f"{_and_metres(stretch, abs(shift))}, "
+                + (
+                    "with the scans' lag already taken out"
+                    if stretch.timed
+                    else "which is what a scan's lag looks like"
+                )
             )
         else:
             lines.append("    every pass went the same way: no shift to measure")
