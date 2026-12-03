@@ -13,6 +13,18 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
+      - name: Check that the tag is the version in pyproject.toml
+        # The distributions take their version from pyproject.toml whatever the tag
+        # says, so a tag on a commit of another version would publish that version, or
+        # fail only at the upload. Refused here, before anything is built.
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG="$(uv version --short)"
+          echo "tag=$TAG package=$PKG"
+          if [ "$TAG" != "$PKG" ]; then
+            echo "::error::Tag v$TAG does not match pyproject version $PKG. Bump the version or fix the tag."
+            exit 1
+          fi
       - name: Build the sdist and the wheel
         run: uv build
       - name: Check the metadata and the long description
