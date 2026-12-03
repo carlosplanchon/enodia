@@ -35,6 +35,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, tzinfo
 from itertools import pairwise
@@ -524,8 +525,29 @@ def network_turnover(before: set[str], after: set[str]) -> float:
     return 1.0 - len(before & after) / len(union)
 
 
-def _in_view(scan: LogRecord) -> set[str]:
-    return {network.key for network in scan.networks if network.identified}
+def _in_view(scan: LogRecord, swept: AbstractSet[int] | None = None) -> set[str]:
+    """The networks a scan heard that can be compared: with `swept`, those on one
+    of its frequencies or on a frequency nobody knows."""
+    return {
+        network.key
+        for network in scan.networks
+        if network.identified
+        and (swept is None or network.frequency is None or network.frequency in swept)
+    }
+
+
+def _swept_by_both(before: LogRecord, after: LogRecord) -> frozenset[int] | None:
+    """The frequencies two scans both swept, or None when neither says.
+
+    A scan that does not say is read as one that swept everything, which is how
+    every scan was read before scans said, so beside one that does it leaves
+    that one's frequencies.
+    """
+    if before.swept is None:
+        return after.swept
+    if after.swept is None:
+        return before.swept
+    return before.swept & after.swept
 
 
 def _step(before: LogRecord, after: LogRecord) -> float | None:
@@ -548,10 +570,22 @@ def _step(before: LogRecord, after: LogRecord) -> float | None:
     answered: folded, it is still one card's look, and against the two-card
     look beside it half the view is missing, which read as a block walked while
     standing still.
+
+    And two looks are compared only where both of them listened. A network on a
+    channel one of them did not sweep is missing from it for that reason alone,
+    and counted, it would be a step: a scan of the 2.4 GHz band beside one of
+    both bands loses every 5 GHz router at once, which reads as ground covered
+    by somebody standing still. So where the log says what was swept, a network
+    counts only if its frequency was swept by both, or if its frequency is not
+    known, and two looks that swept no frequency in common are no evidence
+    either way, like two radios.
     """
     if before.interface != after.interface:
         return None
-    return network_turnover(_in_view(before), _in_view(after))
+    swept = _swept_by_both(before, after)
+    if swept is not None and not swept:
+        return None
+    return network_turnover(_in_view(before, swept), _in_view(after, swept))
 
 
 def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
@@ -576,6 +610,9 @@ def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
     back from its own time, so a later card's networks are counted again from
     the first one's, and one that card heard after the first record was
     written comes out below nought.
+
+    It swept whatever any of its cards swept, and that cannot be told if one of
+    them cannot say: that card may have swept anything at all.
     """
     together: dict[object, list[LogRecord]] = {}
     for scan in scans:
@@ -608,11 +645,23 @@ def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
                 cycle=cycle[0].cycle,
                 outing=cycle[0].outing,
                 networks=[*networks.values(), *anonymous],
+                swept=swept_by_any(scan.swept for scan in cycle),
             )
         )
     # Back in the order the walk happened in: the cycles come out of a dict, and
     # everything downstream reads consecutive scans as consecutive moments.
     return sorted(folded, key=_when)
+
+
+def swept_by_any(swept: Iterable[frozenset[int] | None]) -> frozenset[int] | None:
+    """Every frequency the scans of one look swept between them, given what each
+    of them swept, or None if one of them cannot say."""
+    together: frozenset[int] = frozenset()
+    for frequencies in swept:
+        if frequencies is None:
+            return None
+        together |= frequencies
+    return together
 
 
 def _counted_from(first: datetime, scan: LogRecord, network: SeenNetwork) -> SeenNetwork:

@@ -68,6 +68,18 @@ the way a log from before 0.7.0 does, every network where its scan ended. That c
 sighting a few metres of its place, which is the price of not publishing whose network was
 whose.
 
+**What each scan swept goes out cut to the channels somebody was heard on.** A log written since
+Enodia 0.7.0 says which frequencies each scan swept, so that a network missing from a scan counts
+as gone only where that scan listened. The whole list is every channel the card can tune to and
+its country's rules allow, which is a fact about the walker's radio and about which country the
+walk was in, and nothing about the street, on a walk moved to an artificial origin so as not to
+say where it was. Each list goes out cut to the frequencies some network of the published walk
+was heard on, which every network's own `frequency` publishes anyway. No network of the walk was
+heard on the rest, so none can be missing there, and every network is compared exactly where it
+was before. What can change is a pair of scans whose only channels in common are ones nobody was
+heard on: the walker's own log compares them there and finds next to nothing, and the published
+walk reads them as no evidence either way, the way it reads two scans with no channel in common.
+
 **Coordinates move in metres, not in degrees.** Subtracting degrees would change the cosine of
 the latitude and move every east-west distance by about a percent, which on a hundred-metre
 block is a metre, in a project that reports errors of eight. So the offsets are worked out in

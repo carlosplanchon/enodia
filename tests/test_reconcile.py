@@ -34,6 +34,7 @@ from enodia.reconcile import (
     locate,
     merged_scans,
     network_turnover,
+    place_by_movement,
     read_notebook,
     reconcile,
     route_stretches,
@@ -2228,3 +2229,103 @@ def test_a_shift_too_small_to_print_is_no_shift_and_not_one_the_other_way():
     report = format_pass_check([one])
     assert "shift in the direction of travel: 0%, with the scans' lag already taken out" in report
     assert "-0%" not in report
+
+
+# --- where each scan listened ----------------------------------------------------------
+
+
+def listened(name, frequency):
+    """A network some scan heard on `frequency`."""
+    return SeenNetwork(name, f"aa:bb:cc:dd:ee:{ord(name):02x}", "psk", frequency, -50, None)
+
+
+BOTH_BANDS = frozenset({2412, 2437, 5180, 5745})
+LOW_BAND = frozenset({2412, 2437})
+
+
+def test_two_looks_are_compared_only_where_both_of_them_listened():
+    # A scan of the 2.4 GHz band beside one of both bands is missing every 5 GHz
+    # router for no reason but where it listened, and counted, that is ground
+    # covered by somebody standing still.
+    both = [listened("A", 2412), listened("B", 2437), listened("X", 5180), listened("Y", 5745)]
+    low = [listened("A", 2412), listened("B", 2437)]
+    full = LogRecord("scan", interface="wlan0", networks=both, swept=BOTH_BANDS)
+    half = LogRecord("scan", interface="wlan0", networks=low, swept=LOW_BAND)
+    assert _step(full, half) == 0.0
+    # Neither saying, they read as they always did: half the view gone.
+    unsaid_full = LogRecord("scan", interface="wlan0", networks=both)
+    unsaid_half = LogRecord("scan", interface="wlan0", networks=low)
+    assert _step(unsaid_full, unsaid_half) == 0.5
+    # One that does not say is read as one that swept everything, which leaves
+    # what the other one swept.
+    assert _step(unsaid_full, half) == 0.0
+    assert _step(full, unsaid_half) == 0.5
+    # A network nobody knows the frequency of is compared, as it always was.
+    hidden = SeenNetwork("H", "aa:bb:cc:dd:ee:48", "psk", None, -50, None)
+    half_and_hidden = LogRecord("scan", interface="wlan0", networks=[*low, hidden], swept=LOW_BAND)
+    assert _step(full, half_and_hidden) == pytest.approx(1 / 3)
+    assert _in_view(full, LOW_BAND) == {"aa:bb:cc:dd:ee:41", "aa:bb:cc:dd:ee:42"}
+
+
+def test_two_looks_that_swept_nothing_in_common_are_no_evidence_either_way():
+    # Like two radios: not "standing still", which is what an empty comparison
+    # reads as, but nothing to go on, which `_share_out` fills in.
+    high = LogRecord(
+        "scan", interface="wlan0", networks=[listened("X", 5180)], swept=frozenset({5180})
+    )
+    low = LogRecord("scan", interface="wlan0", networks=[listened("A", 2412)], swept=LOW_BAND)
+    assert _step(high, low) is None
+    # And a scan that swept nothing at all, which is a refused one answered
+    # with the daemon's view from before, is no evidence beside anything.
+    refused = LogRecord(
+        "scan", interface="wlan0", networks=[listened("A", 2412)], swept=frozenset()
+    )
+    assert _step(low, refused) is None
+    assert _step(LogRecord("scan", interface="wlan0"), refused) is None
+
+
+def test_a_scan_of_half_the_channels_is_not_a_block_walked():
+    # Standing still for the whole stretch, the view never changing, and one
+    # scan in the middle that swept only the 2.4 GHz band. Read without what
+    # each scan swept, its missing half was two thirds of the block walked in
+    # ten seconds. Read with it, nothing moved, and the clock is all there is.
+    start, end = Waypoint(at("17:00:00"), "A"), Waypoint(at("17:00:30"), "B")
+    both = [listened("A", 2412), listened("B", 2437), listened("X", 5180), listened("Y", 5745)]
+    low = both[:2]
+
+    def scans(said):
+        return [
+            LogRecord(
+                "scan",
+                at(f"17:00:{second:02d}"),
+                interface="wlan0",
+                networks=low if second == 15 else both,
+                swept=(LOW_BAND if second == 15 else BOTH_BANDS) if said else None,
+            )
+            for second in (5, 10, 15, 20, 25)
+        ]
+
+    def fractions(placed):
+        return [one.fraction for one in placed if one is not None]
+
+    unsaid = fractions(place_by_movement(scans(False), [start, end]))
+    assert unsaid == pytest.approx([1 / 6, 1 / 6, 1 / 2, 5 / 6, 5 / 6])
+    said = fractions(place_by_movement(scans(True), [start, end]))
+    assert said == pytest.approx([1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6])
+
+
+def test_a_folded_cycle_swept_whatever_any_of_its_cards_swept():
+    # Unless one of them cannot say, and then neither can the cycle: that card
+    # may have swept anything at all.
+    def scan(card, swept):
+        return LogRecord("scan", at("17:00:00"), interface=card, cycle=1, swept=swept)
+
+    (folded,) = merged_scans([scan("wlan0", LOW_BAND), scan("wlan1", frozenset({5180}))])
+    assert folded.swept == {2412, 2437, 5180}
+    (folded,) = merged_scans([scan("wlan0", LOW_BAND), scan("wlan1", None)])
+    assert folded.swept is None
+    (folded,) = merged_scans([scan("wlan0", frozenset()), scan("wlan1", frozenset())])
+    assert folded.swept == frozenset()
+    # A cycle one card answered is that card's record, as it was.
+    (alone,) = merged_scans([scan("wlan0", LOW_BAND)])
+    assert alone.swept == LOW_BAND and alone.interface == "wlan0"

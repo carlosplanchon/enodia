@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from ifpeek import AccessPoint
+from ifpeek import AccessPoint, WifiScan
 
 from enodia import monitor, netlog
 from enodia.button import ButtonMarker
@@ -54,6 +54,7 @@ class FakeNet:
         self.frequency = 2412
         self.blocked = None  # rfkill: "hard", "soft" or None
         self.aps = []
+        self.swept = None  # what the scan swept, when the radio says
         self.scan_error = None
         self.scanned = []
         self.fresh_requests = []
@@ -79,12 +80,12 @@ class FakeNet:
     def interface_rfkill(self, interface):
         return self.blocked
 
-    def scan_access_points(self, interface=None, fresh=False):
+    def wifi_scan(self, interface=None, fresh=False):
         self.scanned.append(interface)
         self.fresh_requests.append(fresh)
         if self.scan_error:
             raise self.scan_error
-        return list(self.aps)
+        return WifiScan(list(self.aps), self.swept)
 
 
 @pytest.fixture
@@ -97,7 +98,7 @@ def net(monkeypatch):
         "access_point_signal_percent",
         "access_point_signal_dbm",
         "access_point_frequency",
-        "scan_access_points",
+        "wifi_scan",
         "interface_rfkill",
     ):
         monkeypatch.setattr(monitor.ifpeek, name, getattr(fake, name))
@@ -597,6 +598,23 @@ def test_scans_record_the_frequency_and_which_network_is_ours(mon, net):
     assert home.channel == 1 and cafe.channel == 1
 
 
+def test_each_scan_records_the_frequencies_it_swept(mon, net):
+    # What lets a network missing from the next scan be told from one on a
+    # channel that scan never listened to.
+    net.aps = [ap("Home")]
+    net.swept = frozenset({2412, 2437, 5180})
+    mon.scan_networks()
+    net.swept = None  # a radio that cannot say
+    mon.scan_networks()
+    first, second = [r for r in log_blocks(mon) if r.is_scan]
+    assert first.swept == {2412, 2437, 5180} and second.swept is None
+    rows = [json.loads(line) for line in mon.log.path.read_text(encoding="utf-8").splitlines()]
+    assert [row.get("swept") for row in rows if row["event"] == "scan"] == [
+        [2412, 2437, 5180],
+        None,
+    ]
+
+
 def test_the_suite_refuses_to_read_the_real_radio(tmp_path):
     # The guard in conftest is what keeps the fakes honest: when the monitor
     # grows a new ifpeek call, or reads sysfs anew, the suite must fail instead
@@ -650,16 +668,16 @@ def test_scanning_again_is_announced_once(mon, net):
     assert mon._scan_failures == {}
 
 
-def test_failures_are_counted_per_interface(mon, net):
+def test_failures_are_counted_per_interface(mon, net, monkeypatch):
     net.interfaces = ["wlan0", "wlan1"]
-    real = net.scan_access_points
+    real = net.wifi_scan
 
     def only_wlan1_fails(interface=None, fresh=False):
         if interface == "wlan1":
             raise RuntimeError("wlan1 has no daemon")
         return real(interface=interface, fresh=fresh)
 
-    monitor.ifpeek.scan_access_points = only_wlan1_fails
+    monkeypatch.setattr(monitor.ifpeek, "wifi_scan", only_wlan1_fails)
     net.aps = [ap("Home")]
     mon.scan_networks()
     assert ("Scan failed on wlan1", "en-US", False) in mon.voice.said

@@ -67,6 +67,7 @@ from enodia.reconcile import (
     format_confusable,
     merged_scans,
     reconcile,
+    swept_by_any,
 )
 from enodia.streets import EARTH_RADIUS_M, StreetMap
 
@@ -1686,7 +1687,19 @@ class RadioBlocked(RuntimeError):
     """The Wi-Fi radio is switched off, so a scan would hear nothing."""
 
 
-def scan_now(interfaces: Sequence[str] | str | None = None) -> list[SeenNetwork]:
+@dataclass(frozen=True)
+class InView:
+    """What one fresh scan from every radio heard, and the frequencies it swept.
+
+    `swept` is every frequency some card that answered swept, or None if one of
+    them cannot say, which is how `merged_scans` puts a cycle's together.
+    """
+
+    networks: list[SeenNetwork]
+    swept: frozenset[int] | None = None
+
+
+def scan_now(interfaces: Sequence[str] | str | None = None) -> InView:
     """One fresh scan of what is in view, from every radio, as one set of networks.
 
     Every interface and not just the first, and the same union the capture path
@@ -1694,6 +1707,10 @@ def scan_now(interfaces: Sequence[str] | str | None = None) -> list[SeenNetwork]
     cards' views together, so looking yourself up with one card's half is
     training on the whole and asking with a fraction: the overlap that decides
     where you are comes out low for no reason but which radio answered.
+
+    And what they swept between them, which is what `--log` writes beside the
+    networks. A card that was refused swept nothing of this look, and is not
+    part of it.
 
     `interfaces` names the cards to ask, and without it every Wi-Fi interface
     is asked. One name on its own is one card: a string is a sequence too, of
@@ -1706,7 +1723,8 @@ def scan_now(interfaces: Sequence[str] | str | None = None) -> list[SeenNetwork]
         raise RadioBlocked("no Wi-Fi interface found")
     seen: dict[str, SeenNetwork] = {}
     anonymous: list[SeenNetwork] = []
-    answered, refused = 0, []
+    answered: list[frozenset[int] | None] = []
+    refused = []
     for card in cards:
         try:
             stopped = ifpeek.interface_rfkill(card)
@@ -1720,7 +1738,7 @@ def scan_now(interfaces: Sequence[str] | str | None = None) -> list[SeenNetwork]
             refused.append(f"{card}: radio {stopped} blocked (rfkill)")
             continue
         try:
-            found = ifpeek.scan_access_points(interface=card, fresh=True)
+            found = ifpeek.wifi_scan(interface=card, fresh=True)
         # One card refusing is not the end of the walk, the same way it is not
         # in the scan loop. A map can be built walking on wlan1 while wlan0
         # fails, and then failing to look yourself up with those same two cards
@@ -1728,8 +1746,8 @@ def scan_now(interfaces: Sequence[str] | str | None = None) -> list[SeenNetwork]
         except Exception as exc:  # noqa: BLE001
             refused.append(f"{card}: {exc}")
             continue
-        answered += 1
-        for ap in found:
+        answered.append(found.swept)
+        for ap in found.access_points:
             network = seen_network(ap)
             if not network.identified:
                 # Kept, and never folded: one empty key cannot stand for every
@@ -1739,7 +1757,7 @@ def scan_now(interfaces: Sequence[str] | str | None = None) -> list[SeenNetwork]
                 seen[network.key] = network
     if not answered:
         raise RadioBlocked(", ".join(refused))
-    return [*seen.values(), *anonymous]
+    return InView([*seen.values(), *anonymous], swept_by_any(answered))
 
 
 def scans_from_log(

@@ -18,6 +18,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | why an answer is missing rather than approximate | *Not knowing is an answer* |
 | why five scans of one pass are one witness, and a router heard everywhere counts for little | *One walk, one look* |
 | why a scan after a hole in the log is not placed too early | *A hole in the scans is not a step* |
+| why a network on a channel the scan did not sweep is not counted as gone | *A channel nobody swept is not an absence* |
 | how a network heard partway through a sweep is placed | *When each network was heard* |
 | how a scan that could be at either of two corners is placed | *A tie is settled by the walk, not by the scan* |
 | why the live answer moves at a walk and not scan by scan | *A walk has a pace* |
@@ -133,6 +134,39 @@ still for four cycles with one card failing once, the scans landed at 0.2, 0.2, 
 the stretch, since that missing half was the only movement the stretch appeared to hold. A
 step between a look one card made and a look two cards made, or between looks from different
 cards, is no evidence either way, and is filled like a hole.
+
+## A channel nobody swept is not an absence
+
+The turnover counts a network missing from a scan as ground covered, which is only true if the
+scan listened where that network is. A scan of the 2.4 GHz band beside a scan of both bands is
+missing every 5 GHz router at once, for no reason but where it listened. On a synthetic stretch
+where the walker stood still for five scans, the middle one sweeping only the 2.4 GHz band, the
+scans landed at a sixth, a sixth, a half, five sixths and five sixths of the stretch: two thirds
+of a block in ten seconds, walked by nobody. A daemon that refuses a scan is a worse case of the
+same thing: it hands back its view from before, which says where the walk was then and not where
+it is.
+
+ifpeek 1.6.0 says which frequencies a scan swept, read off the kernel's own announcement that
+each sweep is over, and the log keeps them on the scan record as `swept`. Two scans are compared
+only on the frequencies both of them swept: a network counts if it was heard on one of those, or
+if nobody knows its frequency, which is how every network was counted before. Read that way, the
+synthetic stretch shows no movement at all, and the clock places its scans a sixth apart. Two
+scans that swept no frequency in common are no evidence either way and are filled like a hole,
+the way two cards are, and so is a scan that swept nothing at all, which is what a refused one
+is. The list errs on one side only. A sweep that was cut short claims none of its channels,
+since the kernel names the channels it was asked for and not the ones it reached, and an
+announcement that went missing takes its channels with it, so the list can be short and is never
+long, and a short list costs some comparisons and invents no absence. A cycle of two cards swept
+whatever either of them swept, and cannot say what it swept if one of them cannot, since that
+card may have swept anything.
+
+A scan that does not say is read as one that swept everything, which is how every scan was read
+until scans said, so a log written before Enodia 0.7.0 reconciles byte for byte as it did, the
+Dolores outing and the bundled sample included, and so does one taken with `--no-fresh`, which
+asks for no sweep and has none to report. The map does not use it yet: a fingerprint keeps no
+frequency for its networks, so a scan located against it that swept half the channels still
+matches as one that heard half the networks. And the export cuts each list down, for a reason of
+its own that [Publishing a walk](export.md) gives.
 
 ## When each network was heard
 

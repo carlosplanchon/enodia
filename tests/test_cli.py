@@ -4,7 +4,7 @@ import importlib.metadata
 import json
 
 import pytest
-from ifpeek import AccessPoint
+from ifpeek import AccessPoint, WifiScan
 
 import enodia
 from enodia import cli
@@ -830,13 +830,14 @@ def test_locate_scans_live_when_given_no_log(monkeypatch, tmp_path, capsys):
     capsys.readouterr()
     monkeypatch.setattr(fingerprint.ifpeek, "get_wifi_interfaces", lambda: ["wlan0"])
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: None)
+    in_view = [
+        AccessPoint("Casa", "aa:bb:cc:dd:ee:01", 2412, -40, 80, "psk", False),
+        AccessPoint("Bar", "aa:bb:cc:dd:ee:02", 2412, -70, 40, "psk", False),
+    ]
     monkeypatch.setattr(
         fingerprint.ifpeek,
-        "scan_access_points",
-        lambda interface=None, fresh=False: [
-            AccessPoint("Casa", "aa:bb:cc:dd:ee:01", 2412, -40, 80, "psk", False),
-            AccessPoint("Bar", "aa:bb:cc:dd:ee:02", 2412, -70, 40, "psk", False),
-        ],
+        "wifi_scan",
+        lambda interface=None, fresh=False: WifiScan(in_view, frozenset({2412})),
     )
     assert cli.main(["--locate", "--map", str(mapa), "--voice", "none", "-i", "wlan0"]) == 0
     assert "You are " in capsys.readouterr().out
@@ -895,8 +896,11 @@ def heard(*names):
     return [AccessPoint(name, addresses[name], 2412, -60, 60, "psk", False) for name in names]
 
 
-def watching(monkeypatch, views, switches=None):
-    """A radio that answers each cycle with the next view, and a switch that may be off."""
+def watching(monkeypatch, views, switches=None, swept=None):
+    """A radio that answers each cycle with the next view, and a switch that may be off.
+
+    `swept` is what every one of its scans says it swept, and None a radio that cannot say.
+    """
     from enodia import fingerprint
 
     answers = iter(views)
@@ -904,7 +908,9 @@ def watching(monkeypatch, views, switches=None):
     monkeypatch.setattr(fingerprint.ifpeek, "get_wifi_interfaces", lambda: ["wlan0"])
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: next(flips, None))
     monkeypatch.setattr(
-        fingerprint.ifpeek, "scan_access_points", lambda interface=None, fresh=False: next(answers)
+        fingerprint.ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False: WifiScan(next(answers), swept),
     )
 
 
@@ -1007,7 +1013,7 @@ def test_locate_watch_records_every_cycle_to_the_log_it_is_given(monkeypatch, tm
     mapa = two_streets(tmp_path)
     log = tmp_path / "watch.jsonl"
     views = [heard("Casa", "Kiosco"), heard("Casa", "Pan")]
-    watching(monkeypatch, views, [None, "soft", None])
+    watching(monkeypatch, views, [None, "soft", None], swept=frozenset({2412, 5180}))
     assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "3", "--log", str(log)]) == 0
     out = capsys.readouterr().out
     assert f"Recording scans to {log}" in out
@@ -1021,6 +1027,8 @@ def test_locate_watch_records_every_cycle_to_the_log_it_is_given(monkeypatch, tm
         [],
         ["Casa", "Pan"],
     ]
+    # And what each scan swept, as the walk's own log has it.
+    assert [record.swept for record in records] == [{2412, 5180}, None, {2412, 5180}]
     live = [line[10:] for line in out.splitlines() if line[:2].isdigit() and line[2] == ":"]
     assert cli.main(["--locate", str(log), "--map", str(mapa), "--voice", "none"]) == 0
     assert live[-1] in capsys.readouterr().out
@@ -1556,7 +1564,9 @@ def test_locate_along_the_levels_puts_a_scan_by_a_corner_at_it(monkeypatch, tmp_
     monkeypatch.setattr(fingerprint.ifpeek, "get_wifi_interfaces", lambda: ["wlan0"])
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: None)
     monkeypatch.setattr(
-        fingerprint.ifpeek, "scan_access_points", lambda interface=None, fresh=False: at_alfa()
+        fingerprint.ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False: WifiScan(at_alfa(), None),
     )
     flags = ["--locate", "--voice", "none", "-i", "wlan0", "--map", str(mapa)]
     assert cli.main(flags) == 0
@@ -1586,12 +1596,12 @@ def test_locate_watch_stops_on_ctrl_c_and_keeps_the_cadence(monkeypatch, tmp_pat
 
     def scan(interface=None, fresh=False):
         try:
-            return next(answers)
+            return WifiScan(next(answers), None)
         except StopIteration:
             raise KeyboardInterrupt from None
 
     watching(monkeypatch, [])
-    monkeypatch.setattr(fingerprint.ifpeek, "scan_access_points", scan)
+    monkeypatch.setattr(fingerprint.ifpeek, "wifi_scan", scan)
     flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "-t", "5"]
     assert cli.main([*flags, "--map", str(mapa)]) == 0
     out = capsys.readouterr().out
@@ -2151,8 +2161,8 @@ def test_locate_asks_every_radio_the_walk_would_use(monkeypatch, tmp_path, capsy
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda card: None)
     monkeypatch.setattr(
         fingerprint.ifpeek,
-        "scan_access_points",
-        lambda interface=None, fresh=False: asked.append(interface) or [],
+        "wifi_scan",
+        lambda interface=None, fresh=False: asked.append(interface) or WifiScan([], None),
     )
     mapa = tmp_path / "mapa.jsonl"
     mapa.write_text("")

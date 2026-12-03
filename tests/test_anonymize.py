@@ -220,6 +220,28 @@ def test_when_each_network_was_heard_is_withheld_because_it_names_the_walkers_ow
     assert reconcile(done.log, done.notebook).timed == 0
 
 
+def test_what_a_scan_swept_goes_out_only_where_some_network_going_out_was_heard(tmp_path):
+    # The channels nobody was heard on say which ones the card can tune to and
+    # the country's rules allow it. The rest go out in the networks anyway.
+    def swept(row, frequencies):
+        return json.dumps({**json.loads(row), "swept": frequencies})
+
+    on = {**network("ANTEL_4821", "11:22:33:44:55:66"), "frequency": 5180}
+    unreadable = {**network("Kiosco", "11:22:33:44:55:77"), "frequency": 5745}
+    rows = [
+        swept(scan(45, [network("Casa", "aa:bb:cc:dd:ee:ff"), on]), [2412, 2437, 5180, 5745]),
+        swept(scan(46, [network("Casa", "aa:bb:cc:dd:ee:ff")]), []),
+        scan(47, [on]),
+        # Heard where no time can be read, so withheld whole, with its network:
+        # what it was heard on leaves nobody's `swept` either.
+        swept(scan(48, [unreadable]), [5745]).replace("17:48:10-03:00", "a while ago"),
+    ]
+    done, log, _ = exported(tmp_path, files=outing(tmp_path, rows=rows))
+    sent = [json.loads(line) for line in log.splitlines()]
+    assert [row.get("swept", "absent") for row in sent] == [[2412, 5180], [], "absent"]
+    assert [one.swept for one in read_log(done.log)] == [{2412, 5180}, frozenset(), None]
+
+
 def test_a_failure_reason_from_the_daemon_never_reaches_the_export(tmp_path):
     # `reason` is str(exc) from D-Bus, and those carry object paths, device
     # names and now and then an SSID. It is not worth reading to find out.
@@ -894,8 +916,8 @@ def leaking(monkeypatch, field="interface"):
     """An export that forgets to substitute one field, which is the bug this looks for."""
     real = anonymize.public_record
 
-    def forgetful(names, shift, record, ssid):
-        out = real(names, shift, record, ssid)
+    def forgetful(names, shift, record, ssid, on_air):
+        out = real(names, shift, record, ssid, on_air)
         if out is not None and field in out:
             out[field] = getattr(record, field)
         return out

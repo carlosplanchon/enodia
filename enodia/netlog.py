@@ -181,6 +181,13 @@ class LogRecord:
     cycle: int | None = None
     outing: str | None = None
     networks: list[SeenNetwork] = field(default_factory=list)
+    # The frequencies, in MHz, a scan swept, as the kernel named them while it
+    # was waited for. A network on one of them that is not in `networks` was
+    # listened for and not heard. One on a frequency that is not was never
+    # listened for, and missing from the list says nothing about it. None where
+    # the radio could not say, and in every log written before Enodia 0.7.0,
+    # which reads as it always did: every network missing is missing.
+    swept: frozenset[int] | None = None
 
     @property
     def is_scan(self) -> bool:
@@ -257,6 +264,21 @@ def integer(value: Any, low: int | None = None, high: int | None = None) -> int 
     """
     found = number(value, low, high)
     return None if found is None or found != int(found) else int(found)
+
+
+def frequencies(value: Any) -> frozenset[int] | None:
+    """The frequencies a scan swept, or None when the record does not say.
+
+    Each one is checked as a network's frequency is, and one that is not a
+    frequency is dropped while the rest are kept. What is in the set is read as
+    the channels listened to, so a frequency short is an absence or two not
+    counted, which is the side a bad line ought to fail on. Anything but a list
+    says nothing, and an empty list says that nothing was swept.
+    """
+    if not isinstance(value, list):
+        return None
+    found = (whole(one, *FREQUENCY_MHZ) for one in value)
+    return frozenset(one for one in found if one is not None)
 
 
 def address(value: Any) -> str | None:
@@ -374,6 +396,7 @@ def _record_from_json(fields: dict[str, Any]) -> LogRecord:
             for n in (networks if isinstance(networks, list) else [])
             if isinstance(n, dict)
         ],
+        swept=frequencies(fields.get("swept")),
     )
 
 
@@ -410,6 +433,7 @@ def record_to_json(record: LogRecord) -> dict[str, Any]:
         ("seconds", record.seconds),
         ("number", record.number),
         ("key", record.key),
+        ("swept", None if record.swept is None else sorted(record.swept)),
     )
     out.update({name: value for name, value in named if value is not None})
     if record.event in (SCAN_EVENT, NEW_EVENT):
@@ -520,6 +544,7 @@ class NetworkLog:
         ap_list: Iterable[Any],
         interface: str | None = None,
         cycle: int | None = None,
+        swept: Iterable[int] | None = None,
     ) -> None:
         """Record every access point seen in a scan on `interface`.
 
@@ -535,10 +560,18 @@ class NetworkLog:
         be trusted, because the daemon refused it or the radio was switched off,
         is recorded as `scan_failed` instead, never as a scan, so an empty list
         here is a street with no Wi-Fi on it.
+
+        `swept` is the frequencies the scan swept, which ifpeek hears the kernel
+        name, and None where it could not. It is what lets a network missing
+        from the list be told from one on a channel nobody listened to: the
+        first is evidence of having moved on, and the second only of a scan
+        that did not look there.
         """
         fields: dict[str, Any] = {"networks": [seen_network(ap) for ap in ap_list]}
         if cycle is not None:
             fields["cycle"] = cycle
+        if swept is not None:
+            fields["swept"] = frozenset(swept)
         self._append(SCAN_EVENT, interface, **fields)
 
     def record_new_networks(

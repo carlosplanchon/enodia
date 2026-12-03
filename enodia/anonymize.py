@@ -41,6 +41,7 @@ import secrets
 import stat
 import tempfile
 from collections.abc import Iterable, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from math import cos, degrees, radians
@@ -502,7 +503,7 @@ def public_network(names: Names, seen: SeenNetwork, ssid: str) -> dict[str, Any]
 
 
 def public_record(
-    names: Names, shift: Shift, record: LogRecord, ssid: str
+    names: Names, shift: Shift, record: LogRecord, ssid: str, on_air: AbstractSet[int]
 ) -> dict[str, Any] | None:
     """One log record as it goes out, or None when it cannot go out at all.
 
@@ -516,6 +517,9 @@ def public_record(
     unshifted timestamp is the one field that would publish the day and the hour
     somebody was on a particular street, and passing one through because it was
     too malformed to move is the failure this command exists to avoid.
+
+    `on_air` is every frequency a network going out was heard on, which is as
+    much of what a scan swept as goes out with it.
     """
     if record.time is None or record.event not in PUBLIC_EVENTS:
         return None
@@ -541,6 +545,15 @@ def public_record(
         out["number"] = record.number
     if record.key is not None:
         out["key"] = record.key
+    if record.swept is not None:
+        # Only the frequencies some network of the walk was heard on, which go
+        # out in every network's own `frequency` anyway, and which of them each
+        # scan listened to is what a reader needs to count an absence only where
+        # somebody listened. The rest are channels nobody was heard on, and what
+        # they say is which channels the card can tune to and the country's
+        # rules allow it: a thing about the walker's radio and whereabouts, and
+        # nothing about the street.
+        out["swept"] = sorted(record.swept & on_air)
     if record.event in CARRY_NETWORKS:
         # Written even when empty, because a scan that heard nothing is a street
         # with no Wi-Fi on it and that is a reading like any other.
@@ -562,10 +575,19 @@ def export_log(
     scans = 0
     withheld = 0
     seen: set[str] = set()
+    # The networks that go out, which are the ones in a record with a time and a
+    # list of them: `public_record` drops the rest whole, frequencies and all.
+    on_air = {
+        network.frequency
+        for record in records
+        if record.time is not None and record.event in CARRY_NETWORKS
+        for network in record.networks
+        if network.frequency is not None
+    }
     for record in records:
         if record.event in LEFT_OUT:
             continue
-        out = public_record(names, shift, record, ssid)
+        out = public_record(names, shift, record, ssid, on_air)
         if out is None:
             withheld += 1
             continue

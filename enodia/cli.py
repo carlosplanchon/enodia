@@ -725,7 +725,7 @@ def run_watch(
             started = time.monotonic()
             cycle += 1
             try:
-                seen = scan_now(args.interface)
+                heard = scan_now(args.interface)
             except RadioBlocked as exc:
                 stamp = time.strftime("%H:%M:%S")
                 print(f"Cannot scan: {exc}", flush=True)
@@ -741,11 +741,11 @@ def run_watch(
                     draw(live, None, f"{stamp}  Cannot scan: {exc}", notes)
             else:
                 if log is not None:
-                    log.record_scan(seen, cycle=cycle)
+                    log.record_scan(heard.networks, cycle=cycle, swept=heard.swept)
                 if blocked_since is not None:
                     voice.say("Scanning again", lang=args.lang)
                 blocked_since = None
-                yield seen
+                yield heard.networks
             if args.cycles <= 0 or cycle < args.cycles:
                 remaining = args.interval - (time.monotonic() - started)
                 if remaining > 0:
@@ -1078,7 +1078,7 @@ def run_map(args: argparse.Namespace, map_file: Path) -> int:
             scans = (
                 scans_from_log(args.locate, say_which_walk(args.locate, args.outing))
                 if args.locate
-                else [scan_now(args.interface)]
+                else [scan_now(args.interface).networks]
             )
         except RadioBlocked as exc:
             print(f"Cannot scan: {exc}")

@@ -13,7 +13,7 @@ from statistics import mean
 
 import ifpeek
 import pytest
-from ifpeek import AccessPoint
+from ifpeek import AccessPoint, WifiScan
 
 from enodia import fingerprint, netlog
 from enodia.fingerprint import (
@@ -498,24 +498,43 @@ def test_a_live_scan_asks_every_radio_and_puts_their_views_together(monkeypatch)
     def scan(interface=None, fresh=False):
         asked.append((interface, fresh))
         return {
-            "wlan0": [ap("Casa", dbm=-70), ap("Bar", bssid="aa:bb:cc:dd:ee:02", dbm=-50)],
-            "wlan1": [ap("Casa", dbm=-44)],
+            "wlan0": WifiScan(
+                [ap("Casa", dbm=-70), ap("Bar", bssid="aa:bb:cc:dd:ee:02", dbm=-50)],
+                frozenset({2412, 2437}),
+            ),
+            "wlan1": WifiScan([ap("Casa", dbm=-44)], frozenset({2412, 5180})),
         }[interface]
 
-    monkeypatch.setattr(ifpeek, "scan_access_points", scan)
-    found = {one.ssid: one for one in scan_now()}
+    monkeypatch.setattr(ifpeek, "wifi_scan", scan)
+    heard = scan_now()
+    found = {one.ssid: one for one in heard.networks}
     assert asked == [("wlan0", True), ("wlan1", True)]
     assert set(found) == {"Casa", "Bar"}
     assert found["Casa"].signal_dbm == -44  # the stronger reading of the two
+    assert heard.swept == {2412, 2437, 5180}  # and what they swept between them
 
     asked.clear()
-    scan_now(["wlan1"])
+    assert scan_now(["wlan1"]).swept == {2412, 5180}
     assert asked == [("wlan1", True)]  # and only the ones it is asked for
 
     # One name on its own is one card, and not a card for each of its letters.
     asked.clear()
     scan_now("wlan1")
     assert asked == [("wlan1", True)]
+
+
+def test_what_a_live_scan_swept_cannot_be_told_if_one_card_cannot_say(monkeypatch):
+    # The card that cannot say may have swept anything at all, so the two
+    # together may have too, as `merged_scans` reads a cycle of the log.
+    monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: None)
+    answers = {"wlan0": frozenset({2412}), "wlan1": None}
+    monkeypatch.setattr(
+        ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False: WifiScan([ap("Casa")], answers[interface]),
+    )
+    assert scan_now(["wlan0", "wlan1"]).swept is None
+    assert scan_now(["wlan0"]).swept == {2412}
 
 
 def test_every_radio_blocked_stops_a_live_scan(monkeypatch):
@@ -525,14 +544,18 @@ def test_every_radio_blocked_stops_a_live_scan(monkeypatch):
 
 
 def test_one_radio_blocked_and_one_working_still_answers(monkeypatch):
-    # The monitor would walk on wlan1, so looking yourself up should too.
+    # The monitor would walk on wlan1, so looking yourself up should too, and
+    # what the look swept is what that card swept: the other swept nothing.
     monkeypatch.setattr(
         fingerprint.ifpeek, "interface_rfkill", lambda card: "hard" if card == "wlan0" else None
     )
     monkeypatch.setattr(
-        ifpeek, "scan_access_points", lambda interface=None, fresh=False: [ap("Casa")]
+        ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False: WifiScan([ap("Casa")], frozenset({2412})),
     )
-    assert [one.ssid for one in scan_now(["wlan0", "wlan1"])] == ["Casa"]
+    heard = scan_now(["wlan0", "wlan1"])
+    assert [one.ssid for one in heard.networks] == ["Casa"] and heard.swept == {2412}
 
 
 def test_no_wifi_interface_stops_a_live_scan(monkeypatch):
@@ -1427,10 +1450,12 @@ def test_a_card_that_refuses_does_not_stop_the_others(monkeypatch):
     def scan(interface=None, fresh=False):
         if interface == "wlan0":
             raise RuntimeError("daemon refused")
-        return [ap("Casa")]
+        return WifiScan([ap("Casa")], frozenset({2412}))
 
-    monkeypatch.setattr(ifpeek, "scan_access_points", scan)
-    assert [one.ssid for one in scan_now(["wlan0", "wlan1"])] == ["Casa"]
+    monkeypatch.setattr(ifpeek, "wifi_scan", scan)
+    # And what the look swept is what wlan1 swept: wlan0 swept nothing of it.
+    heard = scan_now(["wlan0", "wlan1"])
+    assert [one.ssid for one in heard.networks] == ["Casa"] and heard.swept == {2412}
     with pytest.raises(RadioBlocked, match="wlan0: daemon refused"):
         scan_now(["wlan0"])
 
@@ -1446,9 +1471,9 @@ def test_an_unreadable_radio_switch_does_not_stop_the_other_cards(monkeypatch, c
 
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", switch)
     monkeypatch.setattr(
-        ifpeek, "scan_access_points", lambda interface=None, fresh=False: [ap("Casa")]
+        ifpeek, "wifi_scan", lambda interface=None, fresh=False: WifiScan([ap("Casa")], None)
     )
-    assert [one.ssid for one in scan_now(["wlan0", "wlan1"])] == ["Casa"]
+    assert [one.ssid for one in scan_now(["wlan0", "wlan1"]).networks] == ["Casa"]
     assert "Could not read the radio switch of wlan0" in capsys.readouterr().out
 
 
@@ -1693,20 +1718,19 @@ def test_a_card_that_hears_two_anonymous_networks_reports_both(monkeypatch):
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda card: None)
 
     def scan(interface=None, fresh=False):
-        return [
-            AccessPoint(
-                ssid="",
-                bssid=None,
-                security=None,
-                frequency=2412 if interface == "wlan0" else 5180,
-                signal_dbm=-50,
-                signal_percent=None,
-                connected=False,
-            )
-        ]
+        heard = AccessPoint(
+            ssid="",
+            bssid=None,
+            security=None,
+            frequency=2412 if interface == "wlan0" else 5180,
+            signal_dbm=-50,
+            signal_percent=None,
+            connected=False,
+        )
+        return WifiScan([heard], None)
 
-    monkeypatch.setattr(fingerprint.ifpeek, "scan_access_points", scan)
-    found = scan_now()
+    monkeypatch.setattr(fingerprint.ifpeek, "wifi_scan", scan)
+    found = scan_now().networks
     assert sorted(n.frequency for n in found) == [2412, 5180]
 
 

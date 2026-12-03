@@ -387,16 +387,17 @@ class WifiMonitor:
             print(f"Battery at {percent} percent.")
             self.voice.say(f"Battery at {percent} percent", lang=self.lang)
 
-    def scan_access_points(self, interface: str) -> list[Any] | None:
-        """Nearby access points as the Wi-Fi daemon sees them; None if it could not scan."""
+    def scan_access_points(self, interface: str) -> ifpeek.WifiScan | None:
+        """Nearby access points as the Wi-Fi daemon sees them, and the frequencies
+        the scan swept to hear them; None if it could not scan."""
         try:
-            ap_list = ifpeek.scan_access_points(interface=interface, fresh=self.fresh_scan)
+            found = ifpeek.wifi_scan(interface=interface, fresh=self.fresh_scan)
         # Anything at all: no daemon, no [scan] extra, D-Bus refusing -- the loop must go on.
         except Exception as exc:  # noqa: BLE001
             self.scan_failed(interface, str(exc))
             return None
         self.scan_recovered(interface)
-        return ap_list
+        return found
 
     def scan_failed(self, interface: str, reason: str, spoken: str = "Scan failed") -> None:
         """A cycle without a scan is a hole in the record: say so, and keep saying so.
@@ -473,12 +474,13 @@ class WifiMonitor:
                 # record, said and written as one, not as an empty street.
                 self.scan_failed(interface, f"radio {blocked} blocked (rfkill)", "Radio blocked")
                 continue
-            ap_list = self.scan_access_points(interface)
-            if ap_list is None:
+            found = self.scan_access_points(interface)
+            if found is None:
                 continue
+            ap_list = found.access_points
             print(f"{interface}: {counted(len(ap_list), 'network')}")
             if self.log_every_scan:
-                self.log.record_scan(ap_list, interface, self._cycle)
+                self.log.record_scan(ap_list, interface, self._cycle, found.swept)
             for ap in ap_list:
                 key = network_key(ap)
                 if key not in self.scanned_networks:

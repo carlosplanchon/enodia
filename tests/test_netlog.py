@@ -103,6 +103,38 @@ def test_how_long_ago_a_network_was_heard_is_written_and_read_back(tmp_path, mon
     assert [one.seen_ms_ago for one in read_log(path)[0].networks] == [3150, None]
 
 
+def test_a_scan_writes_the_frequencies_it_swept_and_reads_them_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(netlog, "now_iso", lambda ago=0.0: "2026-09-14T17:45:03-03:00")
+    path = tmp_path / "networks.jsonl"
+    log = NetworkLog(path)
+    log.record_scan([ap()], "wlan0", 1, frozenset({5180, 2412, 2437}))
+    # Listened to, and nothing swept: a scan the daemon refused, answered with
+    # its view from before. Not the same reading as a radio that cannot say.
+    log.record_scan([ap()], "wlan0", 2, frozenset())
+    log.record_scan([ap()], "wlan0", 3)
+    rows = written(path)
+    # In order, and beside the networks they are the frequencies of.
+    assert rows[0]["swept"] == [2412, 2437, 5180]
+    assert list(rows[0])[-2:] == ["swept", "networks"]
+    assert rows[1]["swept"] == [] and "swept" not in rows[2]
+    assert [one.swept for one in read_log(path)] == [{2412, 2437, 5180}, frozenset(), None]
+
+
+def test_frequencies_swept_that_are_not_frequencies_are_left_out(tmp_path):
+    # A frequency short is an absence or two not counted, which is the side a
+    # bad line ought to fail on. Anything but a list says nothing at all.
+    path = tmp_path / "networks.jsonl"
+    base = {"time": "2026-09-14T17:45:03-03:00", "event": "scan", "networks": []}
+    rows = [
+        {**base, "swept": [2412, "5180", None, -5, 2437.0, True]},
+        {**base, "swept": "2412,5180"},
+        {**base, "swept": {"2412": True}},
+        base,
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert [one.swept for one in read_log(path)] == [{2412, 2437}, None, None, None]
+
+
 def test_a_network_from_before_the_field_existed_reads_as_heard_with_its_scan(tmp_path):
     path = tmp_path / "networks.jsonl"
     rows = [
@@ -642,7 +674,9 @@ def test_a_record_written_and_read_again_is_the_same_record():
             interface="wlan0",
             cycle=7,
             networks=networks,
+            swept=frozenset({2412, 2437, 5180}),
         ),
+        LogRecord(event="scan", time=when, outing="3f9a2b10", networks=[], swept=frozenset()),
         LogRecord(event="new", time=when, outing="3f9a2b10", interface="wlan0", networks=networks),
         LogRecord(
             event="connected",
