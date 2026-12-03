@@ -13,6 +13,7 @@ from enodia.preflight import (
     Check,
     check_battery,
     check_button,
+    check_channels,
     check_interfaces,
     check_lid,
     check_log,
@@ -93,6 +94,76 @@ def test_one_radio_that_cannot_scan_is_a_warning_and_not_a_reason_to_stay_home(m
     assert found.status == WARN
     assert "wlan1: 7 networks" in found.detail and "wlan0: first radio broken" in found.detail
     assert original is broken
+
+
+def daemons(monkeypatch, **answers):
+    """`ifpeek.wifi_daemon` answering for each interface: a WifiDaemon, or an
+    exception to raise."""
+
+    def wifi_daemon(interface=None):
+        answer = answers[interface]
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(preflight.ifpeek, "wifi_daemon", wifi_daemon)
+
+
+def test_channels_are_ok_where_the_daemon_sweeps_the_ones_it_is_asked_for(monkeypatch):
+    Radio(("wlan0", "wlan1"), (None, None)).install(monkeypatch)
+    daemons(
+        monkeypatch,
+        wlan0=preflight.ifpeek.WifiDaemon("iwd", "wlan0", True),
+        wlan1=preflight.ifpeek.WifiDaemon("wpa_supplicant", "wlan1", True),
+    )
+    assert check_channels() == Check(
+        "channels",
+        OK,
+        "wlan0: iwd in developer mode sweeps the channels it is asked for, "
+        "wlan1: wpa_supplicant sweeps the channels it is asked for",
+    )
+
+
+def test_a_daemon_that_sweeps_every_channel_is_a_warning_with_what_to_do(monkeypatch):
+    # The walk goes on at the pace of --sweep all there: nothing to stay home for.
+    Radio(("wlan0", "wlan1", "wlan2", "wlan3"), (None,) * 4).install(monkeypatch)
+    daemons(
+        monkeypatch,
+        wlan0=preflight.ifpeek.WifiDaemon("iwd", "wlan0", True),
+        wlan1=preflight.ifpeek.WifiDaemon("iwd", "wlan1", False),
+        wlan2=preflight.ifpeek.WifiDaemon("NetworkManager", "wlan2", False),
+        wlan3=preflight.ifpeek.WifiDaemon("iwd", None, False),
+    )
+    found = check_channels()
+    assert found.status == WARN
+    assert found.detail == (
+        "wlan0: iwd in developer mode sweeps the channels it is asked for, "
+        "wlan1: iwd sweeps every channel whatever it is asked, unless it is started in "
+        "developer mode (iwd -E), "
+        "wlan2: NetworkManager sweeps every channel whatever it is asked, "
+        "wlan3: iwd has no such interface to scan with. "
+        "Where it cannot be told, the walk sweeps every channel, as --sweep all does"
+    )
+
+
+def test_a_daemon_that_cannot_be_asked_is_said_and_not_raised(monkeypatch):
+    Radio().install(monkeypatch)
+    daemons(monkeypatch, wlan0=RuntimeError("Scanning needs a Wi-Fi daemon on D-Bus"))
+    found = check_channels()
+    assert found.status == WARN and found.detail.startswith(
+        "wlan0: Scanning needs a Wi-Fi daemon on D-Bus. "
+    )
+    Radio(()).install(monkeypatch)
+    assert check_channels() == Check("channels", WARN, "nothing to scan with")
+
+
+def test_the_channels_are_checked_only_for_a_walk_that_chooses_them(monkeypatch, tmp_path):
+    Radio().install(monkeypatch)
+    daemons(monkeypatch, wlan0=preflight.ifpeek.WifiDaemon("iwd", "wlan0", True))
+    every = [check.name for check in run_preflight(None, None, "off", tmp_path / "l.jsonl")]
+    busy = run_preflight(None, None, "off", tmp_path / "l.jsonl", sweep="busy")
+    assert "channels" not in every
+    assert [check.name for check in busy] == [*every[:5], "channels", *every[5:]]
 
 
 class Engine:

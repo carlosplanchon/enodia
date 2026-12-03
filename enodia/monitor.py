@@ -11,6 +11,7 @@ from typing import Any, Self
 import ifpeek
 
 from enodia.button import ButtonMarker
+from enodia.channels import ChannelPlanner, heard_in
 from enodia.netlog import (
     MARK_EVENT,
     NetworkLog,
@@ -84,6 +85,7 @@ class WifiMonitor:
         quiet: bool = False,
         speak_time: bool = True,
         fresh_scan: bool = True,
+        sweep: str = "all",
         speak_names_up_to: int = 3,
         sleep: Callable[[float], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -119,6 +121,14 @@ class WifiMonitor:
             seconds each. Off, it reads the daemon's current view, which is whatever
             the last full scan saw: cheaper, but stale by days when the laptop
             travelled asleep, and iwd rarely scans by itself while connected.
+        :param sweep: which channels each cycle's scan sweeps. "all", every one.
+            "busy", as many as fit in `time_between_scans`, chosen by one
+            `ChannelPlanner` for every interface, which shares the channels out
+            between them: the ones with the most heard on them close by most
+            often, and every one within `channels.REVISIT` seconds, or each card's
+            whole share each cycle where the interval leaves no room for that.
+            Each scan record then holds what its own round heard. Takes
+            `fresh_scan`, and a daemon that can be told which channels to sweep.
         :param speak_names_up_to: name new networks one by one up to this many
             per cycle; beyond it, say the count and name only the open ones.
         :param clock: source of monotonic time, used to sleep only what is left
@@ -142,6 +152,12 @@ class WifiMonitor:
             raise ValueError(
                 f"time_between_scans is a finite number of seconds, not {time_between_scans!r}"
             )
+        if sweep not in ("all", "busy"):
+            raise ValueError(f"sweep is 'all' or 'busy', not {sweep!r}")
+        if sweep == "busy" and not fresh_scan:
+            raise ValueError(
+                "sweep='busy' chooses what each fresh scan sweeps: it takes fresh_scan"
+            )
         self.voice: Speaker = voice if voice is not None else VoiceController()
         self.log = log if log is not None else NetworkLog()
         self.interfaces = list(interfaces) if interfaces else None
@@ -156,6 +172,8 @@ class WifiMonitor:
         self.quiet = quiet
         self.speak_time = speak_time
         self.fresh_scan = fresh_scan
+        self.sweep = sweep
+        self._planner = ChannelPlanner(time_between_scans) if sweep == "busy" else None
         self.speak_names_up_to = speak_names_up_to
         self._stopping = Event()
         self._sleep = sleep if sleep is not None else self._wait
@@ -387,17 +405,49 @@ class WifiMonitor:
             print(f"Battery at {percent} percent.")
             self.voice.say(f"Battery at {percent} percent", lang=self.lang)
 
-    def scan_access_points(self, interface: str) -> ifpeek.WifiScan | None:
+    def scan_access_points(
+        self, interface: str, frequencies: frozenset[int] | None = None
+    ) -> ifpeek.WifiScan | None:
         """Nearby access points as the Wi-Fi daemon sees them, and the frequencies
-        the scan swept to hear them; None if it could not scan."""
+        the scan swept to hear them; None if it could not scan. With
+        `frequencies`, the daemon is asked to sweep those only."""
         try:
-            found = ifpeek.wifi_scan(interface=interface, fresh=self.fresh_scan)
+            found = ifpeek.wifi_scan(
+                interface=interface, fresh=self.fresh_scan, frequencies=frequencies
+            )
         # Anything at all: no daemon, no [scan] extra, D-Bus refusing -- the loop must go on.
         except Exception as exc:  # noqa: BLE001
             self.scan_failed(interface, str(exc))
             return None
         self.scan_recovered(interface)
         return found
+
+    def scan_planned(self, interface: str, planner: ChannelPlanner) -> ifpeek.WifiScan | None:
+        """A scan of the channels `planner` chooses for `interface`, and what it heard on
+        them.
+
+        The planner is told how the round went, and anything it has to say about
+        it is printed. A round of some channels comes back with what the round
+        itself heard (`heard_in`), since the daemon answers with its whole view and
+        the rest of it is earlier rounds'. One that cannot say what it swept is
+        taken to have swept nothing: read as a scan that swept everything, which is
+        how a scan that does not say is read, the networks of every channel it left
+        out would be counted gone.
+        """
+        started = self._clock()
+        chosen = planner.plan(interface, started)
+        found = self.scan_access_points(interface, chosen)
+        if found is None:
+            return None
+        ended = self._clock()
+        took = ended - started
+        note = planner.learn(interface, chosen, found.swept, found.access_points, took, ended)
+        if note is not None:
+            print(f"{interface}: {note}")
+        if chosen is None:
+            return found
+        swept = found.swept if found.swept is not None else frozenset()
+        return ifpeek.WifiScan(heard_in(found.access_points, swept, took), swept)
 
     def scan_failed(self, interface: str, reason: str, spoken: str = "Scan failed") -> None:
         """A cycle without a scan is a hole in the record: say so, and keep saying so.
@@ -474,11 +524,17 @@ class WifiMonitor:
                 # record, said and written as one, not as an empty street.
                 self.scan_failed(interface, f"radio {blocked} blocked (rfkill)", "Radio blocked")
                 continue
-            found = self.scan_access_points(interface)
+            if self._planner is not None:
+                found = self.scan_planned(interface, self._planner)
+            else:
+                found = self.scan_access_points(interface)
             if found is None:
                 continue
             ap_list = found.access_points
-            print(f"{interface}: {counted(len(ap_list), 'network')}")
+            heard = counted(len(ap_list), "network")
+            if self.sweep == "busy" and found.swept is not None:
+                heard += f" on {counted(len(found.swept), 'channel')}"
+            print(f"{interface}: {heard}")
             if self.log_every_scan:
                 self.log.record_scan(ap_list, interface, self._cycle, found.swept)
             for ap in ap_list:

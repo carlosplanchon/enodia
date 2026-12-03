@@ -163,10 +163,12 @@ card may have swept anything.
 A scan that does not say is read as one that swept everything, which is how every scan was read
 until scans said, so a log written before Enodia 0.7.0 reconciles byte for byte as it did, the
 Dolores outing and the bundled sample included, and so does one taken with `--no-fresh`, which
-asks for no sweep and has none to report. The map does not use it yet: a fingerprint keeps no
-frequency for its networks, so a scan located against it that swept half the channels still
-matches as one that heard half the networks. And the export cuts each list down, for a reason of
-its own that [Publishing a walk](export.md) gives.
+asks for no sweep and has none to report. The map does not compare on it: a fingerprint keeps no
+frequency for its networks, so a scan located against it from a card that sweeps half the
+channels still matches as one that heard half the networks. A walk that swept some channels a
+cycle by choice is another matter, which [the busy channels](#the-busy-channels-more-often)
+takes up. And the export cuts each list down, for a reason of its own that [Publishing a
+walk](export.md) gives.
 
 ## When each network was heard
 
@@ -204,6 +206,96 @@ to the second, so a sighting's moment carries the same second of doubt every sca
 always has. The report says when a log carried these times, the pass check says that the shift
 it finds is what is left with the lag taken out, and the export withholds them for a reason of
 its own, which [Publishing a walk](export.md) gives.
+
+## The busy channels, more often
+
+A sweep of every channel goes over some forty of them, and they do not carry the street equally:
+how many networks are on each, and how close, differs from channel to channel and from street to
+street. The Dolores outing cannot say by how much. It was walked before ifpeek read the kernel's
+cache while a scan went on, and only one of its sightings in seven has a frequency at all. With
+`--sweep busy` each cycle sweeps as many channels as fit in four fifths of `--interval`, at what
+a channel has been taking, so that the busy ones can be swept every second or two rather than
+every five. The default interval leaves room for most of the channels a cycle, and the gain is
+in a short one, a second or two.
+
+What a round sweeps is planned card by card, round by round (`enodia.channels`). Part of every
+round goes to the channels swept longest ago, as many as it takes for every channel the card
+sweeps to come round within fifteen seconds, some twenty metres on foot: routers come into range
+on the quiet channels too, and the next pass over the channel finds them. The rest goes to the
+channels where the most was heard close by, for longest. A network's level moves fastest close
+to it, and in the log-distance model the reconciliation weighs sightings by, one heard at
+-80 dBm moves a tenth as fast as one at -50, so each network counts for that much, and a second
+more between two looks at a channel loses the most where its networks are close. The first round
+sweeps everything, which is how the planner learns the card's channels and what one takes, and
+so does a round after a pause longer than fifteen seconds, a suspend or a radio switched off,
+when all of them are out of date at once.
+
+Two cards scan one after the other, and one planner plans for both: they share the interval out
+between them, and the channels as well. A channel one card swept is swept, so the second card's
+round goes first to what the first one left, the channels swept longest ago and the busy ones it
+did not sweep, and each card keeps only its share of the channels within fifteen seconds, a
+channel that both sweep counting half for each. With room to spare after that, the second card
+goes back to busy channels the first one has just swept: by the measure above, a channel with
+something close by that was looked at a second ago counts for more than one with nothing heard
+on it, however long ago, and that one comes round in its turn. A card that missed its turn,
+unplugged, blocked or failing, has no share until it has a round again, and the other takes it
+over from its next round. Planned apart, the two would sweep the same busy channels one after
+the other, each would keep every channel within fifteen seconds by itself, and at an interval of
+two seconds neither would have room for anything else.
+
+And a round with no room for the busy channels, at an interval too short for the card or shared
+out between cards, sweeps the whole of the card's share instead, the oldest channels of it:
+every channel for one card, half of them for each of two. Rounds of the oldest few would go
+round them in turn, each paying the same few tenths of a second of asking and waiting, and take
+longer about it. Once every fifteen seconds a round of the oldest measures again what a channel
+takes, since rounds that were slow for a reason of their own can make it look dearer than it is,
+and rounds of the whole share would never find that out.
+
+On a synthetic card of 38 channels, at a tenth of a second a channel, a fifth of a second of
+asking and waiting a round and a hundredth of the walk's own work after it, with something close
+on four of the channels and a round a second, those four were swept every 1.3 seconds on average
+and never more than two apart, and the other 34 every 11, never more than twelve apart. Sweeping
+all of them takes four seconds on that card, so that none comes round more often than every
+four. Two such cards at a round of each every two seconds did exactly as well as one at a round
+a second, the second card going back to two of the busy channels each cycle: two cards want
+twice the interval one does. At a round of each a second they have no room for the busy
+channels, and sweep half of the channels each: every channel every 4.4 seconds on average and
+never more than 5.2 apart, in cycles of 4.2 seconds, where each sweeping all of them takes them
+round every four, in cycles of eight, and rounds of the oldest few alone would leave a channel
+for up to 9.6. And when one of two cards at a round of each every two seconds stopped, the other
+took its share over with no channel going longer than 13.8 seconds. Nothing of it has been
+measured on a walk yet.
+
+Only wpa_supplicant and iwd in developer mode can be told which channels to sweep, and
+[the setup notes](setup.md) say how to start iwd that way. Any other daemon sweeps everything
+whatever it is asked. The walk notices from what the kernel says was swept, says so once, and
+carries on: a round that swept everything is recorded as one.
+
+A round of some channels records what it heard on them, and nothing else. The daemon answers
+with its whole view, and on the channels the round left out, that view is what earlier rounds
+heard: iwd lists those networks with no age, since it has the kernel let go of whatever a scan
+did not hear, and wpa_supplicant with an age older than the round, and goes on listing a network
+on a swept channel for at least a scan after it was last heard. Recorded as the round's, each of
+them would be heard again where the round ended, round after round. A network heard from the
+channel beside its own is left out as well: it is heard there far below its level on its own
+channel, which the round that sweeps that hears. So a round keeps the networks whose kernel
+reading is on a channel it swept and no older than the round, and its `swept` says which
+channels those were. The pace compares two rounds on the channels both swept, which for two
+rounds a second apart are mostly the busy ones. A round that cannot say what it swept is
+recorded as one that swept nothing and heard nothing: read as one that swept everything, it
+would have every network on the channels it left out gone. That takes a radio whose kernel
+stopped saying, and from then on every round sweeps every channel.
+
+The map needs the opposite. A fingerprint is everything in view at one place, and a round of six
+channels is not that, so the scans the map is made from, and the scans of a log that
+`--locate LOG` reads, are filled in. On each channel a scan did not sweep, what the last scan to
+sweep it heard there stands in, if that was no more than twenty seconds earlier. The busy
+channels of a fingerprint are then the last second or two, and the rest up to twenty seconds
+old, some twenty-five metres of street, where a sweep of everything spreads a fingerprint over
+five seconds and six metres. The pace and the sightings are not filled in, since both take each
+network where it was heard. A log whose scans do not say what they swept has nothing to fill in,
+so every log from before Enodia 0.7.0 makes the map it made, the Dolores outing and the bundled
+sample included.
 
 ## A tie is settled by the walk, not by the scan
 

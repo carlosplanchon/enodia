@@ -58,6 +58,7 @@ class FakeNet:
         self.scan_error = None
         self.scanned = []
         self.fresh_requests = []
+        self.frequencies = []  # what each scan was asked to sweep: None for every channel
 
     def get_wifi_interfaces(self):
         return list(self.interfaces)
@@ -80,9 +81,10 @@ class FakeNet:
     def interface_rfkill(self, interface):
         return self.blocked
 
-    def wifi_scan(self, interface=None, fresh=False):
+    def wifi_scan(self, interface=None, fresh=False, frequencies=None):
         self.scanned.append(interface)
         self.fresh_requests.append(fresh)
+        self.frequencies.append(frequencies)
         if self.scan_error:
             raise self.scan_error
         return WifiScan(list(self.aps), self.swept)
@@ -615,6 +617,135 @@ def test_each_scan_records_the_frequencies_it_swept(mon, net):
     ]
 
 
+BUSY_CARD = frozenset({2412, 2437, 2462, 5180, 5200, 5220, 5240, 5745, 5765, 5785})
+
+
+def busy_walk(net, tmp_path, monkeypatch, swept=None):
+    """A monitor with `sweep="busy"` on a card of BUSY_CARD, at a tenth of a
+    second a channel, and its clock. Each scan sweeps what it was asked for, or
+    what `swept(asked)` says the radio answered."""
+    now = [0.0]
+    real = net.wifi_scan
+
+    def timed(interface=None, fresh=False, frequencies=None):
+        asked = BUSY_CARD if frequencies is None else frequencies
+        now[0] += 0.1 * len(asked)
+        net.swept = asked if swept is None else swept(asked)
+        return real(interface=interface, fresh=fresh, frequencies=frequencies)
+
+    monkeypatch.setattr(monitor.ifpeek, "wifi_scan", timed)
+    walking = WifiMonitor(
+        voice=RecordingVoice(),
+        log=NetworkLog(tmp_path / "busy.jsonl"),
+        time_between_scans=0.5,
+        sleep=lambda seconds: None,
+        clock=lambda: now[0],
+        sweep="busy",
+    )
+    return walking, now
+
+
+def aged(ssid, frequency, ago, bssid="aa:bb:cc:dd:ee:02"):
+    """A close access point the kernel heard `ago` milliseconds before the scan returned."""
+    return AccessPoint(
+        ssid=ssid,
+        bssid=bssid,
+        frequency=frequency,
+        signal_dbm=-50,
+        signal_percent=100,
+        security="psk",
+        connected=False,
+        seen_ms_ago=ago,
+    )
+
+
+def test_a_busy_walk_sweeps_every_channel_first_and_then_the_ones_planned(
+    net, tmp_path, monkeypatch, capsys
+):
+    walking, now = busy_walk(net, tmp_path, monkeypatch)
+    near = aged("Cerca", 5765, ago=100)
+    # Listed by iwd from an earlier round, which the kernel holds no reading of.
+    before = aged("Antes", 5745, ago=None, bssid="aa:bb:cc:dd:ee:03")
+    net.aps = [near, before]
+    walking.scan_networks()
+    now[0] += 0.1  # the rest of the interval
+    walking.scan_networks()
+    # Four channels fit in four fifths of half a second: the one swept longest
+    # ago, which is the lowest of them all after a round of every one, then
+    # the one with a network close by, then the rest by age.
+    planned = frozenset({2412, 5765, 2437, 2462})
+    assert net.frequencies == [None, planned]
+    first, second = [r for r in log_blocks(walking) if r.is_scan]
+    # The first is recorded as any scan is, and the second with what its own round heard.
+    assert [n.ssid for n in first.networks] == ["Cerca", "Antes"] and first.swept == BUSY_CARD
+    assert [n.ssid for n in second.networks] == ["Cerca"] and second.swept == planned
+    out = capsys.readouterr().out
+    assert "wlan0: 2 networks on 10 channels" in out
+    assert "wlan0: 1 network on 4 channels" in out
+
+
+def test_the_cards_share_out_the_interval_and_the_channels(net, tmp_path, monkeypatch):
+    walking, _ = busy_walk(net, tmp_path, monkeypatch)
+    net.interfaces = ["wlan0", "wlan1"]
+    walking.scan_networks()
+    walking.scan_networks()
+    assert walking._planner is not None and set(walking._planner.cards) == {"wlan0", "wlan1"}
+    # They scan one after the other: two channels each, where one card alone has four,
+    # and the second card not the two the first one has just swept.
+    first, second = net.frequencies[2:]
+    assert len(first) == len(second) == 2 and not first & second
+
+
+def test_a_round_of_some_channels_that_cannot_say_what_it_swept_swept_nothing(
+    net, tmp_path, monkeypatch, capsys
+):
+    # Read as a scan that swept everything, which is how a scan that does not
+    # say is read, it would have every network on the channels it left out gone.
+    walking, now = busy_walk(
+        net, tmp_path, monkeypatch, swept=lambda asked: asked if asked == BUSY_CARD else None
+    )
+    net.aps = [aged("Cerca", 5765, ago=100)]
+    for _ in range(3):
+        walking.scan_networks()
+        now[0] += 0.1
+    assert net.frequencies[0] is None and net.frequencies[1] is not None
+    assert net.frequencies[2] is None  # and every channel from then on
+    _, second, third = [r for r in log_blocks(walking) if r.is_scan]
+    assert second.networks == [] and second.swept == frozenset()
+    assert third.swept == BUSY_CARD
+    assert capsys.readouterr().out.count("does not say which channels a scan swept") == 1
+
+
+def test_a_daemon_that_sweeps_every_channel_whatever_it_is_asked_is_named_once(
+    net, tmp_path, monkeypatch, capsys
+):
+    walking, now = busy_walk(net, tmp_path, monkeypatch, swept=lambda asked: BUSY_CARD)
+    net.aps = [aged("Cerca", 5765, ago=100)]
+    for _ in range(3):
+        walking.scan_networks()
+        now[0] += 0.1
+    out = capsys.readouterr().out
+    assert out.count("asked to sweep 4 channels, the Wi-Fi daemon swept 10.") == 1
+    # What it heard is what it heard, on every channel.
+    assert [len(r.networks) for r in log_blocks(walking) if r.is_scan] == [1, 1, 1]
+
+
+def test_a_busy_walk_that_cannot_scan_says_so_as_any_walk_does(net, tmp_path, monkeypatch):
+    walking, _ = busy_walk(net, tmp_path, monkeypatch)
+    net.scan_error = RuntimeError("daemon gone")
+    walking.scan_networks()
+    assert "Scan failed on wlan0" in walking.voice.texts()
+    assert not [r for r in log_blocks(walking) if r.is_scan]
+
+
+def test_sweep_is_all_or_busy_and_busy_takes_fresh_scans(net, tmp_path):
+    log = NetworkLog(tmp_path / "n.jsonl")
+    with pytest.raises(ValueError, match="sweep is 'all' or 'busy', not 'some'"):
+        WifiMonitor(voice=RecordingVoice(), log=log, sweep="some")
+    with pytest.raises(ValueError, match="takes fresh_scan"):
+        WifiMonitor(voice=RecordingVoice(), log=log, sweep="busy", fresh_scan=False)
+
+
 def test_the_suite_refuses_to_read_the_real_radio(tmp_path):
     # The guard in conftest is what keeps the fakes honest: when the monitor
     # grows a new ifpeek call, or reads sysfs anew, the suite must fail instead
@@ -672,10 +803,10 @@ def test_failures_are_counted_per_interface(mon, net, monkeypatch):
     net.interfaces = ["wlan0", "wlan1"]
     real = net.wifi_scan
 
-    def only_wlan1_fails(interface=None, fresh=False):
+    def only_wlan1_fails(interface=None, fresh=False, frequencies=None):
         if interface == "wlan1":
             raise RuntimeError("wlan1 has no daemon")
-        return real(interface=interface, fresh=fresh)
+        return real(interface=interface, fresh=fresh, frequencies=frequencies)
 
     monkeypatch.setattr(monitor.ifpeek, "wifi_scan", only_wlan1_fails)
     net.aps = [ap("Home")]

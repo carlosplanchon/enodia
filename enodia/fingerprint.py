@@ -63,6 +63,7 @@ from enodia.reconcile import (
     corner_streets,
     describe_fraction,
     distance_metres,
+    filled_in,
     folded,
     format_confusable,
     merged_scans,
@@ -244,18 +245,26 @@ def fingerprints_from(result: Reconciliation, outing: str) -> list[Fingerprint]:
     one. The second place then vanished and its networks were transplanted onto
     the first, which is the mistake `cycle` was introduced to end, one layer
     further down.
+
+    Each with what was in view on the channels its scan did not sweep, from the
+    scans before it (`filled_in`), the ones before the first crossing included.
     """
+    # By identity: `reconcile` places its own scans, the very objects. A
+    # reconciliation built with placed scans that are not among its scans has
+    # them taken as they are.
+    whole = {
+        id(scan): filled for scan, filled in zip(result.scans, filled_in(result.scans), strict=True)
+    }
     prints = []
     for placed_scan in result.placed:
-        when, position = placed_scan.scan.time, placed_scan.position
+        scan = whole.get(id(placed_scan.scan), placed_scan.scan)
+        when, position = scan.time, placed_scan.position
         name_from, name_to, fraction = canonical(
             position.start.name, position.end.name, position.fraction
         )
         length = position.length_m
         place = position.coordinates
-        networks = {
-            network.key: network for network in placed_scan.scan.networks if network.identified
-        }
+        networks = {network.key: network for network in scan.networks if network.identified}
         segment = result.waypoints.index(position.start)
         prints.append(
             Fingerprint(
@@ -1780,8 +1789,11 @@ def scans_from_log(
     # time cannot be put in order against the others, and one line missing one
     # used to take down the whole lookup rather than cost only itself.
     records = records_for_outing(read_log(log_path), outing)
-    scans = merged_scans(
-        [record for record in records if record.is_scan and record.time is not None]
+    # Filled in, as the map's own scans were: a walk with `--sweep busy` swept
+    # some channels each cycle, and each of these is set against fingerprints
+    # of everything in view.
+    scans = filled_in(
+        merged_scans([record for record in records if record.is_scan and record.time is not None])
     )
     if not scans:
         raise NotebookError(f"{log_path}: no timestamped scans found")

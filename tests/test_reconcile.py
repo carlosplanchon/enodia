@@ -9,8 +9,10 @@ import pytest
 from ifpeek import AccessPoint
 
 from enodia import cli, netlog
+from enodia.channels import REVISIT
 from enodia.netlog import LogRecord, NetworkLog, SeenNetwork, parse_timestamp, read_log
 from enodia.reconcile import (
+    FILL_WITHIN,
     NotebookError,
     Pass,
     PlacedScan,
@@ -26,6 +28,7 @@ from enodia.reconcile import (
     checked_path_loss,
     confusable_crossings,
     distance_metres,
+    filled_in,
     format_confusable,
     format_pace_check,
     format_pass_check,
@@ -2329,3 +2332,85 @@ def test_a_folded_cycle_swept_whatever_any_of_its_cards_swept():
     # A cycle one card answered is that card's record, as it was.
     (alone,) = merged_scans([scan("wlan0", LOW_BAND)])
     assert alone.swept == LOW_BAND and alone.interface == "wlan0"
+
+
+def test_a_round_of_some_channels_is_filled_in_from_the_rounds_before_it():
+    # For the map, where a scan is all that was in view at one place: what the
+    # last scan to sweep a channel heard on it stands in for the channels a
+    # round of `--sweep busy` left out, aged from the round's own time.
+    far = SeenNetwork("X", "aa:bb:cc:dd:ee:58", "psk", 5180, -70, None, seen_ms_ago=300)
+    full = LogRecord(
+        "scan",
+        at("17:00:00"),
+        interface="wlan0",
+        networks=[listened("A", 2412), listened("B", 2437), far],
+        swept=BOTH_BANDS,
+    )
+    some = LogRecord(
+        "scan",
+        at("17:00:01"),
+        interface="wlan0",
+        networks=[listened("A", 2412)],
+        swept=frozenset({2412}),
+    )
+    # And a channel swept again with nothing on it is not filled from before:
+    # the router on it was listened for and not heard.
+    others = LogRecord(
+        "scan",
+        at("17:00:02"),
+        interface="wlan0",
+        networks=[listened("B", 2437)],
+        swept=frozenset({2437, 5180}),
+    )
+    first, second, third = filled_in([full, some, others])
+    assert first is full  # nothing before it, and nothing to fill in
+    assert [n.ssid for n in second.networks] == ["A", "B", "X"]
+    assert second.networks[2].seen_ms_ago == 1300
+    assert second.swept == BOTH_BANDS
+    assert [n.ssid for n in third.networks] == ["B", "A"]
+    assert third.swept == BOTH_BANDS
+    # The scans themselves are left as they were: the pace and the sightings read those.
+    assert some.networks == [listened("A", 2412)] and some.swept == {2412}
+
+
+def test_a_channel_swept_too_long_ago_is_not_filled_in():
+    full = LogRecord(
+        "scan", at("17:00:00"), interface="wlan0", networks=[listened("B", 2437)], swept=LOW_BAND
+    )
+    late = LogRecord(
+        "scan",
+        at("17:00:00") + FILL_WITHIN + timedelta(seconds=1),
+        interface="wlan0",
+        networks=[listened("A", 2412)],
+        swept=frozenset({2412}),
+    )
+    assert filled_in([full, late])[1] is late
+    # Which is longer than the longest a walk with `--sweep busy` leaves a channel unswept.
+    assert FILL_WITHIN > timedelta(seconds=REVISIT)
+
+
+def test_a_log_that_does_not_say_what_it_swept_has_nothing_filled_in():
+    # Every log written before Enodia 0.7.0: the map is built from it as it was.
+    scans = [
+        LogRecord("scan", at("17:00:00"), interface="wlan0", networks=[listened("A", 2412)]),
+        LogRecord("scan", at("17:00:01"), interface="wlan0", networks=[listened("B", 2437)]),
+    ]
+    assert all(out is scan for out, scan in zip(filled_in(scans), scans, strict=True))
+
+
+def test_filling_in_adds_no_network_twice_and_no_anonymous_one():
+    joined = listened("B", 2437)  # heard by the round off the channels it swept
+    anonymous = SeenNetwork("", None, "psk", 2437, -60, None)
+    full = LogRecord(
+        "scan",
+        at("17:00:00"),
+        interface="wlan0",
+        networks=[listened("A", 2412), joined, anonymous],
+        swept=LOW_BAND,
+    )
+    some = LogRecord(
+        "scan", at("17:00:01"), interface="wlan0", networks=[joined], swept=frozenset({2412})
+    )
+    (_, out) = filled_in([full, some])
+    assert out.networks == [joined]
+    assert out.swept == LOW_BAND

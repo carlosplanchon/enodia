@@ -126,6 +126,47 @@ def _one_scan(interface: str) -> Check:
     return Check("scan", OK, f"{interface}: {counted(len(seen), 'network')} found by a fresh scan")
 
 
+def check_channels(interfaces: Sequence[str] | None = None) -> Check:
+    """Whether the Wi-Fi daemon sweeps the channels `--sweep busy` asks it for, on every
+    radio the walk will use.
+
+    Only wpa_supplicant does, and iwd in developer mode. Under any other daemon the walk
+    sweeps every channel of that card, and says so, which is a walk at the pace of
+    `--sweep all` and not a reason to stay home: a warning, never a failure.
+    """
+    cards = walking_with(interfaces)
+    if not cards:
+        return Check("channels", WARN, "nothing to scan with")
+    told, untold = [], []
+    for card in cards:
+        try:
+            daemon = ifpeek.wifi_daemon(card)
+        # Anything at all: this only reports, and the scan line has the failure.
+        except Exception as exc:  # noqa: BLE001
+            untold.append(f"{card}: {exc}")
+            continue
+        if daemon.takes_frequencies:
+            mode = "iwd in developer mode" if daemon.name == "iwd" else daemon.name
+            told.append(f"{card}: {mode} sweeps the channels it is asked for")
+        elif daemon.interface is None:
+            untold.append(f"{card}: {daemon.name} has no such interface to scan with")
+        elif daemon.name == "iwd":
+            untold.append(
+                f"{card}: iwd sweeps every channel whatever it is asked, unless it is started "
+                "in developer mode (iwd -E)"
+            )
+        else:
+            untold.append(f"{card}: {daemon.name} sweeps every channel whatever it is asked")
+    detail = ", ".join(told + untold)
+    if not untold:
+        return Check("channels", OK, detail)
+    return Check(
+        "channels",
+        WARN,
+        detail + ". Where it cannot be told, the walk sweeps every channel, as --sweep all does",
+    )
+
+
 def check_voice(voice: VoiceController | None, langs: Sequence[str] = ("en-US",)) -> Check:
     """Actually say something, in every language the walk speaks.
 
@@ -353,14 +394,20 @@ def run_preflight(
     resume: bool = False,
     interfaces: Sequence[str] | None = None,
     langs: Sequence[str] = ("en-US",),
+    sweep: str = "all",
 ) -> list[Check]:
-    """Every check, in the order they matter."""
+    """Every check, in the order they matter.
+
+    The channels only for a walk with `sweep="busy"`: one that sweeps every channel
+    needs nothing of the daemon that the scan has not tried already.
+    """
     return [
         check_interfaces(interfaces),
         check_scan(interfaces),
         check_voice(voice, langs),
         check_lid(lid_conf, lid_dropins),
         check_scan_mac(),
+        *([check_channels(interfaces)] if sweep == "busy" else []),
         check_button(button, button_choice),
         check_battery(battery_root),
         check_log(log, log_dir, resume),

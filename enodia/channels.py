@@ -1,0 +1,253 @@
+"""Which channels a cycle sweeps, where the Wi-Fi daemon can be told: the busy ones often,
+and every one now and then.
+
+A scan of every channel takes about five seconds on a card that sweeps 2.4 and 5 GHz, a
+little over a tenth of a second for each, and the channels do not carry the street
+equally: how many networks are on each, and how close, differs from one channel to the
+next and from one street to the next. Sweeping the busy ones more often hears more of the
+street more often, and each network on them from more places along it, which is what
+placing a network is made of. What each round sweeps is planned here, card by card, from
+what the rounds before it heard, and `ifpeek.wifi_scan` asks the daemon for it (`enodia
+--sweep busy`). Only wpa_supplicant and iwd in developer mode can be told; any other
+sweeps everything whatever it is asked.
+
+A round is as many channels as fit in SHARE of the interval, at what a channel has been
+taking the card. Some of them are the channels swept longest ago, as many as it takes for
+the card's share of the channels to come round again within REVISIT seconds: routers come
+into range on quiet channels as well, and the next pass over the channel finds them. The
+rest are the channels where the most was heard close by (`closeness`), for longest: a
+network's level moves fastest close to it, so those are the channels where one more second
+between two looks loses the most.
+
+The cards of a walk scan one after another, and share the interval out between them and
+the channels as well. A channel one card swept is swept, so the next card's round goes
+first to what the first one left, and each card keeps its share of the channels within
+REVISIT, a channel that two cards sweep counting half for each. A card that missed its
+turn, unplugged, blocked or failing, has no share until it has a round again, and the
+others take it over meanwhile.
+
+Every channel of a card is swept by its first round, which is how the planner learns which
+ones the card has, and by a round after a pause longer than REVISIT, a suspend or a radio
+switched off, after which all of them are out of date at once. And a round that would have
+no room for the busy channels, at an interval too short for the card or shared out between
+cards, sweeps the whole of the card's share instead, the oldest channels of it: rounds of
+the oldest few take longer to go round them all, since every round pays the same asking
+and waiting.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass, field
+from fractions import Fraction
+
+from ifpeek import AccessPoint
+
+from enodia.netlog import counted, seen_network
+from enodia.reconcile import PATH_LOSS_EXPONENT
+
+REVISIT = 15.0  # seconds: the longest a channel goes unswept, where the interval leaves room
+SHARE = 0.8  # of the interval: what a round of chosen channels is planned to take
+NEAR_DBM = -50.0  # a network heard this strongly is as close as counts
+SMOOTHING = 0.5  # how far each round moves the estimate of what a channel takes
+
+
+def closeness(dbm: float) -> float:
+    """How fast the level of a network heard at `dbm` moves as one walks, against one heard
+    at NEAR_DBM or stronger, which is 1.
+
+    The level falls with the logarithm of the distance, in the log-distance model that
+    `reconcile` weighs sightings by, so it moves as fast as one over the distance, and ten
+    times the path-loss exponent in decibels weaker is ten times as far: at -80 dBm a
+    tenth as fast as at -50.
+    """
+    return min(1.0, 10 ** ((dbm - NEAR_DBM) / (10 * PATH_LOSS_EXPONENT)))
+
+
+def heard_in(
+    access_points: Sequence[AccessPoint], swept: AbstractSet[int], took: float
+) -> list[AccessPoint]:
+    """The access points a round heard on the channels it swept, in the `took` seconds it took.
+
+    The daemon answers with its whole view, and on a channel the round did not sweep that
+    is what earlier rounds heard: iwd with no age for it, since it has the kernel let go
+    of whatever a scan did not hear, and wpa_supplicant with an age older than the round.
+    Recorded as this round's, those would be heard again where the round ended. So would
+    an access point on a swept channel that wpa_supplicant goes on listing for at least a
+    scan after it was last heard. And one on a channel beside a swept one is heard from it
+    too, filed under its own channel, at a level far below the one it has there: one was
+    measured at -57 dBm on its channel and -93 dBm from others. That is left for the round
+    that sweeps its own channel.
+    """
+    within = took * 1000
+    return [
+        ap
+        for ap in access_points
+        if ap.frequency in swept and ap.seen_ms_ago is not None and ap.seen_ms_ago <= within
+    ]
+
+
+@dataclass
+class Card:
+    """What the planner has learned of one card."""
+
+    channels: set[int] = field(default_factory=set)  # every frequency it was heard to sweep
+    per_channel: float | None = None  # seconds a channel takes it, by its rounds so far
+    measured: float = -math.inf  # when one of its rounds last measured that
+    last: float = -math.inf  # when its last round ended
+    full_only: bool = False  # every round of it sweeps everything from now on
+    whole: bool = False  # the round planned for it is the whole of its share of the channels
+
+
+class ChannelPlanner:
+    """What every card of a walk sweeps, round after round, and what the rounds taught it."""
+
+    def __init__(self, interval: float) -> None:
+        """:param interval: seconds from the start of one cycle to the start of the next."""
+        self.interval = interval
+        self.cards: dict[str, Card] = {}  # by interface
+        self._asked: dict[int, float] = {}  # when each channel was last asked for, of any card
+        self._near: dict[int, float] = {}  # how much was heard close by on it then
+        self._last = -math.inf  # when the last round of any card ended
+        self._told: set[str] = set()
+
+    def plan(self, card: str, now: float) -> frozenset[int] | None:
+        """The frequencies `card` is to sweep in a round that starts at `now`, or None for
+        every one.
+
+        The cards scan one after another, so the interval is shared out between them, a
+        round of each, of the same length, and so are the channels.
+        """
+        state = self.cards.get(card)
+        if state is None:
+            return None
+        state.whole = False
+        # Not before a round has said what a channel takes the card, and not when one said
+        # it takes nothing, by a clock that did not move: there is room for every channel.
+        if state.full_only or not state.per_channel:
+            return None
+        if now - self._last > REVISIT:
+            return None
+        # The cards scanning, as far as can be told: the ones that finished a round since
+        # this one last did, and this one. They take their turns one after another, so a
+        # card that missed its turn since, unplugged, blocked or failing, has none of the
+        # interval and none of the channels, and the others take its share over from their
+        # next round on, until it has a round again.
+        active = [
+            other for name, other in self.cards.items() if name == card or other.last > state.last
+        ]
+        fits = max(1, int(SHARE * self.interval / len(active) / state.per_channel))
+        if fits >= len(state.channels):
+            return None
+        # How often a round comes: every interval, or as often as one round of each
+        # card can when the interval is shorter than that.
+        period = max(self.interval, len(active) * fits * state.per_channel)
+        # Its share of the channels, which it keeps within REVISIT: each of its channels
+        # counts for one over how many of the cards planned for sweep it. In fractions,
+        # so that a share of a whole number of channels is that number exactly where it
+        # is rounded up to the channels of a round of the whole of it, below.
+        planned = [other for other in active if not other.full_only and other.per_channel]
+        share = sum(
+            (
+                Fraction(1, sum(channel in other.channels for other in planned))
+                for channel in state.channels
+            ),
+            Fraction(0),
+        )
+        due = math.ceil(share * period / REVISIT)
+        age = {channel: now - self._asked[channel] for channel in state.channels}
+        oldest = sorted(state.channels, key=lambda channel: (-age[channel], channel))
+        if due >= fits and now - state.measured <= REVISIT:
+            # No room for the busy channels. Rounds of the oldest alone would go round
+            # the card's share in turn, each paying for its asking and waiting, and a sweep
+            # of the whole of it goes round sooner: every channel for one card, the oldest
+            # half of them for each of two. Except once every REVISIT seconds, when a round
+            # of the oldest measures again what a channel takes: rounds that were slow for
+            # a reason of their own can have made it look dearer than it is, and sweeps of
+            # the whole share would never find that out.
+            whole = math.ceil(share)
+            if whole >= len(state.channels):
+                return None
+            state.whole = True
+            return frozenset(oldest[:whole])
+        due = min(due, fits)
+        busiest = sorted(
+            oldest[due:],
+            key=lambda channel: (-self._near[channel] * age[channel], -age[channel], channel),
+        )
+        return frozenset(oldest[:due] + busiest[: fits - due])
+
+    def learn(
+        self,
+        card: str,
+        asked: frozenset[int] | None,
+        swept: frozenset[int] | None,
+        access_points: Sequence[AccessPoint],
+        took: float,
+        now: float,
+    ) -> str | None:
+        """Take in a round of `card`: it asked for `asked` (None: every channel), the
+        kernel said it swept `swept`, the daemon listed `access_points`, and it took `took`
+        seconds, to `now`. Returns what to tell the operator about it, the first time there
+        is anything.
+
+        A channel asked for counts as swept whether it was or not, and swept by whichever
+        card. A round can come back with less than it asked for because the kernel does
+        not sweep a channel it has switched off, or because the daemon refused the round,
+        and either way the channel is better asked for again in its turn than at once,
+        round after round.
+        """
+        self._last = now
+        state = self.cards.setdefault(card, Card())
+        state.last = now
+        if state.full_only:
+            return None
+        if swept is None:
+            # And without what it swept, a round of some channels cannot be told from a
+            # round of all of them, which is how a scan that does not say is read.
+            return self._give_up(card, "the radio does not say which channels a scan swept")
+        if asked is None and access_points and all(ap.seen_ms_ago is None for ap in access_points):
+            # Without an age, what a round heard cannot be told from what earlier rounds
+            # did (`heard_in`), and every round would come out empty.
+            return self._give_up(card, "the kernel gave no network an age")
+        state.channels |= swept
+        for channel in swept | (asked or frozenset()):
+            self._asked[channel] = now
+            self._near.setdefault(channel, 0.0)
+        near = dict.fromkeys(swept, 0.0)
+        for ap in heard_in(access_points, swept, took):
+            network = seen_network(ap)
+            if network.frequency in near and network.has_signal:
+                near[network.frequency] += closeness(network.strength)
+        self._near.update(near)
+        # Rounds of every channel only to begin with: one carries the same few tenths of
+        # a second of asking and waiting as a round of three channels, spread over forty.
+        # And so does a round of the whole of the card's share, which is that for one card.
+        if swept and not state.whole and (asked is not None or state.per_channel is None):
+            cost = took / len(swept)
+            if state.per_channel is None:
+                state.per_channel = cost
+            else:
+                state.per_channel += SMOOTHING * (cost - state.per_channel)
+            state.measured = now
+        if asked is not None and swept - asked:
+            return self._tell(
+                "overswept",
+                f"asked to sweep {counted(len(asked), 'channel')}, the Wi-Fi daemon swept "
+                f"{len(swept)}. Only wpa_supplicant, and iwd in developer mode (iwd -E), "
+                "sweep the channels they are asked for.",
+            )
+        return None
+
+    def _give_up(self, card: str, why: str) -> str | None:
+        self.cards[card].full_only = True
+        return self._tell(f"full {card}", f"{why}, so this card sweeps every channel from now on.")
+
+    def _tell(self, about: str, note: str) -> str | None:
+        """`note`, unless the operator was already told `about` this."""
+        if about in self._told:
+            return None
+        self._told.add(about)
+        return note

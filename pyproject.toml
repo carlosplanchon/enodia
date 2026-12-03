@@ -28,7 +28,7 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "ifpeek[scan]>=1.6.0",
+    "ifpeek[scan]>=1.7.0",
 ]
 
 [project.urls]

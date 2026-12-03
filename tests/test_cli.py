@@ -158,6 +158,7 @@ def test_main_runs_the_monitor(monkeypatch, tmp_path):
     assert created["speak_status"] is False
     assert created["speak_signal"] is False
     assert created["fresh_scan"] is True
+    assert created["sweep"] == "all"
     assert created["log"].path == tmp_path / "n.txt"
     assert not created["voice"].available
 
@@ -193,6 +194,56 @@ def test_say_status_flag(monkeypatch):
     assert created["quiet"] is False
     assert created["speak_time"] is True
     assert created["fresh_scan"] is False
+
+
+def test_sweep_busy_reaches_the_monitor(monkeypatch):
+    created = {}
+
+    class FakeMonitor:
+        marks = 0
+
+        def __init__(self, **kwargs):
+            created.update(kwargs)
+
+        def close(self, timeout=5.0):
+            pass
+
+        def scan_networks_loop(self, cycles=0):
+            pass
+
+    monkeypatch.setattr(cli, "WifiMonitor", FakeMonitor)
+    assert cli.main(["--voice", "none", "--button", "off", "--sweep", "busy", "-t", "1"]) == 0
+    assert created["sweep"] == "busy"
+    assert created["fresh_scan"] is True
+
+
+@pytest.mark.parametrize(
+    ("flags", "says"),
+    [
+        (["--no-fresh"], "--sweep busy and --no-fresh contradict each other"),
+        (["--preflight", "--no-fresh"], "--sweep busy and --no-fresh contradict each other"),
+        (["--locate"], "only meaningful for the walk or --preflight, not with --locate"),
+        (["--locate", "--watch"], "only meaningful for the walk or --preflight, not with --locate"),
+        (
+            ["--reconcile", "walk.jsonl", "notebook.txt"],
+            "--sweep busy: only meaningful for the walk or --preflight, not with --reconcile",
+        ),
+    ],
+)
+def test_sweep_busy_is_refused_where_it_cannot_choose_anything(flags, says, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--voice", "none", "--button", "off", "--sweep", "busy", *flags])
+    assert stopped.value.code == 2
+    assert says in capsys.readouterr().err
+
+
+def test_sweep_busy_reaches_the_walks_the_assistant_starts(monkeypatch):
+    from enodia import assistant
+
+    seen = []
+    monkeypatch.setattr(assistant, "run_assistant", lambda args: seen.append(args) or 0)
+    assert cli.main(["--assistant", "--sweep", "busy", "-t", "1"]) == 0
+    assert seen[0].sweep == "busy"
 
 
 def test_main_handles_keyboard_interrupt(monkeypatch, capsys):
@@ -2412,6 +2463,21 @@ def test_the_preflight_tries_the_voice_in_both_languages_of_the_walk(monkeypatch
     argv = ["--preflight", "--voice", "none", "--button", "off"]
     assert cli.main([*argv, "--lang", "en-GB", "--ssid-lang", "de-DE"]) == 0
     assert seen["langs"] == ("en-GB", "de-DE")
+
+
+def test_the_preflight_checks_the_channels_of_a_walk_that_chooses_them(monkeypatch):
+    seen = {}
+
+    def run_preflight(voice, *args, **kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(cli, "run_preflight", run_preflight)
+    argv = ["--preflight", "--voice", "none", "--button", "off"]
+    assert cli.main(argv) == 0
+    assert seen["sweep"] == "all"
+    assert cli.main([*argv, "--sweep", "busy"]) == 0
+    assert seen["sweep"] == "busy"
 
 
 def test_ctrl_c_while_the_outing_is_starting_does_not_end_in_a_traceback(monkeypatch, capsys):

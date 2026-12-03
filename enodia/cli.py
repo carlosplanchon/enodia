@@ -197,6 +197,16 @@ def build_parser() -> argparse.ArgumentParser:
         "faster, but that view can be days old and list networks that are long gone",
     )
     parser.add_argument(
+        "--sweep",
+        choices=["all", "busy"],
+        default="all",
+        help="which channels each cycle sweeps: 'all', or 'busy', as many as fit in --interval, "
+        "shared out between the cards, the ones with networks close by most often, and every one "
+        "within 15 seconds where the interval leaves room. Worth it with a short --interval, "
+        "such as 1, or 2 with two cards, and only with wpa_supplicant or iwd in developer mode "
+        "(iwd -E), which can be told which channels to sweep (default: all)",
+    )
+    parser.add_argument(
         "--button",
         default="auto",
         metavar="auto|off|list|PATH",
@@ -1118,6 +1128,7 @@ def run_preflight_command(args: argparse.Namespace) -> int:
             resume=args.resume,
             interfaces=args.interface,
             langs=(args.lang, args.ssid_lang),
+            sweep=args.sweep,
         )
     finally:
         if speaking is not None:
@@ -1240,6 +1251,7 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
             quiet=args.quiet,
             speak_time=args.speak_time,
             fresh_scan=args.fresh,
+            sweep=args.sweep,
             speak_names_up_to=args.say_names,
         )
         if args.resume:
@@ -1409,6 +1421,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if not args.speak_time and args.say_time_every:
         parser.error("--no-hour and --say-time-every contradict each other")
+    if args.sweep == "busy" and not args.fresh:
+        # Refused here, with everything else a command line can get wrong. The
+        # monitor refuses it as well, but as a traceback, once a new outing has
+        # been named and the speech engine started.
+        parser.error("--sweep busy and --no-fresh contradict each other")
     commands = [
         flag
         for flag, given in (
@@ -1440,6 +1457,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(
             f"{', '.join(commands)}: each of these is a command of its own, so give them "
             "one at a time"
+        )
+    if args.sweep == "busy" and commands and commands != ["--preflight"]:
+        # The walk is the one run that plans what its scans sweep, the assistant's
+        # included, and the preflight checks what the walk needs. --locate sweeps
+        # every channel, and the other commands scan nothing.
+        parser.error(
+            f"--sweep busy: only meaningful for the walk or --preflight, not with {commands[0]}"
         )
 
     if args.assistant:

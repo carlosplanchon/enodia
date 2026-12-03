@@ -158,6 +158,31 @@ def test_two_interfaces_scanning_at_once_make_one_fingerprint_not_two(tmp_path, 
     assert only.keys == {"aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:02"}
 
 
+def test_a_walk_that_swept_some_channels_a_cycle_still_maps_all_that_was_in_view(
+    tmp_path, monkeypatch
+):
+    # `--sweep busy`: every channel on the first cycle, before the first
+    # crossing, and some on each after it. Each fingerprint is still all that
+    # was in view there, the channels its cycle left out filled in from the
+    # cycles before it, the one before the crossing included.
+    stamps = iter(
+        ["2026-09-05T17:00:58-03:00", "2026-09-05T17:01:02-03:00", "2026-09-05T17:01:04-03:00"]
+    )
+    monkeypatch.setattr(netlog, "now_iso", lambda ago=0.0: next(stamps))
+    log = NetworkLog(tmp_path / "paseo.jsonl")
+    casa = ap("Casa", bssid="aa:bb:cc:dd:ee:01")
+    bar = ap("Bar", bssid="aa:bb:cc:dd:ee:02")._replace(frequency=5180)
+    log.record_scan([casa, bar], "wlan0", 1, frozenset({2412, 5180}))
+    log.record_scan([casa], "wlan0", 2, frozenset({2412}))
+    log.record_scan([bar], "wlan0", 3, frozenset({5180}))
+    nb = tmp_path / "libreta.txt"
+    nb.write_text("17:01 Alfa\n17:02 Bravo\n")
+    prints = fingerprints_from(reconcile(log.path, nb, by_movement=False), "paseo")
+    assert [one.keys for one in prints] == [{"aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:02"}] * 2
+    # And a scan located from the log is set against them the same way.
+    assert [n.ssid for n in scans_from_log(log.path)[-1]] == ["Bar", "Casa"]
+
+
 # --- the file -----------------------------------------------------------------
 
 

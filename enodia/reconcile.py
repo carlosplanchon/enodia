@@ -664,6 +664,63 @@ def swept_by_any(swept: Iterable[frozenset[int] | None]) -> frozenset[int] | Non
     return together
 
 
+# How old a channel's last sweep can be and still stand in for a scan that did
+# not sweep it, in `filled_in`. A little over `channels.REVISIT`, the longest a
+# walk with `--sweep busy` leaves a channel unswept, so that one which came
+# round a cycle late is still filled in.
+FILL_WITHIN = timedelta(seconds=20)
+
+
+def filled_in(scans: Sequence[LogRecord], within: timedelta = FILL_WITHIN) -> list[LogRecord]:
+    """The scans of one walk, in order, each with what was last heard on the
+    frequencies it did not sweep, if that was no more than `within` before it.
+
+    For the map, where a scan is a fingerprint: all that was in view at one
+    place. A walk with `--sweep busy` sweeps some channels a cycle, and a
+    network on another one was in view all the same, as the last scan that swept
+    its channel heard it. That scan's networks on it stand in for the ones this
+    scan did not listen for, with their ages counted from this scan's time, and
+    this scan comes out as having swept the channel too. A scan that swept every
+    channel has nothing to fill in, and neither has one that does not say what it
+    swept, which is every scan of a log written before Enodia 0.7.0: those come
+    out as they went in.
+
+    Not for the pace, nor for the sightings: both take each network where it was
+    heard, and one filled in was heard by another scan, somewhere else.
+    """
+    last: dict[int, tuple[datetime, LogRecord, list[SeenNetwork]]] = {}
+    filled = []
+    for scan in scans:
+        if scan.swept is None or scan.time is None:
+            filled.append(scan)
+            continue
+        on: dict[int, list[SeenNetwork]] = {frequency: [] for frequency in scan.swept}
+        for network in scan.networks:
+            if network.frequency in on:
+                on[network.frequency].append(network)
+        for frequency, heard in on.items():
+            last[frequency] = (scan.time, scan, heard)
+        known = {network.key for network in scan.networks if network.identified}
+        swept = set(scan.swept)
+        added = []
+        # In the order of the frequencies. A set's own order depends on how the set
+        # was put together, and one log should make one map, byte for byte.
+        for frequency in sorted(last):
+            then, earlier, heard = last[frequency]
+            if frequency in scan.swept or scan.time - then > within:
+                continue
+            swept.add(frequency)
+            for network in heard:
+                if network.identified and network.key not in known:
+                    known.add(network.key)
+                    added.append(_counted_from(scan.time, earlier, network))
+        if swept == scan.swept:
+            filled.append(scan)
+            continue
+        filled.append(replace(scan, networks=[*scan.networks, *added], swept=frozenset(swept)))
+    return filled
+
+
 def _counted_from(first: datetime, scan: LogRecord, network: SeenNetwork) -> SeenNetwork:
     """`network` with how long ago it was heard counted from `first`, not from its own record."""
     if network.seen_ms_ago is None or scan.time is None:

@@ -26,6 +26,7 @@ enodia --quiet --no-hour                  # only the button's marks and the fail
 enodia --say-names 0                      # read only the open networks' names, never the rest
 enodia --button /dev/input/event7         # mark crossings with that device's button. 'list', 'off'
 enodia --no-fresh                         # read the daemon's view instead of scanning
+enodia --sweep busy -t 1                  # a few channels a second, the busy ones most often (iwd -E or wpa_supplicant)
 enodia --no-log-every-scan                # log only connection changes and new networks
 enodia --resume                           # carry on with the outing under way, if its log is under 30 minutes old
 enodia --cycles 3                         # stop after 3 scans instead of running until Ctrl+C
@@ -35,6 +36,7 @@ enodia --cycles 3                         # stop after 3 scans instead of runnin
 
 ```bash
 enodia --preflight                        # check everything an outing needs and exit
+enodia --preflight --sweep busy           # and whether the Wi-Fi daemon can be told which channels
 ```
 
 ## Reading a log back
@@ -441,6 +443,7 @@ says which flag is the odd one.
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
 | `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
+| `--sweep busy` | the walk or `--preflight`, with no other command, and not with `--no-fresh`, which asks for no sweep to choose channels for |
 
 Each of those exits with status 2, the way a bad command line does.
 

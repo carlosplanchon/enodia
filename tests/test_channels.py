@@ -1,0 +1,367 @@
+"""Tests for the channel planner of `--sweep busy`. No radio: every round is made up here."""
+
+import itertools
+from statistics import mean
+
+import pytest
+from ifpeek import AccessPoint
+
+from enodia.channels import REVISIT, SHARE, ChannelPlanner, closeness, heard_in
+
+# A card with 2.4 GHz and the 5 GHz channels a card commonly has: 38 of them,
+# about the number a sweep of every channel goes through.
+CARD = frozenset(
+    [2412 + 5 * n for n in range(13)]
+    + [5180 + 20 * n for n in range(8)]
+    + [5500 + 20 * n for n in range(12)]
+    + [5745 + 20 * n for n in range(5)]
+)
+TWO_FOUR = frozenset(f for f in CARD if f < 3000)  # a card with 2.4 GHz only
+_addresses = itertools.count(1)
+
+
+def heard(frequency, dbm=-60, ago=0):
+    """An access point on `frequency`, heard `ago` milliseconds before the call returned."""
+    return AccessPoint(
+        ssid=f"Red{frequency}",
+        bssid=f"aa:bb:cc:dd:{next(_addresses) % 256:02x}:01",
+        frequency=frequency,
+        signal_dbm=dbm,
+        signal_percent=70,
+        security="psk",
+        connected=False,
+        seen_ms_ago=ago,
+    )
+
+
+def learned(interval=1.0, near=(), per_channel=0.1):
+    """A planner that has had one round of every channel of wlan0, which ended at 3.8 s."""
+    planner = ChannelPlanner(interval)
+    took = per_channel * len(CARD)
+    networks = [heard(frequency, dbm) for frequency, dbm in near]
+    assert planner.learn("wlan0", None, CARD, networks, took, took) is None
+    return planner
+
+
+def test_closeness_is_how_fast_a_level_moves_against_one_close_by():
+    assert closeness(-50) == closeness(-30) == 1.0
+    # With the reconciliation's exponent of 3, thirty decibels weaker is ten
+    # times as far, and its level moves a tenth as fast.
+    assert closeness(-80) == pytest.approx(0.1)
+    assert closeness(-65) == pytest.approx(10**-0.5)
+
+
+def test_a_round_keeps_what_it_heard_on_its_channels_in_its_own_time():
+    swept = frozenset({2412, 2437})
+    own = heard(2412, ago=100)
+    edge = heard(2437, ago=500)
+    kept = heard_in(
+        [
+            own,
+            edge,  # at the very start of the round
+            heard(2437, ago=501),  # before it: an earlier round's, or wpa_supplicant's leftover
+            heard(2412, ago=None),  # iwd's view of one the kernel no longer holds
+            heard(2422, ago=50),  # from a channel beside its own, far weaker than on it
+            AccessPoint("Sin canal", None, None, -60, 70, "psk", False, 10),
+        ],
+        swept,
+        0.5,
+    )
+    assert kept == [own, edge]
+
+
+def test_the_first_round_sweeps_every_channel_and_learns_the_card():
+    planner = ChannelPlanner(1.0)
+    assert planner.plan("wlan0", 0.0) is None
+    assert planner.learn("wlan0", None, CARD, [heard(2437)], 3.8, 3.8) is None
+    assert planner.cards["wlan0"].channels == CARD
+    assert planner.cards["wlan0"].per_channel == pytest.approx(0.1)
+    # And from then on as many as fit in four fifths of a second, at a tenth each.
+    chosen = planner.plan("wlan0", 3.8)
+    assert chosen is not None and len(chosen) == int(SHARE * 1.0 / 0.1) == 8
+    assert chosen < CARD
+
+
+def test_a_round_is_the_channels_swept_longest_ago_and_then_the_busiest():
+    planner = learned(near=[(2437, -50), (2437, -50), (5180, -80)])
+    chosen = planner.plan("wlan0", 4.0)
+    # Three of the eight are the ones swept longest ago, which is all of them
+    # here, taken from the bottom: 38 channels at three a second come round
+    # in thirteen seconds, within fifteen. Then the two where something was
+    # heard, two close networks before one far one, and the rest by age.
+    assert chosen == frozenset({2412, 2417, 2422, 2437, 5180, 2427, 2432, 2442})
+    # Swept and heard nothing this time: the channel loses its claim.
+    planner.learn("wlan0", chosen, chosen, [], 0.8, 4.8)
+    assert 2437 not in planner.plan("wlan0", 5.0)
+
+
+def walk(planner, seconds, busy, interval=1.0, overhead=0.2, per_channel=0.1, start=0.0):
+    """Rounds from `start` for `seconds`, each taking `overhead` plus `per_channel` a
+    channel, hearing a close network on each `busy` channel it sweeps. Returns when
+    each channel was swept, and how long each round took."""
+    now, times, took = start, {frequency: [] for frequency in CARD}, []
+    while now < start + seconds:
+        chosen = planner.plan("wlan0", now)
+        swept = CARD if chosen is None else chosen
+        lasted = overhead + per_channel * len(swept)
+        networks = [heard(f, -50, ago=int(lasted * 500)) for f in swept if f in busy]
+        planner.learn("wlan0", chosen, swept, networks, lasted, now + lasted)
+        for frequency in swept:
+            times[frequency].append(now + lasted)
+        took.append(lasted)
+        now += max(interval, lasted)
+    return times, took
+
+
+def gaps(moments):
+    return [later - earlier for earlier, later in itertools.pairwise(moments)]
+
+
+def in_turn(interval, seconds, cards=(CARD, CARD), busy=frozenset({2437}), stop=None):
+    """Cards scanned one after another each cycle, as the walk scans them, with one
+    planner for all of them. Each round takes a fifth of a second plus a tenth a
+    channel, and hears a close network on each `busy` channel it sweeps, and the walk's
+    own work takes a hundredth of a second after it. `cards` is the channels of each
+    card, and `stop` when every card but the first stops scanning, if they do. Returns
+    when each channel was swept, by whichever card, what each card swept in each cycle,
+    and how long each cycle took."""
+    planner = ChannelPlanner(interval)
+    named = [(f"wlan{n}", channels) for n, channels in enumerate(cards)]
+    swept_at = {frequency: [] for frequency in frozenset().union(*cards)}
+    now, rounds, cycles = 0.0, [], []
+    while now < seconds:
+        started, rounds_of_cycle = now, []
+        for name, channels in named:
+            if stop is not None and name != "wlan0" and now >= stop:
+                continue
+            chosen = planner.plan(name, now)
+            swept = channels if chosen is None else chosen
+            lasted = 0.2 + 0.1 * len(swept)
+            networks = [heard(f, -50, 10) for f in swept if f in busy]
+            planner.learn(name, chosen, swept, networks, lasted, now + lasted)
+            for frequency in swept:
+                swept_at[frequency].append(now + lasted)
+            rounds_of_cycle.append(swept)
+            now += lasted + 0.01
+        rounds.append(rounds_of_cycle)
+        cycles.append(now - started)
+        now = max(now, started + interval)
+    return swept_at, rounds, cycles
+
+
+def test_every_channel_comes_round_within_revisit_and_the_busy_ones_far_more_often():
+    # Four busy channels and 34 quiet ones, a round a second, a tenth of a
+    # second a channel and a fifth of one of asking and waiting each round:
+    # made up, to the order of what a card takes.
+    busy = frozenset({2412, 2437, 2462, 5180})
+    times, took = walk(ChannelPlanner(1.0), 300, busy)
+    assert all(max(gaps(times[f])) <= REVISIT for f in CARD)
+    every_busy = [gap for f in busy for gap in gaps(times[f])]
+    every_quiet = [gap for f in CARD - busy for gap in gaps(times[f])]
+    assert mean(every_busy) < 2.0
+    assert mean(every_quiet) > 8.0
+    # Every round after the first fits in the interval, with the overhead learned.
+    assert took[0] == pytest.approx(4.0)
+    assert max(took[1:]) <= 1.0
+
+
+def test_cards_share_the_interval_and_the_channels_out():
+    # Two cards, a round of each every two seconds. Planned apart, each would have no
+    # room for the busy channels at that, and would sweep every channel every round.
+    # Planned together, a channel one card swept is swept for the other as well, and
+    # each keeps half of them within REVISIT.
+    busy = frozenset({2412, 2437, 2462, 5180})
+    swept_at, rounds, cycles = in_turn(2.0, 300, busy=busy)
+    assert max(cycles[1:]) <= 2.0
+    assert all(max(gaps(swept_at[f])) <= REVISIT for f in CARD)
+    # As often as one card alone at a round a second, from the second cycle on, after
+    # the first round of each card has swept everything.
+    since = [[when for when in swept_at[f] if when > cycles[0]] for f in busy]
+    every_busy = [gap for moments in since for gap in gaps(moments)]
+    assert mean(every_busy) < 1.4 and max(every_busy) <= 2.0 + 1e-9
+    # The second card's round goes first to what the first one left: the channels swept
+    # longest ago after the first one's, and the busy ones it did not sweep. Then, with
+    # room to spare, to busy ones the first card swept a second before: nothing was heard
+    # on the rest, so the planner has nothing to gain from them before their turn.
+    for first, second in rounds[1:]:
+        assert busy - first <= second
+        assert first & second <= busy
+    # Each with half as many channels a round as one card alone would sweep.
+    alone, two = learned(interval=3.0), learned(interval=3.0)
+    two.learn("wlan1", None, CARD, [], 3.8, 7.6)
+    assert len(two.plan("wlan0", 7.6)) == len(alone.plan("wlan0", 7.6)) // 2
+
+
+def test_cards_with_no_room_for_the_busy_channels_sweep_their_share_each():
+    # Two cards at a round of each a second leave each one room for two or three
+    # channels a round, no more than keeping its half of them within REVISIT takes.
+    # Rounds of the oldest few alone would leave a channel for nearly ten seconds.
+    # Half of them each, the oldest, takes them round in a little over four, and in
+    # never more than five and a fifth with the rounds that measure again what a
+    # channel takes: about as often as each card sweeping every one, in cycles half
+    # as long.
+    swept_at, rounds, _ = in_turn(1.0, 120)
+    assert max(max(gaps(swept_at[f])) for f in CARD) < 6.0
+    halves = [len(swept) for cycle in rounds[1:] for swept in cycle]
+    assert max(set(halves), key=halves.count) == len(CARD) // 2
+
+
+def test_a_card_with_fewer_channels_leaves_the_rest_to_the_others():
+    # A card of 2.4 GHz only beside one of both bands: the 5 GHz channels are the
+    # other card's alone, and come round within REVISIT all the same.
+    swept_at, rounds, _ = in_turn(2.0, 300, cards=(CARD, TWO_FOUR))
+    assert all(max(gaps(swept_at[f])) <= REVISIT for f in CARD)
+    assert all(second <= TWO_FOUR for _, second in rounds)
+
+
+def test_a_card_that_stops_scanning_hands_its_share_over_from_the_turn_it_misses():
+    # Unplugged, blocked or failing: the other card takes its share over from its next
+    # round, and keeps every channel within REVISIT by itself, the handover included.
+    busy = frozenset({2412, 2437, 2462, 5180})
+    swept_at, rounds, _ = in_turn(2.0, 300, busy=busy, stop=60.0)
+    assert all(max(gaps(swept_at[f])) <= REVISIT for f in CARD)
+    assert [len(cycle) for cycle in rounds[-3:]] == [1, 1, 1]
+
+
+def test_a_card_that_misses_a_turn_has_its_share_back_with_its_next_round():
+    planner = learned(interval=3.0)
+    planner.learn("wlan1", None, CARD, [], 3.8, 7.6)
+    now, sizes = 7.6, []
+    # wlan1's scan fails once, and then it is back.
+    turns = [("wlan0", True), ("wlan1", False), ("wlan0", True), ("wlan1", True), ("wlan0", True)]
+    for card, scans in turns:
+        chosen = planner.plan(card, now)
+        sizes.append(len(chosen))
+        if scans:
+            took = 0.2 + 0.1 * len(chosen)
+            planner.learn(card, chosen, chosen, [], took, now + took)
+            now += took
+        now += 0.01
+    shared, _, alone, _, again = sizes
+    # The round after the turn it missed is as many channels as fit one card alone,
+    # nearly twice as many, and the one after it is back is half of that again.
+    assert alone > 1.5 * shared
+    assert again < 0.6 * alone
+
+
+def test_a_card_that_gives_up_leaves_the_others_planning():
+    planner = learned()
+    planner.learn("wlan1", None, CARD, [heard(2412)], 3.8, 7.6)
+    note = planner.learn("wlan1", planner.plan("wlan1", 7.6), None, [], 0.4, 8.0)
+    assert note == (
+        "the radio does not say which channels a scan swept, so this card sweeps every "
+        "channel from now on."
+    )
+    assert planner.plan("wlan1", 8.0) is None
+    # And the other has every channel to keep within REVISIT, since what this one
+    # sweeps cannot be told.
+    assert planner.plan("wlan0", 8.0) is not None
+
+
+def test_an_interval_with_no_room_for_the_busy_channels_sweeps_every_channel():
+    times, took = walk(ChannelPlanner(0.0), 120, frozenset({2437}), interval=0.0)
+    # A sweep of every channel after another, four seconds each, and not rounds of
+    # one channel each, which would take the 38 round in eleven seconds.
+    assert all(max(gaps(times[f])) <= 4.3 + 1e-9 for f in CARD)
+    # Bar a round of the channel swept longest ago every REVISIT seconds or so,
+    # which measures again what a channel takes.
+    measuring = [lasted for lasted in took if lasted < 1.0]
+    assert measuring == pytest.approx([0.3] * len(measuring))
+    assert 0 < len(measuring) <= 120 / REVISIT
+    assert len(measuring) + took.count(4.0) == len(took)
+
+
+def test_a_slow_round_keeps_the_busy_channels_waiting_only_for_a_while():
+    planner = learned()
+    chosen = planner.plan("wlan0", 4.0)
+    # Eight channels in four seconds, five times what they take: the daemon busy
+    # with something of its own. At that a round has no room for the busy channels,
+    # so every channel is swept instead.
+    planner.learn("wlan0", chosen, chosen, [], 4.0, 8.0)
+    assert planner.plan("wlan0", 8.0) is None
+    # Until the rounds of the oldest, every REVISIT seconds, find a channel taking
+    # what it did, and the rounds of some channels come back, the busy one in them.
+    times, took = walk(planner, 120, frozenset({2437}), start=8.0)
+    assert took.count(4.0) > 3
+    assert max(took[-20:]) <= 1.0
+    assert max(gaps([when for when in times[2437] if when > 108])) <= 2.0
+
+
+def test_an_interval_long_enough_for_every_channel_sweeps_them_all():
+    assert learned(interval=5.0).plan("wlan0", 4.0) is None
+
+
+def test_a_round_that_took_no_time_leaves_room_for_every_channel():
+    # By a clock that did not move: a channel takes nothing, and fitting channels into
+    # the interval at that would divide by nought.
+    planner = ChannelPlanner(1.0)
+    planner.learn("wlan0", None, CARD, [], 0.0, 3.8)
+    assert planner.cards["wlan0"].per_channel == 0.0
+    assert planner.plan("wlan0", 4.0) is None
+
+
+def test_a_pause_longer_than_revisit_sweeps_every_channel_again():
+    # A suspend, or a radio switched off: every channel is out of date at once.
+    planner = learned()
+    assert planner.plan("wlan0", 3.8 + REVISIT) is not None
+    assert planner.plan("wlan0", 3.8 + REVISIT + 0.1) is None
+
+
+def test_a_channel_asked_for_and_not_swept_waits_its_turn():
+    # The daemon refused the round, or the kernel had the channel switched off.
+    planner = learned()
+    first = planner.plan("wlan0", 4.0)
+    assert planner.learn("wlan0", first, frozenset(), [], 0.1, 4.1) is None
+    assert not planner.plan("wlan0", 4.2) & first
+
+
+def test_what_a_channel_takes_is_learned_from_rounds_of_some_channels():
+    planner = learned()
+    chosen = planner.plan("wlan0", 4.0)
+    planner.learn("wlan0", chosen, chosen, [], 0.2 * len(chosen), 5.6)
+    assert planner.cards["wlan0"].per_channel == pytest.approx(0.15)
+    # A round of every channel spreads the asking and waiting over all of them,
+    # and would make one look cheaper than it is in a round of eight.
+    planner.learn("wlan0", None, CARD, [heard(2412)], 3.8, 10.0)
+    assert planner.cards["wlan0"].per_channel == pytest.approx(0.15)
+
+
+def test_a_radio_that_does_not_say_what_it_swept_gets_every_channel_and_says_so_once():
+    planner = learned()
+    note = planner.learn("wlan0", planner.plan("wlan0", 4.0), None, [], 0.8, 4.8)
+    assert note == (
+        "the radio does not say which channels a scan swept, so this card sweeps every "
+        "channel from now on."
+    )
+    assert planner.cards["wlan0"].full_only and planner.plan("wlan0", 5.0) is None
+    assert planner.learn("wlan0", None, None, [], 3.8, 9.0) is None
+
+
+def test_a_kernel_that_gives_no_ages_gets_every_channel():
+    planner = ChannelPlanner(1.0)
+    note = planner.learn("wlan0", None, CARD, [heard(2412, ago=None)], 3.8, 3.8)
+    assert note is not None and "the kernel gave no network an age" in note
+    assert planner.plan("wlan0", 4.0) is None
+    # Not in a round of some channels, where every network the daemon lists can
+    # be one the round did not listen for.
+    planner = learned()
+    chosen = planner.plan("wlan0", 4.0)
+    outside = next(iter(CARD - chosen))
+    assert planner.learn("wlan0", chosen, chosen, [heard(outside, ago=None)], 0.8, 4.8) is None
+    assert not planner.cards["wlan0"].full_only
+
+
+def test_a_daemon_that_sweeps_more_than_it_was_asked_is_named_once():
+    planner = learned()
+    chosen = planner.plan("wlan0", 4.0)
+    note = planner.learn("wlan0", chosen, CARD, [], 3.8, 7.8)
+    assert note == (
+        "asked to sweep 8 channels, the Wi-Fi daemon swept 38. Only wpa_supplicant, and iwd "
+        "in developer mode (iwd -E), sweep the channels they are asked for."
+    )
+    assert planner.learn("wlan0", planner.plan("wlan0", 8.0), CARD, [], 3.8, 11.8) is None
+    # It goes on planning: such a round heard every channel, which is no harm.
+    assert not planner.cards["wlan0"].full_only
+    # And the daemon is the same for every card, so another card is not told it again.
+    planner.learn("wlan1", None, CARD, [], 3.8, 15.6)
+    assert planner.learn("wlan1", planner.plan("wlan1", 15.6), CARD, [], 3.8, 19.4) is None

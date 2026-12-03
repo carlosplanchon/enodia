@@ -73,6 +73,41 @@ scan, which is faster and can be days out of date, so it is not what an outing w
 `scan mac` reports whether the daemon randomises the address it scans with, which is about what
 your laptop broadcasts rather than about what it hears.
 
+### A daemon that can be told which channels to sweep
+
+`--sweep busy` asks for some channels each cycle rather than all of them, and only two daemons
+can be told which: wpa_supplicant running on its own, and iwd started in developer mode.
+NetworkManager cannot, nor iwd as it is usually started, and either sweeps every channel
+whatever it is asked. The walk notices that from what the kernel says was swept, says so once on
+the screen, and goes on sweeping every channel. `enodia --preflight --sweep busy` asks
+beforehand, and its `channels` line says for each card which daemon answers for it and whether
+it can be told: a warning when it cannot, never a failure, since the walk is then one at the
+pace of `--sweep all`.
+
+Developer mode is iwd's `-E` flag, and a drop-in starts iwd with it. The empty `ExecStart=`
+clears the line that starts iwd, and the next one is that line with the flag added:
+`systemctl cat iwd` shows it, and on Arch it is `/usr/lib/iwd/iwd`.
+
+```bash
+sudo mkdir -p /etc/systemd/system/iwd.service.d
+sudo tee /etc/systemd/system/iwd.service.d/developer.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/lib/iwd/iwd -E
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart iwd     # drops the connection you are on
+```
+
+The preflight's `channels` line then says that iwd in developer mode sweeps the channels it is
+asked for.
+
+Developer mode also has iwd join no network by itself, every time it starts and every time the
+card is switched back on. For the walk that is just as well, since a scan asked for while iwd is
+connecting is refused. At home, `iwctl debug wlan0 autoconnect on` turns joining back on until
+the next of those, and deleting `developer.conf`, then the same two `systemctl` commands, puts
+iwd back as it was.
+
 ## The voice
 
 One engine is supported, **espeak-ng**, and the classic `espeak` binary is accepted in its
