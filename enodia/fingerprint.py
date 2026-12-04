@@ -37,7 +37,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property, partial
-from itertools import pairwise
+from itertools import accumulate, pairwise, repeat
 from math import cos, exp, log, radians, sqrt
 from pathlib import Path
 from statistics import mean, median
@@ -122,7 +122,9 @@ class Place:
         """The stretch this place is on, named as the notebook named it."""
         return (self.name_from, self.name_to)
 
-    @property
+    # Kept once worked out: the names are folded letter by letter, and checking
+    # a map asks every place of it for its stretch, again for every scan.
+    @cached_property
     def key(self) -> tuple[str, str]:
         """What decides whether two places are on the same stretch of street."""
         return (folded(self.name_from), folded(self.name_to))
@@ -613,13 +615,21 @@ def similarity(
     union = keys | here
     if not union:
         return 0.0
-    weigh = weights if weights is not None else (lambda key: 1.0)
-    alike = sum(weigh(key) for key in keys & here) / sum(weigh(key) for key in union)
+    both = keys & here
+    if weights is None:
+        # Each network counts one, and the counts are what adding up ones came to.
+        alike = len(both) / len(union)
+    else:
+        # The weights straight from the table, added in the order they always
+        # were, so the sum is the same number without a call for each network
+        # of each fingerprint of the map.
+        weigh, unknown = weights.weights.get, weights.unknown
+        alike = sum(map(weigh, both, repeat(unknown))) / sum(map(weigh, union, repeat(unknown)))
     if not by_signal or alike <= 0.0:
         return alike
     signals = fingerprint.signals
     deltas = []
-    for key in keys & here:
+    for key in both:
         mine, theirs = query[key], signals[key]
         if mine is not None and theirs is not None:
             deltas.append(abs(mine - theirs))
@@ -755,22 +765,44 @@ def _look(scored: Sequence[tuple[float, Fingerprint]], floor: float) -> Look | N
     """
     # Every scan without a time is a neighbourhood of one. The rest are sorted
     # by the clock and swept once, each with the scans within reach of it.
-    neighbourhoods = [(score, [(score, one)]) for score, one in scored if one.time is None]
+    alone = [(score, [(score, one)]) for score, one in scored if one.time is None]
     timed = sorted(
         ((one.time.timestamp(), score, one) for score, one in scored if one.time is not None),
         key=lambda stamped: stamped[0],
     )
+    reach = []
     low = high = 0
     for stamp, _, _ in timed:
         while timed[low][0] < stamp - ONE_LOOK_S:
             low += 1
         while high < len(timed) and timed[high][0] <= stamp + ONE_LOOK_S:
             high += 1
-        beside = [(score, one) for _, score, one in timed[low:high]]
-        neighbourhoods.append((sum(score for score, _ in beside) / len(beside), beside))
-    mean, beside = max(neighbourhoods, key=lambda found: found[0])
+        reach.append((low, high))
+    # Each neighbourhood's mean from a running total, one pass down the walk
+    # instead of a sum for every scan in it, which on a map of one scan a second
+    # was half of what a lookup cost. A running total rounds differently, and
+    # which neighbourhood wins must not depend on that: the ones within what
+    # the rounding could have moved of the best are summed again the way they
+    # always were, and the first of the best wins, as it always did.
+    running = list(accumulate((score for _, score, _ in timed), initial=0.0))
+    rough = [(running[high] - running[low]) / (high - low) for low, high in reach]
+    within = max([score for score, _ in alone] + rough) - (1e-12 + 1e-15 * len(timed) ** 2)
+    neighbourhoods: list[tuple[float, list[tuple[float, Fingerprint]] | tuple[int, int]]] = [
+        *alone,
+        *(
+            (sum(score for _, score, _ in timed[low:high]) / (high - low), (low, high))
+            for (low, high), mean in zip(reach, rough, strict=True)
+            if mean >= within
+        ),
+    ]
+    mean, kept = max(neighbourhoods, key=lambda found: found[0])
     if mean <= 0.0 or mean < floor:
         return None
+    if isinstance(kept, tuple):
+        low, high = kept
+        beside = [(score, one) for _, score, one in timed[low:high]]
+    else:
+        beside = kept
     place, _ = _gather([(score, one.place) for score, one in beside])
     return Look(
         place,
@@ -819,6 +851,9 @@ def _candidates(
     often won at every mark, where the two stretches match about alike, and on
     the sample that put 29 scans across a mark where the best look alone puts
     7. Two walks that agree are reported, then, and not counted twice.
+
+    Asked of the rest of a map that `check_map` holds a part of out (`Lookups`),
+    a question asked before is answered as it was the first time.
     """
     query = {n.key: (n.strength if n.has_signal else None) for n in networks if n.identified}
     if not query:
@@ -827,6 +862,26 @@ def _candidates(
         weights: Rarity | None = by_rarity
     else:
         weights = key_weights(fingerprints) if by_rarity else None
+    if not isinstance(fingerprints, _Rest):
+        return _ranked(fingerprints, query, by_signal, neighbours, floor, weights)
+    # The weights are kept beside the answer, so that the id the question names
+    # is never that of other weights made after these were let go.
+    asked = (tuple(query.items()), by_signal, neighbours, floor, id(weights))
+    if asked not in fingerprints.answers:
+        ranked = _ranked(fingerprints, query, by_signal, neighbours, floor, weights)
+        fingerprints.answers[asked] = (weights, ranked)
+    return list(fingerprints.answers[asked][1])
+
+
+def _ranked(
+    fingerprints: Sequence[Fingerprint],
+    query: Mapping[str, float | None],
+    by_signal: bool,
+    neighbours: int,
+    floor: float,
+    weights: Rarity | None,
+) -> list[Candidate]:
+    """`_candidates` worked out: every fingerprint of the map scored against the scan."""
     by_walk: dict[object, list[tuple[float, Fingerprint]]] = {}
     for one in fingerprints:
         score = similarity(query, one, by_signal, weights)
@@ -1980,6 +2035,48 @@ def _by_outing(fingerprints: Sequence[Fingerprint]) -> bool:
     return len({one.outing for one in fingerprints}) > 1
 
 
+class _Rest(list[Fingerprint]):
+    """The rest of a map with one outing or one walk held out, and what it has been asked.
+
+    What `_candidates` answered it, by the question (`Lookups`), and what its
+    networks weigh, worked out once for every way of matching held against it.
+    """
+
+    def __init__(self, fingerprints: Iterable[Fingerprint]) -> None:
+        super().__init__(fingerprints)
+        self.answers: dict[tuple[object, ...], tuple[Rarity | None, list[Candidate]]] = {}
+
+    @cached_property
+    def weights(self) -> Rarity:
+        return key_weights(self)
+
+
+class Lookups:
+    """What `check_map` has asked one map, kept for the checks after it to ask again.
+
+    `--check-map` measures six ways of matching, each holding out the same
+    scans from the same map. Five of them ask every scan held out which
+    stretches it could be on by networks alone, the tie and the path ask it
+    again for the scans before, and two ask it by signal as well: on a map of
+    2507 fingerprints, one a second, that was eleven lookups a scan and fifty
+    minutes, for two questions. Kept here, each is answered once, and answered
+    as it was the first time, since the question names everything the answer
+    depends on.
+    """
+
+    def __init__(self, fingerprints: Sequence[Fingerprint]) -> None:
+        self.fingerprints = fingerprints
+        self._rest: dict[str, _Rest] = {}
+
+    def rest(self, key: str, by_outing: bool) -> _Rest:
+        """The map with the outing, or the walk, `key` held out."""
+        if key not in self._rest:
+            self._rest[key] = _Rest(
+                one for one in self.fingerprints if (one.outing if by_outing else one.walk) != key
+            )
+        return self._rest[key]
+
+
 def check_map(
     fingerprints: Sequence[Fingerprint],
     by_signal: bool = False,
@@ -1989,6 +2086,7 @@ def check_map(
     calibrate: bool = False,
     card_offset: float = 0.0,
     along: str = "matches",
+    lookups: Lookups | None = None,
 ) -> list[HeldOutScan]:
     """Hold out one outing at a time, or one walk when there is only one, and locate its scans.
 
@@ -2028,9 +2126,17 @@ def check_map(
 
     `along="levels"` places each answer along its stretch by `Levels`, fitted
     from the rest of the map, instead of the middle of what matched.
+
+    `lookups` is what checks of this same map have asked it already, for this
+    check to ask again (`Lookups`), and ValueError when they were of another.
+    Without it the check asks everything afresh, and answers the same.
     """
     if along not in ("matches", "levels"):
         raise ValueError(f"along is 'matches' or 'levels', not {along!r}")
+    if lookups is None:
+        lookups = Lookups(fingerprints)
+    elif lookups.fingerprints is not fingerprints:
+        raise ValueError("lookups are what another map was asked")
     if number(card_offset) is None:
         # Refused here, where it is one line. A NaN or an infinity got as far as
         # `shifted` rounding the first level to a whole decibel, and came back
@@ -2045,10 +2151,10 @@ def check_map(
     results = []
     calibration = Calibration() if calibrate else None
     for key, held in groups.items():
-        rest = [one for one in fingerprints if (one.outing if by_outing else one.walk) != key]
+        rest = lookups.rest(key, by_outing)
         # What the rest of the map's networks weigh, once for the whole group
         # held out and not once for every scan of it.
-        weigh = key_weights(rest) if by_rarity else False
+        weigh = rest.weights if by_rarity else False
         pace = Pace.of(rest) if keep_pace else None
         levels = Levels.of(rest) if along == "levels" else None
         if calibrate and by_outing:

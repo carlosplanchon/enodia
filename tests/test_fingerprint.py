@@ -3,11 +3,12 @@
 import itertools
 import json
 import os
+import random
 import re
 import stat
 import threading
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from math import cos, exp, log, radians
 from statistics import mean
 
@@ -22,6 +23,7 @@ from enodia.fingerprint import (
     Candidate,
     Fingerprint,
     HeldOutScan,
+    Lookups,
     MapSummary,
     Place,
     RadioBlocked,
@@ -725,6 +727,104 @@ def test_the_check_holds_out_a_whole_walk_not_a_single_scan():
 
 def test_a_map_with_one_walk_has_nothing_to_check():
     assert check_map([mark(0.2, net("A"), walk="one#0"), mark(0.4, net("A"), walk="one#0")]) == []
+
+
+def three_passes():
+    """One stretch walked three times, a scan every five seconds, the networks changing along it."""
+    clock = datetime(2026, 9, 22, 18, 0, tzinfo=UTC)
+    return [
+        mark(
+            fraction,
+            net("A", -40 - 10 * step),
+            net("B", -80 + 10 * step + walk),
+            net("CDEF"[step], -60),
+            walk=f"paseo#{walk}",
+            when=clock + timedelta(minutes=walk, seconds=5 * step),
+        )
+        for walk in range(3)
+        for step, fraction in enumerate((0.1, 0.4, 0.7, 0.95))
+    ]
+
+
+CHECKS = [
+    {},
+    {"by_signal": True},
+    {"sequence": "tie"},
+    {"sequence": "path"},
+    {"keep_pace": True},
+    {"by_signal": True, "calibrate": True},
+]
+
+
+def test_the_ways_of_checking_a_map_ask_each_question_once_and_answer_the_same(monkeypatch):
+    # --check-map asks one map six ways, and five of them ask every scan the same
+    # question by networks alone: eleven lookups a scan, on a map of one scan a
+    # second, for two questions. Shared, each is worked out once, and every
+    # answer is the one the check gave when each way asked for itself.
+    here = three_passes()
+    alone = [check_map(here, **how) for how in CHECKS]
+    asked = []
+    real = fingerprint._ranked
+
+    def ranked(fingerprints, query, by_signal, *rest):
+        asked.append((tuple(query.items()), by_signal, len(fingerprints)))
+        return real(fingerprints, query, by_signal, *rest)
+
+    monkeypatch.setattr(fingerprint, "_ranked", ranked)
+    lookups = Lookups(here)
+    assert [check_map(here, **how, lookups=lookups) for how in CHECKS] == alone
+    assert len(asked) == len(set(asked))  # no question worked out twice
+    assert len(asked) == 2 * len(here)  # by networks and by signal, for each scan held out
+
+
+def test_lookups_kept_for_one_map_are_not_answers_for_another():
+    with pytest.raises(ValueError, match="another map"):
+        check_map(two_walks(), lookups=Lookups(two_walks()))
+
+
+def summed_look(scored, floor):
+    """The look as it was found before the running totals, every neighbourhood summed afresh."""
+    neighbourhoods = [(score, [(score, one)]) for score, one in scored if one.time is None]
+    timed = sorted(
+        ((one.time.timestamp(), score, one) for score, one in scored if one.time is not None),
+        key=lambda stamped: stamped[0],
+    )
+    low = high = 0
+    for stamp, _, _ in timed:
+        while timed[low][0] < stamp - fingerprint.ONE_LOOK_S:
+            low += 1
+        while high < len(timed) and timed[high][0] <= stamp + fingerprint.ONE_LOOK_S:
+            high += 1
+        beside = [(score, one) for _, score, one in timed[low:high]]
+        neighbourhoods.append((sum(score for score, _ in beside) / len(beside), beside))
+    mean, beside = max(neighbourhoods, key=lambda found: found[0])
+    if mean <= 0.0 or mean < floor:
+        return None
+    place, _ = fingerprint._gather([(score, one.place) for score, one in beside])
+    return fingerprint.Look(
+        place,
+        mean,
+        max(score for score, _ in beside),
+        max((one.time for _, one in beside if one.time is not None), default=None),
+        beside[0][1].outing,
+    )
+
+
+def test_the_running_totals_choose_the_neighbourhood_summing_each_one_did():
+    # A running total rounds differently from a sum (0.1 + 0.2 is not 0.3), and
+    # two neighbourhoods that tie exactly must still be settled the way they
+    # were: the first of the best. Scores that round, clocks that repeat a
+    # second, scans with no time at all, and floors either side of the best.
+    rng = random.Random(20260922)
+    clock = datetime(2026, 9, 22, 18, 0, tzinfo=UTC)
+    for _ in range(400):
+        scored = []
+        for _ in range(rng.randint(1, 45)):
+            when = None if rng.random() < 0.1 else clock + timedelta(seconds=rng.randint(0, 60))
+            one = mark(rng.random(), net("A"), walk="paseo#0", when=when)
+            scored.append((rng.choice((0.0, 0.1, 0.2, 0.3, 0.7, 1 / 3, 2 / 3, 1.0)), one))
+        for floor in (0.0, 0.15, 0.5):
+            assert fingerprint._look(scored, floor) == summed_look(scored, floor)
 
 
 def test_landing_on_the_wrong_stretch_counts_apart_from_the_distance_error():

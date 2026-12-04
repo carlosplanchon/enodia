@@ -427,6 +427,28 @@ def test_the_live_map_zooms_and_keeps_its_zoom_across_the_reload():
     assert 'data-here="' not in live_map(fingerprints(), None, [], "not on the map")
 
 
+def test_the_live_map_keeps_a_zoom_pressed_as_it_reloads_or_before_it_has_read_the_map():
+    # A reload asks for the address as it was when it set out, and a zoom
+    # pressed in the moment before the new page arrived was lost with it: a
+    # copy kept in the tab, written as the button is pressed, is what a reload
+    # reads first, and a page opened afresh reads the address. An address
+    # changed by hand goes to the copy, for the next reload to show. The
+    # buttons, drawn before the map and answered by a script after it, did
+    # nothing while the map was read: a press then is kept in the head and
+    # answered once the map is there, and the keys are heard in the head, once.
+    page = live_map(fingerprints(), found(), [HERE_NOW], "x", None, 1)
+    head = page[: page.index("<body>")]
+    assert 'key = "enodia " + location.pathname' in head and "sessionStorage.getItem(key)" in head
+    assert 'how.type === "reload"' in head and "location.hash.slice(1)" in head
+    assert 'sessionStorage.setItem(early.key, kept.join("&"))' in page
+    assert 'addEventListener("hashchange"' in head
+    assert "sessionStorage.setItem(key, location.hash.slice(1))" in head
+    assert 'addEventListener("click"' in head and "early.pressed.push(button.id)" in head
+    assert page.count('addEventListener("keydown"') == 1 and 'addEventListener("keydown"' in head
+    replay = page.index("early.pressed.forEach")
+    assert page.index("early.ready = true") < replay < page.index("location.reload()")
+
+
 def test_the_live_map_credits_openstreetmap_outside_the_picture():
     # Inside the SVG a zoom would carry it off the screen.
     streets = StreetMap(roads=(Street("Rivera", CORNERS),))

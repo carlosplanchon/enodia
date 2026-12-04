@@ -627,6 +627,21 @@ written again and reloaded every cycle, so a zoom held in the page would be lost
 seconds. It is kept in the address instead, which a reload keeps, and without script the page
 falls back to reloading itself whole, as it did before it could zoom.
 
+The address alone lost a press now and then. A reload asks for the address as it was when it
+set out, and a zoom pressed in the moment before the new page arrived changed the address too
+late: Chrome and Firefox both came back without it. And the buttons are drawn before the map
+but were answered by a script after it, so a press while the page was still reading the map
+did nothing. From a reload setting out to the buttons answering again took about a tenth of a
+second in Firefox and a sixth in Chrome, now and then four tenths, both run headless on a page
+of 250 KB: at `-t 1` one press in ten or in seven fell in that moment, and at the default
+interval one in fifty or in thirty. The page now keeps a copy of the view in the tab's session
+storage as the button is pressed, which a reload reads before the address, while a page opened
+afresh still takes the address, and an address changed by hand goes to the copy too, so that
+the next reload shows it as it always did. A press made before the map is read is kept and
+answered once it is, and the keys are heard from the start for the same reason. Both browsers
+keep the zoom now in the four cases tried: a press as a reload sets out, a press before the
+map is read, a press left alone for two reloads, and an address changed by hand.
+
 The page also says what an answer rests on, and how old it is. A panel beside the map gives the
 rest of what `--locate` prints, how many of the networks in view the map knows and how many
 walks agree, because a dot does not say whether two networks or twenty put it there. And a page

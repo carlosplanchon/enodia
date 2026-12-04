@@ -507,31 +507,68 @@ def svg_map(
     return "\n".join(out)
 
 
-# The theme the address asks for, set on the page before any of it is drawn.
-# In the head and apart from the rest, because the page is reloaded every few
-# seconds, and a theme set only at the end of it could let each reload show the
-# other one first.
-THEME_SCRIPT = """
+# In the head, before any of the page is drawn: what the page is to show, its
+# theme, and the buttons pressed before the map's own script is there.
+#
+# What it shows is kept in the address and, beside it, in the tab's session
+# storage (see ZOOM_SCRIPT). A reload asks for the address as it was when
+# `location.reload()` was called, so a zoom pressed in the moment between that
+# and the new page arriving reached the address too late and the new page came
+# back without it. The copy is written as the button is pressed and read as the
+# new page starts, so a page that was reloaded takes the copy, and a page
+# opened from the address bar or a bookmark takes the address. An address
+# changed by hand goes to the copy too, so that the next reload shows it, as
+# it did before there was a copy: only a change by hand is heard as one, since
+# `history.replaceState` changes the address without a word. Where storage is
+# refused the address alone is kept, as it always was.
+#
+# The theme is set here so that no reload shows the other one first. And the
+# buttons, drawn before the map and answered by a script after it, did nothing
+# while the map was read: a press then is kept here for that script to answer
+# when it is ready, and the keys are heard here for the same reason.
+EARLY_SCRIPT = """
 (function () {
-  var theme = new URLSearchParams(location.hash.slice(1)).get("theme");
+  var key = "enodia " + location.pathname, state = location.hash.slice(1);
+  try {
+    var how = performance.getEntriesByType("navigation")[0];
+    var kept = sessionStorage.getItem(key);
+    if (how && how.type === "reload" && kept !== null) { state = kept; }
+  } catch (e) {}
+  var early = window.enodia = {key: key, state: state, pressed: [], ready: false};
+  window.addEventListener("hashchange", function () {
+    try { sessionStorage.setItem(key, location.hash.slice(1)); } catch (e) {}
+  });
+  var theme = new URLSearchParams(state).get("theme");
   if (theme === "dark" || theme === "light") { document.documentElement.classList.add(theme); }
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest && event.target.closest(".zoom button");
+    if (button && !early.ready) { early.pressed.push(button.id); }
+  });
+  document.addEventListener("keydown", function (event) {
+    var keys = {"+": "in", "=": "in", "-": "out", "0": "all", "f": "follow", "t": "theme"};
+    var button = keys[event.key] && document.getElementById(keys[event.key]);
+    if (button) { button.click(); }
+  });
 })();
 """
 
 # The live map's zoom and theme, in the page itself. Both are kept in the
 # address, as `#view=x,y,width`, `&follow` while it follows you and
 # `&theme=dark` or `&theme=light` once one is chosen, because the page is
-# written again every cycle and reloaded, and the address is the one thing a
-# reload keeps: `location.reload()` loads the same URL, fragment and all. Read
-# with `URLSearchParams`, and written by hand because `URLSearchParams` would
-# escape the commas. `%RELOAD%` is the interval in milliseconds.
+# written again every cycle and reloaded, and the address is what a reload
+# keeps: `location.reload()` loads the same URL, fragment and all. A copy goes
+# to the tab's session storage, for the reload that set out before the press
+# (EARLY_SCRIPT, which reads the two). Read with `URLSearchParams`, and written
+# by hand because `URLSearchParams` would escape the commas. `%RELOAD%` is the
+# interval in milliseconds.
 ZOOM_SCRIPT = """
 (function () {
   var svg = document.getElementById("map");
   var box = svg.viewBox.baseVal;
   var W = box.width, H = box.height, least = W / 30;
   var here = (svg.getAttribute("data-here") || "").split(",").map(Number);
-  var saved = new URLSearchParams(location.hash.slice(1));
+  var early = window.enodia;
+  var saved = new URLSearchParams(early.state);
   var asked = (saved.get("view") || "").split(",").map(Number);
   var view = {x: 0, y: 0, w: W, follow: true};
   if (asked.length === 3 && asked.every(isFinite)) {
@@ -560,6 +597,7 @@ ZOOM_SCRIPT = """
     if (theme) { kept.push("theme=" + theme); }
     history.replaceState(null, "", kept.length ? "#" + kept.join("&")
       : location.pathname + location.search);
+    try { sessionStorage.setItem(early.key, kept.join("&")); } catch (e) {}
     document.getElementById("follow").classList.toggle("on", view.follow && !whole);
     root.classList.toggle("dark", theme === "dark");
     root.classList.toggle("light", theme === "light");
@@ -610,11 +648,10 @@ ZOOM_SCRIPT = """
   };
   // Whichever the page shows now, the system's or one chosen before, the other.
   button.onclick = function () { theme = dark() ? "light" : "dark"; show(); };
-  document.addEventListener("keydown", function (event) {
-    var keys = {"+": "in", "=": "in", "-": "out", "0": "all", "f": "follow", "t": "theme"};
-    if (keys[event.key]) { document.getElementById(keys[event.key]).click(); }
-  });
   show();
+  // What was pressed while the map was read, now that there is a map to zoom.
+  early.ready = true;
+  early.pressed.forEach(function (id) { document.getElementById(id).click(); });
   // Not while the map is being dragged: a reload then would drop it mid-move.
   (function again() {
     setTimeout(function () { if (held) { again(); } else { location.reload(); } }, %RELOAD%);
@@ -850,7 +887,7 @@ def live_map(
             f'<noscript><meta http-equiv="refresh" content="{reload_s}"></noscript>',
             f"<title>Enodia: {_escape(said)}</title>",
             f"<style>{style}</style>",
-            f"<script>{THEME_SCRIPT}</script></head><body>",
+            f"<script>{EARLY_SCRIPT}</script></head><body>",
             f'<p class="{state}">{_escape(said)}</p>',
             '<div class="stage">',
             (

@@ -245,7 +245,9 @@ until you drag the map away. The keys `+`, `-`, `0` and `f` do the same. The pag
 dark as the system is. The Dark or Light button, or the key `t`, turns it to the other and keeps
 it there. The zoom and the theme are kept in the page's address,
 `live.html#view=x,y,width&follow&theme=dark`, which is how they last from one reload to the
-next.
+next. A copy is kept in the browser tab as well, so that a button pressed in the instant a
+reload sets out is not lost with it. The buttons and the keys answer from the moment the page
+appears, even while it is still reading the map.
 
 A panel at the top left says what the run is doing: how long ago the page was written, the scan
 by its cycle number with how many networks it heard and how many of them the map knows, and how

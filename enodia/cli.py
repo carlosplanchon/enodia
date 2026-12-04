@@ -26,6 +26,7 @@ from enodia.fingerprint import (
     Fingerprint,
     Levels,
     Location,
+    Lookups,
     Pace,
     RadioBlocked,
     add_to_map,
@@ -1174,8 +1175,14 @@ def run_map(args: argparse.Namespace, map_file: Path) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         offset, along = args.card_offset, args.along
+        # One map asked six ways, each question asked once (`Lookups`).
         check = partial(
-            check_map, fingerprints, by_rarity=by_rarity, card_offset=offset, along=along
+            check_map,
+            fingerprints,
+            by_rarity=by_rarity,
+            card_offset=offset,
+            along=along,
+            lookups=Lookups(fingerprints),
         )
         # In the order the report's columns are read in, the calibrated one last.
         checked = [
