@@ -90,7 +90,8 @@ It is one outing, so what `--check-map` holds out is a pass down one stretch and
 it says so: the answers are the map recognising a walk rather than a place. 24 of the 31 blocks
 were walked once, and holding that pass out leaves nothing on the block, which is why most
 answers land across a mark. A second outing over the same streets, exported with the same key,
-is what turns this into the honest test.
+is what turns this into the honest test. [`dolores_busy/`](../dolores_busy/README.md) is one,
+walked on 2026-12-03.
 
 `tests/test_samples.py` rebuilds every one of these files from the outing and compares it byte
 for byte, and checks that no network in the outing or the map has anything but a pseudonym. The

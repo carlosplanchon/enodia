@@ -232,7 +232,7 @@ behind it, and the line the terminal printed on top. Open it once in a browser a
 open, since the page reloads itself every `--interval`. An answer the scans could not settle is
 drawn in another colour, and when the map loses you the last place it knew stays greyed. Around
 where you are, the page shades every mapped street within the distance the answer may be off by,
-20 m and 60 m more for all the similarity it lacks, which on the one real outing held two
+20 m and 60 m more for all the similarity it lacks, which on the first real outing held two
 answers in three. An answer the scans could not settle marks the other stretch it could be on
 with a hollow dot. The band is not drawn under `--match signal` or `--weigh alike`, where that
 distance was never measured. `--streets` adds the streets, and whatever `--surroundings`

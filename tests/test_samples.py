@@ -162,79 +162,111 @@ def test_the_sample_map_is_what_the_two_outings_build(tmp_path):
     assert built == kept
 
 
-# --- The Dolores outing, published ------------------------------------------------
+# --- The Dolores outings, published -----------------------------------------------
 
+DOLORES_BUSY = SAMPLES / "dolores_busy"
+# The second outing marked the same corners in the same order, so both are
+# reconciled along the streets looked up for the first.
 DOLORES_STREETS = ["--streets", str(DOLORES / "dolores-streets.jsonl")]
-DOLORES_FILES = [str(DOLORES / "dolores-outing.jsonl"), str(DOLORES / "dolores-notebook.txt")]
+# Each outing's folder, and the name its files begin with.
+FIRST = pytest.param(DOLORES, "dolores", id="dolores")
+BUSY = pytest.param(DOLORES_BUSY, "dolores-busy", id="dolores-busy")
+# A scan a second gave the second outing five times the scans of the first, and
+# rebuilding it would add seconds to every run of the suite, so that is done
+# only when asked for, with the checks that take minutes.
+BUSY_SLOWLY = pytest.param(DOLORES_BUSY, "dolores-busy", id="dolores-busy", marks=slow)
 
 
-def test_the_real_outing_names_no_network_and_no_address():
+def outing_files(folder, prefix):
+    return [str(folder / f"{prefix}-outing.jsonl"), str(folder / f"{prefix}-notebook.txt")]
+
+
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY])
+def test_the_real_outing_names_no_network_and_no_address(folder, prefix):
     # Exported with --keep-places: the streets are real and the networks are
     # not. A name or an address that came through as it was would be somebody's
     # router published, so every one is checked against the shape a pseudonym
     # has, in the log and in the map built from it.
-    for path in (DOLORES / "dolores-outing.jsonl", DOLORES / "dolores-map.jsonl"):
+    outing = folder / f"{prefix}-outing.jsonl"
+    for path in (outing, folder / f"{prefix}-map.jsonl"):
         for line in path.read_text(encoding="utf-8").splitlines():
             for network in json.loads(line).get("networks", []):
                 assert network["ssid"] == "" or re.fullmatch(r"ssid-[0-9a-f]{12}", network["ssid"])
                 assert re.fullmatch(r"ap-[0-9a-f]{12}", network["bssid"]), network["bssid"]
-    interfaces = {
-        json.loads(line).get("interface")
-        for line in (DOLORES / "dolores-outing.jsonl").read_text(encoding="utf-8").splitlines()
-    }
+    lines = outing.read_text(encoding="utf-8").splitlines()
+    interfaces = {json.loads(line).get("interface") for line in lines}
     assert all(one is None or re.fullmatch(r"radio-[0-9a-f]{12}", one) for one in interfaces)
 
 
-def test_the_real_outing_map_is_what_its_outing_builds(tmp_path):
+def test_the_two_real_outings_were_pseudonymised_with_one_key():
+    # Keeping the key is what gives a router heard on both walks one pseudonym in
+    # both, and the second outing's README counts them. Exported under another
+    # key, none of them would match.
+    def heard(folder, prefix):
+        lines = (folder / f"{prefix}-outing.jsonl").read_text(encoding="utf-8").splitlines()
+        return {one["bssid"] for line in lines for one in json.loads(line).get("networks", [])}
+
+    first, busy = heard(DOLORES, "dolores"), heard(DOLORES_BUSY, "dolores-busy")
+    assert (len(first), len(busy), len(first & busy)) == (652, 719, 549)
+
+
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY_SLOWLY])
+def test_the_real_outing_map_is_what_its_outing_builds(folder, prefix, tmp_path):
     mapa = tmp_path / "map.jsonl"
-    assert cli.main(["--map-add", *DOLORES_FILES, "--map", str(mapa), *DOLORES_STREETS]) == 0
+    command = ["--map-add", *outing_files(folder, prefix), "--map", str(mapa), *DOLORES_STREETS]
+    assert cli.main(command) == 0
     built = sorted(mapa.read_text(encoding="utf-8").splitlines())
-    kept = sorted((DOLORES / "dolores-map.jsonl").read_text(encoding="utf-8").splitlines())
+    kept = sorted((folder / f"{prefix}-map.jsonl").read_text(encoding="utf-8").splitlines())
     assert built == kept
 
 
-def dolores(*extra):
-    return ["--reconcile", *DOLORES_FILES, *DOLORES_STREETS, *extra]
+def reconcile_real(folder, prefix, *extra):
+    return ["--reconcile", *outing_files(folder, prefix), *DOLORES_STREETS, *extra]
 
 
-def test_the_real_outing_artifacts_are_what_the_commands_produce(tmp_path, capsys):
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY_SLOWLY])
+def test_the_real_outing_artifacts_are_what_the_commands_produce(folder, prefix, tmp_path, capsys):
     # The report, the checks of the passes walked twice, and one run for the
     # plan, the table and the GeoJSON, all of them from the exported outing, as
     # the synthetic sample is held to its own.
-    assert cli.main(dolores("--scans")) == 0
-    report = (DOLORES / "dolores-report.txt").read_text(encoding="utf-8")
+    assert cli.main(reconcile_real(folder, prefix, "--scans")) == 0
+    report = (folder / f"{prefix}-report.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == report
-    assert cli.main(dolores("--check-passes")) == 0
-    passes = (DOLORES / "dolores-pass-check.txt").read_text(encoding="utf-8")
+    assert cli.main(reconcile_real(folder, prefix, "--check-passes")) == 0
+    passes = (folder / f"{prefix}-pass-check.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == passes
     made = {name: tmp_path / name for name in ("networks.csv", "walk.geojson", "plan.svg")}
     flags = ["--csv", str(made["networks.csv"]), "--geojson", str(made["walk.geojson"])]
-    assert cli.main(dolores(*flags, "--svg", str(made["plan.svg"]))) == 0
+    assert cli.main(reconcile_real(folder, prefix, *flags, "--svg", str(made["plan.svg"]))) == 0
     capsys.readouterr()
     for name, written in made.items():
-        beside = DOLORES / f"dolores-{name}"
+        beside = folder / f"{prefix}-{name}"
         assert written.read_text(encoding="utf-8") == beside.read_text(encoding="utf-8"), beside
 
 
 @slow
-def test_the_real_outing_pace_check_is_what_the_command_says(capsys):
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY])
+def test_the_real_outing_pace_check_is_what_the_command_says(folder, prefix, capsys):
     # Every middle crossing held out and found again, by movement and by the
-    # clock: on this walk the clock won, which is what that file says.
-    assert cli.main(dolores("--check-pace")) == 0
-    pace = (DOLORES / "dolores-pace-check.txt").read_text(encoding="utf-8")
+    # clock: on both walks the clock won, which is what those files say.
+    assert cli.main(reconcile_real(folder, prefix, "--check-pace")) == 0
+    pace = (folder / f"{prefix}-pace-check.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == pace
 
 
 @slow
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY])
 @pytest.mark.parametrize(
-    ("flags", "artifact"),
-    [([], "dolores-map-check.txt"), (["--along", "levels"], "dolores-map-check-levels.txt")],
+    ("flags", "check"), [([], "map-check"), (["--along", "levels"], "map-check-levels")]
 )
-def test_the_real_outing_map_check_is_what_the_command_says(flags, artifact, capsys):
-    # The numbers the documentation quotes for the Dolores outing, which
-    # were for a long time the ones nobody but its walker could reproduce.
-    assert cli.main(["--check-map", "--map", str(DOLORES / "dolores-map.jsonl"), *flags]) == 0
-    assert capsys.readouterr().out == (DOLORES / artifact).read_text(encoding="utf-8")
+def test_the_real_outing_map_check_is_what_the_command_says(folder, prefix, flags, check, capsys):
+    # The numbers the documentation quotes for the Dolores outings, which for
+    # the first were for a long time the ones nobody but its walker could
+    # reproduce.
+    mapa = folder / f"{prefix}-map.jsonl"
+    artifact = folder / f"{prefix}-{check}.txt"
+    assert cli.main(["--check-map", "--map", str(mapa), *flags]) == 0
+    assert capsys.readouterr().out == artifact.read_text(encoding="utf-8")
 
 
 # --- Busy against all, simulated ----------------------------------------------------

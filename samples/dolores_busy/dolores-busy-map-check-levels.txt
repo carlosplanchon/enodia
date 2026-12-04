@@ -1,0 +1,41 @@
+Map: 2507 fingerprints, 38 walks over 31 stretches, 1 outing.
+
+Each walk held out in turn, and its scans located from the rest of the map, each answer
+placed along its stretch by the levels, which is experimental:
+
+                                by networks  and by signal  signal, calibrated  settling ties choosing the path  at a walking pace
+  scans held out                       2507           2507                2507           2507              2507               2507
+  placed on the right stretch           654            366                 358            655               668                655
+  placed across a mark                 1439            457                 447           1441              1426               1441
+  landed on the wrong stretch            10              0                   0              7                 9                  7
+  not on the map                        404           1684                1702            404               404                404
+  mean error, of a stretch              30%            19%                 19%            30%               30%                29%
+  median error, of a stretch            24%            16%                 16%            24%               24%                22%
+  mean error in metres                 28 m           17 m                17 m           27 m              27 m               27 m
+  median error in metres               22 m           15 m                15 m           22 m              22 m               21 m
+  within the band              1858 of 2103              -                   -   1868 of 2103      1872 of 2103       1897 of 2103
+  pulled in, near a corner            -13 m          -10 m               -10 m          -13 m             -12 m              -12 m
+  moved faster than a walk       114 of 599      56 of 277           48 of 267     115 of 601        123 of 630           1 of 601
+
+  A scan that landed on the wrong stretch is not a small error, it is a different street,
+  so it is counted apart rather than averaged into the distances. One placed across a mark
+  is on the stretch next door, a few metres past the mark the two share, and its error is
+  measured through that mark. Signal, calibrated compares levels after correcting the card
+  by what it learns on the run, as --locate --watch --match signal does: here it corrected
+  2488 of 2507 scans, by +0.0 dB. Settling ties places each scan with the scans before it
+  breaking a tie between two stretches. Choosing the path takes the likeliest path through
+  them, which can overrule the scan itself. At a walking pace settles ties and keeps each
+  answer's place along the stretch to a walk's speed, as --locate --watch does. Pulled in,
+  near a corner is how far the answers to scans taken within a fifth of a block of a
+  corner landed towards the middle of the block, on average, and negative past the corner,
+  into the block next door. Moved faster than a walk counts the steps between two answers
+  in a row on the right stretch that nobody walks in the seconds between them. Within the
+  band counts the answers no further from where the scan was taken, in a straight line,
+  than the band the live map draws around them: 20 m, and 60 m more for all the similarity
+  short of a perfect match. An answer on the wrong stretch counts as outside it, and one
+  with nothing measured in metres is left out. The band was measured matching by networks
+  weighed by rarity, and is not given for the signal or for networks weighed alike.
+
+  2103 of 2103 answers were backed only by the outing the scan came from,
+  which flatters this result: that is the map recognising a walk, not a place.
+  Walk these streets again on another day and run this again.
