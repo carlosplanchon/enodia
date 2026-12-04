@@ -307,6 +307,11 @@ def _record(fingerprint: Fingerprint) -> dict[str, Any]:
     networks = []
     for network in fingerprint.networks:
         entry: dict[str, Any] = {"ssid": network.ssid, "bssid": network.bssid}
+        # Kept, though it says nothing about where you are: it says where to
+        # listen for the network, which a scan of some channels has to know to
+        # tell a network it did not hear from one it did not ask about.
+        if network.frequency is not None:
+            entry["frequency"] = network.frequency
         if network.signal_dbm is not None:
             entry["signal_dbm"] = network.signal_dbm
         if network.signal_percent is not None:

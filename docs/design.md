@@ -164,8 +164,9 @@ card may have swept anything.
 A scan that does not say is read as one that swept everything, which is how every scan was read
 until scans said, so a log written before Enodia 0.7.0 reconciles byte for byte as it did, the
 Dolores outing and the bundled sample included, and so does one taken with `--no-fresh`, which
-asks for no sweep and has none to report. The map does not compare on it: a fingerprint keeps no
-frequency for its networks, so a scan located against it from a card that sweeps half the
+asks for no sweep and has none to report. The map does not compare on it yet. A fingerprint
+keeps the frequency of every network that was heard with one, where an older map keeps none,
+but matching does not read it, so a scan located against it from a card that sweeps half the
 channels still matches as one that heard half the networks. A walk that swept some channels a
 cycle by choice is another matter, which [the busy channels](#the-busy-channels-more-often)
 takes up. And the export cuts each list down, for a reason of its own that [Publishing a

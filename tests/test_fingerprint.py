@@ -209,17 +209,21 @@ def test_a_map_survives_a_round_trip_through_the_file(tmp_path):
     )
     assert back.keys == original.keys
     assert [n.strength for n in back.networks] == [n.strength for n in original.networks]
-    # The map keeps only what matching uses. Security says nothing about where
-    # you are, and the band is already in the BSSID, so neither is written.
-    assert back.networks[0].security is None and back.networks[0].frequency is None
+    # The map keeps what matching uses and where each network is listened for.
+    # Security says nothing of either, so it is not written, and a network
+    # heard with no frequency is written without one.
+    assert back.networks[0].security is None and back.networks[0].frequency == 2412
+    assert back.networks[1].frequency is None
     written = json.loads(path.read_text())
     assert written["from"] == "Alfa" and written["to"] == "Bravo"
     assert written["fraction"] == 0.25 and written["length_m"] == 118.4
     assert written["networks"][0] == {
         "ssid": "Casa",
         "bssid": "aa:bb:cc:dd:ee:43",
+        "frequency": 2412,
         "signal_dbm": -55,
     }
+    assert "frequency" not in written["networks"][1]
     assert written["networks"][1]["signal_percent"] == 40  # one with no dBm keeps its strength
 
 
