@@ -24,6 +24,7 @@ from enodia.fingerprint import (
     Band,
     Calibration,
     Fingerprint,
+    InView,
     Levels,
     Location,
     Lookups,
@@ -787,7 +788,7 @@ def run_watch(
             # the page after one that did not.
             part.unlink(missing_ok=True)
 
-    def fresh() -> Iterator[list[SeenNetwork]]:
+    def fresh() -> Iterator[InView]:
         nonlocal blocked_since, cycle, filled
         while args.cycles <= 0 or cycle < args.cycles:
             started = time.monotonic()
@@ -828,7 +829,7 @@ def run_watch(
                 if blocked_since is not None:
                     voice.say("Scanning again", lang=args.lang)
                 blocked_since = None
-                yield look.networks
+                yield InView(look.networks, look.swept)
             if args.cycles <= 0 or cycle < args.cycles:
                 remaining = args.interval - (time.monotonic() - started)
                 if remaining > 0:
@@ -838,9 +839,9 @@ def run_watch(
     announced: float | None = None
     refused = False
     levels = Levels.of(known) if args.along == "levels" else None
-    latest: list[SeenNetwork] = []
+    latest = InView([])
 
-    def corrected(scans: Iterator[list[SeenNetwork]]) -> Iterator[list[SeenNetwork]]:
+    def corrected(scans: Iterator[InView]) -> Iterator[InView]:
         """Each scan at the levels the map's card would have read, once the run knows them."""
         nonlocal announced, refused, latest
         for seen in scans:
@@ -899,7 +900,7 @@ def run_watch(
                     band = None if lines is None else band_of(previous, lines)
                     told = telemetry(
                         cycle,
-                        latest,
+                        latest.networks,
                         mapped,
                         previous,
                         pace,
@@ -916,7 +917,14 @@ def run_watch(
             if live is not None:
                 band = None if lines is None or found is None else band_of(found, lines)
                 told = telemetry(
-                    cycle, latest, mapped, found, pace, calibration, banded=banded, filled=filled
+                    cycle,
+                    latest.networks,
+                    mapped,
+                    found,
+                    pace,
+                    calibration,
+                    banded=banded,
+                    filled=filled,
                 )
                 draw(live, found, headline, [*told, *recording], band)
             if first or spoken(found) != spoken(previous):
@@ -1228,7 +1236,7 @@ def run_map(args: argparse.Namespace, map_file: Path) -> int:
             scans = (
                 scans_from_log(args.locate, say_which_walk(args.locate, args.outing))
                 if args.locate
-                else [scan_now(args.interface).networks]
+                else [scan_now(args.interface)]
             )
         except RadioBlocked as exc:
             print(f"Cannot scan: {exc}")

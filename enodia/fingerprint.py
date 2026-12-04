@@ -41,7 +41,7 @@ from itertools import accumulate, pairwise, repeat
 from math import cos, exp, log, radians, sqrt
 from pathlib import Path
 from statistics import mean, median
-from typing import Any, Self
+from typing import Any, Self, overload
 
 import ifpeek
 
@@ -181,6 +181,25 @@ class Fingerprint:
         return {
             n.key: (n.strength if n.has_signal else None) for n in self.networks if n.identified
         }
+
+    @cached_property
+    def _by_frequency(self) -> Mapping[int | None, frozenset[str]]:
+        found: dict[int | None, set[str]] = {}
+        for network in self.networks:
+            if network.identified:
+                found.setdefault(network.frequency, set()).add(network.key)
+        return {frequency: frozenset(keys) for frequency, keys in found.items()}
+
+    def keys_on(self, frequencies: AbstractSet[int]) -> frozenset[str]:
+        """The networks a scan that listened on `frequencies` could have heard here: the
+        ones on those frequencies, and every one this fingerprint kept no frequency for,
+        which is every network of a map written before the map kept them."""
+        off = [
+            keys
+            for frequency, keys in self._by_frequency.items()
+            if frequency is not None and frequency not in frequencies
+        ]
+        return self.keys.difference(*off) if off else self.keys
 
 
 # --- Building the map --------------------------------------------------------
@@ -596,6 +615,7 @@ def similarity(
     fingerprint: Fingerprint,
     by_signal: bool = False,
     weights: Rarity | None = None,
+    heard_on: AbstractSet[int] | None = None,
 ) -> float:
     """How alike a scan and a fingerprint are: 1 identical, 0 nothing in common.
 
@@ -614,9 +634,17 @@ def similarity(
     at all is scored at `SIGNAL_UNKNOWN` of its overlap rather than left alone,
     since counting "nothing to compare" as a perfect match would rank every
     level-less fingerprint above every measured one.
+
+    `heard_on` is the frequencies the scan listened on (`listened`), and a
+    network the fingerprint heard on any other is left out of the comparison:
+    the scan could not have heard it, and counted, it said "gone" of a network
+    nobody listened for. A card of one band set against a map made with two
+    lost every network of the other band from every match, and most from the
+    places with most of them. None, a scan that does not say, compares with
+    everything, as every scan did before scans said.
     """
     keys = set(query)
-    here = fingerprint.keys
+    here = fingerprint.keys if heard_on is None else fingerprint.keys_on(heard_on)
     union = keys | here
     if not union:
         return 0.0
@@ -860,6 +888,7 @@ def _candidates(
     Asked of the rest of a map that `check_map` holds a part of out (`Lookups`),
     a question asked before is answered as it was the first time.
     """
+    heard_on = listened(networks)
     query = {n.key: (n.strength if n.has_signal else None) for n in networks if n.identified}
     if not query:
         return []
@@ -868,12 +897,12 @@ def _candidates(
     else:
         weights = key_weights(fingerprints) if by_rarity else None
     if not isinstance(fingerprints, _Rest):
-        return _ranked(fingerprints, query, by_signal, neighbours, floor, weights)
+        return _ranked(fingerprints, query, by_signal, neighbours, floor, weights, heard_on)
     # The weights are kept beside the answer, so that the id the question names
     # is never that of other weights made after these were let go.
-    asked = (tuple(query.items()), by_signal, neighbours, floor, id(weights))
+    asked = (tuple(query.items()), by_signal, neighbours, floor, id(weights), heard_on)
     if asked not in fingerprints.answers:
-        ranked = _ranked(fingerprints, query, by_signal, neighbours, floor, weights)
+        ranked = _ranked(fingerprints, query, by_signal, neighbours, floor, weights, heard_on)
         fingerprints.answers[asked] = (weights, ranked)
     return list(fingerprints.answers[asked][1])
 
@@ -885,11 +914,12 @@ def _ranked(
     neighbours: int,
     floor: float,
     weights: Rarity | None,
+    heard_on: AbstractSet[int] | None = None,
 ) -> list[Candidate]:
     """`_candidates` worked out: every fingerprint of the map scored against the scan."""
     by_walk: dict[object, list[tuple[float, Fingerprint]]] = {}
     for one in fingerprints:
-        score = similarity(query, one, by_signal, weights)
+        score = similarity(query, one, by_signal, weights, heard_on)
         by_walk.setdefault(one.walk or id(one), []).append((score, one))
     looks = [look for scored in by_walk.values() if (look := _look(scored, floor)) is not None]
     if not looks:
@@ -1569,12 +1599,13 @@ def follow(
     failed is simply not handed in: the run keeps what the cycles before it
     knew, and one cycle without a radio does not throw away the walk.
     """
-    run: deque[list[SeenNetwork]] = deque(maxlen=LOOK_BACK + 1)
+    run: deque[list[SeenNetwork] | InView] = deque(maxlen=LOOK_BACK + 1)
     # The map is the same one for the whole run, so what its networks weigh is
     # worked out here and not again for every scan handed in.
     weigh = key_weights(fingerprints) if by_rarity is True else by_rarity
     for scan in scans:
-        run.append(list(scan))
+        # A look keeps what it swept, which the matching reads (`listened`).
+        run.append(scan if isinstance(scan, InView) else list(scan))
         yield locate_sequence(fingerprints, list(run), sequence, by_signal, by_rarity=weigh)
 
 
@@ -1652,7 +1683,7 @@ class Calibration:
         by_rarity: bool | Rarity = True,
     ) -> None:
         """Set this scan's levels against the map's, where the map is sure where it was taken."""
-        heard = list(networks)
+        heard = networks if isinstance(networks, InView) else list(networks)
         sure = locate_scan(fingerprints, heard, by_signal=False, by_rarity=by_rarity)
         if sure is None or sure.uncertain or sure.score < CALIBRATION_SURE:
             return
@@ -1666,17 +1697,26 @@ class Calibration:
         mine = {n.key: n.strength for n in heard if n.identified and n.has_signal}
         if not beside or not mine:
             return
-        closest = max(beside, key=lambda one: similarity(dict.fromkeys(mine), one))
+        heard_on = listened(heard)
+        closest = max(
+            beside, key=lambda one: similarity(dict.fromkeys(mine), one, heard_on=heard_on)
+        )
         theirs = closest.signals
         for key, level in mine.items():
             other = theirs.get(key)
             if other is not None and (level + other) / 2 >= CALIBRATION_STRONG:
                 self.pairs.append(level - other)
 
-    def correct(self, networks: Iterable[SeenNetwork]) -> list[SeenNetwork]:
-        """The networks at the levels the map's card would have read them at."""
+    @overload
+    def correct(self, networks: InView) -> InView: ...
+    @overload
+    def correct(self, networks: Iterable[SeenNetwork]) -> list[SeenNetwork]: ...
+    def correct(self, networks: Iterable[SeenNetwork]) -> list[SeenNetwork] | InView:
+        """The networks at the levels the map's card would have read them at, and a look
+        still with what it swept."""
         offset = self.offset
-        return list(networks) if offset is None else shifted(networks, -offset)
+        fixed = list(networks) if offset is None else shifted(networks, -offset)
+        return InView(fixed, networks.swept) if isinstance(networks, InView) else fixed
 
 
 def how_sure(location: Location) -> str:
@@ -1764,10 +1804,33 @@ class InView:
 
     `swept` is every frequency some card that answered swept, or None if one of
     them cannot say, which is how `merged_scans` puts a cycle's together.
+
+    It is also a scan as the matching takes it: iterated, it is its networks,
+    so it goes wherever a scan's networks go, and what it swept goes with them
+    as far as `similarity` (`listened`).
     """
 
     networks: list[SeenNetwork]
     swept: frozenset[int] | None = None
+
+    def __iter__(self) -> Iterator[SeenNetwork]:
+        return iter(self.networks)
+
+
+def listened(networks: Iterable[SeenNetwork]) -> frozenset[int] | None:
+    """The frequencies a scan listened on, or None when it does not say.
+
+    What it swept, and every frequency it heard a network on as well. The list
+    of what was swept can be short and is never long, since the kernel names
+    the channels it was asked for and a sweep cut short claims none of them, and
+    a network heard on a channel missing from it was listened for all the same:
+    left out, the fingerprint's own sighting of it would be, and the scan's
+    would be counted as one the fingerprint never had.
+    """
+    if not isinstance(networks, InView) or networks.swept is None:
+        return None
+    heard = {network.frequency for network in networks.networks if network.frequency is not None}
+    return networks.swept | heard
 
 
 def scan_now(
@@ -1860,7 +1923,7 @@ def _fresh_scan(card: str, frequencies: frozenset[int] | None) -> ifpeek.WifiSca
 
 def scans_from_log(
     log_path: str | Path, outing: str | None = None, count: int = LOOK_BACK + 1
-) -> list[list[SeenNetwork]]:
+) -> list[InView]:
     """The networks of the last cycles of one walk, oldest first, to locate without a radio.
 
     The last cycles and not the last records. With two interfaces the last
@@ -1886,7 +1949,7 @@ def scans_from_log(
     )
     if not scans:
         raise NotebookError(f"{log_path}: no timestamped scans found")
-    return [list(scan.networks) for scan in scans[-count:]]
+    return [InView(list(scan.networks), scan.swept) for scan in scans[-count:]]
 
 
 # --- Is the map any good? ----------------------------------------------------

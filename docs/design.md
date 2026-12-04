@@ -164,13 +164,41 @@ card may have swept anything.
 A scan that does not say is read as one that swept everything, which is how every scan was read
 until scans said, so a log written before Enodia 0.7.0 reconciles byte for byte as it did, the
 Dolores outing and the bundled sample included, and so does one taken with `--no-fresh`, which
-asks for no sweep and has none to report. The map does not compare on it yet. A fingerprint
-keeps the frequency of every network that was heard with one, where an older map keeps none,
-but matching does not read it, so a scan located against it from a card that sweeps half the
-channels still matches as one that heard half the networks. A walk that swept some channels a
-cycle by choice is another matter, which [the busy channels](#the-busy-channels-more-often)
-takes up. And the export cuts each list down, for a reason of its own that [Publishing a
-walk](export.md) gives.
+asks for no sweep and has none to report. The map compares on it too. A fingerprint keeps the
+frequency of every network that was heard with one, and a scan located against it is compared only
+on what it listened on: a network the fingerprint heard on a frequency the scan did not sweep is
+left out of the match, where it used to count as gone. A card of one band, set against a map made
+with two, lost every network of the other band from every match, and most from the places with
+most of them. On the streets of the [busy simulation](../samples/sweep_simulation/README.md),
+located with a card of 2.4 GHz alone, leaving them out raised the best match from 0.60 to 0.71 on
+the crowded street and from 0.72 to 0.81 on the thin one, and showed the new block after a corner
+at 2.9 and 3.3 seconds instead of 3.8, without moving how far off the run was: 9.4 m against 9.3
+and 14.2 against 14.1. Every 5 GHz router there stands beside a 2.4 GHz one, so the loss fell on
+every place nearly alike; it should weigh more where the share of 5 GHz changes from place to
+place, or where the matches sit near the floor. What it listened on is what it swept and every
+frequency it heard something on, since the list of what was swept can be short and a network
+heard on a channel missing from it was listened for. A scan that does not say compares with
+everything, and so does a network an older map kept no frequency for. A walk that swept some
+channels a cycle by choice is another matter, which [the busy
+channels](#the-busy-channels-more-often) takes up. And the export cuts each list down, for a
+reason of its own that [Publishing a walk](export.md) gives.
+
+The other half is not done, and on purpose. The map does not keep what its own scans swept, so a
+network a scan heard on a channel the map's card never swept still counts against the place.
+Leaving such networks out was tried on the same simulated streets, with a card of two bands
+located against maps made partly with a card of 2.4 GHz alone, and it does not pay. Where each
+place was mapped by one card only, half the street by each, it brought the run 0.3 m closer on
+the crowded street and 0.6 m on the thin one, which ten streets cannot tell from noise. Mixing the
+cards had cost 2.3 m and half a metre on the half mapped with one band, and had never put an
+answer in the other half nor left the run with none. Where both cards mapped the same places, a
+walk each, it took the run half a metre further on both streets, and after a corner on the
+crowded one it showed the new block at 6.1 seconds instead of 4.0. Left out of one fingerprint
+and not of the next, those networks let a fingerprint of one band compare on less and score as
+high as the fingerprint of two bands beside it, which knows more and places better: the scores no
+longer stand on the same ground. The half that is done does not have that problem, since what it
+leaves out depends on the scan alone and is the same for every fingerprint it is set against.
+Doing the other half properly would mean choosing a common ground first, such as what every
+candidate listened on, and on that model nothing pays for it.
 
 ## When each network was heard
 

@@ -50,7 +50,7 @@ from ifpeek import AccessPoint, WifiScan
 
 from enodia.channels import ChannelPlanner
 from enodia.cli import MISSES_BEFORE_LOST
-from enodia.fingerprint import Fingerprint, Location, Pace, add_to_map, follow, read_map
+from enodia.fingerprint import Fingerprint, InView, Location, Pace, add_to_map, follow, read_map
 from enodia.netlog import SCAN_EVENT, LogRecord, NetworkLog, seen_network
 from enodia.reconcile import LastHeard, folded
 
@@ -357,7 +357,7 @@ def run(
     last_heard = LastHeard()
     rounds = 0
 
-    def scans() -> Iterator[list]:
+    def scans() -> Iterator[InView]:
         nonlocal rounds
         while card.now < card.walk.end:
             started = card.now
@@ -377,7 +377,7 @@ def run(
             )
             look = last_heard.fill(record)
             card.now += WORK_S
-            yield look.networks
+            yield InView(look.networks, look.swept)
             card.now = max(card.now, started + strategy.interval)
 
     pace = Pace.of(known)

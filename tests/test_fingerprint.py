@@ -23,6 +23,7 @@ from enodia.fingerprint import (
     Candidate,
     Fingerprint,
     HeldOutScan,
+    InView,
     Lookups,
     MapSummary,
     Place,
@@ -40,6 +41,7 @@ from enodia.fingerprint import (
     format_map_check,
     how_sure,
     key_weights,
+    listened,
     locate_scan,
     locate_sequence,
     map_summary,
@@ -320,6 +322,97 @@ def test_a_fingerprint_with_no_levels_ranks_below_one_whose_levels_match():
     assert similarity(query, silent, by_signal=True) == pytest.approx(0.75)
     assert similarity(query, measured, by_signal=True) == pytest.approx(1.0)
     assert similarity(query, silent) == 1.0  # without the signal term they are the same
+
+
+# --- what a scan listened on -------------------------------------------------
+
+TWO_FOUR = frozenset({2412, 2437, 2462})
+
+
+def tuned(name, frequency, dbm=-60):
+    """A network heard on `frequency`."""
+    return replace(net(name, dbm), frequency=frequency)
+
+
+def test_a_network_on_a_channel_the_scan_did_not_sweep_is_not_counted_gone():
+    # A card of one band set against a place the map heard in two: the other
+    # band's networks were never listened for, and counted they halved the match.
+    here = mark(0.5, tuned("A", 2412), tuned("B", 2437), tuned("C", 5180), tuned("D", 5200))
+    query = {n.key: n.strength for n in here.networks[:2]}
+    assert similarity(query, here) == pytest.approx(0.5)
+    assert similarity(query, here, heard_on=TWO_FOUR) == 1.0
+    # A network on a channel the scan did listen on, and did not hear, is still gone.
+    assert similarity(query, here, heard_on=TWO_FOUR | {5180}) == pytest.approx(2 / 3)
+
+
+def test_a_network_the_map_kept_no_frequency_for_is_always_compared():
+    # A map written before the map kept frequencies says nothing of where to
+    # listen, and its networks are compared as they always were.
+    old = mark(0.5, tuned("A", 2412), replace(net("B"), frequency=None))
+    assert similarity({old.networks[0].key: -60.0}, old, heard_on=TWO_FOUR) == pytest.approx(0.5)
+
+
+def test_a_scan_listened_on_what_it_swept_and_wherever_it_heard_something():
+    heard = [tuned("A", 2412), tuned("B", 5180), replace(net("C"), frequency=None)]
+    assert listened(heard) is None  # networks alone do not say
+    assert listened(InView(heard)) is None  # nor does a scan that cannot say what it swept
+    # The list of what was swept can be short, never long: 5180 was heard, so listened on.
+    assert listened(InView(heard, frozenset({2412, 2437}))) == {2412, 2437, 5180}
+
+
+def one_band_street():
+    """A place the map heard on 2.4 GHz once and on 5 GHz six times, and another street."""
+    here = mark(
+        0.5,
+        tuned("A", 2412),
+        *(tuned(name, 5180 + 20 * k) for k, name in enumerate("BCDEFG")),
+    )
+    return here, [here, mark(0.5, tuned("Z", 2462), street=("Charlie", "Delta"))]
+
+
+def test_a_card_of_one_band_finds_a_place_the_map_heard_in_two():
+    # On 2.4 GHz alone the place matches one network in seven, under the floor,
+    # and the map said it did not know a street it knew.
+    here, known = one_band_street()
+    scan = [tuned("A", 2412)]
+    assert locate_scan(known, scan) is None
+    found = locate_scan(known, InView(scan, TWO_FOUR))
+    assert found is not None and found.place.key == here.place.key
+    assert found.score == pytest.approx(1.0)
+
+
+def test_a_live_run_and_its_calibration_keep_what_each_scan_swept():
+    _, known = one_band_street()
+    look = InView([tuned("A", 2412)], TWO_FOUR)
+    assert None not in list(follow(known, [look, look]))
+    assert list(follow(known, [look.networks, look.networks])) == [None, None]
+    calibration = fingerprint.Calibration()
+    assert calibration.correct(look) == look
+    calibration.pairs.extend([3.0] * fingerprint.CALIBRATION_PAIRS)
+    corrected = calibration.correct(look)
+    assert isinstance(corrected, InView) and corrected.swept == TWO_FOUR
+    assert [n.signal_dbm for n in corrected] == [-63]
+    calibration.learn(known, look)  # sure of the place, and set against it with what it swept
+    assert len(calibration.pairs) == fingerprint.CALIBRATION_PAIRS + 1
+
+
+def test_a_map_held_out_answers_each_sweep_for_itself():
+    # `check_map` keeps the answers it has given; the same networks, swept
+    # differently, are another question.
+    _, known = one_band_street()
+    rest = fingerprint._Rest(known)
+    scan = [tuned("A", 2412)]
+    assert fingerprint._candidates(rest, scan) == []
+    assert fingerprint._candidates(rest, InView(scan, TWO_FOUR)) != []
+
+
+def test_the_scans_of_a_log_keep_what_they_swept(tmp_path, monkeypatch):
+    stamps = iter(["2026-09-05T17:00:00-03:00", "2026-09-05T17:00:05-03:00"])
+    monkeypatch.setattr(netlog, "now_iso", lambda ago=0.0: next(stamps))
+    log = NetworkLog(tmp_path / "paseo.jsonl")
+    log.record_scan([ap("Casa")], "wlan0", swept=[2412])
+    log.record_scan([ap("Casa")], "wlan0", swept=[2412, 2437])
+    assert [scan.swept for scan in scans_from_log(log.path)] == [{2412}, {2412, 2437}]
 
 
 def test_nothing_against_nothing_is_nothing_in_common():
