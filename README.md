@@ -20,11 +20,23 @@ It all runs on your machine. The one command that goes online looks your corners
 
 ## What it does
 
-- **Records a walk by ear.** A scan every five seconds, every network logged with its signal, and the news in your headphones: "New network found", "Mark 3". Nothing to look at while you walk. With a Wi-Fi daemon that can be told which channels to sweep, the experimental `--sweep busy` sweeps the busiest ones every second or two.
+- **Records a walk by ear.** A scan every five seconds by default, every network logged with its signal, and the news in your headphones: "New network found", "Mark 3". Nothing to look at while you walk.
 - **Places everything along your route.** It joins the log with the corners you noted, places each scan between two of them, and estimates where each router stands. Out come a plan in SVG, a table in CSV and the walk in GeoJSON.
 - **Builds a map from your walks** and tells you where a scan was taken: `between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 53% of the way`, or `at the corner of "Rivera y Brito del Pino"`.
-- **Follows you live.** `--locate --watch` scans as you walk, says where you are when it changes, and draws you on a page that reloads itself, over the streets, the water and the parks, with no connection. `--sweep busy` works there too, for an answer every second or two.
+- **Follows you live.** `--locate --watch` scans as you walk, says where you are when it changes, and draws you on a page that reloads itself, over the streets, the water and the parks, with no connection.
 - **Checks itself.** Each estimate has a command that measures it against the walk: a corner held out and placed again, a block walked twice set against itself, a pass held out and found again from the rest of the map.
+
+### Faster scans with `--sweep busy`
+
+For more readings between street corners, pair the experimental `--sweep busy` with `-t 1` to aim for one scan a second. The first scan covers every channel. After that, Enodia revisits channels with strong nearby signals more often and keeps checking the quieter ones.
+
+```bash
+enodia --preflight --sweep busy            # check the channels line for your Wi-Fi card
+enodia --sweep busy -t 1 --log walk.jsonl  # record a walk
+enodia --locate --watch --sweep busy -t 1  # follow your position on streets you have mapped
+```
+
+Standalone wpa_supplicant and iwd in developer mode (`iwd -E`) let Enodia choose channels. With NetworkManager or standard iwd, each scan still covers every channel. [Wi-Fi daemon setup](docs/setup.md#a-daemon-that-can-be-told-which-channels-to-sweep).
 
 ## Install
 
@@ -121,7 +133,7 @@ Open `live.html` in a browser once and leave it open. `--log` keeps the scans, s
 
 ## How it works
 
-**Every spot sounds different.** From any point on a street you hear a particular set of Wi-Fi networks, some loud and some faint. That set is the spot's fingerprint (Wi-Fi fingerprinting), and a walk records one every five seconds.
+**Every spot sounds different.** From any point on a street you hear a particular set of Wi-Fi networks, some loud and some faint. That set is the spot's fingerprint (Wi-Fi fingerprinting), and a walk records one every five seconds by default.
 
 **Placing the walk.** You press the button at each corner, and Enodia spreads the scans between two corners by how fast the networks around you changed (the Jaccard distance between one scan and the next, added up along the block). If they stayed the same for a while, you had stopped. If they turned over quickly, you were moving. Where they say nothing either way, it assumes a steady pace (linear interpolation on the clock).
 
