@@ -97,6 +97,14 @@ CALIBRATION_NEWS_DB = 2.0
 # of life and a check on the notebook's clock, and not one more voice over the
 # networks' names every half a minute.
 TIME_BEAT_S = 5 * 60.0
+# How many scans in a row must find nothing on the map before `--locate --watch`
+# says it has lost you. A round of a few channels hears a handful of networks:
+# in twenty minutes of such rounds against a map made of them, 82 scans of 1044
+# matched nothing, and the run said "Not on the map" 32 times, 23 of them after
+# one scan or two, with the street named again a second or two later. Waiting
+# for the third tells a walk that has left the map so two scans later: two
+# seconds at `-t 1`, and ten at the default interval.
+MISSES_BEFORE_LOST = 3
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -629,6 +637,16 @@ def run_watch(
     costs the cycle and nothing else, as on the walk: the run keeps what it
     knew, "Radio blocked" is said once and "Scanning again" when it comes back.
 
+    The map losing you is said, and drawn, only once `MISSES_BEFORE_LOST` scans
+    in a row have matched nothing. A round of a few channels hears a handful of
+    networks and can match nothing between two rounds that do, and the run said
+    "Not on the map" and named the street again a second later. Until then the
+    last answer is held: nothing is said, the page goes on showing it and says
+    why, and the line printed for each scan still says what that scan found. A
+    run that has not placed you yet has no answer to hold, and says so at once,
+    and so does a scan after a blocked radio, which has greyed the answer on
+    the page already.
+
     With `--sweep busy` the cards' rounds are planned as a walk's are, by one
     `ChannelPlanner` for the whole run: as many channels as fit in the
     interval, the ones with networks close by most often, and every one within
@@ -726,9 +744,15 @@ def run_watch(
         said: str,
         notes: Sequence[str],
         band: Band | None = None,
+        *,
+        moved: bool = True,
     ) -> None:
-        """This cycle's page, written beside the target and renamed onto it."""
-        where = None if found is None else found.place
+        """This cycle's page, written beside the target and renamed onto it.
+
+        `moved` is False for an answer held over a scan that matched nothing,
+        which is not a step of the walk and is not added to the trail again.
+        """
+        where = None if found is None or not moved else found.place
         if where is not None and where.lat is not None and where.lon is not None:
             trail.append((where.lat, where.lon))
         page = live_map(
@@ -838,6 +862,12 @@ def run_watch(
 
     previous: Location | None = None
     first = True
+    # How many scans in a row have found nothing on the map, the cycle of the
+    # scan the last answer was for, and the page's line for that answer, which
+    # it keeps while the answer is held over them.
+    missed = 0
+    answered = 0
+    headline = ""
     try:
         # One answer for each scan handed in, which is what keeps `cycle` and
         # `latest` those of the scan each answer is for.
@@ -851,12 +881,43 @@ def run_watch(
             else:
                 said = found.describe() + (", uncertain" if found.uncertain else "")
             print(f"{stamp}  {said}", flush=True)
+            missed = missed + 1 if found is None else 0
+            if (
+                found is None
+                and previous is not None
+                and missed < MISSES_BEFORE_LOST
+                # Only over the scans right after it: a radio blocked in
+                # between has greyed it on the page as the last answer, and
+                # it is not shown as the current one again.
+                and cycle - answered == missed
+            ):
+                # Held: nothing is said, and the page goes on showing the last
+                # answer and says why, until a scan matches again or
+                # MISSES_BEFORE_LOST in a row have not.
+                if live is not None:
+                    band = None if lines is None else band_of(previous, lines)
+                    told = telemetry(
+                        cycle,
+                        latest,
+                        mapped,
+                        previous,
+                        pace,
+                        calibration,
+                        banded=banded,
+                        filled=filled,
+                        missed=missed,
+                    )
+                    draw(live, previous, headline, [*told, *recording], band, moved=False)
+                continue
+            headline = f"{stamp}  {said}"
+            if found is not None:
+                answered = cycle
             if live is not None:
                 band = None if lines is None or found is None else band_of(found, lines)
                 told = telemetry(
                     cycle, latest, mapped, found, pace, calibration, banded=banded, filled=filled
                 )
-                draw(live, found, f"{stamp}  {said}", [*told, *recording], band)
+                draw(live, found, headline, [*told, *recording], band)
             if first or spoken(found) != spoken(previous):
                 say_location(voice, found, args.lang, args.ssid_lang)
             elif found is not None and found.corner is None and previous is not None:
@@ -885,6 +946,7 @@ def telemetry(
     *,
     banded: bool = False,
     filled: tuple[int, int] | None = None,
+    missed: int = 0,
 ) -> list[str]:
     """What the live map's panel says of one cycle: the scan, the answer and the walk.
 
@@ -899,6 +961,10 @@ def telemetry(
     `filled` is how many channels the scan swept and how many its look covers,
     for a scan that was filled in from the ones before it: its networks are
     then the look's, some of them heard by the scans before, and it says so.
+
+    `missed` is how many scans in a row have matched nothing on the map while
+    `found`, the answer before them, is held over them (`MISSES_BEFORE_LOST`).
+    The panel then says so before it says anything of that answer.
     """
     keys = {network.key for network in heard if network.identified}
     known = len(keys & mapped)
@@ -914,6 +980,12 @@ def telemetry(
         lines.append(
             f"It swept {swept or 'none'} of the {covered} channels, "
             "and the rest are as the scans before heard them"
+        )
+    if missed:
+        scans = "this scan" if missed == 1 else f"the last {missed} scans"
+        lines.append(
+            f"Nothing on the map looks like {scans}: the answer before stays "
+            f"until {MISSES_BEFORE_LOST} in a row match nothing"
         )
     if found is not None:
         lines.append(how_sure(found))

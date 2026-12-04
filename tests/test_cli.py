@@ -985,18 +985,21 @@ WATCH = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "-t", "0", "--
 
 
 def test_locate_watch_prints_every_scan_and_speaks_what_changes(monkeypatch, tmp_path, capsys):
-    # Along Alfa-Bravo, then off the map, then onto Charlie-Delta. A new stretch
-    # and the map losing or finding you are said in full; another tenth of the
-    # way along the same stretch is said as a status line.
+    # Along Alfa-Bravo, then off the map for three scans, then onto
+    # Charlie-Delta. A new stretch and the map losing or finding you are said
+    # in full; another tenth of the way along the same stretch is said as a
+    # status line.
     mapa = two_streets(tmp_path)
-    views = [heard("Casa", "Kiosco"), heard("Casa", "Pan"), [], heard("Bar")]
+    views = [heard("Casa", "Kiosco"), heard("Casa", "Pan"), [], [], [], heard("Bar")]
     watching(monkeypatch, views)
-    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "4"]) == 0
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "6"]) == 0
     out = capsys.readouterr().out
     lines = [line for line in out.splitlines() if line[:2].isdigit() and line[2] == ":"]
     assert [line[10:] for line in lines] == [
         'between "Alfa" and "Bravo", 20% of the way',
         'between "Alfa" and "Bravo", 80% of the way',
+        "not on the map",
+        "not on the map",
         "not on the map",
         'between "Charlie" and "Delta", 50% of the way',
     ]
@@ -1010,6 +1013,58 @@ def test_locate_watch_prints_every_scan_and_speaks_what_changes(monkeypatch, tmp
         "50 percent",
     ]
     assert "Stopped." not in out
+
+
+def test_a_watch_holds_its_answer_over_a_scan_or_two_that_match_nothing(
+    monkeypatch, tmp_path, capsys
+):
+    # A round of a few channels can match nothing between two that match, and
+    # the run said "Not on the map" and named the street again a second later.
+    # Two such scans say nothing, the third in a row says you are lost, and a
+    # run that has not placed you yet has nothing to hold. Every line printed
+    # still says what its own scan found.
+    mapa = two_streets(tmp_path)
+    alfa = heard("Casa", "Kiosco")
+    watching(monkeypatch, [[], alfa, [], [], alfa, [], [], [], heard("Bar")])
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "9"]) == 0
+    out = capsys.readouterr().out
+    lines = [line[10:] for line in out.splitlines() if line[:2].isdigit() and line[2] == ":"]
+    here = 'between "Alfa" and "Bravo", 20% of the way'
+    lost = "not on the map"
+    charlie = 'between "Charlie" and "Delta", 50% of the way'
+    assert lines == [lost, here, lost, lost, here, lost, lost, lost, charlie]
+    said = [line.split("> ", 1)[1] for line in out.splitlines() if line.startswith("Say ")]
+    assert said == [
+        "Not on the map",
+        "Alfa to Bravo",
+        "20 percent",
+        "Not on the map",
+        "Charlie to Delta",
+        "50 percent",
+    ]
+
+
+def test_a_blocked_radio_ends_the_hold_on_the_answer_before_it(monkeypatch, tmp_path, capsys):
+    # The page greyed the answer while the radio was blocked, as the last place
+    # known and not the current one. A scan after it that matches nothing does
+    # not show it as current again: the map losing you is said at once.
+    mapa = placed_streets(tmp_path)
+    watching(monkeypatch, [heard("Casa", "Kiosco"), []], [None, "soft", None])
+    drawn = []
+    real = cli.live_map
+    monkeypatch.setattr(cli, "live_map", lambda *a, **k: drawn.append(a[1]) or real(*a, **k))
+    flags = ["--map", str(mapa), "--cycles", "3", "--live-map", str(tmp_path / "vivo.html")]
+    assert cli.main([*WATCH, *flags]) == 0
+    assert [found is None for found in drawn] == [False, True, True]
+    out = capsys.readouterr().out
+    said = [line.split("> ", 1)[1] for line in out.splitlines() if line.startswith("Say ")]
+    assert said == [
+        "Alfa to Bravo",
+        "20 percent",
+        "Radio blocked",
+        "Scanning again",
+        "Not on the map",
+    ]
 
 
 def test_locate_watch_says_a_corner_once_however_many_stretches_meet_there(
@@ -1140,8 +1195,8 @@ def test_locate_watch_draws_every_cycle_onto_a_live_map(monkeypatch, tmp_path, c
     rivera = Street("Rivera", ((-34.906, -56.19), (-34.906, -56.188)))
     write_streets(calles, StreetMap(roads=(rivera,)))
     live = tmp_path / "vivo.html"
-    watching(monkeypatch, [heard("Casa", "Kiosco"), [], heard("Bar")])
-    flags = ["--map", str(mapa), "--cycles", "3", "--live-map", str(live), "--streets", str(calles)]
+    watching(monkeypatch, [heard("Casa", "Kiosco"), [], [], [], heard("Bar")])
+    flags = ["--map", str(mapa), "--cycles", "5", "--live-map", str(live), "--streets", str(calles)]
     seen = []
     real = cli.live_map
     # The trail is one deque kept for the run, so each cycle's is copied as it was.
@@ -1150,17 +1205,21 @@ def test_locate_watch_draws_every_cycle_onto_a_live_map(monkeypatch, tmp_path, c
     )
     assert cli.main([*WATCH, *flags]) == 0
     assert f"Live map at {live}: open it in a browser" in capsys.readouterr().out
+    # Held over two scans that matched nothing, then lost at the third.
     assert [None if one[0] is None else one[0].place.name_from for one in seen] == [
+        "Alfa",
+        "Alfa",
         "Alfa",
         None,
         "Charlie",
     ]
-    assert [len(one[1]) for one in seen] == [1, 1, 2]  # lost, the trail keeps what it knew
+    # Held, the answer is not a step of the walk; lost, the trail keeps what it knew.
+    assert [len(one[1]) for one in seen] == [1, 1, 1, 1, 2]
     page = live.read_text(encoding="utf-8")
     assert '<meta http-equiv="refresh" content="1">' in page and ">Rivera</text>" in page
     assert "}, 1000);" in page  # the script's reload, at the same interval
     assert 'between "Charlie" and "Delta", 50% of the way' in page
-    assert "<div>Scan 3: 1 network heard, which the map knows</div>" in page
+    assert "<div>Scan 5: 1 network heard, which the map knows</div>" in page
     assert 'id="beat"' in page  # and when it was written, for the page to count from
     left = sorted(path.name for path in tmp_path.iterdir())
     assert left == ["calles.jsonl", "mapa.jsonl", "vivo.html"]  # nothing half-written behind
@@ -1207,6 +1266,37 @@ def test_a_blocked_radio_is_drawn_on_the_live_map_instead_of_left_looking_curren
     assert out.count("Say (Silent: False) > Radio blocked") == 1
     assert out.count("Say (Silent: False) > Scanning again") == 1
     assert sorted(path.name for path in tmp_path.iterdir()) == ["mapa.jsonl", "vivo.html"]
+
+
+def test_the_live_map_keeps_the_answer_it_holds_and_says_why(monkeypatch, tmp_path, capsys):
+    # The line on top stays the answer's, with its own time, the dot is not
+    # greyed, and the panel says what the scan found before it says the answer.
+    mapa = placed_streets(tmp_path)
+    live = tmp_path / "vivo.html"
+    watching(monkeypatch, [heard("Casa", "Kiosco"), [], []])
+    stamps = iter(["12:00:00", "12:00:05", "12:00:10"])
+    monkeypatch.setattr(cli.time, "strftime", lambda fmt, *rest: next(stamps))
+    drawn = []
+    real = cli.live_map
+    monkeypatch.setattr(
+        cli,
+        "live_map",
+        lambda *a, **k: drawn.append((a[1], a[3], k["notes"], real(*a, **k))) or drawn[-1][-1],
+    )
+    flags = ["--map", str(mapa), "--cycles", "3", "--live-map", str(live)]
+    assert cli.main([*WATCH, *flags]) == 0
+    answer = '12:00:00  between "Alfa" and "Bravo", 20% of the way'
+    assert [said for _, said, _, _ in drawn] == [answer, answer, answer]
+    assert [found.place.name_from for found, *_ in drawn] == ["Alfa", "Alfa", "Alfa"]
+    holding = "the answer before stays until 3 in a row match nothing"
+    assert drawn[1][2][:2] == [
+        "Scan 2: no networks heard",
+        f"Nothing on the map looks like this scan: {holding}",
+    ]
+    assert drawn[2][2][1] == f"Nothing on the map looks like the last 2 scans: {holding}"
+    assert drawn[2][2][2] == drawn[0][2][1]  # and then how sure that answer was
+    assert '<circle class="you here"' in drawn[2][3]
+    assert "Not on the map" not in capsys.readouterr().out
 
 
 def banded(monkeypatch, views, *flags, tmp_path):

@@ -172,10 +172,14 @@ of a `--watch`, for as long as you cared to walk. `--map-add` is what creates a 
 with the ones before it the way a log's last scan is placed, so a tie is settled by the walk as
 it happens. It prints one line per scan and speaks what changes: a new stretch, or the map
 losing you or finding you again, is said in full, and another tenth of the way along the same
-stretch is said only when the voice is free, since a percentage said late is another place. A
-fresh scan of every channel takes about five seconds per card, so an interval shorter than that
-is not kept unless `--sweep busy` has the cards sweep only what fits in it. `--cycles N` stops it
-after N scans, and Ctrl+C whenever.
+stretch is said only when the voice is free, since a percentage said late is another place. The
+map losing you is said only once three scans in a row have matched nothing, since a round of a
+few channels can match nothing between two that do. Until the third, the last answer is held:
+nothing is said, the live map goes on showing it, and the line printed for each scan still says
+what that scan found. A run that has not placed you yet says so at once, and so does a scan
+after a blocked radio. A fresh scan of every channel takes about five seconds per card, so an
+interval shorter than that is not kept unless `--sweep busy` has the cards sweep only what fits
+in it. `--cycles N` stops it after N scans, and Ctrl+C whenever.
 
 With `--sweep busy` the watch plans its scans the way the walk does: as many channels a cycle as
 fit in `--interval`, the busy ones most often and every one within fifteen seconds, under the
@@ -245,13 +249,14 @@ next.
 
 A panel at the top left says what the run is doing: how long ago the page was written, the scan
 by its cycle number with how many networks it heard and how many of them the map knows, and how
-many of the channels it swept itself when the scans before it filled in the rest, how sure
-the answer is and what settled a tie, in the words `--locate` prints, how far off it may be, the
-pace once two answers have measured it, what the run has learned about the card under `--match
-signal`, and the log it is recording to. A page that has stopped changing looks just like a live
-one, so when no new page has come for three intervals, and never less than half a minute, the
-first line turns amber and asks whether Enodia is still running. When the radio is blocked the
-page is still written, with the last place greyed and the panel saying since when.
+many of the channels it swept itself when the scans before it filled in the rest, how many scans
+in a row have matched nothing while an answer is held over them, how sure the answer is and what
+settled a tie, in the words `--locate` prints, how far off it may be, the pace once two answers
+have measured it, what the run has learned about the card under `--match signal`, and the log it
+is recording to. A page that has stopped changing looks just like a live one, so when no new
+page has come for three intervals, and never less than half a minute, the first line turns amber
+and asks whether Enodia is still running. When the radio is blocked the page is still written,
+with the last place greyed and the panel saying since when.
 
 `--sequence tie` is that, and the default. `--sequence path` asks the scans before it every
 time, not only on a tie: it chooses the likeliest path through all of them, staying on a stretch

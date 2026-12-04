@@ -22,6 +22,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | how a network heard partway through a sweep is placed | *When each network was heard* |
 | how a scan that could be at either of two corners is placed | *A tie is settled by the walk, not by the scan* |
 | why the live answer moves at a walk and not scan by scan | *A walk has a pace* |
+| why the live run says "Not on the map" only after three scans | *A scan that matches nothing is not yet lost* |
 | how far off an answer may be, and why the pace cannot say | *How far off an answer may be* |
 | why an answer says it is at a corner | *A corner is somewhere too* |
 | how another card is calibrated against the map on the run | *Two cards hear one street differently* |
@@ -353,6 +354,33 @@ The filter never chooses the stretch either: that stays with the scans (`tie`, `
 filter only follows the place along it, taking the walk over through the mark two stretches
 share and starting again from the scan after any other change, a gap of half a minute, or a
 stretch of no known length.
+
+## A scan that matches nothing is not yet lost
+
+`--locate --watch` says the map has lost you only once three scans in a row have matched nothing
+(`MISSES_BEFORE_LOST`). Until then it holds the last answer: the voice says nothing, the live
+page goes on showing that answer with the time it was given, and its panel says that the scans
+since matched nothing. The line printed for each scan still says what that scan found. A run
+that has not placed you yet has no answer to hold, and says "not on the map" at once. Nor is an
+answer held over a blocked radio: the page greyed it while the radio was blocked, as the last
+place known and not the current one, and a scan after that which matches nothing says so at
+once.
+
+It was said at once before, and a run of `--sweep busy` against a map made of busy rounds
+showed what that cost. In twenty minutes along streets the map knew, 82 of 1044 scans matched
+nothing, and the run said "Not on the map" 32 times, 23 of them after one scan or two, with the
+street named again a second or two later. Each round heard about eleven networks and each
+fingerprint of the map held about nine, since a round of a few channels hears only part of what
+is in view on them, so a scan's best look cleared the floor with little to spare: its median was
+0.27 against a floor of 0.15, and one scan in five scored under 0.20. A round that heard a little
+less than the one before fell under it.
+
+This does not bend *Not knowing is an answer*. Nothing is placed that the map did not place:
+what is held is the last answer the map gave, said once already, and dated on the page as it
+was given. The scan that matched nothing is still one that matched nothing, in the terminal and
+in the log that `--locate LOG` reads back. What it costs is that a walk that has left the map
+is told so two scans later than it was: two seconds at `-t 1`, where the misses came, and ten at
+the default interval.
 
 ## How far off an answer may be
 
