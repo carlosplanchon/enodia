@@ -520,8 +520,8 @@ class NetworkLog:
 
     def _append(
         self, event: str, interface: str | None = None, ago: float = 0.0, **fields: Any
-    ) -> None:
-        """Build the record this walk is writing, and hand it to the serializer.
+    ) -> LogRecord:
+        """Build the record this walk is writing, hand it to the serializer, and return it.
 
         The clock goes through `parse_timestamp` on its way in, which looks like
         a detour and is the point: the timestamp of a live capture enters by the
@@ -529,15 +529,15 @@ class NetworkLog:
         one moment in the program and not a string in one half and a datetime in
         the other.
         """
-        self.write(
-            LogRecord(
-                event=event,
-                time=parse_timestamp(now_iso(ago)),
-                outing=self.outing,
-                interface=interface or None,
-                **fields,
-            )
+        record = LogRecord(
+            event=event,
+            time=parse_timestamp(now_iso(ago)),
+            outing=self.outing,
+            interface=interface or None,
+            **fields,
         )
+        self.write(record)
+        return record
 
     def record_scan(
         self,
@@ -545,8 +545,8 @@ class NetworkLog:
         interface: str | None = None,
         cycle: int | None = None,
         swept: Iterable[int] | None = None,
-    ) -> None:
-        """Record every access point seen in a scan on `interface`.
+    ) -> LogRecord:
+        """Record every access point seen in a scan on `interface`, and return the record.
 
         `cycle` numbers the pass of the loop this scan belongs to. Watching two
         interfaces writes a record each, and they are one look at one place from
@@ -566,13 +566,18 @@ class NetworkLog:
         from the list be told from one on a channel nobody listened to: the
         first is evidence of having moved on, and the second only of a scan
         that did not look there.
+
+        The record is returned as it was written, its time included, for a run
+        that goes on to use the scan: `--locate --watch` fills in what it
+        locates from this record, so that the log, read back and filled in,
+        sets the same scans against the map as the run did.
         """
         fields: dict[str, Any] = {"networks": [seen_network(ap) for ap in ap_list]}
         if cycle is not None:
             fields["cycle"] = cycle
         if swept is not None:
             fields["swept"] = frozenset(swept)
-        self._append(SCAN_EVENT, interface, **fields)
+        return self._append(SCAN_EVENT, interface, **fields)
 
     def record_new_networks(
         self, new_networks: Iterable[Any], interface: str | None = None

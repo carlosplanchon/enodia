@@ -4,7 +4,7 @@ import itertools
 from statistics import mean
 
 import pytest
-from ifpeek import AccessPoint
+from ifpeek import AccessPoint, WifiScan
 
 from enodia.channels import REVISIT, SHARE, ChannelPlanner, closeness, heard_in
 
@@ -365,3 +365,71 @@ def test_a_daemon_that_sweeps_more_than_it_was_asked_is_named_once():
     # And the daemon is the same for every card, so another card is not told it again.
     planner.learn("wlan1", None, CARD, [], 3.8, 15.6)
     assert planner.learn("wlan1", planner.plan("wlan1", 15.6), CARD, [], 3.8, 19.4) is None
+
+
+def sweeping(listed):
+    """A daemon that sweeps what it is asked for, or the whole card for None, at an eighth
+    of a second a channel, and lists `listed` whatever it swept; with its clock, and what it
+    was asked for, in order."""
+    now = [0.0]
+    asked = []
+
+    def scan(frequencies):
+        asked.append(frequencies)
+        swept = CARD if frequencies is None else frequencies
+        now[0] += 0.125 * len(swept)
+        return WifiScan(listed, swept)
+
+    return scan, (lambda: now[0]), asked
+
+
+def test_a_round_is_swept_as_planned_and_keeps_what_it_heard_itself():
+    # The walk's and --locate --watch's: the first round of a card sweeps every
+    # channel and is kept whole, and the next ones sweep what is planned and keep
+    # what they heard themselves on it.
+    near = heard(2437, dbm=-50, ago=100)
+    earlier = heard(5180, ago=None)  # listed with no reading of when, as iwd lists an old one
+    scan, clock, asked = sweeping([near, earlier])
+    planner = ChannelPlanner(1.0)
+    assert planner.sweep("wlan0", scan, clock) == (WifiScan([near, earlier], CARD), None)
+    assert asked == [None] and planner.cards["wlan0"].channels == CARD
+    found, note = planner.sweep("wlan0", scan, clock)
+    chosen = asked[1]
+    assert chosen is not None and chosen < CARD and 2437 in chosen and note is None
+    assert found == WifiScan([near], chosen)
+
+
+def test_a_round_that_could_not_be_done_is_no_round():
+    # The planner is not told of it, so the card's next round is still its first,
+    # of every channel. A scan that answers None has said why itself, as the
+    # walk's does, and one that raises is for the caller to count as refused.
+    planner = ChannelPlanner(1.0)
+    asked = []
+
+    def failing(frequencies):
+        asked.append(frequencies)
+        return None
+
+    def refusing(frequencies):
+        asked.append(frequencies)
+        raise RuntimeError("daemon gone")
+
+    assert planner.sweep("wlan0", failing, lambda: 0.0) == (None, None)
+    with pytest.raises(RuntimeError, match="daemon gone"):
+        planner.sweep("wlan0", refusing, lambda: 1.0)
+    assert asked == [None, None] and "wlan0" not in planner.cards
+
+
+def test_a_round_that_cannot_say_what_it_swept_is_kept_as_one_that_swept_nothing():
+    # Read as a scan that swept everything, it would have every network on the
+    # channels it left out gone.
+    scan, clock, asked = sweeping([heard(2437, dbm=-50, ago=100)])
+    planner = ChannelPlanner(1.0)
+    planner.sweep("wlan0", scan, clock)
+
+    def silent(frequencies):
+        return WifiScan(scan(frequencies).access_points, None)
+
+    found, note = planner.sweep("wlan0", silent, clock)
+    assert asked[1] is not None and found == WifiScan([], frozenset())
+    assert note is not None and "does not say which channels a scan swept" in note

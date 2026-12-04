@@ -23,7 +23,7 @@ It all runs on your machine. The one command that goes online looks your corners
 - **Records a walk by ear.** A scan every five seconds, every network logged with its signal, and the news in your headphones: "New network found", "Mark 3". Nothing to look at while you walk. With a Wi-Fi daemon that can be told which channels to sweep, the experimental `--sweep busy` sweeps the busiest ones every second or two.
 - **Places everything along your route.** It joins the log with the corners you noted, places each scan between two of them, and estimates where each router stands. Out come a plan in SVG, a table in CSV and the walk in GeoJSON.
 - **Builds a map from your walks** and tells you where a scan was taken: `between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 53% of the way`, or `at the corner of "Rivera y Brito del Pino"`.
-- **Follows you live.** `--locate --watch` scans as you walk, says where you are when it changes, and draws you on a page that reloads itself, over the streets, the water and the parks, with no connection.
+- **Follows you live.** `--locate --watch` scans as you walk, says where you are when it changes, and draws you on a page that reloads itself, over the streets, the water and the parks, with no connection. `--sweep busy` works there too, for an answer every second or two.
 - **Checks itself.** Each estimate has a command that measures it against the walk: a corner held out and placed again, a block walked twice set against itself, a pass held out and found again from the rest of the map.
 
 ## Install

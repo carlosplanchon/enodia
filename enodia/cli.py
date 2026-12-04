@@ -17,6 +17,7 @@ from pathlib import Path
 from enodia import __version__
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
+from enodia.channels import ChannelPlanner
 from enodia.draw import live_map, mapped_places, svg_map
 from enodia.fingerprint import (
     CALIBRATION_PAIRS,
@@ -55,18 +56,23 @@ from enodia.geocode import (
 )
 from enodia.monitor import WifiMonitor
 from enodia.netlog import (
+    SCAN_EVENT,
+    LogRecord,
     NetworkLog,
     SeenNetwork,
     counted,
     find_open_networks,
+    now_iso,
     number,
     outings,
+    parse_timestamp,
     read_log,
     shown,
 )
 from enodia.preflight import format_preflight, run_preflight
 from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
+    LastHeard,
     NotebookError,
     check_pace,
     check_passes,
@@ -87,6 +93,10 @@ TRAIL = 10
 # How far what the run learned about the card has to move before it is said
 # again: less is the median of a few more pairs settling, not news.
 CALIBRATION_NEWS_DB = 2.0
+# How often `--say-time-every` says the time when it is given no number: a sign
+# of life and a check on the notebook's clock, and not one more voice over the
+# networks' names every half a minute.
+TIME_BEAT_S = 5 * 60.0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -162,10 +172,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--say-time-every",
         type=float,
+        nargs="?",
+        const=TIME_BEAT_S,
         default=0,
         metavar="SECONDS",
-        help="say the time every SECONDS seconds, never skipped, even while network names are "
-        "being read (it may then come a few seconds late). Default: with --say-status, once "
+        help="say the time every SECONDS seconds, or every five minutes when no number is given, "
+        "never skipped, even while network names are being read (it may then come a few seconds "
+        "late). Off by default: the time is then said only with --say-status or --quiet, once "
         "per cycle and only while the voice is free",
     )
     parser.add_argument(
@@ -200,11 +213,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--sweep",
         choices=["all", "busy"],
         default="all",
-        help="which channels each cycle sweeps: 'all', or 'busy', as many as fit in --interval, "
-        "shared out between the cards, the ones with networks close by most often, and every one "
-        "within 15 seconds where the interval leaves room. Worth it with a short --interval, "
-        "such as 1, or 2 with two cards, and only with wpa_supplicant or iwd in developer mode "
-        "(iwd -E), which can be told which channels to sweep (default: all)",
+        help="which channels each cycle sweeps, on the walk and with --locate --watch: 'all', or "
+        "'busy', as many as fit in --interval, shared out between the cards, the ones with "
+        "networks close by most often, and every one within 15 seconds where the interval leaves "
+        "room. Worth it with a short --interval, such as 1, or 2 with two cards, and only with "
+        "wpa_supplicant or iwd in developer mode (iwd -E), which can be told which channels to "
+        "sweep (default: all)",
     )
     parser.add_argument(
         "--button",
@@ -609,15 +623,29 @@ def run_watch(
     is another place. What counts as new is what would be said (`spoken`), so a
     corner walked through from one stretch to the next is said once. The loop
     keeps the walk's own cadence, sleeping only what is left of `--interval`
-    after the scan and the lookup, and a fresh scan takes about five seconds
-    per card, so a shorter interval is not kept. A blocked radio costs the
-    cycle and nothing else, as on the walk: the run keeps what it knew, "Radio
-    blocked" is said once and "Scanning again" when it comes back.
+    after the scan and the lookup, and a fresh scan of every channel takes
+    about five seconds per card, so a shorter interval is not kept unless
+    `--sweep busy` has the cards sweep only what fits in it. A blocked radio
+    costs the cycle and nothing else, as on the walk: the run keeps what it
+    knew, "Radio blocked" is said once and "Scanning again" when it comes back.
+
+    With `--sweep busy` the cards' rounds are planned as a walk's are, by one
+    `ChannelPlanner` for the whole run: as many channels as fit in the
+    interval, the ones with networks close by most often, and every one within
+    `channels.REVISIT` seconds where the interval leaves room. A fingerprint is
+    everything in view at one place, and a round of six channels is not that,
+    so every scan is located filled in from the scans before it on the
+    channels it did not sweep (`LastHeard`), the way the map's own scans were
+    filled in and `--locate LOG` fills in a log. A scan of every channel has
+    nothing to fill in.
 
     Nothing is written unless `--log FILE` names a log, and then every cycle
     goes into it in the walk's own format: one scan record of what all the
-    cards heard together, numbered by its cycle, or a `scan_failed` when the
-    radio was blocked, so the hole is not read as a street with no Wi-Fi. The
+    cards heard together on the channels they swept, numbered by its cycle,
+    or a `scan_failed` when the radio was blocked, so the hole is not read as
+    a street with no Wi-Fi. What is written is what the scan heard, and not
+    what it was filled in with, as on the walk, and the run fills in the very
+    record it wrote, so the file is filled in again as the run filled it. The
     run can then be located again from the file, against another map or with
     other flags. Lines are flushed as they are printed, since a run piped into
     `tee` is a run somebody is watching.
@@ -646,6 +674,11 @@ def run_watch(
     banded = not by_signal and by_rarity
     blocked_since: str | None = None
     cycle = 0
+    planner = ChannelPlanner(args.interval) if args.sweep == "busy" else None
+    last_heard = LastHeard()
+    # How many channels the last scan swept, and how many its look covers once
+    # filled in, for the panel; None when there was nothing to fill in.
+    filled: tuple[int, int] | None = None
     pace = Pace.of(known, args.max_speed) if args.walking_pace else None
     live = None if args.live_map is None else Path(args.live_map)
     drawn = None
@@ -730,12 +763,12 @@ def run_watch(
             part.unlink(missing_ok=True)
 
     def fresh() -> Iterator[list[SeenNetwork]]:
-        nonlocal blocked_since, cycle
+        nonlocal blocked_since, cycle, filled
         while args.cycles <= 0 or cycle < args.cycles:
             started = time.monotonic()
             cycle += 1
             try:
-                heard = scan_now(args.interface)
+                heard = scan_now(args.interface, planner)
             except RadioBlocked as exc:
                 stamp = time.strftime("%H:%M:%S")
                 print(f"Cannot scan: {exc}", flush=True)
@@ -750,12 +783,27 @@ def run_watch(
                     notes = [f"Radio blocked since {blocked_since}", *recording]
                     draw(live, None, f"{stamp}  Cannot scan: {exc}", notes)
             else:
+                # The record the log keeps, or the one it would keep, with the
+                # time it would have: what `--locate LOG` reads back and fills
+                # in is then what this run filled in.
                 if log is not None:
-                    log.record_scan(heard.networks, cycle=cycle, swept=heard.swept)
+                    scan = log.record_scan(heard.networks, cycle=cycle, swept=heard.swept)
+                else:
+                    scan = LogRecord(
+                        event=SCAN_EVENT,
+                        time=parse_timestamp(now_iso()),
+                        cycle=cycle,
+                        networks=list(heard.networks),
+                        swept=heard.swept,
+                    )
+                look = last_heard.fill(scan)
+                filled = None
+                if look is not scan and scan.swept is not None and look.swept is not None:
+                    filled = (len(scan.swept), len(look.swept))
                 if blocked_since is not None:
                     voice.say("Scanning again", lang=args.lang)
                 blocked_since = None
-                yield heard.networks
+                yield look.networks
             if args.cycles <= 0 or cycle < args.cycles:
                 remaining = args.interval - (time.monotonic() - started)
                 if remaining > 0:
@@ -805,7 +853,9 @@ def run_watch(
             print(f"{stamp}  {said}", flush=True)
             if live is not None:
                 band = None if lines is None or found is None else band_of(found, lines)
-                told = telemetry(cycle, latest, mapped, found, pace, calibration, banded=banded)
+                told = telemetry(
+                    cycle, latest, mapped, found, pace, calibration, banded=banded, filled=filled
+                )
                 draw(live, found, f"{stamp}  {said}", [*told, *recording], band)
             if first or spoken(found) != spoken(previous):
                 say_location(voice, found, args.lang, args.ssid_lang)
@@ -834,6 +884,7 @@ def telemetry(
     calibration: Calibration | None = None,
     *,
     banded: bool = False,
+    filled: tuple[int, int] | None = None,
 ) -> list[str]:
     """What the live map's panel says of one cycle: the scan, the answer and the walk.
 
@@ -844,6 +895,10 @@ def telemetry(
     place to be off from. The pace is given only once two answers have
     measured one: a walk started again stands still, which is an assumption
     and not a speed.
+
+    `filled` is how many channels the scan swept and how many its look covers,
+    for a scan that was filled in from the ones before it: its networks are
+    then the look's, some of them heard by the scans before, and it says so.
     """
     keys = {network.key for network in heard if network.identified}
     known = len(keys & mapped)
@@ -854,6 +909,12 @@ def telemetry(
     else:
         scan = f"{len(keys)} networks heard, {known or 'none'} of them in the map"
     lines = [f"Scan {cycle}: {scan}"]
+    if filled is not None:
+        swept, covered = filled
+        lines.append(
+            f"It swept {swept or 'none'} of the {covered} channels, "
+            "and the rest are as the scans before heard them"
+        )
     if found is not None:
         lines.append(how_sure(found))
         if banded and found.place.coordinates is not None:
@@ -1458,12 +1519,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{', '.join(commands)}: each of these is a command of its own, so give them "
             "one at a time"
         )
-    if args.sweep == "busy" and commands and commands != ["--preflight"]:
-        # The walk is the one run that plans what its scans sweep, the assistant's
-        # included, and the preflight checks what the walk needs. --locate sweeps
-        # every channel, and the other commands scan nothing.
+    plans = not commands or commands == ["--preflight"] or (commands == ["--locate"] and args.watch)
+    if args.sweep == "busy" and not plans:
+        # The walk and --locate --watch are the runs that plan what their scans
+        # sweep, the assistant's included, and the preflight checks what they
+        # need. A --locate of one scan is one round of each card, and a card's
+        # first round sweeps every channel, since that is how the planner learns
+        # which it has. The other commands scan nothing.
         parser.error(
-            f"--sweep busy: only meaningful for the walk or --preflight, not with {commands[0]}"
+            "--sweep busy: only meaningful for the walk, --locate --watch or --preflight, "
+            f"not with {commands[0]}"
         )
 
     if args.assistant:

@@ -20,8 +20,9 @@ enodia --voice none                       # engine: auto (espeak-ng if installed
 enodia --lang en-GB --ssid-lang es-ES        # language of the announcements, and of the network names
 enodia --say-status                       # also say "Scanning" and the time every cycle
 enodia --say-status --say-signal          # ...and the signal quality, which seldom changes
-enodia --say-time-every 30                # the time every 30 s, never skipped, with or without --say-status
-enodia --quiet --say-time-every 30        # only the time, the button's marks and the failures
+enodia --say-time-every                   # the time every 5 minutes, never skipped, with or without --say-status
+enodia --say-time-every 60                # ...or every minute
+enodia --quiet --say-time-every           # only the time, the button's marks and the failures
 enodia --quiet --no-hour                  # only the button's marks and the failures
 enodia --say-names 0                      # read only the open networks' names, never the rest
 enodia --button /dev/input/event7         # mark crossings with that device's button. 'list', 'off'
@@ -123,6 +124,7 @@ enodia --locate                                                # scan now: where
 enodia --locate LOG                                            # or a log's last scan, with the ones before it
 enodia --locate LOG --sequence path                            # let the scans before it choose the path
 enodia --locate --watch                                        # keep scanning: where am I, as it changes
+enodia --locate --watch --sweep busy -t 1                      # a few channels a second (iwd -E or wpa_supplicant)
 enodia --locate --match signal                                 # score on signal strength too
 enodia --locate --weigh alike                                  # count every network the same
 enodia --locate --along levels                                 # experimental: place it by the levels
@@ -171,8 +173,19 @@ with the ones before it the way a log's last scan is placed, so a tie is settled
 it happens. It prints one line per scan and speaks what changes: a new stretch, or the map
 losing you or finding you again, is said in full, and another tenth of the way along the same
 stretch is said only when the voice is free, since a percentage said late is another place. A
-fresh scan takes about five seconds per card, so an interval shorter than that is not kept.
-`--cycles N` stops it after N scans, and Ctrl+C whenever.
+fresh scan of every channel takes about five seconds per card, so an interval shorter than that
+is not kept unless `--sweep busy` has the cards sweep only what fits in it. `--cycles N` stops it
+after N scans, and Ctrl+C whenever.
+
+With `--sweep busy` the watch plans its scans the way the walk does: as many channels a cycle as
+fit in `--interval`, the busy ones most often and every one within fifteen seconds, under the
+same two daemons, iwd started with `-E` or wpa_supplicant, which `--preflight --sweep busy` asks
+about beforehand. A fingerprint is everything in view at one place, so each scan is located
+filled in from the scans before it on the channels it did not sweep, as `--locate LOG` fills in
+a log, and `--log` records what the scan heard, as the walk's log does. Settling a tie, the pace
+and how far off an answer may be were all measured on scans of every channel five seconds apart,
+and none of them at a second: [the design notes](design.md) say what that may cost, and how a
+walk measures it.
 
 Each answer's place along its stretch is kept to a walking pace: a scan that lands thirty metres
 from the last one, five seconds on, moves the answer part of the way, and a run of them take it
@@ -231,7 +244,8 @@ it there. The zoom and the theme are kept in the page's address,
 next.
 
 A panel at the top left says what the run is doing: how long ago the page was written, the scan
-by its cycle number with how many networks it heard and how many of them the map knows, how sure
+by its cycle number with how many networks it heard and how many of them the map knows, and how
+many of the channels it swept itself when the scans before it filled in the rest, how sure
 the answer is and what settled a tie, in the words `--locate` prints, how far off it may be, the
 pace once two answers have measured it, what the run has learned about the card under `--match
 signal`, and the log it is recording to. A page that has stopped changing looks just like a live
@@ -317,7 +331,7 @@ is only printed unless you pass `--say-status`.
 | "Scanning", at the start of every cycle | no, printed only | yes |
 | "Signal quality is N" | no, printed only | no, printed only. `--say-signal` says it |
 | The time, at the end of every cycle, on the 24-hour clock | no, printed only | yes |
-| The time every `--say-time-every` seconds, never skipped | with the flag | with the flag, instead of the per-cycle one |
+| The time every `--say-time-every` seconds, or every five minutes when it has no number, never skipped | with the flag | with the flag, instead of the per-cycle one |
 
 Speech runs in its own thread and never holds up a scan. It is slow (espeak-ng takes nearly four
 seconds just to say the time), so when there is more to say than time to say it, network names
@@ -331,8 +345,9 @@ the log), and what remains is the time, every cycle or every `--say-time-every` 
 button's marks, and the failures, which you cannot afford to miss. `--no-hour` silences the time
 everywhere, `--quiet` included: with a headset button the marks carry it, and
 `--quiet --no-hour` leaves nothing but the marks and the failures. If you would rather have the
-time on a fixed beat, `--say-time-every 30` says it every thirty seconds as an event, never
-skipped, at the cost of hearing it a few seconds late when it lands in the middle of a name.
+time on a fixed beat, `--say-time-every` says it every five minutes as an event, never skipped,
+at the cost of hearing it a few seconds late when it lands in the middle of a name, and
+`--say-time-every 60` every minute. Without the flag there is no beat.
 
 Scans keep the interval asked for: a cycle sleeps only what is left of it after the scanning is
 done. Every message is printed whether or not it is spoken, and the log always has every
@@ -443,7 +458,7 @@ says which flag is the odd one.
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
 | `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
-| `--sweep busy` | the walk or `--preflight`, with no other command, and not with `--no-fresh`, which asks for no sweep to choose channels for |
+| `--sweep busy` | the walk, `--locate --watch` or `--preflight`, and not with `--no-fresh`, which asks for no sweep to choose channels for. A `--locate` of one scan is a first round, which sweeps every channel |
 
 Each of those exits with status 2, the way a bad command line does.
 

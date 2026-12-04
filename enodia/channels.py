@@ -7,9 +7,9 @@ equally: how many networks are on each, and how close, differs from one channel 
 next and from one street to the next. Sweeping the busy ones more often hears more of the
 street more often, and each network on them from more places along it, which is what
 placing a network is made of. What each round sweeps is planned here, card by card, from
-what the rounds before it heard, and `ifpeek.wifi_scan` asks the daemon for it (`enodia
---sweep busy`). Only wpa_supplicant and iwd in developer mode can be told; any other
-sweeps everything whatever it is asked.
+what the rounds before it heard, and `ifpeek.wifi_scan` asks the daemon for it (`--sweep
+busy`, on the walk and with `--locate --watch`). Only wpa_supplicant and iwd in developer
+mode can be told; any other sweeps everything whatever it is asked.
 
 A round is as many channels as fit in SHARE of the interval, at what a channel has been
 taking the card. Some of them are the channels swept longest ago, as many as it takes for
@@ -38,12 +38,12 @@ and waiting.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from fractions import Fraction
 
-from ifpeek import AccessPoint
+from ifpeek import AccessPoint, WifiScan
 
 from enodia.netlog import counted, seen_network
 from enodia.reconcile import PATH_LOSS_EXPONENT
@@ -240,6 +240,42 @@ class ChannelPlanner:
                 "sweep the channels they are asked for.",
             )
         return None
+
+    def sweep(
+        self,
+        card: str,
+        scan: Callable[[frozenset[int] | None], WifiScan | None],
+        clock: Callable[[], float],
+    ) -> tuple[WifiScan | None, str | None]:
+        """A round of `card` over the channels planned for it, and what the round itself
+        heard on them, with what to tell the operator about it, the first time there is
+        anything.
+
+        `scan` asks the daemon to sweep the frequencies it is handed, or every one for
+        None, and `clock` says when, in seconds, the round starts and ends. A scan that
+        answers None, or raises, could not be done, and the planner is not told of it: a
+        card that missed its turn has no round. The walk's scan answers None and says why
+        itself, and `--locate --watch`'s raises, to be counted among the cards that
+        refused.
+
+        A round of some channels comes back with what the round itself heard (`heard_in`),
+        since the daemon answers with its whole view and the rest of it is earlier
+        rounds'. One that cannot say what it swept is taken to have swept nothing: read as
+        a scan that swept everything, which is how a scan that does not say is read, the
+        networks of every channel it left out would be counted gone.
+        """
+        started = clock()
+        chosen = self.plan(card, started)
+        found = scan(chosen)
+        if found is None:
+            return None, None
+        ended = clock()
+        took = ended - started
+        note = self.learn(card, chosen, found.swept, found.access_points, took, ended)
+        if chosen is None:
+            return found, note
+        swept = found.swept if found.swept is not None else frozenset()
+        return WifiScan(heard_in(found.access_points, swept, took), swept), note
 
     def _give_up(self, card: str, why: str) -> str | None:
         self.cards[card].full_only = True

@@ -297,6 +297,23 @@ network where it was heard. A log whose scans do not say what they swept has not
 so every log from before Enodia 0.7.0 makes the map it made, the Dolores outing and the bundled
 sample included.
 
+`--locate --watch` takes `--sweep busy` too, and plans its rounds with the same planner: its
+cards scan one after another, as the walk's do, and a single `--locate` would be only a first
+round, which sweeps every channel. Each scan is filled in as it comes, the same filling the map's
+scans and a log's get (`LastHeard`, which `filled_in` is made of), and from the very record
+`--log` writes, which holds what the rounds heard and not what they were filled in with: the log
+read back with `--locate LOG` is filled in as the run filled it. The filling is not for `--sweep
+busy` alone, either. A scan of every channel has nothing to fill in, so a watch sweeping
+everything locates as it did before Enodia 0.8.0, except a scan that swept less than the one
+before it, a sweep cut short or a card that refused, which is filled in on what it missed, as
+`--locate LOG` fills it in. What the watch does with its answers was measured on scans of every channel five seconds
+apart, and none of it has been measured a second apart. The three scans before the last that
+settle a tie are a quarter of a minute of walk five seconds apart and three seconds of it one
+second apart, and scans filled in a second apart share most of what they hold, so they settle
+less. The pace and the band were measured on the five-second scans too. A walk taken with
+`--sweep busy` and added to the map measures it, since `--check-map` holds its scans out filled
+in, and its last column runs them as the watch does.
+
 ## A tie is settled by the walk, not by the scan
 
 `--locate` placed one scan and nothing else: the fingerprints most like it, grouped by

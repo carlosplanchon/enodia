@@ -29,13 +29,14 @@ import os
 import stat
 import tempfile
 import textwrap
+import time
 from collections import deque
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
-from functools import cached_property
+from functools import cached_property, partial
 from itertools import pairwise
 from math import cos, exp, log, radians, sqrt
 from pathlib import Path
@@ -44,6 +45,7 @@ from typing import Any, Self
 
 import ifpeek
 
+from enodia.channels import ChannelPlanner
 from enodia.geocode import MAX_WALKING_SPEED_MS
 from enodia.netlog import (
     SeenNetwork,
@@ -1708,7 +1710,11 @@ class InView:
     swept: frozenset[int] | None = None
 
 
-def scan_now(interfaces: Sequence[str] | str | None = None) -> InView:
+def scan_now(
+    interfaces: Sequence[str] | str | None = None,
+    planner: ChannelPlanner | None = None,
+    clock: Callable[[], float] | None = None,
+) -> InView:
     """One fresh scan of what is in view, from every radio, as one set of networks.
 
     Every interface and not just the first, and the same union the capture path
@@ -1724,12 +1730,23 @@ def scan_now(interfaces: Sequence[str] | str | None = None) -> InView:
     `interfaces` names the cards to ask, and without it every Wi-Fi interface
     is asked. One name on its own is one card: a string is a sequence too, of
     its letters, and `scan_now("wlan0")` went looking for a radio called `w`.
+
+    With `planner`, each card sweeps the channels it plans for it, as the cards
+    of a walk with `--sweep busy` do (`ChannelPlanner.sweep`), and the look is
+    what their rounds heard on the channels they swept between them. The rest
+    is for the looks before it to fill in (`LastHeard`), which `--locate
+    --watch` does before it locates anything. The planner is the run's, handed
+    in look after look, since what it plans is what the rounds before taught
+    it, and `clock` is the one it plans by, `time.monotonic` unless another is
+    handed in. What it has to say of a card is printed, the first time.
     """
     if isinstance(interfaces, str):
         interfaces = [interfaces]
     cards = list(interfaces) if interfaces else ifpeek.get_wifi_interfaces()
     if not cards:
         raise RadioBlocked("no Wi-Fi interface found")
+    if clock is None:
+        clock = time.monotonic
     seen: dict[str, SeenNetwork] = {}
     anonymous: list[SeenNetwork] = []
     answered: list[frozenset[int] | None] = []
@@ -1747,13 +1764,20 @@ def scan_now(interfaces: Sequence[str] | str | None = None) -> InView:
             refused.append(f"{card}: radio {stopped} blocked (rfkill)")
             continue
         try:
-            found = ifpeek.wifi_scan(interface=card, fresh=True)
+            if planner is None:
+                found = ifpeek.wifi_scan(interface=card, fresh=True)
+            else:
+                found, note = planner.sweep(card, partial(_fresh_scan, card), clock)
+                if note is not None:
+                    print(f"{card}: {note}", flush=True)
         # One card refusing is not the end of the walk, the same way it is not
         # in the scan loop. A map can be built walking on wlan1 while wlan0
         # fails, and then failing to look yourself up with those same two cards
         # because wlan0 is asked first would be a strange thing to do.
         except Exception as exc:  # noqa: BLE001
             refused.append(f"{card}: {exc}")
+            continue
+        if found is None:  # pragma: no cover - a fresh scan raises rather than answer None
             continue
         answered.append(found.swept)
         for ap in found.access_points:
@@ -1767,6 +1791,11 @@ def scan_now(interfaces: Sequence[str] | str | None = None) -> InView:
     if not answered:
         raise RadioBlocked(", ".join(refused))
     return InView([*seen.values(), *anonymous], swept_by_any(answered))
+
+
+def _fresh_scan(card: str, frequencies: frozenset[int] | None) -> ifpeek.WifiScan:
+    """A fresh scan of `card`, of those frequencies only, or of every one for None."""
+    return ifpeek.wifi_scan(interface=card, fresh=True, frequencies=frequencies)
 
 
 def scans_from_log(

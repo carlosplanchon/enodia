@@ -217,17 +217,22 @@ def test_sweep_busy_reaches_the_monitor(monkeypatch):
     assert created["fresh_scan"] is True
 
 
+ONLY_SWEEPS = "--sweep busy: only meaningful for the walk, --locate --watch or --preflight"
+
+
 @pytest.mark.parametrize(
     ("flags", "says"),
     [
         (["--no-fresh"], "--sweep busy and --no-fresh contradict each other"),
         (["--preflight", "--no-fresh"], "--sweep busy and --no-fresh contradict each other"),
-        (["--locate"], "only meaningful for the walk or --preflight, not with --locate"),
-        (["--locate", "--watch"], "only meaningful for the walk or --preflight, not with --locate"),
         (
-            ["--reconcile", "walk.jsonl", "notebook.txt"],
-            "--sweep busy: only meaningful for the walk or --preflight, not with --reconcile",
+            ["--locate", "--watch", "--no-fresh"],
+            "--sweep busy and --no-fresh contradict each other",
         ),
+        # One scan is one round of each card, and a card's first round sweeps every channel.
+        (["--locate"], f"{ONLY_SWEEPS}, not with --locate"),
+        (["--locate", "walk.jsonl"], f"{ONLY_SWEEPS}, not with --locate"),
+        (["--reconcile", "walk.jsonl", "notebook.txt"], f"{ONLY_SWEEPS}, not with --reconcile"),
     ],
 )
 def test_sweep_busy_is_refused_where_it_cannot_choose_anything(flags, says, capsys):
@@ -701,7 +706,17 @@ def test_preflight_checks_the_directory_asked_for(monkeypatch, capsys, tmp_path)
     assert f"new outing: {outings}/" in capsys.readouterr().out
 
 
-def test_say_time_every_is_passed_in_seconds(monkeypatch):
+@pytest.mark.parametrize(
+    ("flags", "every"),
+    [
+        (["--say-time-every", "30"], 30.0),
+        # With no number, every five minutes, and the flag after it is still a flag.
+        (["--say-time-every"], 300.0),
+        # Without the flag, no beat: the time is the per-cycle status.
+        ([], 0),
+    ],
+)
+def test_say_time_every_is_passed_in_seconds(monkeypatch, flags, every):
     created = {}
 
     class FakeMonitor(ButtonFakeMonitor):
@@ -710,10 +725,8 @@ def test_say_time_every_is_passed_in_seconds(monkeypatch):
             super().__init__(**kwargs)
 
     monkeypatch.setattr(cli, "WifiMonitor", FakeMonitor)
-    assert (
-        cli.main(["--voice", "none", "--button", "off", "--say-time-every", "30", "--quiet"]) == 0
-    )
-    assert created["say_time_every"] == 30.0 and created["quiet"] is True
+    assert cli.main(["--voice", "none", "--button", "off", *flags, "--quiet"]) == 0
+    assert created["say_time_every"] == every and created["quiet"] is True
 
 
 def test_no_hour_is_passed_and_contradicts_a_beat(monkeypatch, capsys):
@@ -728,10 +741,11 @@ def test_no_hour_is_passed_and_contradicts_a_beat(monkeypatch, capsys):
     assert cli.main(["--voice", "none", "--button", "off", "--quiet", "--no-hour"]) == 0
     assert created["speak_time"] is False and created["quiet"] is True
 
-    with pytest.raises(SystemExit) as stopped:
-        cli.main(["--voice", "none", "--button", "off", "--no-hour", "--say-time-every", "30"])
-    assert stopped.value.code == 2
-    assert "contradict" in capsys.readouterr().err
+    for beat in (["--say-time-every", "30"], ["--say-time-every"]):
+        with pytest.raises(SystemExit) as stopped:
+            cli.main(["--voice", "none", "--button", "off", "--no-hour", *beat])
+        assert stopped.value.code == 2
+        assert "contradict" in capsys.readouterr().err
 
 
 def test_resume_continues_a_recent_log_and_the_default_does_not(monkeypatch, capsys, tmp_path):
@@ -1677,6 +1691,185 @@ def test_watch_needs_a_live_locate(flags, capsys):
     assert (
         "--watch: only meaningful together with --locate and a live scan, not --locate LOG" in err
     )
+
+
+# --- --locate --watch --sweep busy ----------------------------------------------------
+
+# Where each network of the crowded block is heard from near Alfa, and on which
+# channel: Kiosco far off, on a channel of its own.
+NEAR_ALFA = {
+    "Casa": ("aa:bb:cc:dd:ee:01", 2412, -50),
+    "Uno": ("aa:bb:cc:dd:ee:05", 2437, -50),
+    "Dos": ("aa:bb:cc:dd:ee:06", 5180, -50),
+    "Kiosco": ("aa:bb:cc:dd:ee:03", 5220, -85),
+}
+# A card of eight channels, at an eighth of a second each: a round of every one
+# takes a second, and half a second has room for three.
+EIGHT = frozenset({2412, 2437, 2462, 5180, 5200, 5220, 5240, 5745})
+
+
+def crowded(tmp_path):
+    """A block that hears Casa and Uno from end to end, Dos and Kiosco too near Alfa, and
+    Pan near Bravo: Casa and Uno alone are nearer Bravo. With coordinates, to be drawn."""
+    rows = [
+        ("Alfa", "Bravo", 0.2, ["Casa", "Uno", "Dos", "Kiosco"]),
+        ("Alfa", "Bravo", 0.8, ["Casa", "Uno", "Pan"]),
+        ("Charlie", "Delta", 0.5, ["Bar"]),
+    ]
+    addresses = {name: bssid for name, (bssid, _, _) in NEAR_ALFA.items()}
+    addresses |= {"Pan": "aa:bb:cc:dd:ee:04", "Bar": "aa:bb:cc:dd:ee:02"}
+    mapa = tmp_path / "mapa.jsonl"
+    mapa.write_text(
+        "".join(
+            json.dumps(
+                {
+                    "outing": "a",
+                    "walk": f"a#{index}" if name_from == "Charlie" else "a#0",
+                    "from": name_from,
+                    "to": name_to,
+                    "fraction": fraction,
+                    "length_m": 100.0,
+                    "lat": -34.906,
+                    "lon": -56.190 + index * 0.0004,
+                    "networks": [
+                        {"ssid": one, "bssid": addresses[one], "signal_dbm": -60} for one in names
+                    ],
+                }
+            )
+            + "\n"
+            for index, (name_from, name_to, fraction, names) in enumerate(rows)
+        )
+    )
+    return mapa
+
+
+def busy_card(monkeypatch):
+    """wlan0, a card of EIGHT near Alfa that sweeps what it is asked for, on the run's own
+    clock, and lists every network of NEAR_ALFA: heard on the channels it swept, and with no
+    reading of when on the others, as iwd lists them. Returns what it was asked for."""
+    from enodia import fingerprint
+
+    now = [0.0]
+    asked = []
+
+    def scan(interface=None, fresh=False, frequencies=None):
+        asked.append(frequencies)
+        swept = EIGHT if frequencies is None else frequencies
+        now[0] += 0.125 * len(swept)
+        listed = [
+            AccessPoint(
+                name, bssid, frequency, dbm, 70, "psk", False, 50 if frequency in swept else None
+            )
+            for name, (bssid, frequency, dbm) in NEAR_ALFA.items()
+        ]
+        return WifiScan(listed, swept)
+
+    monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: None)
+    monkeypatch.setattr(fingerprint.ifpeek, "wifi_scan", scan)
+    monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(cli.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    return asked
+
+
+def handed_to_follow(monkeypatch):
+    """The networks of every scan the run hands to `follow`, by name, as they go in."""
+    handed = []
+    real = cli.follow
+
+    def spying(known, scans, *rest):
+        def watched():
+            for scan in scans:
+                handed.append(sorted(network.ssid for network in scan))
+                yield scan
+
+        return real(known, watched(), *rest)
+
+    monkeypatch.setattr(cli, "follow", spying)
+    return handed
+
+
+BUSY = [*WATCH, "-t", "0.5", "--sweep", "busy"]
+
+
+def test_a_busy_watch_plans_its_rounds_and_locates_each_one_filled_in(
+    monkeypatch, tmp_path, capsys
+):
+    # The first round sweeps every channel, and the second the three that fit in
+    # half a second, which leave Dos and Kiosco out. The log keeps what the round
+    # heard, as a walk's does, and what is located is that with the channels it
+    # left out filled in from the round before. Casa and Uno alone would put the
+    # second answer near Bravo; filled in, it stays where the walk is.
+    mapa, log, live = crowded(tmp_path), tmp_path / "watch.jsonl", tmp_path / "vivo.html"
+    asked = busy_card(monkeypatch)
+    handed = handed_to_follow(monkeypatch)
+    places = ["--map", str(mapa), "--log", str(log), "--live-map", str(live)]
+    assert cli.main([*BUSY, "--cycles", "2", *places]) == 0
+    out = capsys.readouterr().out
+    first, chosen = asked
+    assert first is None and chosen is not None and len(chosen) == 3
+    assert not chosen & {5180, 5220}
+    records = read_log(log)
+    assert [record.swept for record in records] == [EIGHT, chosen]
+    assert [sorted(one.ssid for one in record.networks) for record in records] == [
+        ["Casa", "Dos", "Kiosco", "Uno"],
+        ["Casa", "Uno"],
+    ]
+    assert handed == [["Casa", "Dos", "Kiosco", "Uno"]] * 2
+    live_lines = [line[10:] for line in out.splitlines() if line[:2].isdigit() and line[2] == ":"]
+    assert live_lines == ['between "Alfa" and "Bravo", 20% of the way'] * 2
+    page = live.read_text(encoding="utf-8")
+    swept = "It swept 3 of the 8 channels, and the rest are as the scans before heard them"
+    assert f"<div>{swept}</div>" in page
+    # The log, read back and filled in the same way, says what the run said.
+    assert cli.main(["--locate", str(log), "--map", str(mapa), "--voice", "none"]) == 0
+    assert live_lines[-1] in capsys.readouterr().out
+
+
+def test_a_watch_fills_in_whatever_it_sweeps_as_its_log_is_filled_in_when_read_back(
+    monkeypatch, tmp_path, capsys
+):
+    # Without --sweep busy as well. A scan that says it swept the 2.4 GHz channels
+    # only, which a sweep cut short or a card that refused can leave a cycle with,
+    # is located with what the scan before heard on the others, as --locate LOG
+    # fills in the same scans. A scan of every channel has nothing to fill in.
+    from enodia import fingerprint
+
+    mapa, live = crowded(tmp_path), tmp_path / "vivo.html"
+    sweeps = iter([EIGHT, frozenset({2412, 2437})])
+
+    def scan(interface=None, fresh=False):
+        swept = next(sweeps)
+        return WifiScan(
+            [
+                AccessPoint(name, bssid, frequency, dbm, 70, "psk", False, 50)
+                for name, (bssid, frequency, dbm) in NEAR_ALFA.items()
+                if frequency in swept
+            ],
+            swept,
+        )
+
+    monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: None)
+    monkeypatch.setattr(fingerprint.ifpeek, "wifi_scan", scan)
+    handed = handed_to_follow(monkeypatch)
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "2", "--live-map", str(live)]) == 0
+    assert handed == [["Casa", "Dos", "Kiosco", "Uno"]] * 2
+    assert "It swept 2 of the 8 channels" in live.read_text(encoding="utf-8")
+    capsys.readouterr()
+
+
+def test_the_panel_says_how_much_of_a_filled_in_scan_it_swept_itself():
+    # Its networks are the look's, some of them heard by the scans before, and
+    # the panel says so rather than call every one of them heard by this scan.
+    casa = radio("Casa", "aa:bb:cc:dd:ee:01")
+    mapped = frozenset({"aa:bb:cc:dd:ee:01"})
+    lines = cli.telemetry(5, [casa], mapped, None, filled=(3, 38))
+    assert lines == [
+        "Scan 5: 1 network heard, which the map knows",
+        "It swept 3 of the 38 channels, and the rest are as the scans before heard them",
+    ]
+    nothing = cli.telemetry(5, [casa], mapped, None, filled=(0, 38))[1]
+    assert nothing.startswith("It swept none of the 38 channels")
+    assert cli.telemetry(5, [casa], mapped, None) == lines[:1]
 
 
 def test_locate_says_when_the_radio_is_switched_off(monkeypatch, tmp_path, capsys):

@@ -120,6 +120,16 @@ def test_a_scan_writes_the_frequencies_it_swept_and_reads_them_back(tmp_path, mo
     assert [one.swept for one in read_log(path)] == [{2412, 2437, 5180}, frozenset(), None]
 
 
+def test_a_scan_record_is_handed_back_as_it_was_written(tmp_path):
+    # --locate --watch fills in what it locates from the record it wrote, and
+    # --locate LOG fills in what it reads back: the two have to be one record.
+    path = tmp_path / "networks.jsonl"
+    log = NetworkLog(path)
+    kept = log.record_scan([ap(seen_ms_ago=120)], cycle=4, swept=frozenset({5180}))
+    assert kept.is_scan and kept.cycle == 4 and kept.outing == log.outing
+    assert read_log(path) == [kept]
+
+
 def test_frequencies_swept_that_are_not_frequencies_are_left_out(tmp_path):
     # A frequency short is an absence or two not counted, which is the side a
     # bad line ought to fail on. Anything but a list says nothing at all.

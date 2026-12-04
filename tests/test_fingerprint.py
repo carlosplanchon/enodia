@@ -16,6 +16,7 @@ import pytest
 from ifpeek import AccessPoint, WifiScan
 
 from enodia import fingerprint, netlog
+from enodia.channels import ChannelPlanner
 from enodia.fingerprint import (
     LOOK_BACK,
     Candidate,
@@ -587,6 +588,80 @@ def test_no_wifi_interface_stops_a_live_scan(monkeypatch):
     monkeypatch.setattr(ifpeek, "get_wifi_interfaces", list)
     with pytest.raises(RadioBlocked, match="no Wi-Fi interface"):
         scan_now()
+
+
+# A card of eight channels, and on each one a network of its own.
+EIGHT = (2412, 2437, 2462, 5180, 5200, 5220, 5240, 5745)
+
+
+def on_every_channel(monkeypatch, cards, answer=None):
+    """Cards that sweep what they are asked for, an eighth of a second a channel on the
+    clock handed back, and list a network on each channel of EIGHT: heard by this scan on
+    the channels it swept, and with no reading of when on the rest, as iwd lists them.
+    `answer(interface, asked)` is what a card sweeps instead, when it is not told."""
+    monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: None)
+    now = [0.0]
+    asked = []
+
+    def scan(interface=None, fresh=False, frequencies=None):
+        asked.append((interface, frequencies))
+        if interface not in cards:
+            raise RuntimeError("no such device")
+        swept = frozenset(EIGHT) if frequencies is None else frequencies
+        if answer is not None:
+            swept = answer(interface, swept)
+        now[0] += 0.125 * len(swept)
+        listed = [
+            AccessPoint(
+                f"Red {frequency}",
+                f"aa:bb:cc:dd:{EIGHT.index(frequency):02x}:01",
+                frequency,
+                -50,
+                100,
+                "psk",
+                False,
+                50 if frequency in swept else None,
+            )
+            for frequency in EIGHT
+        ]
+        return WifiScan(listed, swept)
+
+    monkeypatch.setattr(ifpeek, "wifi_scan", scan)
+    return asked, lambda: now[0]
+
+
+def test_a_live_scan_with_a_planner_sweeps_what_it_plans_for_each_card(monkeypatch, capsys):
+    # As the cards of a walk with --sweep busy do: every channel the first time,
+    # and then each card a round of its own share, and the look is what those
+    # rounds heard on what they swept between them.
+    asked, clock = on_every_channel(monkeypatch, ["wlan0", "wlan1"])
+    planner = ChannelPlanner(1.0)
+    first = scan_now(["wlan0", "wlan1"], planner, clock)
+    assert asked == [("wlan0", None), ("wlan1", None)]
+    assert len(first.networks) == len(EIGHT) and first.swept == set(EIGHT)
+    second = scan_now(["wlan0", "wlan1"], planner, clock)
+    (_, mine), (_, yours) = asked[2:]
+    assert mine is not None and yours is not None and not mine & yours
+    assert second.swept == mine | yours < set(EIGHT)
+    assert sorted(one.frequency for one in second.networks) == sorted(second.swept)
+    assert capsys.readouterr().out == ""
+
+
+def test_what_the_planner_says_of_a_card_is_printed_once_and_a_refusal_teaches_it_nothing(
+    monkeypatch, capsys
+):
+    # iwd started without -E sweeps every channel whatever it is asked, which is
+    # said once. A card that refused has no round, as on the walk.
+    asked, clock = on_every_channel(
+        monkeypatch, ["wlan0"], answer=lambda interface, asked: frozenset(EIGHT)
+    )
+    planner = ChannelPlanner(0.5)
+    for _ in range(3):
+        heard = scan_now(["wlan0", "wlan1"], planner, clock)
+        assert len(heard.networks) == len(EIGHT) and heard.swept == set(EIGHT)
+    out = capsys.readouterr().out
+    assert out.count("wlan0: asked to sweep ") == 1 and "the Wi-Fi daemon swept 8." in out
+    assert set(planner.cards) == {"wlan0"} and [card for card, _ in asked].count("wlan1") == 3
 
 
 def test_the_last_scan_of_a_log_is_what_gets_located(tmp_path, monkeypatch):

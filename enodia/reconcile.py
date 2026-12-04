@@ -688,26 +688,48 @@ def filled_in(scans: Sequence[LogRecord], within: timedelta = FILL_WITHIN) -> li
     Not for the pace, nor for the sightings: both take each network where it was
     heard, and one filled in was heard by another scan, somewhere else.
     """
-    last: dict[int, tuple[datetime, LogRecord, list[SeenNetwork]]] = {}
-    filled = []
-    for scan in scans:
+    last = LastHeard(within)
+    return [last.fill(scan) for scan in scans]
+
+
+class LastHeard:
+    """What the last scan to sweep each frequency heard on it, to fill in the scans after
+    it, one at a time, the way `filled_in` fills in a walk.
+
+    `filled_in` is a walk read back, for the map and `--locate LOG`, and this is the same
+    filling for one that is still going on, `--locate --watch`, which fills in each scan
+    as it comes. One way of filling in, so that a run located as it happened and its log
+    located again afterwards set the same scans against the map.
+    """
+
+    def __init__(self, within: timedelta = FILL_WITHIN) -> None:
+        self.within = within
+        self._last: dict[int, tuple[datetime, LogRecord, list[SeenNetwork]]] = {}
+
+    def fill(self, scan: LogRecord) -> LogRecord:
+        """`scan`, with what was last heard on the frequencies it did not sweep, if that was
+        no more than `within` before it; `scan` itself when there was nothing to fill in.
+
+        What it heard on the frequencies it swept is what the scans after it are filled in
+        from, the channels it swept and heard nothing on included: a router there was
+        listened for and not heard, and none is filled in on it from before.
+        """
         if scan.swept is None or scan.time is None:
-            filled.append(scan)
-            continue
+            return scan
         on: dict[int, list[SeenNetwork]] = {frequency: [] for frequency in scan.swept}
         for network in scan.networks:
             if network.frequency in on:
                 on[network.frequency].append(network)
         for frequency, heard in on.items():
-            last[frequency] = (scan.time, scan, heard)
+            self._last[frequency] = (scan.time, scan, heard)
         known = {network.key for network in scan.networks if network.identified}
         swept = set(scan.swept)
         added = []
         # In the order of the frequencies. A set's own order depends on how the set
         # was put together, and one log should make one map, byte for byte.
-        for frequency in sorted(last):
-            then, earlier, heard = last[frequency]
-            if frequency in scan.swept or scan.time - then > within:
+        for frequency in sorted(self._last):
+            then, earlier, heard = self._last[frequency]
+            if frequency in scan.swept or scan.time - then > self.within:
                 continue
             swept.add(frequency)
             for network in heard:
@@ -715,10 +737,8 @@ def filled_in(scans: Sequence[LogRecord], within: timedelta = FILL_WITHIN) -> li
                     known.add(network.key)
                     added.append(_counted_from(scan.time, earlier, network))
         if swept == scan.swept:
-            filled.append(scan)
-            continue
-        filled.append(replace(scan, networks=[*scan.networks, *added], swept=frozenset(swept)))
-    return filled
+            return scan
+        return replace(scan, networks=[*scan.networks, *added], swept=frozenset(swept))
 
 
 def _counted_from(first: datetime, scan: LogRecord, network: SeenNetwork) -> SeenNetwork:

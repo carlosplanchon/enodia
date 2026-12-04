@@ -13,6 +13,7 @@ from enodia.channels import REVISIT
 from enodia.netlog import LogRecord, NetworkLog, SeenNetwork, parse_timestamp, read_log
 from enodia.reconcile import (
     FILL_WITHIN,
+    LastHeard,
     NotebookError,
     Pass,
     PlacedScan,
@@ -2414,3 +2415,20 @@ def test_filling_in_adds_no_network_twice_and_no_anonymous_one():
     (_, out) = filled_in([full, some])
     assert out.networks == [joined]
     assert out.swept == LOW_BAND
+
+
+def test_a_walk_filled_in_as_it_goes_is_the_walk_filled_in_when_read_back():
+    # --locate --watch fills in each scan as it comes, and --locate LOG fills in
+    # its log whole: one way of filling in, so the log says what the run said.
+    far = SeenNetwork("X", "aa:bb:cc:dd:ee:58", "psk", 5180, -70, None, seen_ms_ago=300)
+    scans = [
+        LogRecord("scan", at("17:00:00"), networks=[listened("A", 2412), far], swept=BOTH_BANDS),
+        LogRecord("scan", at("17:00:01"), networks=[listened("A", 2412)], swept=LOW_BAND),
+        LogRecord("scan", at("17:00:02"), networks=[listened("B", 2437)]),  # cannot say
+        LogRecord("scan", at("17:00:03"), networks=[], swept=frozenset({5180})),
+        LogRecord("scan", at("17:00:25"), networks=[], swept=frozenset({2412})),
+    ]
+    last = LastHeard()
+    assert [last.fill(scan) for scan in scans] == filled_in(scans)
+    # A scan with nothing to fill in is handed back as it came, the first among them.
+    assert LastHeard().fill(scans[0]) is scans[0]

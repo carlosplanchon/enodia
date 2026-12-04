@@ -11,7 +11,7 @@ from typing import Any, Self
 import ifpeek
 
 from enodia.button import ButtonMarker
-from enodia.channels import ChannelPlanner, heard_in
+from enodia.channels import ChannelPlanner
 from enodia.netlog import (
     MARK_EVENT,
     NetworkLog,
@@ -424,30 +424,20 @@ class WifiMonitor:
 
     def scan_planned(self, interface: str, planner: ChannelPlanner) -> ifpeek.WifiScan | None:
         """A scan of the channels `planner` chooses for `interface`, and what it heard on
-        them.
+        them (`ChannelPlanner.sweep`, which `--locate --watch` plans its rounds with too).
 
         The planner is told how the round went, and anything it has to say about
         it is printed. A round of some channels comes back with what the round
-        itself heard (`heard_in`), since the daemon answers with its whole view and
-        the rest of it is earlier rounds'. One that cannot say what it swept is
-        taken to have swept nothing: read as a scan that swept everything, which is
-        how a scan that does not say is read, the networks of every channel it left
-        out would be counted gone.
+        itself heard, and one that cannot say what it swept with nothing.
         """
-        started = self._clock()
-        chosen = planner.plan(interface, started)
-        found = self.scan_access_points(interface, chosen)
-        if found is None:
-            return None
-        ended = self._clock()
-        took = ended - started
-        note = planner.learn(interface, chosen, found.swept, found.access_points, took, ended)
+        found, note = planner.sweep(
+            interface,
+            lambda frequencies: self.scan_access_points(interface, frequencies),
+            self._clock,
+        )
         if note is not None:
             print(f"{interface}: {note}")
-        if chosen is None:
-            return found
-        swept = found.swept if found.swept is not None else frozenset()
-        return ifpeek.WifiScan(heard_in(found.access_points, swept, took), swept)
+        return found
 
     def scan_failed(self, interface: str, reason: str, spoken: str = "Scan failed") -> None:
         """A cycle without a scan is a hole in the record: say so, and keep saying so.

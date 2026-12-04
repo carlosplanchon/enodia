@@ -397,6 +397,19 @@ def test_locating_scans_now_or_reads_a_walk_and_never_adds_to_the_map(
     assert all(one.map_add is None and one.check_map is False for one in seen)
 
 
+def test_following_along_plans_its_scans_when_the_session_sweeps_the_busy_channels(
+    capsys, tmp_path, monkeypatch
+):
+    # --sweep busy is the session's, so the walk plans with it, and following
+    # along does too, at the same interval.
+    walked(tmp_path)
+    seen = taken(monkeypatch, "run_map")
+    busy = ("--sweep", "busy", "-t", "1")
+    started(tmp_path, "5", "2", "m", "q", extra=busy, monkeypatch=monkeypatch)
+    (built,) = seen
+    assert built.watch is True and built.sweep == "busy" and built.interval == 1
+
+
 def test_locating_from_a_file_of_several_walks_reads_the_one_you_picked(
     capsys, tmp_path, monkeypatch
 ):

@@ -75,14 +75,14 @@ your laptop broadcasts rather than about what it hears.
 
 ### A daemon that can be told which channels to sweep
 
-`--sweep busy` asks for some channels each cycle rather than all of them, and only two daemons
-can be told which: wpa_supplicant running on its own, and iwd started in developer mode.
-NetworkManager cannot, nor iwd as it is usually started, and either sweeps every channel
-whatever it is asked. The walk notices that from what the kernel says was swept, says so once on
-the screen, and goes on sweeping every channel. `enodia --preflight --sweep busy` asks
-beforehand, and its `channels` line says for each card which daemon answers for it and whether
-it can be told: a warning when it cannot, never a failure, since the walk is then one at the
-pace of `--sweep all`.
+`--sweep busy` asks for some channels each cycle rather than all of them, on the walk and with
+`--locate --watch`, and only two daemons can be told which: wpa_supplicant running on its own,
+and iwd started in developer mode. NetworkManager cannot, nor iwd as it is usually started, and
+either sweeps every channel whatever it is asked. The run notices that from what the kernel says
+was swept, says so once on the screen, and goes on sweeping every channel. `enodia --preflight
+--sweep busy` asks beforehand, and its `channels` line says for each card which daemon answers
+for it and whether it can be told: a warning when it cannot, never a failure, since the walk is
+then one at the pace of `--sweep all`.
 
 Developer mode is iwd's `-E` flag, and a drop-in starts iwd with it. The empty `ExecStart=`
 clears the line that starts iwd, and the next one is that line with the flag added:
