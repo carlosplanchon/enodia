@@ -1,6 +1,8 @@
 """The checked-in sample is executable documentation, not a hand-written screenshot."""
 
+import importlib
 import importlib.util
+import io
 import json
 import re
 from datetime import date, timedelta, timezone
@@ -233,3 +235,20 @@ def test_the_real_outing_map_check_is_what_the_command_says(flags, artifact, cap
     # were for a long time the ones nobody but its walker could reproduce.
     assert cli.main(["--check-map", "--map", str(DOLORES / "dolores-map.jsonl"), *flags]) == 0
     assert capsys.readouterr().out == (DOLORES / artifact).read_text(encoding="utf-8")
+
+
+# --- Busy against all, simulated ----------------------------------------------------
+
+SWEEP = SAMPLES / "sweep_simulation"
+
+
+@slow
+def test_the_sweep_simulation_is_what_its_script_reports(monkeypatch):
+    # The numbers its README and the design notes quote. Imported by name from
+    # its folder rather than loaded by path, since it hands each street to a
+    # process of its own and those find it by name.
+    monkeypatch.syspath_prepend(str(SWEEP))
+    simulation = importlib.import_module("simulate_sweep")
+    out = io.StringIO()
+    simulation.report(range(1, 11), out)
+    assert out.getvalue() == (SWEEP / "sweep-check.txt").read_text(encoding="utf-8")

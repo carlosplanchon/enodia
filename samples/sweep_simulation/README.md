@@ -1,0 +1,57 @@
+# Busy against all, simulated
+
+Whether `--sweep busy` finds you better than sweeping every channel, on a street invented by
+`simulate_sweep.py` and with Enodia's own code doing everything else. It is a measurement of a
+model, not of a walk.
+
+A log cannot answer it. A walk that sweeps every channel looks at each one every five seconds
+or so, and `busy` is for looking at the channels with networks close by more often than that:
+a log replayed with some of its channels taken out can only say what a slower radio would have
+heard, never what a faster one would. So the radio is simulated. Each round a strategy asks for
+is heard channel by channel, a tenth of a second each, from where the walker is while that
+channel is being swept, and the clock that moves on is the one `ChannelPlanner` plans by.
+What decides is not simulated: the map is built by `add_to_map` from a log and a notebook, as
+`--map-add` builds one, and each run is the loop of `--locate --watch`, planned by
+`ChannelPlanner.sweep`, filled in by `LastHeard`, located by `follow`, kept to a walk by `Pace`,
+with a miss held over as the command holds it.
+
+The street is six blocks of 110 m, once with 18 routers a block and once with 6, over 38
+channels, and its model is stated at the top of the script so that it can be argued with. Each
+of ten streets is mapped from two walks of full sweeps, one each way on two days, and located on
+a third day by a walk that goes four and a half blocks, stops for half a minute, turns round at a
+corner and comes back two. Every strategy hears the same street on the same day.
+
+- `simulate_sweep.py`: the simulation, deterministic, about a minute on eight cores
+- `sweep-check.txt`: what it reports
+
+  ```bash
+  uv run python samples/sweep_simulation/simulate_sweep.py > samples/sweep_simulation/sweep-check.txt
+  ```
+
+`tests/test_samples.py` holds the report to what the script writes, with `ENODIA_SLOW=1`.
+
+## What it says
+
+On both streets `busy` at an interval of two seconds came out closest, and on every one of
+the ten streets: what the run showed was 2.2 m closer to the walker on average on the crowded
+street, 10.4 m down to 8.2 m, and 2.3 m closer on the thin one, 14.8 m to 12.5 m. After a corner it
+showed the new block sooner on nine streets of ten, at 2.3 and 2.8 seconds on average instead of
+4.4 and 5.8.
+
+About half of that is answering more often. An answer from a sweep of everything stands for five
+seconds, and the walker goes on seven metres in them. The rest is a better answer: the column *when
+given* measures each answer at the moment it is given, and there it is 8.7 m against 7.7 m on the
+crowded street and 13.4 m against 12.2 m on the thin one. A sweep of every channel hears its
+networks over 4.4 seconds of walking and a round of twelve channels over 1.5.
+
+Shorter is not better past that. At one second a round sweeps five channels, the fifth of a
+second of asking and waiting is a quarter of the round, and each answer is a little worse than
+at two seconds, 8.2 m against 7.7 m when given. Sweeping everything back to back, `--sweep all`
+at an interval of one second, gains nothing on an interval of five: a round still takes 4.4
+seconds.
+
+None of it says the gain survives a real street, a real card and a real daemon, whose costs of
+asking are not this model's. The street here is kinder than a real one: each pass of the Dolores
+outing, held out and located from the rest of its map, comes out 38 m from where it was taken on
+average, two and a half to four times what the streets here do. What it does say is that `busy` is
+worth walking with at `-t 2` before anything is built on top of it.

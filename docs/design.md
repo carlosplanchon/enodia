@@ -268,6 +268,16 @@ for up to 9.6. And when one of two cards at a round of each every two seconds st
 took its share over with no channel going longer than 13.8 seconds. Nothing of it has been
 measured on a walk yet.
 
+What it is worth to `--locate --watch` has been simulated, on streets invented for it and with
+everything but the radio and the clock Enodia's own, in
+[`samples/sweep_simulation/`](../samples/sweep_simulation/README.md). There `busy` at an interval of
+two seconds showed you 2.2 m closer than sweeping everything every five, on each of ten streets, and
+the new block two to three seconds sooner after a corner, on nine of them. About half of it is
+answering more often and half is each answer heard over less walking. At one second it did no
+better, since a round of five channels pays a quarter of itself in asking and waiting, and sweeping
+everything back to back gained nothing at all. A model, not a walk, and a kinder street than any
+real one.
+
 Only wpa_supplicant and iwd in developer mode can be told which channels to sweep, and
 [the setup notes](setup.md) say how to start iwd that way. Any other daemon sweeps everything
 whatever it is asked. The walk notices from what the kernel says was swept, says so once, and
