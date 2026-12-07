@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Every Monday, so that a new release of a dependency that breaks the package
+  # shows up here before a user runs into it. The tests move uv.lock to the
+  # newest releases first.
+  schedule:
+    - cron: "47 4 * * 1"
 
 jobs:
   test:
@@ -27,8 +32,37 @@ jobs:
         run: uv run ruff format --check .
       - name: Types
         run: uv run ty check enodia
+      # The weekly run tests what a new install gets, the newest release of every
+      # dependency, rather than the versions in uv.lock. Only after the checks
+      # above, so that a new ruff or ty release cannot fail it.
+      - name: Move to the newest releases
+        if: github.event_name == 'schedule'
+        run: |
+          uv lock --upgrade
+          uv sync --all-extras --dev --python ${{ matrix.python-version }}
       - name: Tests
         run: uv run pytest
       - name: The real outing's map check, which takes minutes
         if: matrix.python-version == '3.15'
         run: ENODIA_SLOW=1 uv run pytest tests/test_samples.py --no-cov
+
+  lowest-direct:
+    # The lowest release that pyproject.toml allows of each direct dependency, on
+    # the oldest supported Python. The other jobs install newer ones, so a lower
+    # bound that stopped working would go unnoticed.
+    runs-on: ubuntu-latest
+    env:
+      UV_RESOLUTION: lowest-direct
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          # Its own cache, as it installs other versions than the jobs above.
+          cache-suffix: lowest-direct
+      - name: Install Python 3.11
+        run: uv python install 3.11
+      - name: Install the project
+        run: uv sync --all-extras --dev --python 3.11
+      - name: Tests
+        run: uv run pytest

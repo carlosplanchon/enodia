@@ -162,8 +162,8 @@ provides-extras = ["socks"]
 dev = [
     { name = "pytest", specifier = ">=9.1" },
     { name = "pytest-cov", specifier = ">=7.1" },
-    { name = "ruff" },
-    { name = "ty" },
+    { name = "ruff", specifier = ">=0.16.7" },
+    { name = "ty", specifier = ">=0.0.81" },
 ]
 
 [[package]]

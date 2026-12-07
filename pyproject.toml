@@ -53,8 +53,8 @@ enodia = "enodia.cli:main"
 dev = [
     "pytest>=9.1",
     "pytest-cov>=7.1",
-    "ruff",
-    "ty",
+    "ruff>=0.16.7",
+    "ty>=0.0.81",
 ]
 
 [tool.setuptools]
