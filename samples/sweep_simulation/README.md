@@ -21,7 +21,7 @@ of ten streets is mapped from two walks of full sweeps, one each way on two days
 a third day by a walk that goes four and a half blocks, stops for half a minute, turns round at a
 corner and comes back two. Every strategy hears the same street on the same day.
 
-- `simulate_sweep.py`: the simulation, deterministic, about a minute on eight cores
+- `simulate_sweep.py`: the simulation, deterministic, about a minute and a half on eight cores
 - `sweep-check.txt`: what it reports
 
   ```bash
@@ -50,8 +50,20 @@ at two seconds, 8.2 m against 7.7 m when given. Sweeping everything back to back
 at an interval of one second, gains nothing on an interval of five: a round still takes 4.4
 seconds.
 
+The last row, `busy` and nothing else, is `--sweep busy` with no interval asked for, where the
+planner chooses it. It asks for a third of the channels a round, thirteen here where two seconds
+have room for twelve, and comes round as often as this card takes them with a fifth of the time
+to spare, every 2.04 seconds. So it did what `busy` does at two seconds: 8.3 m and 12.8 m from
+the walker, 2.1 m and 2.0 m closer than sweeping everything and closer on every one of the ten
+streets on both, with the new block shown 2.2 and 3.2 seconds after a corner. The interval is
+this card's, and that is the reason the round is what the planner chooses: on a card that takes
+half as long over a channel the same thirteen come round every second, and the two seconds asked
+for here would be two thirds of its channels. It is also all that this says for a third: one
+card, and about the round that did best on it.
+
 None of it says the gain survives a real street, a real card and a real daemon, whose costs of
 asking are not this model's. The street here is kinder than a real one: each pass of the Dolores
 outing, held out and located from the rest of its map, comes out 38 m from where it was taken on
 average, two and a half to four times what the streets here do. What it does say is that `busy` is
-worth walking with at `-t 2` before anything is built on top of it.
+worth walking with, left to choose or at the `-t 2` that is this card's best, before anything is
+built on top of it.

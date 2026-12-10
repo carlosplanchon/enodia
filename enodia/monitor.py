@@ -11,7 +11,7 @@ from typing import Any, Self
 import ifpeek
 
 from enodia.button import ButtonMarker
-from enodia.channels import ChannelPlanner
+from enodia.channels import INTERVAL, ChannelPlanner
 from enodia.netlog import (
     MARK_EVENT,
     NetworkLog,
@@ -75,7 +75,7 @@ class WifiMonitor:
         voice: Speaker | None = None,
         log: NetworkLog | None = None,
         interfaces: Sequence[str] | None = None,
-        time_between_scans: float = 5,
+        time_between_scans: float | None = None,
         lang: str = "en-US",
         ssid_lang: str = "es-ES",
         log_every_scan: bool = True,
@@ -96,7 +96,9 @@ class WifiMonitor:
         """
         :param interfaces: Wi-Fi interfaces to watch; None discovers them each cycle.
         :param time_between_scans: seconds from the start of one cycle to the
-            start of the next. A finite number, or this raises ValueError.
+            start of the next. A finite number, or this raises ValueError. None,
+            the default, is `channels.INTERVAL` of them, or with `sweep="busy"`
+            the interval its planner chooses for the rounds it plans.
         :param lang: language of the announcements.
         :param ssid_lang: language used to pronounce network names.
         :param log_every_scan: record the full access point list on every cycle,
@@ -127,6 +129,9 @@ class WifiMonitor:
             between them: the ones with the most heard on them close by most
             often, and every one within `channels.REVISIT` seconds, or each card's
             whole share each cycle where the interval leaves no room for that.
+            With no `time_between_scans` the planner chooses the round, one
+            channel in `channels.ROUND` of each card's share, and the cycles come
+            as often as such rounds leave them.
             Each scan record then holds what its own round heard. Takes
             `fresh_scan`, and a daemon that can be told which channels to sweep.
         :param speak_names_up_to: name new networks one by one up to this many
@@ -144,7 +149,7 @@ class WifiMonitor:
         :param rfkill_reader: whether the radio behind an interface is switched
             off: "hard", "soft" or None. The kernel's rfkill switches by default.
         """
-        if number(time_between_scans) is None:
+        if time_between_scans is not None and number(time_between_scans) is None:
             # Asked for here, and not found out by the wait. A loop told to wait
             # for infinity scanned once and then ended in an OverflowError from
             # inside the sleep, a cycle into a walk, and one told NaN did not
@@ -161,7 +166,7 @@ class WifiMonitor:
         self.voice: Speaker = voice if voice is not None else VoiceController()
         self.log = log if log is not None else NetworkLog()
         self.interfaces = list(interfaces) if interfaces else None
-        self.time_between_scans = time_between_scans
+        self.time_between_scans = INTERVAL if time_between_scans is None else time_between_scans
         self.lang = lang
         self.ssid_lang = ssid_lang
         self.log_every_scan = log_every_scan
@@ -594,7 +599,9 @@ class WifiMonitor:
         Sleeps only what is left of `time_between_scans` after the cycle's own
         work, so scans keep the cadence that was asked for instead of drifting
         by however long the cycle took. Evenly spaced scans are what let
-        `enodia.reconcile` place them along the route.
+        `enodia.reconcile` place them along the route. Where the interval is the
+        planner's to choose, what is left is of the one it chose for the rounds
+        of this cycle.
         """
         done = 0
         while (cycles <= 0 or done < cycles) and not self._stopping.is_set():
@@ -605,7 +612,10 @@ class WifiMonitor:
             self.say_time(started)
             done += 1
             if cycles <= 0 or done < cycles:
-                remaining = self.time_between_scans - (self._clock() - started)
+                interval = self.time_between_scans
+                if self._planner is not None and self._planner.chooses:
+                    interval = self._planner.interval
+                remaining = interval - (self._clock() - started)
                 if remaining > 0:
                     print(f"Waiting {remaining:.1f} seconds.")
                     self._sleep(remaining)

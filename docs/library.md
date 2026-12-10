@@ -16,8 +16,8 @@ with WifiMonitor(
 
 | Module | Entry points |
 |---|---|
-| `enodia.monitor` | `WifiMonitor`, with `scan_networks()`, `scan_networks_loop()`, `auto_scan()`, `use_button()`, `mark()`, `resume_from_log()`, and `close()` (also a context manager). `sweep="busy"` plans each scan's channels, sharing them out between the cards |
-| `enodia.channels` | `ChannelPlanner(interval)`, one for every card of a walk, with `plan(card, now)`, `learn(card, asked, swept, access_points, took, now)` and `sweep(card, scan, clock)`, which does both around one round, `heard_in(access_points, swept, took)`, `closeness(dbm)` |
+| `enodia.monitor` | `WifiMonitor`, with `scan_networks()`, `scan_networks_loop()`, `auto_scan()`, `use_button()`, `mark()`, `resume_from_log()`, and `close()` (also a context manager). `sweep="busy"` plans each scan's channels, sharing them out between the cards, and how often the scans come when `time_between_scans` is left out |
+| `enodia.channels` | `ChannelPlanner(interval=None)`, one for every card of a walk, whose `interval` is the one it chooses when it is given none, with `plan(card, now)`, `learn(card, asked, swept, access_points, took, now)` and `sweep(card, scan, clock)`, which does both around one round, `heard_in(access_points, swept, took)`, `closeness(dbm)` |
 | `enodia.netlog` | `NetworkLog(path)` writes. `read_log(path)` parses, skipping any line that is not a whole JSON object. `outings(records)` and `records_for_outing(records, outing)` pick one walk out of a file. `find_open_networks(path)` |
 | `enodia.voice` | `VoiceController` speaks now. `BackgroundVoice(controller)` queues, dropping utterances marked `optional` when it falls behind. `ESpeak` |
 | `enodia.button` | `ButtonMarker(devices, on_press)`, `find_button_devices()`, `list_input_devices()`, `event_age(at)` |

@@ -28,12 +28,12 @@ It all runs on your machine. The one command that goes online looks your corners
 
 ### Faster scans with `--sweep busy`
 
-For more readings between street corners, pair the experimental `--sweep busy` with `-t 1` to aim for one scan a second. The first scan covers every channel. After that, Enodia revisits channels with strong nearby signals more often and keeps checking the quieter ones.
+For more readings between street corners, the experimental `--sweep busy` scans a third of the channels at a time instead of all of them, as often as your card can: every second or two rather than every five. The first scan covers every channel. After that, Enodia revisits channels with strong nearby signals more often and keeps checking the quieter ones. With `-t` you set the pace yourself, and each scan covers as many channels as fit in it.
 
 ```bash
 enodia --preflight --sweep busy            # check the channels line for your Wi-Fi card
-enodia --sweep busy -t 1 --log walk.jsonl  # record a walk
-enodia --locate --watch --sweep busy -t 1  # follow your position on streets you have mapped
+enodia --sweep busy --log walk.jsonl       # record a walk
+enodia --locate --watch --sweep busy       # follow your position on streets you have mapped
 ```
 
 Standalone wpa_supplicant and iwd in developer mode (`iwd -E`) let Enodia choose channels. With NetworkManager or standard iwd, each scan still covers every channel. [Wi-Fi daemon setup](docs/setup.md#a-daemon-that-can-be-told-which-channels-to-sweep).

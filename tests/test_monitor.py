@@ -11,6 +11,7 @@ from ifpeek import AccessPoint, WifiScan
 
 from enodia import monitor, netlog
 from enodia.button import ButtonMarker
+from enodia.channels import INTERVAL
 from enodia.monitor import WifiMonitor, network_key
 from enodia.netlog import NetworkLog, read_log
 from enodia.voice import VoiceController
@@ -143,9 +144,10 @@ def test_defaults():
     assert isinstance(mon.voice, VoiceController)
     assert mon.log.path.name == "networks.jsonl"
     assert mon.interfaces is None
+    assert mon.time_between_scans == INTERVAL == 5
 
 
-@pytest.mark.parametrize("seconds", [float("inf"), float("-inf"), float("nan"), "5", None])
+@pytest.mark.parametrize("seconds", [float("inf"), float("-inf"), float("nan"), "5"])
 def test_an_interval_that_is_not_a_finite_number_is_refused_when_the_monitor_is_built(
     tmp_path, seconds
 ):
@@ -339,6 +341,20 @@ def test_loop_does_not_sleep_when_the_cycle_overruns(net, tmp_path, capsys):
     mon.scan_networks_loop(cycles=2)
     assert slept == []
     assert "2.0 seconds longer than the interval" in capsys.readouterr().out
+
+
+def test_a_walk_asked_for_no_interval_scans_every_five_seconds(net, tmp_path):
+    slept = []
+    ticks = iter([0.0, 3.0, 100.0])
+    mon = WifiMonitor(
+        voice=RecordingVoice(),
+        log=NetworkLog(tmp_path / "n.txt"),
+        time_between_scans=None,
+        sleep=slept.append,
+        clock=lambda: next(ticks),
+    )
+    mon.scan_networks_loop(cycles=2)
+    assert slept == [2.0]
 
 
 def test_actual_time_is_said_on_the_24_hour_clock():
@@ -620,10 +636,10 @@ def test_each_scan_records_the_frequencies_it_swept(mon, net):
 BUSY_CARD = frozenset({2412, 2437, 2462, 5180, 5200, 5220, 5240, 5745, 5765, 5785})
 
 
-def busy_walk(net, tmp_path, monkeypatch, swept=None):
+def busy_walk(net, tmp_path, monkeypatch, swept=None, interval=0.5):
     """A monitor with `sweep="busy"` on a card of BUSY_CARD, at a tenth of a
     second a channel, and its clock. Each scan sweeps what it was asked for, or
-    what `swept(asked)` says the radio answered."""
+    what `swept(asked)` says the radio answered. Its sleep is the clock moving."""
     now = [0.0]
     real = net.wifi_scan
 
@@ -637,8 +653,8 @@ def busy_walk(net, tmp_path, monkeypatch, swept=None):
     walking = WifiMonitor(
         voice=RecordingVoice(),
         log=NetworkLog(tmp_path / "busy.jsonl"),
-        time_between_scans=0.5,
-        sleep=lambda seconds: None,
+        time_between_scans=interval,
+        sleep=lambda seconds: now.__setitem__(0, now[0] + seconds),
         clock=lambda: now[0],
         sweep="busy",
     )
@@ -694,6 +710,50 @@ def test_the_cards_share_out_the_interval_and_the_channels(net, tmp_path, monkey
     # and the second card not the two the first one has just swept.
     first, second = net.frequencies[2:]
     assert len(first) == len(second) == 2 and not first & second
+
+
+def test_a_busy_walk_asked_for_no_interval_keeps_the_one_its_planner_chooses(
+    net, tmp_path, monkeypatch, capsys
+):
+    walking, now = busy_walk(net, tmp_path, monkeypatch, interval=None)
+    walking.scan_networks_loop(cycles=4)
+    # A sweep of every channel first, a second of it, at the interval of a walk that
+    # sweeps them all. Then four channels a round, a third of the ten, and a round every
+    # half second: the 0.4 seconds one takes are four fifths of that.
+    assert net.frequencies[0] is None
+    assert [len(asked) for asked in net.frequencies[1:]] == [4, 4, 4]
+    assert now[0] == pytest.approx(INTERVAL + 0.5 + 0.5 + 0.4)
+    waits = re.findall(r"Waiting (\S+) seconds", capsys.readouterr().out)
+    assert waits == ["4.0", "0.1", "0.1"]
+
+
+def test_a_busy_walk_asked_for_an_interval_keeps_it(net, tmp_path, monkeypatch):
+    walking, now = busy_walk(net, tmp_path, monkeypatch, interval=2)
+    walking.scan_networks_loop(cycles=3)
+    assert now[0] == pytest.approx(2 + 2 + 1.0)  # ten channels fit in four fifths of it
+
+
+def test_a_busy_walk_under_a_daemon_that_sweeps_everything_keeps_the_pace_of_sweep_all(
+    net, tmp_path, monkeypatch
+):
+    # Asked for four channels a round and sweeping all ten, with no interval asked for:
+    # a walk that sweeps every channel, and at the interval of one.
+    walking, now = busy_walk(
+        net, tmp_path, monkeypatch, swept=lambda asked: BUSY_CARD, interval=None
+    )
+    walking.scan_networks_loop(cycles=3)
+    assert [asked if asked is None else len(asked) for asked in net.frequencies] == [None, 4, 4]
+    assert now[0] == pytest.approx(2 * INTERVAL + 0.4)
+
+
+def test_a_busy_walk_that_cannot_scan_does_not_ask_any_faster_for_it(net, tmp_path, monkeypatch):
+    # No round, and so nothing the planner has chosen: the interval is the walk's own,
+    # and not none, at which the loop would ask a radio switched off without a pause.
+    walking, now = busy_walk(net, tmp_path, monkeypatch, interval=None)
+    net.blocked = "soft"
+    walking.scan_networks_loop(cycles=4)
+    assert now[0] == pytest.approx(3 * INTERVAL)
+    assert net.frequencies == []
 
 
 def test_a_round_of_some_channels_that_cannot_say_what_it_swept_swept_nothing(

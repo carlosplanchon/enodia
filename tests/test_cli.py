@@ -9,6 +9,7 @@ from ifpeek import AccessPoint, WifiScan
 import enodia
 from enodia import cli
 from enodia import voice as voice_module
+from enodia.channels import INTERVAL, SHARE
 from enodia.draw import BLOCK
 from enodia.fingerprint import (
     CALIBRATION_PAIRS,
@@ -215,6 +216,13 @@ def test_sweep_busy_reaches_the_monitor(monkeypatch):
     assert cli.main(["--voice", "none", "--button", "off", "--sweep", "busy", "-t", "1"]) == 0
     assert created["sweep"] == "busy"
     assert created["fresh_scan"] is True
+    assert created["time_between_scans"] == 1
+    # And with no --interval the monitor is asked for none: five seconds of its own,
+    # or with --sweep busy the ones its planner chooses.
+    assert cli.main(["--voice", "none", "--button", "off", "--sweep", "busy"]) == 0
+    assert created["sweep"] == "busy" and created["time_between_scans"] is None
+    assert cli.main(["--voice", "none", "--button", "off"]) == 0
+    assert created["sweep"] == "all" and created["time_between_scans"] is None
 
 
 ONLY_SWEEPS = "--sweep busy: only meaningful for the walk, --locate --watch or --preflight"
@@ -1913,6 +1921,39 @@ def test_a_busy_watch_plans_its_rounds_and_locates_each_one_filled_in(
     # The log, read back and filled in the same way, says what the run said.
     assert cli.main(["--locate", str(log), "--map", str(mapa), "--voice", "none"]) == 0
     assert live_lines[-1] in capsys.readouterr().out
+
+
+def test_a_busy_watch_asked_for_no_interval_keeps_the_one_its_planner_chooses(
+    monkeypatch, tmp_path, capsys
+):
+    # The first round sweeps every channel, a second of it, at the interval of a watch
+    # that sweeps them all. Then three of the eight a round, a third of them, as often as
+    # such rounds leave it: the 0.375 seconds one takes are four fifths of the interval.
+    mapa, live = crowded(tmp_path), tmp_path / "vivo.html"
+    asked = busy_card(monkeypatch)
+    slept, sleep = [], cli.time.sleep
+    monkeypatch.setattr(cli.time, "sleep", lambda seconds: (slept.append(seconds), sleep(seconds)))
+    flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "--no-walking-pace"]
+    places = ["--map", str(mapa), "--live-map", str(live)]
+    assert cli.main([*flags, "--sweep", "busy", "--cycles", "4", *places]) == 0
+    assert asked[0] is None and [len(chosen) for chosen in asked[1:]] == [3, 3, 3]
+    chosen = 0.375 / SHARE
+    assert slept == pytest.approx([INTERVAL - 1.0, chosen - 0.375, chosen - 0.375])
+    # And the page comes back for the next answer as often as there is one.
+    assert '<meta http-equiv="refresh" content="1">' in live.read_text(encoding="utf-8")
+    capsys.readouterr()
+
+
+def test_a_watch_asked_for_no_interval_scans_every_five_seconds(monkeypatch, tmp_path, capsys):
+    mapa, live = crowded(tmp_path), tmp_path / "vivo.html"
+    asked = busy_card(monkeypatch)
+    slept, sleep = [], cli.time.sleep
+    monkeypatch.setattr(cli.time, "sleep", lambda seconds: (slept.append(seconds), sleep(seconds)))
+    flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "--no-walking-pace"]
+    assert cli.main([*flags, "--cycles", "3", "--map", str(mapa), "--live-map", str(live)]) == 0
+    assert asked == [None] * 3 and slept == pytest.approx([INTERVAL - 1.0] * 2)
+    assert '<meta http-equiv="refresh" content="5">' in live.read_text(encoding="utf-8")
+    capsys.readouterr()
 
 
 def test_a_watch_fills_in_whatever_it_sweeps_as_its_log_is_filled_in_when_read_back(

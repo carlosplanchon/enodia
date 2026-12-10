@@ -243,10 +243,11 @@ A sweep of every channel goes over some forty of them, and they do not carry the
 how many networks are on each, and how close, differs from channel to channel and from street to
 street. The Dolores outing cannot say by how much. It was walked before ifpeek read the kernel's
 cache while a scan went on, and only one of its sightings in seven has a frequency at all. With
-`--sweep busy` each cycle sweeps as many channels as fit in four fifths of `--interval`, at what
-a channel has been taking, so that the busy ones can be swept every second or two rather than
-every five. The default interval leaves room for most of the channels a cycle, and the gain is
-in a short one, a second or two.
+`--sweep busy` each cycle sweeps some of them, so that the busy ones can be swept every second
+or two rather than every five: as many as fit in four fifths of `--interval`, at what a channel
+has been taking, or a third of them when no interval is asked for, as often as that takes. Five
+seconds leave room for most of the channels a cycle, and the gain is in a short interval, a
+second or two.
 
 What a round sweeps is planned card by card, round by round (`enodia.channels`). Part of every
 round goes to the channels swept longest ago, as many as it takes for every channel the card
@@ -305,6 +306,27 @@ answering more often and half is each answer heard over less walking. At one sec
 better, since a round of five channels pays a quarter of itself in asking and waiting, and sweeping
 everything back to back gained nothing at all. A model, not a walk, and a kinder street than any
 real one.
+
+With no `--interval` the planner chooses it, and from the other end: a round is a third of the
+card's share of the channels, and the interval is what such rounds take the cards, with the same
+fifth of it to spare. An interval asked for in seconds is a different round on every card. The
+card of the simulation takes an eighth of a second a channel, the asking counted in, and the
+card of the [second Dolores outing](../samples/dolores_busy/README.md) took half that. At `-t 1`
+it swept thirteen of its 38 channels a round on average, where the simulated card sweeps five
+and does worse for it, and at the two seconds that did best in the simulation, twelve channels a
+round there, it would have swept two thirds of them, most of the way back to sweeping
+everything. What the two have in common is the round. About a third of the channels did best in
+the simulation, and a third is what the planner asks of any card: thirteen of 38, which the
+simulated card takes every two seconds and the card of that outing would take every second, as
+it was walked. Left to choose, `busy` did in the simulation what it does at two seconds, 8.3 m
+off against 8.2 on the crowded street and 12.8 against 12.5 on the thin one, and closer than
+sweeping everything on every street of both. Two cards take a third of their share each, of half
+the channels, so that a cycle of the two sweeps about what a cycle of one does. That a third is
+the round to ask of every card rests on one simulated card, and on an outing that was walked at
+it by the accident of its interval: no walk has set it against another round. And where no card
+sweeps a round that was chosen for it there is nothing to choose by, so the interval is the five
+seconds of a walk that sweeps everything: for the first round, and all along under a daemon that
+cannot be told which channels to sweep, where `--sweep busy` is `--sweep all`.
 
 Only wpa_supplicant and iwd in developer mode can be told which channels to sweep, and
 [the setup notes](setup.md) say how to start iwd that way. Any other daemon sweeps everything

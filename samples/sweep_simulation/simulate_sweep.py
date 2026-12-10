@@ -48,7 +48,7 @@ from pathlib import Path
 
 from ifpeek import AccessPoint, WifiScan
 
-from enodia.channels import ChannelPlanner
+from enodia.channels import INTERVAL, ChannelPlanner
 from enodia.cli import MISSES_BEFORE_LOST
 from enodia.fingerprint import Fingerprint, InView, Location, Pace, add_to_map, follow, read_map
 from enodia.netlog import SCAN_EVENT, LogRecord, NetworkLog, seen_network
@@ -335,7 +335,7 @@ def build_map(folder: Path, routers: Sequence[Router], rng: random.Random) -> li
 class Strategy:
     name: str
     busy: bool
-    interval: float
+    interval: float | None  # seconds, or None for none asked for, as with no `-t`
 
 
 STRATEGIES = (
@@ -344,6 +344,7 @@ STRATEGIES = (
     Strategy("busy, -t 3", True, 3.0),
     Strategy("busy, -t 2", True, 2.0),
     Strategy("busy, -t 1", True, 1.0),
+    Strategy("busy", True, None),
 )
 
 
@@ -354,6 +355,7 @@ def run(
     the answer kept to a walking pace, and the last one held over a few that found nothing.
     And how many rounds it took."""
     planner = ChannelPlanner(strategy.interval) if strategy.busy else None
+    asked = INTERVAL if strategy.interval is None else strategy.interval
     last_heard = LastHeard()
     rounds = 0
 
@@ -378,7 +380,8 @@ def run(
             look = last_heard.fill(record)
             card.now += WORK_S
             yield InView(look.networks, look.swept)
-            card.now = max(card.now, started + strategy.interval)
+            # The interval asked for, or the one the planner has chosen for its rounds.
+            card.now = max(card.now, started + (asked if planner is None else planner.interval))
 
     pace = Pace.of(known)
     times: list[float] = []

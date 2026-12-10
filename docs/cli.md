@@ -27,7 +27,8 @@ enodia --quiet --no-hour                  # only the button's marks and the fail
 enodia --say-names 0                      # read only the open networks' names, never the rest
 enodia --button /dev/input/event7         # mark crossings with that device's button. 'list', 'off'
 enodia --no-fresh                         # read the daemon's view instead of scanning
-enodia --sweep busy -t 1                  # a few channels a second, the busy ones most often (iwd -E or wpa_supplicant)
+enodia --sweep busy                       # a third of the channels a scan, the busy ones most often (iwd -E or wpa_supplicant)
+enodia --sweep busy -t 1                  # ...or as many as fit in a second
 enodia --no-log-every-scan                # log only connection changes and new networks
 enodia --resume                           # carry on with the outing under way, if its log is under 30 minutes old
 enodia --cycles 3                         # stop after 3 scans instead of running until Ctrl+C
@@ -124,7 +125,7 @@ enodia --locate                                                # scan now: where
 enodia --locate LOG                                            # or a log's last scan, with the ones before it
 enodia --locate LOG --sequence path                            # let the scans before it choose the path
 enodia --locate --watch                                        # keep scanning: where am I, as it changes
-enodia --locate --watch --sweep busy -t 1                      # a few channels a second (iwd -E or wpa_supplicant)
+enodia --locate --watch --sweep busy                           # a third of the channels a scan (iwd -E or wpa_supplicant)
 enodia --locate --match signal                                 # score on signal strength too
 enodia --locate --weigh alike                                  # count every network the same
 enodia --locate --along levels                                 # experimental: place it by the levels
@@ -181,15 +182,15 @@ after a blocked radio. A fresh scan of every channel takes about five seconds pe
 interval shorter than that is not kept unless `--sweep busy` has the cards sweep only what fits
 in it. `--cycles N` stops it after N scans, and Ctrl+C whenever.
 
-With `--sweep busy` the watch plans its scans the way the walk does: as many channels a cycle as
-fit in `--interval`, the busy ones most often and every one within fifteen seconds, under the
-same two daemons, iwd started with `-E` or wpa_supplicant, which `--preflight --sweep busy` asks
-about beforehand. A fingerprint is everything in view at one place, so each scan is located
-filled in from the scans before it on the channels it did not sweep, as `--locate LOG` fills in
-a log, and `--log` records what the scan heard, as the walk's log does. Settling a tie, the pace
-and how far off an answer may be were all measured on scans of every channel five seconds apart,
-and none of them at a second: [the design notes](design.md) say what that may cost, and how a
-walk measures it.
+With `--sweep busy` the watch plans its scans the way the walk does: a third of the channels a
+cycle, as often as the card can take them, or as many as fit in `--interval` when it is given,
+the busy ones most often and every one within fifteen seconds, under the same two daemons, iwd
+started with `-E` or wpa_supplicant, which `--preflight --sweep busy` asks about beforehand. A
+fingerprint is everything in view at one place, so each scan is located filled in from the scans
+before it on the channels it did not sweep, as `--locate LOG` fills in a log, and `--log`
+records what the scan heard, as the walk's log does. Settling a tie, the pace and how far off an
+answer may be were all measured on scans of every channel five seconds apart, and none of them
+at a second: [the design notes](design.md) say what that may cost, and how a walk measures it.
 
 Each answer's place along its stretch is kept to a walking pace: a scan that lands thirty metres
 from the last one, five seconds on, moves the answer part of the way, and a run of them take it
@@ -229,7 +230,7 @@ enodia --locate --watch --live-map live.html --streets streets.jsonl
 `--live-map FILE` draws the same run: every cycle it writes a page with the map's own
 fingerprints as violet dots, where you are as a large one with your last few answers fading
 behind it, and the line the terminal printed on top. Open it once in a browser and leave it
-open, since the page reloads itself every `--interval`. An answer the scans could not settle is
+open, since the page reloads itself every interval. An answer the scans could not settle is
 drawn in another colour, and when the map loses you the last place it knew stays greyed. Around
 where you are, the page shades every mapped street within the distance the answer may be off by,
 20 m and 60 m more for all the similarity it lacks, which on the first real outing held two
@@ -356,8 +357,13 @@ time on a fixed beat, `--say-time-every` says it every five minutes as an event,
 at the cost of hearing it a few seconds late when it lands in the middle of a name, and
 `--say-time-every 60` every minute. Without the flag there is no beat.
 
-Scans keep the interval asked for: a cycle sleeps only what is left of it after the scanning is
-done. Every message is printed whether or not it is spoken, and the log always has every
+Scans keep the interval asked for, five seconds when none is: a cycle sleeps only what is left
+of it after the scanning is done. With `--sweep busy` and no `--interval` the walk chooses it
+instead. Each scan sweeps a third of the channels, and the next comes as soon as the card can
+take it with a fifth of the time to spare: a second or two after the last, depending on the
+card. [The design notes](design.md#the-busy-channels-more-often) say why a third. Where the
+daemon cannot be told which channels to sweep, that walk is the one of `--sweep all`, every five
+seconds. Every message is printed whether or not it is spoken, and the log always has every
 network, so nothing is lost but the audio.
 
 ## Sharing a walk

@@ -17,7 +17,7 @@ from pathlib import Path
 from enodia import __version__
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
-from enodia.channels import ChannelPlanner
+from enodia.channels import INTERVAL, ChannelPlanner
 from enodia.draw import live_map, mapped_places, svg_map
 from enodia.fingerprint import (
     CALIBRATION_PAIRS,
@@ -128,9 +128,10 @@ def build_parser() -> argparse.ArgumentParser:
         "-t",
         "--interval",
         type=float,
-        default=5,
+        default=None,
         metavar="SECONDS",
-        help="seconds between scans (default: 5)",
+        help="seconds between scans (default: 5, or with --sweep busy as often as the rounds "
+        "it chooses can come)",
     )
     where = parser.add_mutually_exclusive_group()
     where.add_argument(
@@ -224,11 +225,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["all", "busy"],
         default="all",
         help="which channels each cycle sweeps, on the walk and with --locate --watch: 'all', or "
-        "'busy', as many as fit in --interval, shared out between the cards, the ones with "
-        "networks close by most often, and every one within 15 seconds where the interval leaves "
-        "room. Worth it with a short --interval, such as 1, or 2 with two cards, and only with "
-        "wpa_supplicant or iwd in developer mode (iwd -E), which can be told which channels to "
-        "sweep (default: all)",
+        "'busy', a third of them, shared out between the cards, the ones with networks close by "
+        "most often and every one within 15 seconds, with a cycle as often as such rounds can "
+        "come, a second or two apart. With --interval, as many channels as fit in it instead, "
+        "which is worth it only with a short one. Only wpa_supplicant and iwd in developer mode "
+        "(iwd -E) can be told which channels to sweep (default: all)",
     )
     parser.add_argument(
         "--button",
@@ -650,14 +651,16 @@ def run_watch(
     the page already.
 
     With `--sweep busy` the cards' rounds are planned as a walk's are, by one
-    `ChannelPlanner` for the whole run: as many channels as fit in the
-    interval, the ones with networks close by most often, and every one within
-    `channels.REVISIT` seconds where the interval leaves room. A fingerprint is
-    everything in view at one place, and a round of six channels is not that,
-    so every scan is located filled in from the scans before it on the
-    channels it did not sweep (`LastHeard`), the way the map's own scans were
-    filled in and `--locate LOG` fills in a log. A scan of every channel has
-    nothing to fill in.
+    `ChannelPlanner` for the whole run: a third of the channels a round, or as
+    many as fit in the interval when one is asked for, the ones with networks
+    close by most often, and every one within `channels.REVISIT` seconds where
+    there is room. With none asked for, the interval the run keeps is the one
+    the planner chooses for those rounds, and the page reloads as often. A
+    fingerprint is everything in view at one place, and a round of six
+    channels is not that, so every scan is located filled in from the scans
+    before it on the channels it did not sweep (`LastHeard`), the way the
+    map's own scans were filled in and `--locate LOG` fills in a log. A scan
+    of every channel has nothing to fill in.
 
     Nothing is written unless `--log FILE` names a log, and then every cycle
     goes into it in the walk's own format: one scan record of what all the
@@ -695,6 +698,15 @@ def run_watch(
     blocked_since: str | None = None
     cycle = 0
     planner = ChannelPlanner(args.interval) if args.sweep == "busy" else None
+
+    def interval() -> float:
+        """Seconds from the start of one cycle to the start of the next, as they stand: the
+        ones asked for, the walk's own when none were, or with `--sweep busy` and none asked
+        for, the ones the planner has chosen so far for the rounds it plans."""
+        if planner is not None:
+            return planner.interval
+        return INTERVAL if args.interval is None else args.interval
+
     last_heard = LastHeard()
     # How many channels the last scan swept, and how many its look covers once
     # filled in, for the panel; None when there was nothing to fill in.
@@ -763,7 +775,7 @@ def run_watch(
             trail,
             said,
             drawn,
-            args.interval,
+            interval(),
             notes=notes,
             written=time.time(),
             band=band,
@@ -831,7 +843,7 @@ def run_watch(
                 blocked_since = None
                 yield InView(look.networks, look.swept)
             if args.cycles <= 0 or cycle < args.cycles:
-                remaining = args.interval - (time.monotonic() - started)
+                remaining = interval() - (time.monotonic() - started)
                 if remaining > 0:
                     time.sleep(remaining)
 
@@ -1463,7 +1475,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         checked_path_loss(args.path_loss)
     except ValueError as exc:
         parser.error(f"--path-loss: {exc}")
-    if number(args.interval) is None:
+    if args.interval is not None and number(args.interval) is None:
         # The same door, for the same reason. `--interval inf` scanned once and
         # then ended in an OverflowError from inside the wait, and a NaN did not
         # wait at all and called every cycle "nan seconds longer than the interval".

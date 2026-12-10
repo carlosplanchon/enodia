@@ -33,6 +33,17 @@ no room for the busy channels, at an interval too short for the card or shared o
 cards, sweeps the whole of the card's share instead, the oldest channels of it: rounds of
 the oldest few take longer to go round them all, since every round pays the same asking
 and waiting.
+
+With no interval asked for, the planner chooses one, from the other end: a round is one
+channel in ROUND of the card's share of them, and the interval is what such rounds take the
+cards, over SHARE. An interval in seconds is a different round on every card, since what a
+channel takes differs from one card to the next. One second was thirteen channels a round
+on the card the second Dolores outing was walked with, and is five on the card of
+`samples/sweep_simulation`, where five did worse than the twelve of two seconds. A third of
+the channels is about that round on either, whatever it takes: a second or so on the one
+card and two on the other. Where no card sweeps a round that was chosen for it, the
+interval is INTERVAL, that of a walk that sweeps every channel: to begin with, and all
+along under a daemon that cannot be told what to sweep.
 """
 
 from __future__ import annotations
@@ -48,8 +59,10 @@ from ifpeek import AccessPoint, WifiScan
 from enodia.netlog import counted, seen_network
 from enodia.reconcile import PATH_LOSS_EXPONENT
 
+INTERVAL = 5.0  # seconds from one cycle to the next, of a walk that asks for none
 REVISIT = 15.0  # seconds: the longest a channel goes unswept, where the interval leaves room
 SHARE = 0.8  # of the interval: what a round of chosen channels is planned to take
+ROUND = 3  # a round is one channel in this many of a card's share, with no interval asked for
 NEAR_DBM = -50.0  # a network heard this strongly is as close as counts
 SMOOTHING = 0.5  # how far each round moves the estimate of what a channel takes
 
@@ -99,14 +112,19 @@ class Card:
     last: float = -math.inf  # when its last round ended
     full_only: bool = False  # every round of it sweeps everything from now on
     whole: bool = False  # the round planned for it is the whole of its share of the channels
+    takes: float = 0.0  # seconds the round planned for it is to take: none, for every channel
 
 
 class ChannelPlanner:
     """What every card of a walk sweeps, round after round, and what the rounds taught it."""
 
-    def __init__(self, interval: float) -> None:
-        """:param interval: seconds from the start of one cycle to the start of the next."""
-        self.interval = interval
+    def __init__(self, interval: float | None = None) -> None:
+        """:param interval: seconds from the start of one cycle to the start of the next, or
+        None for the planner to choose them. `interval` is then what it has chosen so far,
+        for the caller to keep: what the rounds of the cards scanning are to take between
+        them, over SHARE, and INTERVAL while none of them sweeps a round chosen for it."""
+        self.chooses = interval is None
+        self.interval = INTERVAL if interval is None else interval
         self.cards: dict[str, Card] = {}  # by interface
         self._asked: dict[int, float] = {}  # when each channel was last asked for, of any card
         self._near: dict[int, float] = {}  # how much was heard close by on it then
@@ -118,12 +136,14 @@ class ChannelPlanner:
         every one.
 
         The cards scan one after another, so the interval is shared out between them, a
-        round of each, of the same length, and so are the channels.
+        round of each, of the same length, and so are the channels. With no interval asked
+        for it is the other way about: the round is one channel in ROUND of the card's
+        share of them, and the interval is what such rounds take the cards (`learn`).
         """
         state = self.cards.get(card)
         if state is None:
             return None
-        state.whole = False
+        state.whole, state.takes = False, 0.0
         # Not before a round has said what a channel takes the card, and not when one said
         # it takes nothing, by a clock that did not move: there is room for every channel.
         if state.full_only or not state.per_channel:
@@ -138,12 +158,6 @@ class ChannelPlanner:
         active = [
             other for name, other in self.cards.items() if name == card or other.last > state.last
         ]
-        fits = max(1, int(SHARE * self.interval / len(active) / state.per_channel))
-        if fits >= len(state.channels):
-            return None
-        # How often a round comes: every interval, or as often as one round of each
-        # card can when the interval is shorter than that.
-        period = max(self.interval, len(active) * fits * state.per_channel)
         # Its share of the channels, which it keeps within REVISIT: each of its channels
         # counts for one over how many of the cards planned for sweep it. In fractions,
         # so that a share of a whole number of channels is that number exactly where it
@@ -156,6 +170,21 @@ class ChannelPlanner:
             ),
             Fraction(0),
         )
+        if self.chooses:
+            fits = max(1, math.ceil(share / ROUND))
+        else:
+            fits = max(1, int(SHARE * self.interval / len(active) / state.per_channel))
+        if fits >= len(state.channels):
+            return None
+        # How often a round comes: every interval, or as often as one round of each
+        # card can when the interval is shorter than that. And with no interval asked
+        # for, as often as this round and the ones last planned for the other cards
+        # leave it, at SHARE.
+        if self.chooses:
+            others = sum(other.takes for other in active if other is not state)
+            period = (fits * state.per_channel + others) / SHARE
+        else:
+            period = max(self.interval, len(active) * fits * state.per_channel)
         due = math.ceil(share * period / REVISIT)
         age = {channel: now - self._asked[channel] for channel in state.channels}
         oldest = sorted(state.channels, key=lambda channel: (-age[channel], channel))
@@ -170,13 +199,14 @@ class ChannelPlanner:
             whole = math.ceil(share)
             if whole >= len(state.channels):
                 return None
-            state.whole = True
+            state.whole, state.takes = True, whole * state.per_channel
             return frozenset(oldest[:whole])
         due = min(due, fits)
         busiest = sorted(
             oldest[due:],
             key=lambda channel: (-self._near[channel] * age[channel], -age[channel], channel),
         )
+        state.takes = fits * state.per_channel
         return frozenset(oldest[:due] + busiest[: fits - due])
 
     def learn(
@@ -198,10 +228,28 @@ class ChannelPlanner:
         not sweep a channel it has switched off, or because the daemon refused the round,
         and either way the channel is better asked for again in its turn than at once,
         round after round.
+
+        An interval that is the planner's to choose is chosen here, once the round is in:
+        what the rounds planned for the cards scanning are to take between them, over
+        SHARE. The cards scanning are the ones that finished a round since this one last
+        did, and this one, so a card whose scans fail has none of it. A round of every
+        channel is not planned by the clock, nor is one of the whole of a card's share,
+        nor one that swept what it was not asked for or cannot say what it swept, and
+        none of them counts: they come one after another, as they do at an interval too
+        short for them, and cards that have nothing else are a walk that sweeps every
+        channel, at its interval.
         """
         self._last = now
         state = self.cards.setdefault(card, Card())
-        state.last = now
+        since, state.last = state.last, now
+        if swept is None or (asked is not None and swept - asked):
+            state.takes = 0.0  # not the round that was planned, whatever it took
+        if self.chooses:
+            scanning = [
+                other for other in self.cards.values() if other is state or other.last > since
+            ]
+            planned = sum(other.takes for other in scanning if not other.whole)
+            self.interval = planned / SHARE if planned else INTERVAL
         if state.full_only:
             return None
         if swept is None:
