@@ -68,13 +68,18 @@ You are between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 53% of
   from evidence last gathered 2026-09-17 17:02
 ```
 
-That one is synthetic: real streets of Montevideo, invented radios, made to show the workflow ([how it was made](samples/synthetic_montevideo/README.md)). The walk in Dolores is real. To see how well its map finds its own passes, which takes about three minutes:
+The Montevideo example uses invented radios on real streets. [How the sample was made](samples/synthetic_montevideo/README.md).
+
+For real data, try the two walks in Dolores. The first command checks how well the September map finds passes from that same walk and takes about three minutes. The second holds out a whole walk at a time and locates its scans using the other day's map. Its `by networks` column gives the totals in the [accuracy table](#how-good-is-it).
 
 ```bash
 enodia --check-map --map samples/dolores/dolores-map.jsonl
+
+cat samples/dolores/dolores-map.jsonl samples/dolores_busy/dolores-busy-map.jsonl |
+  enodia --check-map --map /dev/stdin
 ```
 
-To see the real walk over a map, open `samples/dolores/dolores-walk.geojson` in a map viewer that reads GeoJSON, such as [GPXSee](https://www.gpxsee.org/) (on Arch Linux, `sudo pacman -S gpxsee`), or look at `samples/dolores/dolores-plan.svg`, the same walk drawn with no map service at all.
+To see the September walk over a map, open `samples/dolores/dolores-walk.geojson` in a map viewer that reads GeoJSON, such as [GPXSee](https://www.gpxsee.org/) (on Arch Linux, `sudo pacman -S gpxsee`), or look at `samples/dolores/dolores-plan.svg`, the same walk drawn with no map service at all.
 
 ## In the field
 
@@ -143,18 +148,24 @@ Open `live.html` in a browser once and leave it open. `--log` keeps the scans, s
 
 **Saying what it does not know.** If nothing sounds alike enough, the answer is "not on the map" (a similarity floor). If two blocks sound about as alike, it says so, and the scans just before it decide, since nobody jumps a block in five seconds (a softmax share of the evidence, and a vote of the last three scans). While you walk, the dot moves at a walking pace (a one-dimensional Kalman filter), and the streets you may be on are shaded around it: the worse the match, the wider the shade (an error band fitted on held-out walks).
 
-**Checking itself.** The numbers below come from hiding part of a walk and finding it again from the rest, like covering the answers of a quiz (hold-out validation, one walk or one corner left out at a time).
+**Checking itself.** Enodia can hide a marked corner and place it from the other marks, or hold out a whole walk and locate its scans from another day's map. On a map built from a single walk, it can hold out one pass down a block at a time.
 
 ## How good is it?
 
-One real walk so far. It is in the repository, so the first three numbers can be run again. The fourth comes from walking the same streets with Enodia the next day.
+On 22 September and 3 December 2026, the walker marked the same 39 corners along 31 blocks in Dolores, Uruguay. The December walk used `--sweep busy`. Access points heard on both walks keep the same pseudonyms in the published maps. [September walk](samples/dolores/README.md) · [December walk](samples/dolores_busy/README.md)
 
-- **The corners.** Held out one at a time and placed again from the walk alone, they land 9 m from where they were on average, and 4 m with `--pace clock` (`--check-pace`).
-- **The routers.** Seven blocks walked twice place the same networks within 16% of a block of each other on average (`--check-passes`).
-- **Finding yourself.** A pass held out and located from the rest of the map lands 38 m from where it was on average (`--check-map`). Most of those answers are on the block next door, because most blocks were walked once and holding that pass out left nothing on them. The experimental `--along levels` brings it to 33 m.
-- **In the street.** Walking with `--locate --watch`, matching on which networks are in view lost no scan on streets the map knows. Matching on their signal strength too lost a third of them, and it is not the default.
+**Finding yourself on another day.** For each scan, `--check-map` compared the networks in view with the other day's map. The mean error is the distance from the position reconstructed from the marked corners, averaged over scans placed on the recorded block or a block sharing a corner with it. [How the check works](docs/methodology.md#does-the-map-actually-find-you)
 
-A second walk over the same streets, on another day, is the measurement that settles these. [The methodology](docs/methodology.md) says what each check can and cannot tell you.
+| Map used | Walk tested | Recorded block | Adjoining block | Other block | No match | Mean error |
+|---|---|---:|---:|---:|---:|---:|
+| September | December (2,507 scans) | 1,691 | 573 | 8 | 235 | 23 m |
+| December | September (518 scans) | 328 | 164 | 0 | 26 | 25 m |
+| Both checks | 3,025 scans | 2,019 | 737 | 8 | 261 | 24 m |
+
+- **The corners.** Holding out each corner in turn gave a mean error along the route of 9 m on both walks. Using the clock gave 4 m in September and 3 m in December (`--check-pace`).
+- **The routers.** On the seven blocks walked twice in each outing, the two passes placed the same access points an average of 16% of a block apart in September and 12% in December (`--check-passes`).
+- **Finding yourself within one walk.** With one pass held out at a time, matching by networks gave a mean error of 38 m in September and 29 m in December. Most September scans landed on an adjoining block because 24 of the 31 blocks had only one pass. The experimental `--along levels` brought the September mean to 33 m. In December, 10 scans landed on other blocks and 404 went unmatched with the default settings. [September report](samples/dolores/dolores-map-check.txt) · [December report](samples/dolores_busy/dolores-busy-map-check.txt)
+- **In the street.** On a separate `--locate --watch` run the day after the September walk, matching by networks in view gave a position for every scan on mapped streets. Including signal strength left a third of those scans without a match.
 
 ## Limits
 
