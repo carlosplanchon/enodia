@@ -951,6 +951,35 @@ whose numbers the log cannot answer: that usually means the wrong walk of the lo
 which is what `--outing` is for. A notebook with no numbers and no log is the ordinary other
 case, and it says the times are simply not known.
 
+## A GPS beside the walk, never in it
+
+Enodia has no GPS on purpose, and that stays true: nothing in the walk, the log, the
+reconciliation or the map reads one. What a GPS logging on its own beside the walk can give is
+the ground truth the notebook already has room for, coordinates on the crossings, and
+`--geotag` writes them there afterwards. Three choices in it are worth saying.
+
+The crossings are timed by the walk's own log, not by the GPS. A bare `17:45:03` is on no day
+and in no time zone, and a button mark has no time without the log, so reading both the way
+the reconciliation reads them is what puts each crossing at the moment the reconciliation
+will. Enodia writes its times to the second, cut and not rounded, so a press at 17:45:03.9 is
+`17:45:03`: the GPS is asked about the middle of that second, which takes away half a second
+that would otherwise always point the same way, the way the walk was going. A time written to
+the minute is not looked up at all. Anywhere in that minute is most of a block away, and a
+corner placed there is the confidently wrong answer the lookup refuses too.
+
+A place is all its passes, not the first of them. A GPS in a city strays by metres, and
+differently each time, so the median of the passes is written on every line that names the
+place. A place whose passes are more than 40 m apart is refused whole: that is farther than the
+GPS strays and nearer than the next corner, which is what a misnamed crossing or a wrong time
+looks like. Naming the lines that disagree, and writing none of them, sends the question back
+to the notebook, which is where the answer is.
+
+The match is the laptop's clock against GNSS time, and a clock that is off moves every crossing
+the same way. A log written by gps-connect says when each position arrived by the laptop's
+clock, and that bounds the clock: no position arrives before the GPS took it, so one that seems
+to says the clock was behind by at least that much. It is reported and not corrected, because
+it bounds the error without measuring it.
+
 ## What the machine says about itself
 
 Both Wi-Fi daemons can randomise the address used for scanning, which is a different setting

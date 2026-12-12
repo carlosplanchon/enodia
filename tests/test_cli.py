@@ -2,6 +2,7 @@
 
 import importlib.metadata
 import json
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from ifpeek import AccessPoint, WifiScan
@@ -2354,6 +2355,115 @@ def test_geocode_flags_without_geocode_are_an_error(flags, capsys):
         assert flag in err
 
 
+def geotaggable(tmp_path):
+    """A walk's log, its notebook, and a GPS log of the same two minutes, heading south."""
+    start = datetime(2026, 9, 5, 17, 0, tzinfo=timezone(timedelta(hours=-3)))
+    log = tmp_path / "paseo.jsonl"
+    log.write_text(
+        "".join(
+            json.dumps(
+                {
+                    "time": (start + timedelta(seconds=second)).isoformat(),
+                    "event": "scan",
+                    "outing": "o1",
+                    "cycle": cycle,
+                    "networks": [],
+                }
+            )
+            + "\n"
+            for cycle, second in enumerate(range(0, 300, 5), 1)
+        ),
+        encoding="utf-8",
+    )
+    nb = tmp_path / "libreta.txt"
+    nb.write_text(
+        "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n17:04 Plaza Independencia\n",
+        encoding="utf-8",
+    )
+    gps = tmp_path / "gps.jsonl"
+    gps.write_text(
+        "".join(
+            json.dumps(
+                {
+                    "class": "TPV",
+                    "mode": 3,
+                    "time": (start + timedelta(seconds=second))
+                    .astimezone(UTC)
+                    .strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                    "lat": -34.9 - second * 1e-5,
+                    "lon": -56.2,
+                }
+            )
+            + "\n"
+            for second in range(120)
+        ),
+        encoding="utf-8",
+    )
+    return log, nb, gps
+
+
+def test_geotag_writes_a_second_notebook_and_leaves_the_first(capsys, tmp_path):
+    log, nb, gps = geotaggable(tmp_path)
+    before = nb.read_text(encoding="utf-8")
+    assert cli.main(["--geotag", str(log), str(nb), str(gps)]) == 0
+    out = capsys.readouterr().out
+    assert "2 lines gained coordinates" in out
+    assert "line 3, Plaza Independencia: 17:04 has no seconds" in out
+    assert nb.read_text(encoding="utf-8") == before
+    written = (tmp_path / "libreta.gps.txt").read_text(encoding="utf-8")
+    # Ten and a half seconds in: a crossing at 17:00:10 is the middle of that second.
+    assert "17:00:10 Agraciada y Freire @ -34.900105, -56.200000\n" in written
+
+
+def test_geotag_writes_where_out_says(capsys, tmp_path):
+    log, nb, gps = geotaggable(tmp_path)
+    mine = tmp_path / "mia.txt"
+    assert cli.main(["--geotag", str(log), str(nb), str(gps), "--out", str(mine)]) == 0
+    assert mine.exists() and str(mine) in capsys.readouterr().out
+    assert not (tmp_path / "libreta.gps.txt").exists()
+
+
+def test_geotag_that_places_nothing_writes_nothing_and_exits_one(capsys, tmp_path):
+    log, nb, gps = geotaggable(tmp_path)
+    nb.write_text("17:04 Agraciada y Freire\n17:05 Agraciada y Solari\n", encoding="utf-8")
+    assert cli.main(["--geotag", str(log), str(nb), str(gps)]) == 1
+    assert "No line gained coordinates, so no notebook was written." in capsys.readouterr().out
+    assert not (tmp_path / "libreta.gps.txt").exists()
+
+
+def test_geotag_beside_an_earlier_result_leaves_it_and_says_why(capsys, tmp_path):
+    log, nb, gps = geotaggable(tmp_path)
+    assert cli.main(["--geotag", str(log), str(nb), str(gps)]) == 0
+    first = (tmp_path / "libreta.gps.txt").read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert cli.main(["--geotag", str(log), str(nb), str(gps)]) == 1
+    assert "already there and was left alone" in capsys.readouterr().err
+    assert (tmp_path / "libreta.gps.txt").read_text(encoding="utf-8") == first
+
+
+def test_geotag_reports_a_gps_log_it_cannot_open_without_a_traceback(capsys, tmp_path):
+    log, nb, _ = geotaggable(tmp_path)
+    assert cli.main(["--geotag", str(log), str(nb), str(tmp_path / "no.jsonl")]) == 1
+    assert capsys.readouterr().err.startswith("error: ")
+
+
+def test_geotag_reads_the_walk_outing_names(capsys, tmp_path):
+    log, nb, gps = geotaggable(tmp_path)
+    assert cli.main(["--geotag", str(log), str(nb), str(gps), "--outing", "o1"]) == 0
+    assert cli.main(["--geotag", str(log), str(nb), str(gps), "--outing", "o9"]) == 1
+    assert "no walk called 'o9'" in capsys.readouterr().err
+
+
+def test_geotag_is_a_command_of_its_own(capsys, tmp_path):
+    log, nb, gps = geotaggable(tmp_path)
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(
+            ["--geotag", str(log), str(nb), str(gps), "--geocode", str(nb), "--area", "Montevideo"]
+        )
+    assert stopped.value.code == 2
+    assert "--geocode, --geotag: each of these is a command of its own" in capsys.readouterr().err
+
+
 def test_geocode_writes_the_drawn_streets_when_asked(monkeypatch, capsys, tmp_path):
     from enodia import geocode
     from enodia.streets import read_streets
@@ -2668,7 +2778,7 @@ def test_outing_without_a_command_that_reads_a_log_is_an_error(capsys):
     assert stopped.value.code == 2
     assert (
         "--outing: only meaningful together with --reconcile, --map-add, --export-public, "
-        "--locate LOG or --geocode --marks" in capsys.readouterr().err
+        "--geotag, --locate LOG or --geocode --marks" in capsys.readouterr().err
     )
 
 

@@ -548,11 +548,11 @@ def test_export_flags_without_export_public_are_an_error(flags, capsys):
     assert "only meaningful together with --export-public" in capsys.readouterr().err
 
 
-def test_out_belongs_to_both_commands_that_write_a_file_of_their_own(capsys):
+def test_out_belongs_to_the_commands_that_write_a_file_of_their_own(capsys):
     with pytest.raises(SystemExit) as stopped:
         cli.main(["--voice", "none", "--button", "off", "--out", "algo"])
     assert stopped.value.code == 2
-    assert "--out: only meaningful together with --geocode or --export-public" in (
+    assert "--out: only meaningful together with --geocode, --geotag or --export-public" in (
         capsys.readouterr().err
     )
 

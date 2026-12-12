@@ -56,6 +56,13 @@ from enodia.geocode import (
     parse_proxy,
     write_geocoded,
 )
+from enodia.geotag import (
+    GeotagError,
+    format_geotagging,
+    geotag_notebook,
+    geotagged_path,
+    write_geotagged,
+)
 from enodia.monitor import WifiMonitor
 from enodia.netlog import (
     SCAN_EVENT,
@@ -334,8 +341,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out",
         metavar="FILE",
-        help="with --geocode: where to write the notebook with coordinates "
-        "(default: the original's name with .geo before its suffix)",
+        help="with --geocode or --geotag: where to write the notebook with coordinates "
+        "(default: the original's name with .geo, or with .gps for --geotag, before its "
+        "suffix)",
     )
     parser.add_argument(
         "--marks",
@@ -351,6 +359,15 @@ def build_parser() -> argparse.ArgumentParser:
         "machine, and if it cannot be reached nothing is sent. ALL_PROXY and the rest of "
         "the environment are deliberately never read. Needs the socks extra: "
         'uv tool install "enodia[socks]", or uv sync --extra socks in a clone',
+    )
+    parser.add_argument(
+        "--geotag",
+        nargs=3,
+        metavar=("LOG", "NOTEBOOK", "GPS"),
+        help="give every crossing in a notebook the coordinates a GPS carried on the walk "
+        "had as the crossing was passed, timed as --reconcile times it, and write a second "
+        "notebook beside it; the original is never touched. GPS is gpsd's JSON, one report "
+        "per line, as gpspipe -w or gps-connect up --log writes it. Nothing goes online",
     )
     parser.add_argument(
         "--export-public",
@@ -1160,6 +1177,23 @@ def run_geocode(args: argparse.Namespace) -> int:
     return 0 if done else 1
 
 
+def run_geotag(args: argparse.Namespace) -> int:
+    """Give a notebook's crossings the coordinates a GPS had as they were passed."""
+    log, notebook, gps = args.geotag
+    target = Path(args.out) if args.out else geotagged_path(notebook)
+    try:
+        result = geotag_notebook(log, notebook, gps, outing=say_which_walk(log, args.outing))
+        # As with --geocode: nothing placed is nothing to write, not a copy of
+        # the notebook to keep in step with the original.
+        written = write_geotagged(notebook, target, result) if result.found else 0
+    except (GeotagError, NotebookError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(format_geotagging(result, target, written))
+    done = bool(written) or all(one.placed for one in result.crossings)
+    return 0 if done else 1
+
+
 def run_map(args: argparse.Namespace, map_file: Path) -> int:
     """The map commands: add an outing to it, look yourself up in it, or measure it."""
     by_signal = args.match == "signal"
@@ -1501,9 +1535,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
     if geocode_only and not args.geocode:
         parser.error(f"{', '.join(geocode_only)}: only meaningful together with --geocode")
-    # `--out` belongs to both of the commands that write a file of their own.
-    if args.out is not None and not (args.geocode or args.export_public):
-        parser.error("--out: only meaningful together with --geocode or --export-public")
+    # `--out` belongs to the commands that write a file of their own.
+    if args.out is not None and not (args.geocode or args.geotag or args.export_public):
+        parser.error("--out: only meaningful together with --geocode, --geotag or --export-public")
     export_only = [
         flag
         for flag, given in (
@@ -1535,12 +1569,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.surroundings and not (args.geocode and args.streets):
         parser.error("--surroundings: only meaningful together with --geocode and --streets")
     reads_a_log = bool(
-        args.reconcile or args.map_add or args.export_public or (args.geocode and args.marks)
+        args.reconcile
+        or args.map_add
+        or args.export_public
+        or args.geotag
+        or (args.geocode and args.marks)
     ) or bool(args.locate)
     if args.outing is not None and not reads_a_log:
         parser.error(
             "--outing: only meaningful together with --reconcile, --map-add, "
-            "--export-public, --locate LOG or --geocode --marks"
+            "--export-public, --geotag, --locate LOG or --geocode --marks"
         )
     if args.svg is not None and not args.reconcile:
         parser.error("--svg: only meaningful together with --reconcile")
@@ -1593,6 +1631,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ("--button list", args.button == "list"),
             ("--open-networks", args.open_networks is not None),
             ("--geocode", args.geocode is not None),
+            ("--geotag", args.geotag is not None),
             ("--reconcile", args.reconcile is not None),
             ("--map-add", args.map_add is not None),
             ("--locate", args.locate is not None),
@@ -1666,6 +1705,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.geocode:
         return run_geocode(args)
+
+    if args.geotag:
+        return run_geotag(args)
 
     if args.reconcile:
         return run_reconcile(args)

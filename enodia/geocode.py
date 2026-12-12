@@ -933,7 +933,7 @@ def geocode_notebook(
         corners[one.line] = pair
 
     if target is not None and corners and Path(target).exists():
-        raise GeocodeError(f"{_left_alone(Path(target))} Nothing was asked of OpenStreetMap.")
+        raise GeocodeError(f"{left_alone(Path(target))} Nothing was asked of OpenStreetMap.")
     # One street however many ways the notebook spells it: asking Overpass for
     # both "Rivera" and "rivera" costs a clause and finds the same ways.
     for pair in corners.values():
@@ -1021,9 +1021,35 @@ def geocoded_path(path: str | Path) -> Path:
     return source.with_name(source.stem + ".geo" + source.suffix)
 
 
-def _left_alone(out: Path) -> str:
+def left_alone(out: Path) -> str:
     """What is said of a notebook with coordinates that is already where one would go."""
     return f"{out} is already there and was left alone. Delete it, or name another with --out."
+
+
+def notebook_with_coordinates(
+    source: str | Path,
+    crossings: Sequence[Crossing],
+    found: Mapping[int, tuple[float, float]],
+) -> tuple[str, int]:
+    """The notebook's text with coordinates on the lines in `found`, and how many gained them.
+
+    `found` is keyed by line number. Every other line comes through byte for
+    byte, its own terminator included, and a line that already carries
+    coordinates is never given a second pair: the coordinates go in ahead of any
+    trailing comment, where the next read will find them. Shared by `--geocode`
+    and `--geotag`, which find coordinates in two different places and write
+    them down the same way.
+    """
+    changed: dict[int, str] = {}
+    for one in crossings:
+        place = found.get(one.line)
+        if one.at is not None and place is not None:
+            lat, lon = place
+            changed[one.line] = f"{one.raw[: one.at]} @ {lat:.6f}, {lon:.6f}{one.raw[one.at :]}"
+    with Path(source).open(encoding="utf-8", newline="") as original:
+        text = original.read()
+    lines = text.splitlines(keepends=True)
+    return "".join(changed.get(number, raw) for number, raw in enumerate(lines, 1)), len(changed)
 
 
 def write_geocoded(source: str | Path, target: str | Path, result: Geocoding) -> int:
@@ -1042,22 +1068,15 @@ def write_geocoded(source: str | Path, target: str | Path, result: Geocoding) ->
     """
     out = Path(target)
     if out.exists():
-        raise GeocodeError(_left_alone(out))
-    changed = {
-        one.line: f"{one.raw[: one.at]} @ {found.lat:.6f}, {found.lon:.6f}{one.raw[one.at :]}"
-        for one in result.crossings
-        if one.at is not None and (found := result.found.get(one.line)) is not None
-    }
-    with Path(source).open(encoding="utf-8", newline="") as original:
-        text = original.read()
+        raise GeocodeError(left_alone(out))
+    text, changed = notebook_with_coordinates(
+        source,
+        result.crossings,
+        {line: (junction.lat, junction.lon) for line, junction in result.found.items()},
+    )
     with out.open("w", encoding="utf-8", newline="") as written:
-        written.write(
-            "".join(
-                changed.get(number, raw)
-                for number, raw in enumerate(text.splitlines(keepends=True), 1)
-            )
-        )
-    return len(changed)
+        written.write(text)
+    return changed
 
 
 def format_geocoding(result: Geocoding, target: Path, written: int) -> str:

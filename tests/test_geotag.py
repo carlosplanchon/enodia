@@ -1,0 +1,421 @@
+"""Tests for giving a notebook's crossings the coordinates a GPS had as they were passed."""
+
+import json
+from datetime import UTC, datetime, timedelta, timezone
+from itertools import pairwise
+from pathlib import Path
+
+import pytest
+
+from enodia.geotag import (
+    Fix,
+    GeotagError,
+    format_geotagging,
+    geotag_notebook,
+    geotagged_path,
+    moment_of,
+    position_at,
+    read_gps,
+    write_geotagged,
+)
+from enodia.reconcile import NotebookError
+from enodia.streets import distance_metres
+
+TZ = timezone(timedelta(hours=-3))
+START = datetime(2026, 9, 5, 17, 0, 0, tzinfo=TZ)
+FREIRE = (-34.9000, -56.2000)  # Agraciada y Freire
+SOLARI = (-34.9010, -56.1980)  # Agraciada y Solari, some 210 m away
+KIOSK = (-34.9005, -56.2005)
+
+
+def at(seconds):
+    return START + timedelta(seconds=seconds)
+
+
+def jsonl(path, records):
+    path.write_text("".join(json.dumps(one) + "\n" for one in records), encoding="utf-8")
+    return path
+
+
+def walk_records(marks=(), outing="o1", start=0):
+    """One outing: a scan every five seconds for five minutes, and the button's marks."""
+    scans = [
+        {
+            "time": at(second).isoformat(timespec="seconds"),
+            "event": "scan",
+            "outing": outing,
+            "cycle": cycle,
+            "networks": [],
+        }
+        for cycle, second in enumerate(range(start, start + 300, 5), 1)
+    ]
+    presses = [
+        {
+            "time": at(second).isoformat(timespec="seconds"),
+            "event": "mark",
+            "number": number,
+            "outing": outing,
+        }
+        for number, second in marks
+    ]
+    return scans + presses
+
+
+def walk(tmp_path, marks=()):
+    return jsonl(tmp_path / "paseo.jsonl", walk_records(marks))
+
+
+def notebook(tmp_path, text, name="libreta.txt"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8", newline="")
+    return path
+
+
+def tpv(seconds, lat, lon, eph=4.0, arrived=0.3, **more):
+    """One of gpsd's reports, as gps-connect logs it: GNSS time in UTC, arrival in local time."""
+    when = at(seconds).astimezone(UTC)
+    fields = {
+        "class": "TPV",
+        "mode": 3,
+        "time": when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+        "lat": lat,
+        "lon": lon,
+        "eph": eph,
+    }
+    if arrived is not None:
+        fields["received"] = (at(seconds) + timedelta(seconds=arrived)).isoformat(
+            timespec="milliseconds"
+        )
+    return {**fields, **more}
+
+
+def route(legs, skip=(), **kwargs):
+    """A report a second along straight legs, [(second, (lat, lon)), ...], but the `skip`ped."""
+    reports = []
+    for (first, here), (last, there) in pairwise(legs):
+        for second in range(first, last):
+            share = (second - first) / (last - first)
+            lat = here[0] + share * (there[0] - here[0])
+            lon = here[1] + share * (there[1] - here[1])
+            if second not in skip:
+                reports.append(tpv(second, lat, lon, **kwargs))
+    final, where = legs[-1]
+    if final not in skip:
+        reports.append(tpv(final, *where, **kwargs))
+    return reports
+
+
+def gps(tmp_path, reports, name="gps.jsonl"):
+    path = tmp_path / name
+    path.write_text(
+        "".join((one if isinstance(one, str) else json.dumps(one)) + "\n" for one in reports),
+        encoding="utf-8",
+    )
+    return path
+
+
+# Freire, Solari, back to Freire, and on to the kiosk: at Freire at 10 and 150 seconds.
+THERE_AND_BACK = [
+    (0, (-34.9000, -56.2010)),
+    (10, FREIRE),
+    (80, SOLARI),
+    (150, FREIRE),
+    (190, KIOSK),
+]
+
+
+# --- reading the GPS ----------------------------------------------------------
+
+
+def test_only_reports_with_a_position_are_read(tmp_path):
+    path = gps(
+        tmp_path,
+        [
+            {"class": "VERSION", "release": "3.28"},
+            {"class": "SKY", "time": "2026-09-05T20:00:00.000Z", "hdop": 0.9},
+            tpv(0, *FREIRE, mode=1),  # still looking
+            tpv(1, *FREIRE, time=None),  # no date known yet
+            tpv(2, 95.0, -56.2),  # no such latitude
+            tpv(3, *FREIRE, time="2026-09-05T20:00:03"),  # no offset: no one moment
+            '{"class":"TPV","mode":3,"time":"2026-09-05T20:00:04.000Z","lat":NaN,"lon":-56.2}',
+            "[1, 2, 3]",
+            tpv(5, *FREIRE),
+            '{"class":"TPV","mode":3,"time":"2026-09-05T20:00:0',  # the battery went
+        ],
+    )
+    assert [fix.time for fix in read_gps(path)] == [at(5)]
+
+
+def test_an_epoch_reported_again_and_again_is_one_position_arriving_with_the_first(tmp_path):
+    path = gps(
+        tmp_path,
+        [
+            tpv(0, *FREIRE, eph=9.0, arrived=0.5),
+            tpv(0, *FREIRE, eph=6.0, arrived=0.2),
+            tpv(0, *FREIRE, eph=4.0, arrived=0.9),
+        ],
+    )
+    (fix,) = read_gps(path)
+    assert fix.eph == 4.0  # the last report, written with the whole epoch heard
+    assert fix.received == at(0.2)
+
+
+def test_positions_come_back_in_the_order_they_were_taken_and_without_arrivals_too(tmp_path):
+    # gpspipe -w writes no arrival time, and a phone replaying a queue sends old ones late.
+    path = gps(tmp_path, [tpv(2, *FREIRE, arrived=None), tpv(1, *SOLARI, arrived=None)])
+    fixes = read_gps(path)
+    assert [fix.time for fix in fixes] == [at(1), at(2)]
+    assert all(fix.received is None for fix in fixes)
+
+
+# --- where the GPS was ----------------------------------------------------------
+
+
+def fixes(*seconds_and_places, eph=(None, None)):
+    return [
+        Fix(at(second), lat, lon, error)
+        for (second, (lat, lon)), error in zip(seconds_and_places, eph, strict=False)
+    ]
+
+
+def test_a_moment_between_two_positions_is_placed_in_proportion():
+    found, why = position_at(fixes((0, FREIRE), (1, SOLARI), eph=(3.0, 5.0)), at(0.25))
+    assert why == "" and found is not None
+    assert found.lat == pytest.approx(FREIRE[0] + 0.25 * (SOLARI[0] - FREIRE[0]))
+    assert found.lon == pytest.approx(FREIRE[1] + 0.25 * (SOLARI[1] - FREIRE[1]))
+    assert found.eph == 5.0  # the worse of the two
+
+
+def test_a_moment_on_a_position_is_that_position():
+    track = fixes((0, FREIRE), (1, SOLARI))
+    assert position_at(track, at(1)) == (track[1], "")
+
+
+def test_across_a_gap_the_gps_says_nothing_rather_than_cut_a_corner():
+    found, why = position_at(fixes((0, FREIRE), (5, SOLARI)), at(2))
+    assert found is None
+    assert why == "the GPS has no position between 17:00:00 and 17:00:05"
+
+
+def test_outside_the_log_it_says_where_the_log_begins_or_ends():
+    track = fixes((10, FREIRE), (11, SOLARI))
+    assert position_at(track, at(5)) == (None, "the GPS log only begins at 17:00:10")
+    assert position_at(track, at(20)) == (None, "the GPS log ends at 17:00:11")
+    # A log of another day says which day.
+    assert position_at(track, at(86_400)) == (None, "the GPS log ends at 2026-09-05 17:00:11")
+    assert position_at([], at(0)) == (None, "the GPS log has no position in it")
+
+
+def test_a_time_to_the_second_stands_for_the_middle_of_its_second():
+    assert moment_of(at(10)) == at(10.5)
+    assert moment_of(at(10.25)) == at(10.25)  # a time that says more is taken at its word
+
+
+# --- the notebook ---------------------------------------------------------------
+
+
+def test_button_marks_are_placed_where_the_gps_was_half_a_second_after_them(tmp_path):
+    log = walk(tmp_path, marks=[(1, 10), (2, 80)])
+    nb = notebook(tmp_path, "#1 Agraciada y Freire\n#2 Agraciada y Solari\n")
+    result = geotag_notebook(log, nb, gps(tmp_path, route([(0, FREIRE), (100, SOLARI)])))
+    for line, second in ((1, 10.5), (2, 80.5)):
+        share = second / 100
+        assert result.found[line] == pytest.approx(
+            (
+                FREIRE[0] + share * (SOLARI[0] - FREIRE[0]),
+                FREIRE[1] + share * (SOLARI[1] - FREIRE[1]),
+            )
+        )
+    assert result.skipped == []
+
+
+def test_the_notebooks_times_are_on_the_walks_day_and_in_its_time_zone(tmp_path):
+    # The GPS is in UTC and the notebook in Montevideo's time, three hours behind.
+    # Read in any other zone, no crossing falls inside the five minutes of the log.
+    nb = notebook(tmp_path, "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n")
+    path = gps(tmp_path, route(THERE_AND_BACK))
+    result = geotag_notebook(walk(tmp_path), nb, path)
+    assert sorted(result.found) == [1, 2]
+    assert distance_metres(*result.found[2], *SOLARI) < 3.0
+
+
+def test_a_place_passed_twice_is_where_its_passes_put_it_on_every_line(tmp_path):
+    nb = notebook(
+        tmp_path,
+        "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n17:02:30 Agraciada y Freire\n",
+    )
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+    assert result.found[1] == result.found[3]
+    assert distance_metres(*result.found[1], *FREIRE) < 2.0
+    assert (result.places, result.placed, result.repeated) == (2, 2, 1)
+    assert 0.0 < result.spread_m < 5.0  # half a second on, one way and then the other
+
+
+def test_passes_that_disagree_leave_the_place_unwritten_and_name_its_lines(tmp_path):
+    # The second "Freire" was Solari: the time is right and the name is not.
+    nb = notebook(
+        tmp_path,
+        "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Freire\n17:02:30 Agraciada y Freire\n",
+    )
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+    assert result.found == {}
+    (skipped,) = result.skipped
+    assert skipped.line == 1
+    assert skipped.reason.startswith("passed 2")  # some 210 m
+    assert "(lines 1, 2 and 3)" in skipped.reason
+
+
+def test_a_time_to_the_minute_is_not_looked_up_and_takes_its_places_other_passes(tmp_path):
+    nb = notebook(
+        tmp_path,
+        "17:00:10 Agraciada y Freire\n"
+        "17:01:20 Agraciada y Solari\n"
+        "17:02 Agraciada y Freire\n"
+        "17:04 Plaza Independencia\n",
+    )
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+    assert result.found[3] == result.found[1]
+    assert result.repeated == 0  # one pass measured, the other only named
+    (skipped,) = result.skipped
+    assert (skipped.line, skipped.name) == (4, "Plaza Independencia")
+    assert skipped.reason.startswith("17:04 has no seconds")
+
+
+def test_a_crossing_in_a_gap_of_the_gps_says_so(tmp_path):
+    nb = notebook(tmp_path, "17:00:10 Agraciada y Freire\n17:03:10 Kiosco\n")
+    track = route([*THERE_AND_BACK, (250, SOLARI)], skip=range(187, 193))
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, track))
+    assert sorted(result.found) == [1]
+    (skipped,) = result.skipped
+    assert skipped.reason == "the GPS has no position between 17:03:06 and 17:03:13"
+
+
+def test_a_line_that_already_carries_coordinates_is_left_as_it_is(tmp_path):
+    nb = notebook(
+        tmp_path,
+        "17:00:10 Agraciada y Freire @ -34.900000, -56.200000\n17:01:20 Agraciada y Solari\n",
+    )
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+    assert sorted(result.found) == [2]
+
+
+def test_both_spellings_of_a_corner_are_one_place_and_the_report_says_so(tmp_path):
+    nb = notebook(
+        tmp_path,
+        "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n17:02:30 Freire y Agraciada\n",
+    )
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+    assert result.found[1] == result.found[3]
+    assert result.confusable == [("Agraciada y Freire", "Freire y Agraciada")]
+    assert "settle on one spelling" in format_geotagging(result, Path("x"), 3)
+
+
+def test_the_walk_is_one_walk_of_the_log(tmp_path):
+    # Two walks in one file, both pressing marks 1 and 2: the GPS went on the first.
+    log = jsonl(
+        tmp_path / "paseos.jsonl",
+        walk_records([(1, 10), (2, 80)], outing="o1")
+        + walk_records([(1, 86_410), (2, 86_480)], outing="o2", start=86_400),
+    )
+    nb = notebook(tmp_path, "#1 Agraciada y Freire\n#2 Agraciada y Solari\n")
+    path = gps(tmp_path, route(THERE_AND_BACK))
+    assert sorted(geotag_notebook(log, nb, path, outing="o1").found) == [1, 2]
+    last = geotag_notebook(log, nb, path)  # the last walk, as everywhere a log is read
+    assert last.found == {}
+    assert last.skipped[0].reason == "the GPS log ends at 2026-09-05 17:03:10"
+    with pytest.raises(NotebookError, match="no walk called 'o3'"):
+        geotag_notebook(log, nb, path, outing="o3")
+
+
+def test_a_gps_log_with_no_position_is_an_error_that_says_what_is_read(tmp_path):
+    nb = notebook(tmp_path, "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n")
+    with pytest.raises(GeotagError, match="gpsd's JSON"):
+        geotag_notebook(walk(tmp_path), nb, gps(tmp_path, [tpv(0, *FREIRE, mode=1)]))
+
+
+def test_a_notebook_without_a_crossing_is_an_error(tmp_path):
+    nb = notebook(tmp_path, "# nothing walked yet\n\n")
+    with pytest.raises(GeotagError, match="no crossings found"):
+        geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+
+
+def test_a_walk_without_scans_is_an_error(tmp_path):
+    log = jsonl(tmp_path / "vacio.jsonl", [{"time": at(0).isoformat(), "event": "mark"}])
+    nb = notebook(tmp_path, "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n")
+    with pytest.raises(NotebookError, match="no timestamped scans"):
+        geotag_notebook(log, nb, gps(tmp_path, route(THERE_AND_BACK)))
+
+
+# --- the laptop's clock --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("arrived", "said"),
+    [
+        (0.3, "The laptop's clock agreed with GNSS time: the promptest position arrived\n0.3 s"),
+        (-1.5, "A position arrived 1.5 s before the GPS took it"),
+        (3.0, "No position arrived sooner than 3.0 s after the GPS took it"),
+        (None, "The GPS log does not say when its positions arrived"),
+    ],
+)
+def test_the_clock_that_timed_the_crossings_is_checked_by_when_positions_arrived(
+    tmp_path, arrived, said
+):
+    nb = notebook(tmp_path, "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n")
+    track = gps(tmp_path, route(THERE_AND_BACK, arrived=arrived))
+    result = geotag_notebook(walk(tmp_path), nb, track)
+    assert said in format_geotagging(result, Path("x"), 2)
+
+
+# --- the second notebook -------------------------------------------------------
+
+
+def test_the_second_notebook_carries_the_coordinates_and_every_other_byte(tmp_path):
+    text = (
+        "# Agraciada, ida y vuelta\r\n"
+        "17:00:10 Agraciada y Freire   # la esquina del kiosco\r\n"
+        "17:01:20 Agraciada y Solari\r\n"
+    )
+    nb = notebook(tmp_path, text)
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+    target = geotagged_path(nb)
+    assert target.name == "libreta.gps.txt"
+    assert write_geotagged(nb, target, result) == 2
+    with target.open(encoding="utf-8", newline="") as written:
+        lines = written.read().splitlines(keepends=True)
+    assert lines[0] == "# Agraciada, ida y vuelta\r\n"
+    assert lines[1].startswith("17:00:10 Agraciada y Freire @ -34.9")
+    assert lines[1].endswith("   # la esquina del kiosco\r\n")
+    assert lines[2].startswith("17:01:20 Agraciada y Solari @ -34.9")
+    with nb.open(encoding="utf-8", newline="") as original:
+        assert original.read() == text
+
+
+def test_a_notebook_already_there_is_never_written_over(tmp_path):
+    nb = notebook(tmp_path, "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n")
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+    target = notebook(tmp_path, "my own corners\n", name="libreta.gps.txt")
+    with pytest.raises(GeotagError, match="already there and was left alone"):
+        write_geotagged(nb, target, result)
+    assert target.read_text(encoding="utf-8") == "my own corners\n"
+
+
+def test_the_report_says_what_was_placed_and_what_was_not_and_why(tmp_path):
+    nb = notebook(
+        tmp_path,
+        "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n17:04 Plaza Independencia\n",
+    )
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+    report = format_geotagging(result, Path("libreta.gps.txt"), 2)
+    assert report.startswith(
+        "3 crossings at 3 places, and 191 positions in the GPS log, from 17:00:00 to 17:03:10.\n"
+        "2 lines gained coordinates, written to libreta.gps.txt.\n"
+        "gpsd put the error of the positions used at 4 m in the middle, and 4 m at worst.\n"
+    )
+    assert "  line 3, Plaza Independencia: 17:04 has no seconds" in report
+    placed = notebook(tmp_path, "17:00:10 A y B @ -34.9, -56.2\n17:01:20 C y D @ -34.9, -56.1\n")
+    whole = geotag_notebook(walk(tmp_path), placed, gps(tmp_path, route(THERE_AND_BACK)))
+    assert "Every line already carries coordinates" in format_geotagging(whole, Path("x"), 0)
+    nothing = notebook(tmp_path, "17:04 A y B\n17:05 C y D\n", name="nada.txt")
+    none = geotag_notebook(walk(tmp_path), nothing, gps(tmp_path, route(THERE_AND_BACK)))
+    assert "No line gained coordinates" in format_geotagging(none, Path("x"), 0)

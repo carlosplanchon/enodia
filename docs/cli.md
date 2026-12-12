@@ -319,6 +319,45 @@ than anyone walks, 2.5 metres a second, is taken for a wrong lookup and neither 
 is written. `--max-speed` moves that ceiling, in metres a second, for an outing ridden rather
 than walked. [The methodology notes](methodology.md) say what the check can and cannot catch.
 
+## Putting the notebook on the map from a GPS
+
+```bash
+enodia --geotag walk.jsonl notebook.txt gps.jsonl                       # where the GPS was at each crossing
+enodia --geotag walk.jsonl notebook.txt gps.jsonl --out notebook.gps.txt
+enodia --geotag walk.jsonl notebook.txt gps.jsonl --outing 3f9a2b10     # one walk of a log of several
+```
+
+The walk never reads a GPS. One that was logging beside it can still give the crossings their
+coordinates afterwards, which is where a GPS belongs in Enodia: `--geotag` gives each crossing
+the position the GPS had as it was passed, and writes the result beside the notebook with `.gps`
+before the suffix. Nothing goes online. The GPS log is gpsd's JSON, one report per line, as
+`gpspipe -w > gps.jsonl` or `gps-connect up --log gps.jsonl` writes it, and only the reports with
+a fix are read. [The formats](formats.md#a-gps-log) say exactly what is read from it.
+
+The crossings are timed the way `--reconcile` times them: the notebook's times, on the walk's
+day and in its time zone, and the button's marks for the lines that have none. That is why the
+walk's log comes first. A time written to the second is looked up at the middle of that second,
+and one written to the minute is not looked up at all, since anywhere in that minute is most of
+a block away. Between two positions a crossing is placed in proportion to the time, and across a
+gap of more than three seconds it is not placed.
+
+A place is where all its passes put it: the median of them, written on every line that names it,
+and a corner is one place however its two streets are ordered. Passes more than 40 m apart are
+not one place, and none of its lines is written: one of the passes names another place, or
+carries another time, and the report says which lines they are. A line that already carries
+coordinates is left as it is. The original notebook is never touched, and a result already there
+is never written over.
+
+What is matched is the laptop's clock, which timed the crossings, against GNSS time, which timed
+the positions. A log written by gps-connect also says when each position arrived, by that same
+clock, and the report says whether the clock agreed: a position that arrived before the GPS took
+it means the clock was behind. A log written by `gpspipe -w` does not say, and the report says
+that instead.
+
+The street shapes still come from OpenStreetMap. `--geocode notebook.gps.txt --area Montevideo
+--streets streets.jsonl` asks for them, and looks up only the lines the GPS left without
+coordinates, since a line that carries them is never looked up again.
+
 ## What is spoken
 
 Every message is printed as `Say (Silent: ...) > text`. Events are spoken. The per-cycle status
@@ -459,7 +498,7 @@ says which flag is the odd one.
 |---|---|
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
 | `--max-speed` | `--geocode` or `--locate --watch`, and not with `--no-walking-pace` |
-| `--out` | `--geocode` or `--export-public` |
+| `--out` | `--geocode`, `--geotag` or `--export-public` |
 | `--ssid`, `--mac-shaped`, `--key-file`, `--keep-places`, `--keep-time` | `--export-public` |
 | `--streets` | `--geocode`, `--reconcile`, `--map-add` or `--live-map` |
 | `--surroundings` | `--geocode` and `--streets` |
@@ -469,15 +508,15 @@ says which flag is the odd one.
 | `--svg-names` | `--svg` |
 | `--pace` | `--reconcile` or `--map-add` |
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
-| `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--locate LOG` or `--geocode --marks` |
+| `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--sweep busy` | the walk, `--locate --watch` or `--preflight`, and not with `--no-fresh`, which asks for no sweep to choose channels for. A `--locate` of one scan is a first round, which sweeps every channel |
 
 Each of those exits with status 2, the way a bad command line does.
 
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
-`--locate`, `--check-map`, `--geocode`, `--open-networks`, `--export-public` and `--button list`
-are each a whole run, so two of them on one line are refused the same way, instead of one of
+`--locate`, `--check-map`, `--geocode`, `--geotag`, `--open-networks`, `--export-public` and
+`--button list` are each a whole run, so two of them on one line are refused the same way, instead of one of
 them running and the other being dropped without a word. And a number that cannot be used is
 refused there too, before anything is read: `--path-loss` has to be above zero, and
 `--interval` and `--card-offset` have to be finite.

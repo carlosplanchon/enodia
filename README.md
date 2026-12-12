@@ -122,6 +122,8 @@ enodia --map-add walk.jsonl notebook.geo.txt --streets streets.jsonl
 
 `--geocode` looks the corners up on OpenStreetMap and writes `notebook.geo.txt` beside the notebook, with the streets and the neighbourhood into `streets.jsonl`. It is optional: without coordinates, every place is a fraction of the way between two corners.
 
+With a GPS logging beside the walk, `enodia --geotag walk.jsonl notebook.txt gps.jsonl` writes `notebook.gps.txt` instead, each corner where the GPS was as you passed it, and nothing goes online. [How it reads the GPS](docs/cli.md#putting-the-notebook-on-the-map-from-a-gps).
+
 The lookup is the one command that goes online. To keep it apart from your own address, send it through Tor: install the `socks` extra (`uv tool install "enodia[socks]"`), start the Tor daemon (on Arch Linux, `sudo pacman -S tor` and `sudo systemctl start tor`), and add `--proxy socks5://127.0.0.1:9050`. [Through Tor](docs/methodology.md#through-tor-if-you-want) says what that hides and what it does not.
 
 **4. Come back, and find yourself.**
@@ -171,7 +173,7 @@ On 22 September and 3 December 2026, the walker marked the same 39 corners along
 
 - The map knows the streets you walked, and it ages as routers move or disappear.
 - Positions are estimates, and the report says how far to trust each one. A router the walk only heard from around there is drawn as a ring, never as a dot.
-- Enodia has no GPS on purpose: the question is whether a map of radios can place you by itself, and a receiver in the loop would answer it for the radio. GPS belongs as ground truth, written beside a corner in the notebook (`@ -34.9066, -56.2001`).
+- Enodia has no GPS on purpose: the question is whether a map of radios can place you by itself, and a receiver in the loop would answer it for the radio. GPS belongs as ground truth, written beside a corner in the notebook (`@ -34.9066, -56.2001`), and `--geotag` writes it there from a GPS log of the walk.
 - Fresh scans send probe requests. `--preflight` checks that the scanning address is randomised, and changes nothing.
 - Logs and maps hold your neighbours' network names and addresses, and where they are. [`--export-public`](docs/export.md) makes a copy you can publish, and says what it cannot hide.
 

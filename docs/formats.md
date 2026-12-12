@@ -19,7 +19,7 @@ date 2026-09-06                                   # the lines below belong to an
 2026-09-07 03:40:00 Rivera y Brito del Pino       # or the date on the line itself
 ```
 
-Seconds are optional. Coordinates go after an `@`, latitude then longitude, and they are what turns a fraction of a block into a point on a map. Times without a date belong to the day of the first scan in the log, a `date` line switches the day for the lines below it, a date written on a line switches it from there on too, and a time earlier than the previous one rolls over to the next day. A walk goes forwards, so a crossing dated earlier than the one above it is refused rather than placed, and so is a `date` line that would take the walk back past the crossing before it. A `#` starts a comment, except a leading `#7`, which names a button mark.
+Seconds are optional. Coordinates go after an `@`, latitude then longitude, and they are what turns a fraction of a block into a point on a map: `--geocode` looks them up on OpenStreetMap, and `--geotag` takes them from a GPS log of the walk. Times without a date belong to the day of the first scan in the log, a `date` line switches the day for the lines below it, a date written on a line switches it from there on too, and a time earlier than the previous one rolls over to the next day. A walk goes forwards, so a crossing dated earlier than the one above it is refused rather than placed, and so is a `date` line that would take the walk back past the crossing before it. A `#` starts a comment, except a leading `#7`, which names a button mark.
 
 Name each crossing the same way every time. "Rivera y Obligado" one week and "Obligado y Rivera" the next are two different corners as far as Enodia is concerned. It is caught rather than corrected: `--reconcile` and `--check-map` name the pairs written both ways round and ask you to settle on one spelling, and they do not merge them, because "Treinta y Tres" is one street and not the corner of Treinta and Tres, and no rule can tell those two shapes apart from a name on its own. So when a street has a "y" in its own name, write its corners with a comma, "Treinta y Tres, Rivera": a comma splits a name and nothing else then does, so the " y " inside a half is left alone, and that is what lets `--geocode` look the corner up and `--export-public` rename it street by street. Without a comma, " y ", " e ", " esq. ", " esquina ", " & " and " / " all join two streets. Case, accents and extra spaces are forgiven.
 
@@ -74,5 +74,15 @@ wc -l 2026-09-14T17-45-03.jsonl          # how many records the outing produced
 ```
 
 `street` lines are the streets the notebook names, and the only ones a scan is placed along. The rest come with `--surroundings` and are only drawn: `road` is every named street in the box, walked or not, `water` and `park` are areas given as a list of rings drawn together even-odd, so an island in a river is a hole in it, and `river` is a waterway drawn as a line. A line that is not one of these, or a point that is not two finite numbers on the earth, is skipped, and a file written before these kinds existed reads as it always did.
+
+## A GPS log
+
+Enodia never writes one, and `--geotag` reads one: gpsd's JSON, one report per line, as `gpspipe -w` writes it, or as `gps-connect up --log` does with an arrival time added to each report.
+
+```
+{"class":"TPV","mode":3,"time":"2026-09-05T20:00:10.000Z","lat":-34.900105,"lon":-56.199838,"eph":4.2,"received":"2026-09-05T17:00:10.312-03:00"}
+```
+
+Only `TPV` reports with a fix are read, `mode` 2 or 3, and of those only `time`, the GNSS time with its offset, `lat` and `lon`, and `eph`, the horizontal error gpsd estimates, in metres. `received`, where there is one, is when the report reached the laptop, by the laptop's clock, and it is what the clock that timed the crossings is checked against. Everything else is passed over: gpsd's other reports, a report without a fix or without an offset on its time, a line that was never finished. gpsd reports one epoch several times over as its sentences come in, and they are one position, which arrived when the first of them did.
 
 See [the CLI reference](cli.md) for the flags that read and write these.
