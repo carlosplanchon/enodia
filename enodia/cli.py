@@ -367,7 +367,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="give every crossing in a notebook the coordinates a GPS carried on the walk "
         "had as the crossing was passed, timed as --reconcile times it, and write a second "
         "notebook beside it; the original is never touched. GPS is gpsd's JSON, one report "
-        "per line, as gpspipe -w or gps-connect up --log writes it. Nothing goes online",
+        "per line, as gpspipe -w or asterpipe up --log writes it. Nothing goes online",
     )
     parser.add_argument(
         "--export-public",

@@ -331,7 +331,7 @@ The walk never reads a GPS. One that was logging beside it can still give the cr
 coordinates afterwards, which is where a GPS belongs in Enodia: `--geotag` gives each crossing
 the position the GPS had as it was passed, and writes the result beside the notebook with `.gps`
 before the suffix. Nothing goes online. The GPS log is gpsd's JSON, one report per line, as
-`gpspipe -w > gps.jsonl` or `gps-connect up --log gps.jsonl` writes it, and only the reports with
+`gpspipe -w > gps.jsonl` or `asterpipe up --log gps.jsonl` writes it, and only the reports with
 a fix are read. [The formats](formats.md#a-gps-log) say exactly what is read from it.
 
 The crossings are timed the way `--reconcile` times them: the notebook's times, on the walk's
@@ -349,7 +349,7 @@ coordinates is left as it is. The original notebook is never touched, and a resu
 is never written over.
 
 What is matched is the laptop's clock, which timed the crossings, against GNSS time, which timed
-the positions. A log written by gps-connect also says when each position arrived, by that same
+the positions. A log written by asterpipe also says when each position arrived, by that same
 clock, and the report says whether the clock agreed: a position that arrived before the GPS took
 it means the clock was behind. A log written by `gpspipe -w` does not say, and the report says
 that instead.

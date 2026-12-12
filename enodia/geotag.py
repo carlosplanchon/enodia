@@ -8,7 +8,7 @@ the crossings, which is what every check is measured against. This reads such a
 log afterwards, offline, and writes a second notebook carrying them, the way
 `--geocode` writes one from OpenStreetMap.
 
-The log is gpsd's JSON, one report per line, as `gpspipe -w` or `gps-connect up
+The log is gpsd's JSON, one report per line, as `gpspipe -w` or `asterpipe up
 --log` writes it, and only the TPV reports with a fix are read. The crossings
 are timed exactly as `--reconcile` times them: from the notebook and the walk's
 button marks, on the walk's day, in its time zone. So each one is looked up at
@@ -17,7 +17,7 @@ without it a bare `17:45:03` is on no day and in no time zone.
 
 What is matched is the laptop's clock, which timed the crossings, against GNSS
 time, which timed the positions. That is only as good as the clock, and a log
-written by `gps-connect` says when each position arrived by that same clock,
+written by `asterpipe` says when each position arrived by that same clock,
 which is enough to catch one that was off.
 
 It refuses rather than guesses, as the lookup does. A crossing is one pass of a
@@ -76,7 +76,7 @@ class Fix:
     lat: float
     lon: float
     eph: float | None = None  # the horizontal error gpsd estimates for it, in metres
-    received: datetime | None = None  # by the laptop's clock, where the log says (gps-connect)
+    received: datetime | None = None  # by the laptop's clock, where the log says (asterpipe)
 
 
 def _timestamp(value: Any) -> datetime | None:

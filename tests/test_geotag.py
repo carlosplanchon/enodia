@@ -72,7 +72,7 @@ def notebook(tmp_path, text, name="libreta.txt"):
 
 
 def tpv(seconds, lat, lon, eph=4.0, arrived=0.3, **more):
-    """One of gpsd's reports, as gps-connect logs it: GNSS time in UTC, arrival in local time."""
+    """One of gpsd's reports, as asterpipe logs it: GNSS time in UTC, arrival in local time."""
     when = at(seconds).astimezone(UTC)
     fields = {
         "class": "TPV",

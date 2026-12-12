@@ -975,7 +975,7 @@ looks like. Naming the lines that disagree, and writing none of them, sends the 
 to the notebook, which is where the answer is.
 
 The match is the laptop's clock against GNSS time, and a clock that is off moves every crossing
-the same way. A log written by gps-connect says when each position arrived by the laptop's
+the same way. A log written by asterpipe says when each position arrived by the laptop's
 clock, and that bounds the clock: no position arrives before the GPS took it, so one that seems
 to says the clock was behind by at least that much. It is reported and not corrected, because
 it bounds the error without measuring it.

@@ -77,7 +77,7 @@ wc -l 2026-09-14T17-45-03.jsonl          # how many records the outing produced
 
 ## A GPS log
 
-Enodia never writes one, and `--geotag` reads one: gpsd's JSON, one report per line, as `gpspipe -w` writes it, or as `gps-connect up --log` does with an arrival time added to each report.
+Enodia never writes one, and `--geotag` reads one: gpsd's JSON, one report per line, as `gpspipe -w` writes it, or as `asterpipe up --log` does with an arrival time added to each report.
 
 ```
 {"class":"TPV","mode":3,"time":"2026-09-05T20:00:10.000Z","lat":-34.900105,"lon":-56.199838,"eph":4.2,"received":"2026-09-05T17:00:10.312-03:00"}
