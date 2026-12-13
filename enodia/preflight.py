@@ -131,8 +131,10 @@ def check_channels(interfaces: Sequence[str] | None = None) -> Check:
     radio the walk will use.
 
     Only wpa_supplicant does, and iwd in developer mode. Under any other daemon the walk
-    sweeps every channel of that card, and says so, which is a walk at the pace of
-    `--sweep all` and not a reason to stay home: a warning, never a failure.
+    sweeps every channel of that card, which is a walk at the pace of `--sweep all` and not
+    a reason to stay home: a warning, never a failure. This is where it is said to a walk
+    that sweeps the busy channels by default, since the walk says it only to one who asked
+    for `--sweep busy`.
     """
     cards = walking_with(interfaces)
     if not cards:

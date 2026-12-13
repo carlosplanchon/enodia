@@ -86,6 +86,7 @@ class WifiMonitor:
         speak_time: bool = True,
         fresh_scan: bool = True,
         sweep: str = "all",
+        sweep_asked_for: bool = True,
         speak_names_up_to: int = 3,
         sleep: Callable[[float], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -134,6 +135,9 @@ class WifiMonitor:
             as often as such rounds leave them.
             Each scan record then holds what its own round heard. Takes
             `fresh_scan`, and a daemon that can be told which channels to sweep.
+        :param sweep_asked_for: whether `sweep` is what the operator asked for, or the
+            command line's default. Only when it was asked for is a daemon that sweeps
+            every channel whatever it is asked said on the screen (`ChannelPlanner`).
         :param speak_names_up_to: name new networks one by one up to this many
             per cycle; beyond it, say the count and name only the open ones.
         :param clock: source of monotonic time, used to sleep only what is left
@@ -178,7 +182,11 @@ class WifiMonitor:
         self.speak_time = speak_time
         self.fresh_scan = fresh_scan
         self.sweep = sweep
-        self._planner = ChannelPlanner(time_between_scans) if sweep == "busy" else None
+        self._planner = (
+            ChannelPlanner(time_between_scans, asked_for=sweep_asked_for)
+            if sweep == "busy"
+            else None
+        )
         self.speak_names_up_to = speak_names_up_to
         self._stopping = Event()
         self._sleep = sleep if sleep is not None else self._wait

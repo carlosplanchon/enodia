@@ -160,7 +160,7 @@ def test_main_runs_the_monitor(monkeypatch, tmp_path):
     assert created["speak_status"] is False
     assert created["speak_signal"] is False
     assert created["fresh_scan"] is True
-    assert created["sweep"] == "all"
+    assert created["sweep"] == "busy" and created["sweep_asked_for"] is False
     assert created["log"].path == tmp_path / "n.txt"
     assert not created["voice"].available
 
@@ -196,6 +196,8 @@ def test_say_status_flag(monkeypatch):
     assert created["quiet"] is False
     assert created["speak_time"] is True
     assert created["fresh_scan"] is False
+    # A walk that reads the daemon's view asks for no sweep, so none is planned.
+    assert created["sweep"] == "all"
 
 
 def test_sweep_busy_reaches_the_monitor(monkeypatch):
@@ -215,15 +217,20 @@ def test_sweep_busy_reaches_the_monitor(monkeypatch):
 
     monkeypatch.setattr(cli, "WifiMonitor", FakeMonitor)
     assert cli.main(["--voice", "none", "--button", "off", "--sweep", "busy", "-t", "1"]) == 0
-    assert created["sweep"] == "busy"
+    assert created["sweep"] == "busy" and created["sweep_asked_for"] is True
     assert created["fresh_scan"] is True
     assert created["time_between_scans"] == 1
-    # And with no --interval the monitor is asked for none: five seconds of its own,
-    # or with --sweep busy the ones its planner chooses.
+    # And with no --interval the monitor is asked for none: the ones its planner
+    # chooses, or with --sweep all five seconds of its own.
     assert cli.main(["--voice", "none", "--button", "off", "--sweep", "busy"]) == 0
     assert created["sweep"] == "busy" and created["time_between_scans"] is None
-    assert cli.main(["--voice", "none", "--button", "off"]) == 0
+    assert cli.main(["--voice", "none", "--button", "off", "--sweep", "all"]) == 0
     assert created["sweep"] == "all" and created["time_between_scans"] is None
+    # Left out, it is busy all the same, only not asked for: a daemon that sweeps every
+    # channel whatever it is asked is then the preflight's to say, and not the walk's.
+    assert cli.main(["--voice", "none", "--button", "off"]) == 0
+    assert created["sweep"] == "busy" and created["sweep_asked_for"] is False
+    assert created["time_between_scans"] is None
 
 
 ONLY_SWEEPS = "--sweep busy: only meaningful for the walk, --locate --watch or --preflight"
@@ -249,6 +256,25 @@ def test_sweep_busy_is_refused_where_it_cannot_choose_anything(flags, says, caps
         cli.main(["--voice", "none", "--button", "off", "--sweep", "busy", *flags])
     assert stopped.value.code == 2
     assert says in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--preflight", "--no-fresh"],
+        ["--locate", "--watch", "--no-fresh"],
+        ["--locate"],
+        ["--reconcile", "walk.jsonl", "notebook.txt"],
+    ],
+)
+def test_sweep_left_out_is_refused_nowhere(flags, monkeypatch):
+    # Busy is the default only for the runs that plan, and all under --no-fresh, so
+    # the refusals above are for --sweep busy given in so many words.
+    ran = []
+    for name in ("run_preflight_command", "run_reconcile", "run_map"):
+        monkeypatch.setattr(cli, name, lambda *args, name=name: ran.append(name) or 0)
+    assert cli.main(["--voice", "none", "--button", "off", *flags]) == 0
+    assert len(ran) == 1
 
 
 def test_sweep_busy_reaches_the_walks_the_assistant_starts(monkeypatch):
@@ -652,6 +678,9 @@ def test_preflight_from_the_command_line(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(
         preflight.ifpeek, "scan_access_points", lambda interface=None, fresh=False: [1, 2]
     )
+    monkeypatch.setattr(
+        preflight.ifpeek, "wifi_daemon", lambda card: preflight.ifpeek.WifiDaemon("iwd", card, True)
+    )
     monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: ("ignore", ()))
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
     code = cli.main(
@@ -660,6 +689,8 @@ def test_preflight_from_the_command_line(monkeypatch, capsys, tmp_path):
     out = capsys.readouterr().out
     assert code == 0 and "Ready to go." in out
     assert "WARN  voice" in out and "OK    button      off" in out
+    # The walk sweeps the busy channels unless told otherwise, so its daemon is asked about.
+    assert "wlan0: iwd in developer mode sweeps the channels it is asked for" in out
 
     monkeypatch.setattr(preflight, "battery", lambda *a: (5, "Discharging"))
     code = cli.main(["--preflight", "--voice", "none", "--button", "off"])
@@ -705,6 +736,9 @@ def test_preflight_checks_the_directory_asked_for(monkeypatch, capsys, tmp_path)
     monkeypatch.setattr(preflight.ifpeek, "interface_rfkill", lambda i: None)
     monkeypatch.setattr(
         preflight.ifpeek, "scan_access_points", lambda interface=None, fresh=False: [1]
+    )
+    monkeypatch.setattr(
+        preflight.ifpeek, "wifi_daemon", lambda card: preflight.ifpeek.WifiDaemon("iwd", card, True)
     )
     monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: ("ignore", ()))
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
@@ -989,8 +1023,22 @@ def watching(monkeypatch, views, switches=None, swept=None):
 
 
 # Each scan's answer as it comes: what these tests say is what the run prints
-# and speaks, and keeping it to a walking pace has tests of its own.
-WATCH = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "-t", "0", "--no-walking-pace"]
+# and speaks, and keeping it to a walking pace has tests of its own. And every
+# channel each scan, which is what the fakes of these tests sweep: the rounds of
+# the default, --sweep busy, have tests of their own too, further down.
+WATCH = [
+    "--locate",
+    "--watch",
+    "--voice",
+    "none",
+    "-i",
+    "wlan0",
+    "-t",
+    "0",
+    "--no-walking-pace",
+    "--sweep",
+    "all",
+]
 
 
 def test_locate_watch_prints_every_scan_and_speaks_what_changes(monkeypatch, tmp_path, capsys):
@@ -1389,6 +1437,7 @@ def test_the_live_map_carries_the_run_in_its_panel(monkeypatch, tmp_path, capsys
     monkeypatch.setattr(cli.time, "time", lambda: 1_700_000_000.0)
     watching(monkeypatch, [heard("Casa", "Kiosco"), heard("Casa", "Pan")])
     flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "-t", "0", "--cycles", "2"]
+    flags += ["--sweep", "all"]  # every channel, which is what `watching` sweeps
     places = ["--map", str(mapa), "--live-map", str(live), "--log", str(log)]
     assert cli.main([*flags, *places]) == 0
     page = live.read_text(encoding="utf-8")
@@ -1548,6 +1597,7 @@ def test_locate_watch_keeps_the_answers_to_a_walking_pace(monkeypatch, tmp_path,
     monkeypatch.setattr(cli.time, "monotonic", lambda: float(next(clock)))
     views = [heard("Casa", "Kiosco"), heard("Casa", "Pan")]
     flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "-t", "0", "--cycles", "2"]
+    flags += ["--sweep", "all"]  # every channel, which is what `watching` sweeps
 
     def answers(*extra):
         watching(monkeypatch, list(views))
@@ -1572,6 +1622,7 @@ def test_the_speed_the_answers_are_kept_to_is_the_one_asked_for(monkeypatch, tmp
     )
     watching(monkeypatch, [heard("Bar")])
     flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "-t", "0", "--cycles", "1"]
+    flags += ["--sweep", "all"]  # every channel, which is what `watching` sweeps
     assert cli.main([*flags, "--map", str(mapa), "--max-speed", "7"]) == 0
     watching(monkeypatch, [heard("Bar")])
     assert cli.main([*flags, "--map", str(mapa)]) == 0
@@ -1767,6 +1818,7 @@ def test_locate_watch_stops_on_ctrl_c_and_keeps_the_cadence(monkeypatch, tmp_pat
     watching(monkeypatch, [])
     monkeypatch.setattr(fingerprint.ifpeek, "wifi_scan", scan)
     flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "-t", "5"]
+    flags += ["--sweep", "all"]  # every channel, which is what `scan` sweeps
     assert cli.main([*flags, "--map", str(mapa)]) == 0
     out = capsys.readouterr().out
     assert 'between "Charlie" and "Delta", 50% of the way' in out and "Stopped." in out
@@ -1842,10 +1894,11 @@ def crowded(tmp_path):
     return mapa
 
 
-def busy_card(monkeypatch):
-    """wlan0, a card of EIGHT near Alfa that sweeps what it is asked for, on the run's own
-    clock, and lists every network of NEAR_ALFA: heard on the channels it swept, and with no
-    reading of when on the others, as iwd lists them. Returns what it was asked for."""
+def busy_card(monkeypatch, told=True):
+    """wlan0, a card of EIGHT near Alfa that sweeps what it is asked for, or every channel
+    whatever it is asked under a daemon that cannot be `told`, on the run's own clock, and
+    lists every network of NEAR_ALFA: heard on the channels it swept, and with no reading of
+    when on the others, as iwd lists them. Returns what it was asked for."""
     from enodia import fingerprint
 
     now = [0.0]
@@ -1853,7 +1906,7 @@ def busy_card(monkeypatch):
 
     def scan(interface=None, fresh=False, frequencies=None):
         asked.append(frequencies)
-        swept = EIGHT if frequencies is None else frequencies
+        swept = EIGHT if frequencies is None or not told else frequencies
         now[0] += 0.125 * len(swept)
         listed = [
             AccessPoint(
@@ -1945,13 +1998,45 @@ def test_a_busy_watch_asked_for_no_interval_keeps_the_one_its_planner_chooses(
     capsys.readouterr()
 
 
-def test_a_watch_asked_for_no_interval_scans_every_five_seconds(monkeypatch, tmp_path, capsys):
+def test_a_watch_asked_for_nothing_plans_its_rounds_as_sweep_busy_does(
+    monkeypatch, tmp_path, capsys
+):
+    # --sweep busy is the default: a third of the channels a round, as often as they come.
+    mapa, live = crowded(tmp_path), tmp_path / "vivo.html"
+    asked = busy_card(monkeypatch)
+    flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "--no-walking-pace"]
+    assert cli.main([*flags, "--cycles", "3", "--map", str(mapa), "--live-map", str(live)]) == 0
+    assert asked[0] is None and [len(chosen) for chosen in asked[1:]] == [3, 3]
+    assert '<meta http-equiv="refresh" content="1">' in live.read_text(encoding="utf-8")
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize(("sweep", "named"), [([], False), (["--sweep", "busy"], True)])
+def test_a_daemon_that_sweeps_every_channel_is_named_to_whoever_asked_for_busy(
+    sweep, named, monkeypatch, tmp_path, capsys
+):
+    # By default such a daemon makes a watch that sweeps every channel, and the
+    # preflight is where that is said. Asked for in so many words, the run says it too.
+    mapa = crowded(tmp_path)
+    asked = busy_card(monkeypatch, told=False)
+    flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "--no-walking-pace"]
+    assert cli.main([*flags, *sweep, "--cycles", "3", "--map", str(mapa)]) == 0
+    out = capsys.readouterr().out
+    assert asked[0] is None and all(chosen is not None for chosen in asked[1:])
+    assert ("asked to sweep 3 channels, the Wi-Fi daemon swept 8." in out) is named
+    assert 'between "Alfa" and "Bravo", 20% of the way' in out
+
+
+def test_a_watch_sweeping_every_channel_asked_for_no_interval_scans_every_five_seconds(
+    monkeypatch, tmp_path, capsys
+):
     mapa, live = crowded(tmp_path), tmp_path / "vivo.html"
     asked = busy_card(monkeypatch)
     slept, sleep = [], cli.time.sleep
     monkeypatch.setattr(cli.time, "sleep", lambda seconds: (slept.append(seconds), sleep(seconds)))
     flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "--no-walking-pace"]
-    assert cli.main([*flags, "--cycles", "3", "--map", str(mapa), "--live-map", str(live)]) == 0
+    places = ["--map", str(mapa), "--live-map", str(live)]
+    assert cli.main([*flags, "--sweep", "all", "--cycles", "3", *places]) == 0
     assert asked == [None] * 3 and slept == pytest.approx([INTERVAL - 1.0] * 2)
     assert '<meta http-equiv="refresh" content="5">' in live.read_text(encoding="utf-8")
     capsys.readouterr()
@@ -2666,7 +2751,12 @@ def test_preflight_checks_the_radio_the_walk_will_actually_use(monkeypatch, caps
         asked.append(interface)
         return [1, 2]
 
+    def daemon(card):
+        asked.append(card)
+        return preflight.ifpeek.WifiDaemon("iwd", card, True)
+
     monkeypatch.setattr(preflight.ifpeek, "scan_access_points", scan)
+    monkeypatch.setattr(preflight.ifpeek, "wifi_daemon", daemon)
     monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: ("ignore", ()))
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
     cli.main(
@@ -2682,7 +2772,9 @@ def test_preflight_checks_the_radio_the_walk_will_actually_use(monkeypatch, caps
             str(tmp_path / "l.jsonl"),
         ]
     )
-    assert asked == ["wlan1"]  # not wlan0, which is the one the kernel lists first
+    # Not wlan0, which is the one the kernel lists first: for the scan, and for whether
+    # its daemon can be told which channels to sweep.
+    assert asked == ["wlan1", "wlan1"]
     assert "wlan1 (radio on)" in capsys.readouterr().out
 
 
@@ -2879,6 +2971,9 @@ def test_the_preflight_closes_the_voice_it_opened(monkeypatch, tmp_path):
     monkeypatch.setattr(
         preflight.ifpeek, "scan_access_points", lambda interface=None, fresh=False: [1]
     )
+    monkeypatch.setattr(
+        preflight.ifpeek, "wifi_daemon", lambda card: preflight.ifpeek.WifiDaemon("iwd", card, True)
+    )
     monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: ("ignore", ()))
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
     monkeypatch.setattr(voice_module.shutil, "which", lambda name: None)
@@ -2909,9 +3004,14 @@ def test_the_preflight_checks_the_channels_of_a_walk_that_chooses_them(monkeypat
     monkeypatch.setattr(cli, "run_preflight", run_preflight)
     argv = ["--preflight", "--voice", "none", "--button", "off"]
     assert cli.main(argv) == 0
-    assert seen["sweep"] == "all"
+    assert seen["sweep"] == "busy"
     assert cli.main([*argv, "--sweep", "busy"]) == 0
     assert seen["sweep"] == "busy"
+    # A walk that sweeps every channel, or reads the daemon's view, chooses none.
+    assert cli.main([*argv, "--sweep", "all"]) == 0
+    assert seen["sweep"] == "all"
+    assert cli.main([*argv, "--no-fresh"]) == 0
+    assert seen["sweep"] == "all"
 
 
 def test_ctrl_c_while_the_outing_is_starting_does_not_end_in_a_traceback(monkeypatch, capsys):

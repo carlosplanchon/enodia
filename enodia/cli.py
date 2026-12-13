@@ -137,8 +137,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         metavar="SECONDS",
-        help="seconds between scans (default: 5, or with --sweep busy as often as the rounds "
-        "it chooses can come)",
+        help="seconds between scans (default: as often as the rounds --sweep busy chooses can "
+        "come, a second or two apart, or 5 where each scan sweeps every channel)",
     )
     where = parser.add_mutually_exclusive_group()
     where.add_argument(
@@ -230,13 +230,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sweep",
         choices=["all", "busy"],
-        default="all",
-        help="which channels each cycle sweeps, on the walk and with --locate --watch: 'all', or "
-        "'busy', a third of them, shared out between the cards, the ones with networks close by "
-        "most often and every one within 15 seconds, with a cycle as often as such rounds can "
-        "come, a second or two apart. With --interval, as many channels as fit in it instead, "
-        "which is worth it only with a short one. Only wpa_supplicant and iwd in developer mode "
-        "(iwd -E) can be told which channels to sweep (default: all)",
+        # None for left out: busy, or all with --no-fresh (`sweep_of`). The refusals
+        # below are for --sweep busy given in so many words.
+        default=None,
+        help="which channels each cycle sweeps, on the walk and with --locate --watch: 'busy', "
+        "a third of them, shared out between the cards, the ones with networks close by most "
+        "often and every one within 15 seconds, with a cycle as often as such rounds can come, "
+        "a second or two apart, or 'all', every one of them. With --interval, as many "
+        "channels as fit in it instead, which is worth it only with a short one. Only "
+        "wpa_supplicant and iwd in developer mode (iwd -E) can be told which channels to "
+        "sweep, and under any other daemon every cycle sweeps them all, as 'all' does "
+        "(default: busy, or all with --no-fresh, which asks for no sweep)",
     )
     parser.add_argument(
         "--button",
@@ -603,6 +607,15 @@ def make_button(choice: str) -> ButtonMarker | None:
     return ButtonMarker([choice], keys=None)
 
 
+def sweep_of(args: argparse.Namespace) -> str:
+    """Which channels the scans of the walk, of `--locate --watch` and of the walk the
+    preflight checks for sweep: what `--sweep` asked for, or else the busy ones, unless
+    `--no-fresh` reads the daemon's view, which asks for no sweep to plan."""
+    if args.sweep is not None:
+        return args.sweep
+    return "busy" if args.fresh else "all"
+
+
 def say_location(voice: BackgroundVoice, found: Location | None, lang: str, names: str) -> None:
     """Say where you are, the crossing names in the language network names are read in.
 
@@ -652,8 +665,8 @@ def run_watch(
     corner walked through from one stretch to the next is said once. The loop
     keeps the walk's own cadence, sleeping only what is left of `--interval`
     after the scan and the lookup, and a fresh scan of every channel takes
-    about five seconds per card, so a shorter interval is not kept unless
-    `--sweep busy` has the cards sweep only what fits in it. A blocked radio
+    about five seconds per card, so a shorter interval is kept only where the
+    cards sweep what fits in it, as `--sweep busy` has them do. A blocked radio
     costs the cycle and nothing else, as on the walk: the run keeps what it
     knew, "Radio blocked" is said once and "Scanning again" when it comes back.
 
@@ -667,17 +680,19 @@ def run_watch(
     and so does a scan after a blocked radio, which has greyed the answer on
     the page already.
 
-    With `--sweep busy` the cards' rounds are planned as a walk's are, by one
-    `ChannelPlanner` for the whole run: a third of the channels a round, or as
-    many as fit in the interval when one is asked for, the ones with networks
-    close by most often, and every one within `channels.REVISIT` seconds where
-    there is room. With none asked for, the interval the run keeps is the one
-    the planner chooses for those rounds, and the page reloads as often. A
-    fingerprint is everything in view at one place, and a round of six
-    channels is not that, so every scan is located filled in from the scans
-    before it on the channels it did not sweep (`LastHeard`), the way the
-    map's own scans were filled in and `--locate LOG` fills in a log. A scan
-    of every channel has nothing to fill in.
+    With `--sweep busy`, the default, the cards' rounds are planned as a walk's
+    are, by one `ChannelPlanner` for the whole run: a third of the channels a
+    round, or as many as fit in the interval when one is asked for, the ones
+    with networks close by most often, and every one within `channels.REVISIT`
+    seconds where there is room. With none asked for, the interval the run
+    keeps is the one the planner chooses for those rounds, and the page reloads
+    as often. A daemon that sweeps every channel whatever it is asked is said
+    only to one who asked for `--sweep busy`, as on the walk. A fingerprint is
+    everything in view at one place, and a round of six channels is not that,
+    so every scan is located filled in from the scans before it on the
+    channels it did not sweep (`LastHeard`), the way the map's own scans were
+    filled in and `--locate LOG` fills in a log. A scan of every channel has
+    nothing to fill in.
 
     Nothing is written unless `--log FILE` names a log, and then every cycle
     goes into it in the walk's own format: one scan record of what all the
@@ -714,7 +729,11 @@ def run_watch(
     banded = not by_signal and by_rarity
     blocked_since: str | None = None
     cycle = 0
-    planner = ChannelPlanner(args.interval) if args.sweep == "busy" else None
+    planner = (
+        ChannelPlanner(args.interval, asked_for=args.sweep is not None)
+        if sweep_of(args) == "busy"
+        else None
+    )
 
     def interval() -> float:
         """Seconds from the start of one cycle to the start of the next, as they stand: the
@@ -1322,7 +1341,7 @@ def run_preflight_command(args: argparse.Namespace) -> int:
             resume=args.resume,
             interfaces=args.interface,
             langs=(args.lang, args.ssid_lang),
-            sweep=args.sweep,
+            sweep=sweep_of(args),
         )
     finally:
         if speaking is not None:
@@ -1445,7 +1464,8 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
             quiet=args.quiet,
             speak_time=args.speak_time,
             fresh_scan=args.fresh,
-            sweep=args.sweep,
+            sweep=sweep_of(args),
+            sweep_asked_for=args.sweep is not None,
             speak_names_up_to=args.say_names,
         )
         if args.resume:
@@ -1622,7 +1642,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.sweep == "busy" and not args.fresh:
         # Refused here, with everything else a command line can get wrong. The
         # monitor refuses it as well, but as a traceback, once a new outing has
-        # been named and the speech engine started.
+        # been named and the speech engine started. Only when asked for in so
+        # many words: left out, --sweep is all under --no-fresh (`sweep_of`).
         parser.error("--sweep busy and --no-fresh contradict each other")
     commands = [
         flag
@@ -1663,7 +1684,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         # sweep, the assistant's included, and the preflight checks what they
         # need. A --locate of one scan is one round of each card, and a card's
         # first round sweeps every channel, since that is how the planner learns
-        # which it has. The other commands scan nothing.
+        # which it has. The other commands scan nothing. Left out, --sweep says
+        # nothing to them: it is busy only for the runs that plan.
         parser.error(
             "--sweep busy: only meaningful for the walk, --locate --watch or --preflight, "
             f"not with {commands[0]}"

@@ -8,8 +8,8 @@ next and from one street to the next. Sweeping the busy ones more often hears mo
 street more often, and each network on them from more places along it, which is what
 placing a network is made of. What each round sweeps is planned here, card by card, from
 what the rounds before it heard, and `ifpeek.wifi_scan` asks the daemon for it (`--sweep
-busy`, on the walk and with `--locate --watch`). Only wpa_supplicant and iwd in developer
-mode can be told; any other sweeps everything whatever it is asked.
+busy`, the default on the walk and with `--locate --watch`). Only wpa_supplicant and iwd in
+developer mode can be told; any other sweeps everything whatever it is asked.
 
 A round is as many channels as fit in SHARE of the interval, at what a channel has been
 taking the card. Some of them are the channels swept longest ago, as many as it takes for
@@ -118,13 +118,19 @@ class Card:
 class ChannelPlanner:
     """What every card of a walk sweeps, round after round, and what the rounds taught it."""
 
-    def __init__(self, interval: float | None = None) -> None:
+    def __init__(self, interval: float | None = None, asked_for: bool = True) -> None:
         """:param interval: seconds from the start of one cycle to the start of the next, or
         None for the planner to choose them. `interval` is then what it has chosen so far,
         for the caller to keep: what the rounds of the cards scanning are to take between
-        them, over SHARE, and INTERVAL while none of them sweeps a round chosen for it."""
+        them, over SHARE, and INTERVAL while none of them sweeps a round chosen for it.
+        :param asked_for: whether the operator asked for these rounds (`--sweep busy`) or
+        has them by default. Only one who asked is told that the daemon swept more than it
+        was asked for: under a daemon that cannot be told, the default comes to a walk that
+        sweeps every channel, with nothing the operator did wrong, and `--preflight` is
+        where the reason is given, before the walk rather than in the middle of it."""
         self.chooses = interval is None
         self.interval = INTERVAL if interval is None else interval
+        self.asked_for = asked_for
         self.cards: dict[str, Card] = {}  # by interface
         self._asked: dict[int, float] = {}  # when each channel was last asked for, of any card
         self._near: dict[int, float] = {}  # how much was heard close by on it then
@@ -280,7 +286,7 @@ class ChannelPlanner:
             else:
                 state.per_channel += SMOOTHING * (cost - state.per_channel)
             state.measured = now
-        if asked is not None and swept - asked:
+        if asked is not None and swept - asked and self.asked_for:
             return self._tell(
                 "overswept",
                 f"asked to sweep {counted(len(asked), 'channel')}, the Wi-Fi daemon swept "

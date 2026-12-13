@@ -43,9 +43,9 @@ def heard(frequency, dbm=-60, ago=0):
     )
 
 
-def learned(interval=1.0, near=(), per_channel=0.1):
+def learned(interval=1.0, near=(), per_channel=0.1, asked_for=True):
     """A planner that has had one round of every channel of wlan0, which ended at 3.8 s."""
-    planner = ChannelPlanner(interval)
+    planner = ChannelPlanner(interval, asked_for=asked_for)
     took = per_channel * len(CARD)
     networks = [heard(frequency, dbm) for frequency, dbm in near]
     assert planner.learn("wlan0", None, CARD, networks, took, took) is None
@@ -568,6 +568,18 @@ def test_a_daemon_that_sweeps_more_than_it_was_asked_is_named_once():
     # And the daemon is the same for every card, so another card is not told it again.
     planner.learn("wlan1", None, CARD, [], 3.8, 15.6)
     assert planner.learn("wlan1", planner.plan("wlan1", 15.6), CARD, [], 3.8, 19.4) is None
+
+
+def test_a_daemon_that_sweeps_more_than_it_was_asked_is_not_named_to_rounds_by_default():
+    # --sweep left out, the command line's default: such a daemon is a walk that sweeps
+    # every channel, which the preflight says. The planning goes on just the same.
+    planner = learned(asked_for=False)
+    assert planner.learn("wlan0", planner.plan("wlan0", 4.0), CARD, [], 3.8, 7.8) is None
+    assert not planner.cards["wlan0"].full_only
+    assert planner.plan("wlan0", 8.0) is not None
+    # What the radio itself cannot say is said all the same.
+    note = planner.learn("wlan0", planner.plan("wlan0", 8.0), None, [], 0.8, 8.8)
+    assert note is not None and "the radio does not say which channels a scan swept" in note
 
 
 def sweeping(listed):

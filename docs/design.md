@@ -243,11 +243,11 @@ A sweep of every channel goes over some forty of them, and they do not carry the
 how many networks are on each, and how close, differs from channel to channel and from street to
 street. The Dolores outing cannot say by how much. It was walked before ifpeek read the kernel's
 cache while a scan went on, and only one of its sightings in seven has a frequency at all. With
-`--sweep busy` each cycle sweeps some of them, so that the busy ones can be swept every second
-or two rather than every five: as many as fit in four fifths of `--interval`, at what a channel
-has been taking, or a third of them when no interval is asked for, as often as that takes. Five
-seconds leave room for most of the channels a cycle, and the gain is in a short interval, a
-second or two.
+`--sweep busy`, the default, each cycle sweeps some of them, so that the busy ones can be swept
+every second or two rather than every five: as many as fit in four fifths of `--interval`, at
+what a channel has been taking, or a third of them when no interval is asked for, as often as
+that takes. Five seconds leave room for most of the channels a cycle, and the gain is in a short
+interval, a second or two.
 
 What a round sweeps is planned card by card, round by round (`enodia.channels`). Part of every
 round goes to the channels swept longest ago, as many as it takes for every channel the card
@@ -328,10 +328,26 @@ sweeps a round that was chosen for it there is nothing to choose by, so the inte
 seconds of a walk that sweeps everything: for the first round, and all along under a daemon that
 cannot be told which channels to sweep, where `--sweep busy` is `--sweep all`.
 
+It is the default, on the walk and with `--locate --watch`, because what has been measured of it
+says it does as well as sweeping every channel or better, short of the one cost that comes of
+hearing a third of the channels a round. In the simulation, left to choose its round, it came out
+closer on every street. The [second Dolores outing](../samples/dolores_busy/README.md), walked
+with it at a round a second, found its corners again by the clock 3 m off where the first
+outing, which swept every channel, found them 4 m off; its seven blocks walked twice placed their
+routers 12% of a block apart from one pass to the other, against 16%; and with one pass held out
+at a time it was found 29 m off on average, against 38. The cost is in that last check too: a
+round hears a third of the networks, ten a scan there against thirty, and 404 of the 2,507 scans
+held out matched nothing, where none of the first outing's did, which is why `--locate --watch`
+holds its answer over a miss or two. None of it sets the two against each other on one street
+on one day: they are two outings, on two days, and the first walked 24 of its 31 blocks once.
+
 Only wpa_supplicant and iwd in developer mode can be told which channels to sweep, and
 [the setup notes](setup.md) say how to start iwd that way. Any other daemon sweeps everything
-whatever it is asked. The walk notices from what the kernel says was swept, says so once, and
-carries on: a round that swept everything is recorded as one.
+whatever it is asked. The walk notices from what the kernel says was swept, and carries on: a
+round that swept everything is recorded as one. It says so once on the screen when `--sweep
+busy` was asked for, and not when it is only the default: the walk is then the one of `--sweep
+all`, which nobody asked it to better, and the preflight's `channels` line is where the reason
+is given, before the walk.
 
 A round of some channels records what it heard on them, and nothing else. The daemon answers
 with its whole view, and on the channels the round left out, that view is what earlier rounds
@@ -359,22 +375,22 @@ network where it was heard. A log whose scans do not say what they swept has not
 so every log from before Enodia 0.7.0 makes the map it made, the Dolores outing and the bundled
 sample included.
 
-`--locate --watch` takes `--sweep busy` too, and plans its rounds with the same planner: its
-cards scan one after another, as the walk's do, and a single `--locate` would be only a first
-round, which sweeps every channel. Each scan is filled in as it comes, the same filling the map's
-scans and a log's get (`LastHeard`, which `filled_in` is made of), and from the very record
-`--log` writes, which holds what the rounds heard and not what they were filled in with: the log
-read back with `--locate LOG` is filled in as the run filled it. The filling is not for `--sweep
-busy` alone, either. A scan of every channel has nothing to fill in, so a watch sweeping
-everything locates as it did before Enodia 0.8.0, except a scan that swept less than the one
-before it, a sweep cut short or a card that refused, which is filled in on what it missed, as
-`--locate LOG` fills it in. What the watch does with its answers was measured on scans of every channel five seconds
-apart, and none of it has been measured a second apart. The three scans before the last that
-settle a tie are a quarter of a minute of walk five seconds apart and three seconds of it one
-second apart, and scans filled in a second apart share most of what they hold, so they settle
-less. The pace and the band were measured on the five-second scans too. A walk taken with
-`--sweep busy` and added to the map measures it, since `--check-map` holds its scans out filled
-in, and its last column runs them as the watch does.
+`--locate --watch` sweeps the busy channels by default too, and plans its rounds with the same
+planner: its cards scan one after another, as the walk's do, and a single `--locate` would be
+only a first round, which sweeps every channel. Each scan is filled in as it comes, the same
+filling the map's scans and a log's get (`LastHeard`, which `filled_in` is made of), and from
+the very record `--log` writes, which holds what the rounds heard and not what they were filled
+in with: the log read back with `--locate LOG` is filled in as the run filled it. The filling is
+not for `--sweep busy` alone, either. A scan of every channel has nothing to fill in, so a watch
+sweeping everything locates as it did before Enodia 0.8.0, except a scan that swept less than
+the one before it, a sweep cut short or a card that refused, which is filled in on what it
+missed, as `--locate LOG` fills it in. What the watch does with its answers was measured on
+scans of every channel five seconds apart, and none of it has been measured a second apart. The
+three scans before the last that settle a tie are a quarter of a minute of walk five seconds
+apart and three seconds of it one second apart, and scans filled in a second apart share most of
+what they hold, so they settle less. The pace and the band were measured on the five-second
+scans too. A walk taken with `--sweep busy` and added to the map measures it, since
+`--check-map` holds its scans out filled in, and its last column runs them as the watch does.
 
 ## A tie is settled by the walk, not by the scan
 
@@ -441,7 +457,7 @@ what is held is the last answer the map gave, said once already, and dated on th
 was given. The scan that matched nothing is still one that matched nothing, in the terminal and
 in the log that `--locate LOG` reads back. What it costs is that a walk that has left the map
 is told so two scans later than it was: two seconds at `-t 1`, where the misses came, and ten at
-the default interval.
+the five seconds of a walk that sweeps every channel.
 
 ## How far off an answer may be
 

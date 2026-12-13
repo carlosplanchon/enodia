@@ -378,7 +378,7 @@ def main_menu(session: Session) -> Screen | None:
         ("5", "Locate: where am I?"),
         ("6", "Measure the map"),
         ("7", "Look at the outings"),
-        ("8", "Preflight, all eight checks"),
+        ("8", "Preflight, every check"),
         ("q", "Quit"),
     ]
     step = suggestion(session)

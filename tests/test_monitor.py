@@ -636,10 +636,11 @@ def test_each_scan_records_the_frequencies_it_swept(mon, net):
 BUSY_CARD = frozenset({2412, 2437, 2462, 5180, 5200, 5220, 5240, 5745, 5765, 5785})
 
 
-def busy_walk(net, tmp_path, monkeypatch, swept=None, interval=0.5):
+def busy_walk(net, tmp_path, monkeypatch, swept=None, interval=0.5, asked_for=True):
     """A monitor with `sweep="busy"` on a card of BUSY_CARD, at a tenth of a
     second a channel, and its clock. Each scan sweeps what it was asked for, or
-    what `swept(asked)` says the radio answered. Its sleep is the clock moving."""
+    what `swept(asked)` says the radio answered. Its sleep is the clock moving.
+    `asked_for` False is the command line's default, `--sweep` left out."""
     now = [0.0]
     real = net.wifi_scan
 
@@ -657,6 +658,7 @@ def busy_walk(net, tmp_path, monkeypatch, swept=None, interval=0.5):
         sleep=lambda seconds: now.__setitem__(0, now[0] + seconds),
         clock=lambda: now[0],
         sweep="busy",
+        sweep_asked_for=asked_for,
     )
     return walking, now
 
@@ -756,13 +758,19 @@ def test_a_busy_walk_that_cannot_scan_does_not_ask_any_faster_for_it(net, tmp_pa
     assert net.frequencies == []
 
 
+@pytest.mark.parametrize("asked_for", [True, False])
 def test_a_round_of_some_channels_that_cannot_say_what_it_swept_swept_nothing(
-    net, tmp_path, monkeypatch, capsys
+    asked_for, net, tmp_path, monkeypatch, capsys
 ):
     # Read as a scan that swept everything, which is how a scan that does not
     # say is read, it would have every network on the channels it left out gone.
+    # And it is said by default too: it is the radio's, and not the daemon's.
     walking, now = busy_walk(
-        net, tmp_path, monkeypatch, swept=lambda asked: asked if asked == BUSY_CARD else None
+        net,
+        tmp_path,
+        monkeypatch,
+        swept=lambda asked: asked if asked == BUSY_CARD else None,
+        asked_for=asked_for,
     )
     net.aps = [aged("Cerca", 5765, ago=100)]
     for _ in range(3):
@@ -787,6 +795,23 @@ def test_a_daemon_that_sweeps_every_channel_whatever_it_is_asked_is_named_once(
     out = capsys.readouterr().out
     assert out.count("asked to sweep 4 channels, the Wi-Fi daemon swept 10.") == 1
     # What it heard is what it heard, on every channel.
+    assert [len(r.networks) for r in log_blocks(walking) if r.is_scan] == [1, 1, 1]
+
+
+def test_a_walk_sweeping_the_busy_channels_by_default_does_not_name_the_daemon(
+    net, tmp_path, monkeypatch, capsys
+):
+    # --sweep left out: the walk is then one that sweeps every channel, which the
+    # preflight says, and the walk does not, with nobody having asked for otherwise.
+    walking, now = busy_walk(
+        net, tmp_path, monkeypatch, swept=lambda asked: BUSY_CARD, asked_for=False
+    )
+    net.aps = [aged("Cerca", 5765, ago=100)]
+    for _ in range(3):
+        walking.scan_networks()
+        now[0] += 0.1
+    assert net.frequencies[0] is None and net.frequencies[1] is not None
+    assert "the Wi-Fi daemon swept" not in capsys.readouterr().out
     assert [len(r.networks) for r in log_blocks(walking) if r.is_scan] == [1, 1, 1]
 
 
