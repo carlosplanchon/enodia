@@ -16,6 +16,13 @@ so somebody with their own scan of that street can join their real addresses ont
 structure. And the shape of the walk survives the move to an artificial origin, which is what
 reproducing the numbers needs and what makes the route searchable against a map.
 
+**What the Dolores recordings reveal.** The [September](../samples/dolores/README.md) and
+[December](../samples/dolores_busy/README.md) exports omit network names and replace radio
+addresses with pseudonyms. Both exports used the same key, so readers can recognise the 549
+access points heard on both walks. The walker chose `--keep-places` and `--keep-time` to
+publish the actual route and timestamps. The recorded signal levels also give readers a way
+to estimate where each access point sits along the route.
+
 **The written pseudonym is the HMAC, shortened.** A counter reads better, `ap-0042` against
 `ap-1c8a74f992ae`, and a counter is a lie: it numbers things in the order they turn up, so the
 same router exported twice gets two different names and the key decides nothing whatever. Two
