@@ -2207,17 +2207,31 @@ def _by_outing(fingerprints: Sequence[Fingerprint]) -> bool:
 class _Rest(list[Fingerprint]):
     """The rest of a map with one outing or one walk held out, and what it has been asked.
 
-    What `_candidates` answered it, by the question (`Lookups`), and what its
-    networks weigh, worked out once for every way of matching held against it.
+    What `_candidates` answered it, by the question (`Lookups`), what its
+    networks weigh, and what it heard along each stretch (`Levels`), worked out
+    once for every way of matching held against it.
     """
 
     def __init__(self, fingerprints: Iterable[Fingerprint]) -> None:
         super().__init__(fingerprints)
         self.answers: dict[tuple[object, ...], tuple[Rarity | None, list[Candidate]]] = {}
+        self._levels: dict[bool, Levels] = {}
 
     @cached_property
     def weights(self) -> Rarity:
         return key_weights(self)
+
+    def levels(self, by_rarity: bool) -> Levels:
+        """What it heard along each stretch, weighed as the matching weighs it (`Levels`).
+
+        One for every way of checking, where each had its own and fitted every
+        stretch again: on the second Dolores outing, the levels took 39 s of the
+        102 that `--check-map --along levels` took, and kept here they take 12 s of
+        75, for 19 MB more at the peak.
+        """
+        if by_rarity not in self._levels:
+            self._levels[by_rarity] = Levels.of(self, self.weights if by_rarity else False)
+        return self._levels[by_rarity]
 
 
 class Lookups:
@@ -2326,7 +2340,7 @@ def check_map(
         # held out and not once for every scan of it.
         weigh = rest.weights if by_rarity else False
         pace = Pace.of(rest) if keep_pace else None
-        levels = Levels.of(rest, weigh) if along == "levels" else None
+        levels = rest.levels(by_rarity) if along == "levels" else None
         if calibrate and by_outing:
             calibration = Calibration()
         heard: list[list[SeenNetwork]] = []

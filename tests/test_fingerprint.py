@@ -890,6 +890,29 @@ def test_the_ways_of_checking_a_map_ask_each_question_once_and_answer_the_same(m
     assert len(asked) == 2 * len(here)  # by networks and by signal, for each scan held out
 
 
+def test_the_ways_of_checking_a_map_fit_each_stretch_once_along_the_levels(monkeypatch):
+    # Along the levels, each way placed its answers by levels of its own, and
+    # fitted every stretch again. Kept with the rest of the map, each stretch is
+    # fitted once, and every answer is the one each way gave on its own.
+    here = three_passes()
+    alone = [check_map(here, **how, along="levels") for how in CHECKS]
+    fitted = []
+    real = fingerprint._profile
+
+    def profile(on_stretch, weigh, heard_on=None):
+        fitted.append((tuple(map(id, on_stretch)), id(weigh), heard_on))
+        return real(on_stretch, weigh, heard_on)
+
+    monkeypatch.setattr(fingerprint, "_profile", profile)
+    lookups = Lookups(here)
+    assert [check_map(here, **how, along="levels", lookups=lookups) for how in CHECKS] == alone
+    assert len(fitted) == len(set(fitted)) == 3  # the one stretch, for each walk held out
+    # Weighed as the matching weighs it, and each weighing kept apart.
+    rest = fingerprint._Rest(here)
+    assert rest.levels(True) is rest.levels(True)
+    assert rest.levels(True).weigh is rest.weights and rest.levels(False).weigh is None
+
+
 def test_lookups_kept_for_one_map_are_not_answers_for_another():
     with pytest.raises(ValueError, match="another map"):
         check_map(two_walks(), lookups=Lookups(two_walks()))
