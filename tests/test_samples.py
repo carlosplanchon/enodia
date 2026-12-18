@@ -172,8 +172,8 @@ DOLORES_STREETS = ["--streets", str(DOLORES / "dolores-streets.jsonl")]
 FIRST = pytest.param(DOLORES, "dolores", id="dolores")
 BUSY = pytest.param(DOLORES_BUSY, "dolores-busy", id="dolores-busy")
 # A scan a second gave the second outing five times the scans of the first, and
-# rebuilding it would add seconds to every run of the suite, so that is done
-# only when asked for, with the checks that take minutes.
+# rebuilding it or checking its pace would add seconds to every run of the
+# suite, so those are done only when asked for, with the checks that take minutes.
 BUSY_SLOWLY = pytest.param(DOLORES_BUSY, "dolores-busy", id="dolores-busy", marks=slow)
 
 
@@ -244,8 +244,7 @@ def test_the_real_outing_artifacts_are_what_the_commands_produce(folder, prefix,
         assert written.read_text(encoding="utf-8") == beside.read_text(encoding="utf-8"), beside
 
 
-@slow
-@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY])
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY_SLOWLY])
 def test_the_real_outing_pace_check_is_what_the_command_says(folder, prefix, capsys):
     # Every middle crossing held out and found again, by movement and by the
     # clock: on both walks the clock won, which is what those files say.
