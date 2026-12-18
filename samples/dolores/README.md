@@ -95,8 +95,8 @@ walked on 2026-12-03.
 
 `tests/test_samples.py` rebuilds every one of these files from the outing and compares it byte
 for byte, and checks that no network in the outing or the map has anything but a pseudonym. The
-map checks take minutes and the pace check most of one, so those three run only when asked
-for, as one job of the CI does on every push:
+map checks take a minute between them and the pace check most of one, so those three run only
+when asked for, as one job of the CI does on every push:
 
 ```bash
 ENODIA_SLOW=1 uv run pytest tests/test_samples.py --no-cov

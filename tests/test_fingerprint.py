@@ -424,6 +424,22 @@ def test_the_signal_term_does_not_bother_with_a_fingerprint_that_shares_nothing(
     assert similarity({"aa:bb:cc:dd:ee:5a": -60.0}, mark(0.5, net("A")), by_signal=True) == 0.0
 
 
+def test_a_fingerprint_that_shares_nothing_is_nought_before_anything_is_worked_out(monkeypatch):
+    # Most of a map shares no network with any one scan. Nothing in common is
+    # nought whatever the scan swept and whatever the networks weigh, so neither
+    # is asked for.
+    def asked(*args):
+        raise AssertionError("worked out for a fingerprint that shares nothing")
+
+    class Unweighed(dict):
+        get = asked
+
+    monkeypatch.setattr(Fingerprint, "keys_on", asked)
+    here = mark(0.5, tuned("A", 2412), tuned("B", 5180))
+    weights = fingerprint.Rarity(Unweighed(), 1.0)
+    assert similarity({"aa:bb:cc:dd:ee:5a": -60.0}, here, True, weights, TWO_FOUR) == 0.0
+
+
 # --- locating -----------------------------------------------------------------
 
 
@@ -922,6 +938,64 @@ def test_the_running_totals_choose_the_neighbourhood_summing_each_one_did():
             scored.append((rng.choice((0.0, 0.1, 0.2, 0.3, 0.7, 1 / 3, 2 / 3, 1.0)), one))
         for floor in (0.0, 0.15, 0.5):
             assert fingerprint._look(scored, floor) == summed_look(scored, floor)
+
+
+def test_a_lookup_sweeps_only_the_walks_that_could_be_evidence(monkeypatch):
+    # No neighbourhood's mean is above the best scan in it, so a walk whose best
+    # scan is under the floor has no look, and is not swept for one. Most walks
+    # of a map are, and they were the dearest: one that shares nothing scores
+    # nought throughout, every neighbourhood ties for the best, and every one
+    # of them was summed again.
+    swept = []
+    real = fingerprint.accumulate
+
+    def counted(*args, **kwargs):
+        swept.append(args)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(fingerprint, "accumulate", counted)
+    clock = datetime(2026, 9, 22, 18, 0, tzinfo=UTC)
+
+    def walked(name, street, *networks):
+        return [
+            mark(
+                fraction,
+                *networks,
+                walk=f"{name}#0",
+                street=street,
+                when=clock + timedelta(seconds=5 * step),
+            )
+            for step, fraction in enumerate((0.2, 0.5, 0.8))
+        ]
+
+    here = walked("here", ("Alfa", "Bravo"), net("A"), net("B"))
+    elsewhere = walked("elsewhere", ("Charlie", "Delta"), net("Y"), net("Z"))
+    # One network in common out of ten, and the commonest one: under the floor.
+    faintly = walked("faintly", ("Echo", "Foxtrot"), net("A"), *[net(n) for n in "PQRSTUVW"])
+    known = [*here, *elsewhere, *faintly]
+    scan = [net("A"), net("B")]
+    found = locate_scan(known, scan)
+    assert found is not None and found.place.key == here[0].place.key
+    assert len(swept) == 1  # nothing at all from one walk, too little from the other
+    swept.clear()
+    # With no floor the faint walk is evidence, and is swept. Nothing is still nothing.
+    assert locate_scan(known, scan, floor=0.0) == found
+    assert len(swept) == 2
+
+
+def test_a_walk_within_rounding_of_the_floor_is_swept_as_it_always_was():
+    # Three scans at 0.1 average a hair over 0.1, the way 0.1 + 0.2 is not 0.3:
+    # a floor of that average is cleared by the walk and not by its best scan,
+    # which is why a walk is turned away on its best scan only well short of it.
+    clock = datetime(2026, 9, 22, 18, 0, tzinfo=UTC)
+    scored = [
+        (0.1, mark(0.5, net("A"), walk="paseo#0", when=clock + timedelta(seconds=step)))
+        for step in range(3)
+    ]
+    floor = sum([0.1, 0.1, 0.1]) / 3
+    assert floor > 0.1
+    found = fingerprint._look(scored, floor)
+    assert found is not None and found == summed_look(scored, floor)
 
 
 def test_landing_on_the_wrong_stretch_counts_apart_from_the_distance_error():

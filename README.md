@@ -69,7 +69,7 @@ You are between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 53% of
 
 The Montevideo example uses invented radios on real streets. [How the sample was made](samples/synthetic_montevideo/README.md).
 
-For real data, try the two walks in Dolores. The first command checks how well the September map finds passes from that same walk and takes about three minutes. The second holds out a whole walk at a time and locates its scans using the other day's map. Its `by networks` column gives the totals in the [accuracy table](#how-good-is-it).
+For real data, try the two walks in Dolores. The first command checks how well the September map finds passes from that same walk and takes about ten seconds. The second holds out a whole walk at a time and locates its scans using the other day's map. Its `by networks` column gives the totals in the [accuracy table](#how-good-is-it).
 
 ```bash
 enodia --check-map --map samples/dolores/dolores-map.jsonl

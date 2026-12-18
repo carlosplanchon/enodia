@@ -643,11 +643,17 @@ def similarity(
     places with most of them. None, a scan that does not say, compares with
     everything, as every scan did before scans said.
     """
+    # Nothing in common is nought, and that is known before a set is built or
+    # a network weighed. Leaving out the channels the scan did not sweep only
+    # ever takes networks away, so it is asked of all of them, and a scan of
+    # nothing shares nothing, so the union below is never empty. It is most of
+    # a map: two fingerprints in three of the first Dolores outing share no
+    # network with a scan of it, and nine in ten of the second.
+    if fingerprint.keys.isdisjoint(query):
+        return 0.0
     keys = set(query)
     here = fingerprint.keys if heard_on is None else fingerprint.keys_on(heard_on)
     union = keys | here
-    if not union:
-        return 0.0
     both = keys & here
     if weights is None:
         # Each network counts one, and the counts are what adding up ones came to.
@@ -796,6 +802,19 @@ def _look(scored: Sequence[tuple[float, Fingerprint]], floor: float) -> Look | N
     the street with the best of the losers, "you are here, best similarity
     11%", under a floor of 15%.
     """
+    # A walk with no scan at the floor has no look that clears it, since no
+    # neighbourhood's mean is above the best scan in it. Asked before anything
+    # is swept, because that is most of the walks a scan is set against, and
+    # they were the dearest to sweep: a walk that shares no network with the
+    # scan scores nought throughout, every neighbourhood ties for the best, and
+    # every one of them was summed again below. Turned away here, with nought
+    # found early in `similarity`, `--check-map` of the second Dolores outing
+    # takes 68 seconds where it took 323. The margin leaves a best scan within
+    # rounding of the floor to the sweep, whose sums can come out a hair above
+    # it: three scans at 0.1 average 0.10000000000000002.
+    best = max(score for score, _ in scored)
+    if best <= 0.0 or best < floor - 1e-9:
+        return None
     # Every scan without a time is a neighbourhood of one. The rest are sorted
     # by the clock and swept once, each with the scans within reach of it.
     alone = [(score, [(score, one)]) for score, one in scored if one.time is None]
