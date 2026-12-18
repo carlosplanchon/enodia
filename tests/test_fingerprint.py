@@ -2869,6 +2869,39 @@ def test_the_levels_weigh_each_network_as_the_matching_does():
     assert told.place(by_bravo, scan).place.fraction < 0.5
 
 
+def test_the_levels_leave_out_what_the_scan_could_not_hear():
+    # The half of the block nearer Alfa hears a 5 GHz network as well, louder
+    # than either 2.4 GHz one. A card of 2.4 GHz alone, a fifth of the way
+    # along, could not have heard it; counted, its silence put the scan in the
+    # half without it.
+    cinco = tuned("Cinco", 5180, -40)
+    block = [
+        replace(one, networks=(*one.networks, cinco)) if one.place.fraction <= 0.5 else one
+        for one in graded_block()
+    ]
+    levels = fingerprint.Levels.of(block)
+    alone = InView(list(slope(0.2)), TWO_FOUR)
+    placed = levels.place(answer_at(0.5), alone)
+    # Where a map that never heard the other band puts it.
+    never = fingerprint.Levels.of(graded_block()).place(answer_at(0.5), slope(0.2))
+    assert placed is not None and never is not None
+    assert placed.place.fraction == never.place.fraction < 0.3
+    # A scan that does not say what it swept is set against everything, as in
+    # the matching, and so is one that listened on 5 GHz and did not hear it.
+    assert levels.place(answer_at(0.5), slope(0.2)).place.fraction > 0.5
+    listening = InView(list(slope(0.2)), TWO_FOUR | {5180})
+    assert levels.place(answer_at(0.5), listening).place.fraction > 0.5
+    # Each kept apart: asked again, the first is answered as it was.
+    assert levels.place(answer_at(0.5), alone) == placed
+    # A map that kept no frequencies says nothing of where to listen, and all
+    # of its networks are set against the scan.
+    old = [
+        replace(one, networks=tuple(replace(n, frequency=None) for n in one.networks))
+        for one in block
+    ]
+    assert fingerprint.Levels.of(old).place(answer_at(0.5), alone).place.fraction > 0.5
+
+
 def test_the_levels_put_the_answer_on_the_line_its_stretch_draws():
     on_the_street = graded_block(where=lambda fraction: (-34.9, -56.2 + 0.001 * fraction))
     levels = fingerprint.Levels.of(on_the_street)

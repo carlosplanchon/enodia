@@ -623,6 +623,21 @@ answer more from one scan to the next: 10 of 52 steps faster than a walk in Sept
 curves had 8, and 124 of 599 in December against 114; kept to a walking pace, as `--watch` keeps
 it, that is 3 of 55 and 5 of 601, where it was 3 and 1.
 
+Only what the scan could have heard is set against it, as in the matching ([a channel nobody
+swept is not an absence](#a-channel-nobody-swept-is-not-an-absence)): a network the map heard on
+a frequency the scan did not listen on is left out of what the map heard along the stretch, which
+is fitted again without it. Counted, it was a silence nobody listened for, and it took a card of
+one band towards wherever the other band sounded faintest. `--check-map` cannot show this, since
+the scans it holds out are the map's own and do not say what they swept, so it was measured with
+the held-out scans cut down to their 2.4 GHz networks, as a card of that band alone would have
+heard them. On the December outing, where over a third of what the map heard was on 5 GHz, a
+pass at a time, the mean error went from 30.0 m to 29.5 m: of the 1268 answers that moved, 710
+came nearer and 558 went further. With every band the same scans are 25.8 m off. Across the days
+it is too little to tell: the September outing, held out from the December one, went from 19.8 m
+to 19.5 m over 461 scans, and the December outing, held out from the September one, five
+centimetres the other way, since that map kept no frequency for six in seven of the networks its
+fingerprints heard.
+
 The rest was measured before it was kept. A local average in place of the line did as well over
 every answer across the days, 15.3 m against 15.4, but by putting answers near the end of a
 block at its corner, which suits the ones that landed on the next block: on the right stretch

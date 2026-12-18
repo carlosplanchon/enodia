@@ -1510,7 +1510,11 @@ class _Profile:
     line: StretchLine | None  # coordinates against the fraction
 
 
-def _profile(on_stretch: Sequence[Fingerprint], weigh: Rarity | None) -> _Profile | None:
+def _profile(
+    on_stretch: Sequence[Fingerprint],
+    weigh: Rarity | None,
+    heard_on: AbstractSet[int] | None = None,
+) -> _Profile | None:
     """What the map heard along a stretch, by a local linear fit, or None without two points.
 
     Each network's part of the directions heard around a point, fitted as a
@@ -1522,12 +1526,19 @@ def _profile(on_stretch: Sequence[Fingerprint], weigh: Rarity | None) -> _Profil
     put the answers on the right stretch 10.8 m off and the average 11.3 m;
     over every answer the two were alike, 15.4 m and 15.3 m. A part below
     nothing, where a line carries on past its data, is nothing.
+
+    `heard_on` is the frequencies a scan listened on (`listened`), and each
+    fingerprint is then only what that scan could have heard there
+    (`Fingerprint.keys_on`), as `similarity` sets the two side by side.
     """
-    heard = [
-        (one.place.fraction, seen)
-        for one in on_stretch
-        if (seen := _direction(one.networks, weigh))
-    ]
+    heard: list[tuple[float, dict[str, float]]] = []
+    for one in on_stretch:
+        networks: Iterable[SeenNetwork] = one.networks
+        if heard_on is not None:
+            could = one.keys_on(heard_on)
+            networks = [network for network in one.networks if network.key in could]
+        if seen := _direction(networks, weigh):
+            heard.append((one.place.fraction, seen))
     if len(heard) < 2:
         return None
     length = next((one.place.length_m for one in on_stretch if one.place.length_m), BLOCK_M)
@@ -1583,6 +1594,14 @@ class Levels:
     what it weighs in the matching: its rarity in the map, nothing more when
     `by_rarity` is False, and the `Rarity` given when one is.
 
+    And only what the scan could have heard is set against it, as in the
+    matching (`listened`): a network the map heard on a frequency the scan did
+    not listen on is left out of the stretch, which is fitted again without it.
+    Counted, it was a silence nobody listened for. With the scans of the second
+    Dolores outing cut down to their 2.4 GHz networks, as a card of that band
+    alone hears them, and held out a pass at a time, leaving it out took the
+    mean error from 30.0 m to 29.5 m.
+
     The stretch is never this one's to choose, as with `Pace`: only the fraction
     moves. A stretch with fewer than two fingerprints with levels, or a scan that
     shares no network with it, is answered as it was.
@@ -1598,25 +1617,49 @@ class Levels:
             self.weigh: Rarity | None = by_rarity
         else:
             self.weigh = key_weights(fingerprints) if by_rarity else None
-        self.fitted: dict[tuple[str, str], _Profile | None] = {}
+        self.fitted: dict[tuple[tuple[str, str], frozenset[int]], _Profile | None] = {}
 
     @classmethod
     def of(cls, fingerprints: Sequence[Fingerprint], by_rarity: bool | Rarity = True) -> Self:
         """What this map heard along its stretches, fitted as each is first asked for."""
         return cls(fingerprints, by_rarity)
 
-    def profile(self, key: tuple[str, str]) -> _Profile | None:
-        """What the map heard along the stretch, fitted the first time it is asked for."""
-        if key not in self.fitted:
-            self.fitted[key] = _profile(self.by_stretch.get(key, []), self.weigh)
-        return self.fitted[key]
+    def profile(
+        self, key: tuple[str, str], heard_on: AbstractSet[int] | None = None
+    ) -> _Profile | None:
+        """What the map heard along the stretch that a scan which listened on `heard_on`
+        could have heard, fitted the first time it is asked for.
+
+        Kept by the frequencies the stretch was heard on that the scan did not
+        listen on, which is all that the fit depends on: a scan that listened on
+        every one of them, or that does not say, has the fit of everything heard
+        there. A run asks for few: on the second Dolores outing, which swept a few
+        channels a cycle, 2575 scans listened on 2562 different sets of
+        frequencies, and filled in (`filled_in`), as a run's scans are, on one.
+        """
+        on_stretch = self.by_stretch.get(key, [])
+        unheard: frozenset[int] = frozenset()
+        if heard_on is not None:
+            unheard = frozenset(
+                frequency
+                for one in on_stretch
+                for network in one.networks
+                if network.identified
+                and (frequency := network.frequency) is not None
+                and frequency not in heard_on
+            )
+        if (key, unheard) not in self.fitted:
+            self.fitted[key, unheard] = _profile(
+                on_stretch, self.weigh, heard_on if unheard else None
+            )
+        return self.fitted[key, unheard]
 
     def place(self, found: Location | None, networks: Iterable[SeenNetwork]) -> Location | None:
         """This answer, with its fraction where what the scan hears fits the stretch best."""
         if found is None:
             return None
         place = found.place
-        profile = self.profile(place.key)
+        profile = self.profile(place.key, listened(networks))
         if profile is None:
             return found
         heard = _direction(networks, self.weigh)

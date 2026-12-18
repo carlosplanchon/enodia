@@ -149,7 +149,9 @@ fingerprints that matched; with it, what the map heard along the block becomes, 
 of it, how near each network sounds there, each weighed by its rarity unless `--weigh alike`,
 and the answer is the point most like what the scan hears. The stretch is still the one the
 matching chose. It compares proportions, not what the levels read, so another card lands in the
-same place, and it needs no `--match signal`. Run `--check-map` with it and without it and
+same place, and it needs no `--match signal`. As in the matching, a network the map heard on a
+frequency the scan did not listen on is left out, so a card of one band is not pulled towards
+wherever the other band sounds faintest. Run `--check-map` with it and without it and
 compare the two tables: it stays or goes on what walks measure.
 
 An answer within 15 m of a mark names it, `at the corner of "Rivera y Soca"`, rather than saying
