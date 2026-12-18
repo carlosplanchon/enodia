@@ -143,6 +143,31 @@ def test_a_street_split_into_several_ways_is_one_line_for_the_block_between_them
     assert StreetMap((Street("Una", (a, m)), Street("Otra", (m, b)))).between(a, b) is None
 
 
+def test_a_block_is_drawn_once_for_each_two_marks_and_handed_back_after(monkeypatch):
+    # A reconciliation asks for the block between two crossings again for every
+    # scan it places on it. The drawing never changes and neither does the
+    # block, so it is drawn the first time and handed back every time after.
+    tried = []
+
+    def counted(line, place):
+        tried.append(place)
+        return nearest_point(line, place)
+
+    monkeypatch.setattr("enodia.streets.nearest_point", counted)
+    curve = StreetMap((Street("Curva", BEND),))  # its own, with nothing drawn yet
+    drawn = curve.between(BEND[0], BEND[-1])
+    once = len(tried)
+    assert drawn is not None and once > 0
+    assert curve.between(BEND[0], BEND[-1]) is drawn
+    assert len(tried) == once
+    # The other way round, or with a reach of its own, is another question, and
+    # so is the same one asked of another map, even one drawn the same.
+    assert curve.between(BEND[-1], BEND[0]) == drawn[::-1]
+    assert curve.between(BEND[0], BEND[-1], within_m=10.0) == drawn
+    assert StreetMap((Street("Curva", BEND),)).between(BEND[0], BEND[-1]) == drawn
+    assert len(tried) == 4 * once
+
+
 # --- the file -----------------------------------------------------------------
 
 

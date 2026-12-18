@@ -108,9 +108,9 @@ and that is not among these files.
 `tests/test_samples.py` rebuilds every one of these files from the outing and compares it byte
 for byte, checks that no network in the outing or the map has anything but a pseudonym, and
 counts the pseudonyms the two outings share. With five times the scans of the first outing,
-everything here takes seconds to rebuild and the checks of the pace and of the map take minutes
-each, so all of it but those two checks of the pseudonyms runs only when asked for, as one job of
-the CI does on every push:
+everything here takes seconds to rebuild, the check of the pace a quarter of a minute and the
+checks of the map minutes, so all of it but those two checks of the pseudonyms runs only when
+asked for, as one job of the CI does on every push:
 
 ```bash
 ENODIA_SLOW=1 uv run pytest tests/test_samples.py --no-cov

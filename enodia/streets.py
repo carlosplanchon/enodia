@@ -216,6 +216,17 @@ class StreetMap:
         """The streets with their ways chained end to end: what a block is looked for on."""
         return _chained(self.streets)
 
+    # Every block `between` has drawn, by the two marks and how near the street
+    # had to pass them, kept as `runs` is: a street map never changes. A
+    # reconciliation asks for the block between two crossings again for every
+    # scan it places on it, and `--check-pace` does that again for each crossing
+    # it holds out: on the first Dolores outing that was 72 blocks asked for
+    # 20,609 times, and drawing them again was nine tenths of what the check
+    # took. On the second outing it takes 15 seconds where it took 188.
+    @cached_property
+    def _blocks(self) -> dict[tuple[Place, Place, float], Line | None]:
+        return {}
+
     def between(self, here: Place, there: Place, within_m: float = NEAR_CROSSING_M) -> Line | None:
         """The block from one mark to the next, as drawn, or None to use the chord.
 
@@ -227,6 +238,13 @@ class StreetMap:
         nearest one mark and the point nearest the other, cut there, whether or
         not either is a vertex.
         """
+        asked = (here, there, within_m)
+        if asked not in self._blocks:
+            self._blocks[asked] = self._drawn_between(here, there, within_m)
+        return self._blocks[asked]
+
+    def _drawn_between(self, here: Place, there: Place, within_m: float) -> Line | None:
+        """`between` worked out: the block looked for along every street the notebook names."""
         chord = distance_metres(*here, *there)
         best: tuple[float, Line] | None = None
         for street in self.runs:
