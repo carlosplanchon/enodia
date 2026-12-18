@@ -163,9 +163,10 @@ On 22 September and 3 December 2026, the walker marked the same 39 corners along
 | December | September (518 scans) | 328 | 164 | 0 | 26 | 25 m |
 | Both checks | 3,025 scans | 2,019 | 737 | 8 | 261 | 24 m |
 
+- **Where along the block.** With the experimental `--along levels`, which places each answer along its block by how near each network sounds, the mean error of both checks fell to 15 m: 15 m for the December walk and 19 m for the September one. [How it works](docs/design.md#where-along-the-block-from-the-levels)
 - **The corners.** Holding out each corner in turn gave a mean error along the route of 9 m on both walks. Using the clock gave 4 m in September and 3 m in December (`--check-pace`).
 - **The routers.** On the seven blocks walked twice in each outing, the two passes placed the same access points an average of 16% of a block apart in September and 12% in December (`--check-passes`).
-- **Finding yourself within one walk.** With one pass held out at a time, matching by networks gave a mean error of 38 m in September and 29 m in December. Most September scans landed on an adjoining block because 24 of the 31 blocks had only one pass. The experimental `--along levels` brought the September mean to 33 m. In December, 10 scans landed on other blocks and 404 went unmatched with the default settings. [September report](samples/dolores/dolores-map-check.txt) · [December report](samples/dolores_busy/dolores-busy-map-check.txt)
+- **Finding yourself within one walk.** With one pass held out at a time, matching by networks gave a mean error of 38 m in September and 29 m in December. Most September scans landed on an adjoining block because 24 of the 31 blocks had only one pass. The experimental `--along levels` brought the means to 32 m and 26 m. In December, 10 scans landed on other blocks and 404 went unmatched with the default settings. [September report](samples/dolores/dolores-map-check.txt) · [December report](samples/dolores_busy/dolores-busy-map-check.txt)
 - **In the street.** On a separate `--locate --watch` run the day after the September walk, matching by networks in view gave a position for every scan on mapped streets. Including signal strength left a third of those scans without a match.
 
 ## Limits

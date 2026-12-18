@@ -567,9 +567,10 @@ far done worse, and it stays to be measured.
 ## Where along the block, from the levels
 
 The place along a stretch is the middle of the fingerprints that matched a scan, which is only
-as fine as they are. `--along levels`, which is experimental, fits instead a curve for every
-network heard on the stretch, of how its level rises and falls along the block, and puts the
-answer where the scan's levels fit the curves best. The stretch is still the matching's.
+as fine as they are. `--along levels`, which is experimental, turns instead what the map heard
+along the stretch into a direction at every point of it, of how near each network sounds there,
+and puts the answer at the point whose direction is nearest the scan's. The stretch is still
+the matching's.
 
 It began from a measurement that was wrong. Counting only the answers that landed on the right
 stretch, the ones near a corner looked pulled thirty metres towards the middle of the block on
@@ -586,27 +587,53 @@ The sample's pull inwards is real. The real outing's answers mostly go past the 
 of its 31 blocks were walked once and holding that pass out leaves nothing on the block.
 `--check-map` reports this as "pulled in, near a corner" in every column now, flag or not.
 
-Two choices in the fit are what make it worth trying. The curves are local linear fits and not
-local averages, because an average near the end of a block has data on one side only and bends
-every curve towards the middle, which is the pull being taken away. And the fit is on the shape
-of the levels, with the mean difference taken out at every point, so a card reading six decibels
-low lands in the same place and it needs no `--match signal`. Curves that say nothing about one
-point over another leave the answer where the matching put it. Held out as `--check-map` holds
-them, by networks:
+Two choices in the fit made it worth trying, and both have stayed. It is a local linear fit and
+not a local average, because an average near the end of a block has data on one side only and
+bends every point towards the middle, which is the pull being taken away. And it compares
+proportions and not what the levels read, so a card reading six decibels low lands in the same
+place and it needs no `--match signal`. A stretch that says nothing about one point over another
+leaves the answer where the matching put it.
 
-| | the middle of the matches | along the levels |
-|---|---|---|
-| the sample: mean and median error | 23 m, 21 m | 23 m, 21 m |
-| the sample: pulled in, near a corner | +12 m | +11 m |
-| the Dolores outing: mean and median error | 38 m, 35 m | 33 m, 29 m |
-| the Dolores outing: pulled in, near a corner | -21 m | -13 m |
+What it compares is what changed, once a second outing could say. The first version fitted a
+curve of each network's level along the block, in decibels, with a network not heard taken to
+be there at -95 dBm, and put the answer where the scan's levels fitted the curves best once
+their mean difference was taken out: every network counted the same, and so did every decibel.
+Now each level is turned into how near it says its network is, by the `signal_weight` that
+places access points, so thirty decibels quieter is ten times further off; each network is
+weighed by the root of its rarity, which makes it its rarity in the product, as in the matching;
+and the answer is the point of the largest cosine between what the scan hears and what the map
+heard there. A network heard at the floor counts for next to nothing beside one heard across
+the street, and one not heard for nothing. Held out as `--check-map` holds them, by networks,
+the mean error, the median and the pull near a corner:
 
-On the real outing it brings the answers that went past a corner back towards it, and every
-column gains about five metres. On the sample it changes nothing that matters, and the sample's
-radios were made by a model much like the one the curves draw, which is a reason to trust it
-less, not more, where it does well. That is one real outing, held out a pass at a time, and it
-is why the flag is experimental: a second outing over the same streets on another day is the
-measurement that decides it, and if it does not hold there, it goes.
+| | the middle of the matches | the curves | the directions |
+|---|---|---|---|
+| the sample | 23 m, 21 m, +12 m | 23 m, 21 m, +11 m | 23 m, 22 m, +11 m |
+| the two Dolores outings, each held out from the other | 24 m, 20 m, -4 m | 18 m, 13 m, -5 m | 15 m, 11 m, -6 m |
+| the September outing, a pass at a time | 38 m, 35 m, -21 m | 33 m, 29 m, -13 m | 32 m, 28 m, -13 m |
+| the December outing, a pass at a time | 29 m, 24 m, -14 m | 28 m, 22 m, -13 m | 26 m, 21 m, -11 m |
+
+Across the two days, which is the question anybody asks of a map, the directions placed the
+December walk 15 m off on average where the curves placed it 18 m off, and the September walk
+18.6 m off against 19.3. A pass at a time they gain a metre or two on each outing, where most
+answers are on the next block and the best any can do is that block's corner. On the sample
+they change nothing that matters, and the sample's radios were made by a model much like the one
+the fit draws, which is a reason to trust it less, not more, where it does well. They move the
+answer more from one scan to the next: 10 of 52 steps faster than a walk in September where the
+curves had 8, and 124 of 599 in December against 114; kept to a walking pace, as `--watch` keeps
+it, that is 3 of 55 and 5 of 601, where it was 3 and 1.
+
+The rest was measured before it was kept. A local average in place of the line did as well over
+every answer across the days, 15.3 m against 15.4, but by putting answers near the end of a
+block at its corner, which suits the ones that landed on the next block: on the right stretch
+the line was the nearer, 10.8 m against 11.3, and it puts a scan five metres from a corner
+within a metre of it where the average put it at the corner. The width, the path loss exponent
+and the rarity were each the best of what was tried across the days, though not by much: widths
+of 6 to 24 m, exponents of 2 to 4, and no rarity at all, all came to between 15.4 and 15.7 m.
+Both outings are the same streets, and what they are measured against between the marks is the
+reconciliation's own placing, which is why the flag is still experimental: a third outing, with
+all of this left as it is and its own GPS written in by `--geotag`, is the measurement that
+decides it.
 
 ## The path or the point, and why it is a flag
 

@@ -9,13 +9,13 @@ placed along its stretch by the levels, which is experimental:
   placed across a mark                 1439            457                 447           1441              1426               1441
   landed on the wrong stretch            10              0                   0              7                 9                  7
   not on the map                        404           1684                1702            404               404                404
-  mean error, of a stretch              30%            19%                 19%            30%               30%                29%
-  median error, of a stretch            24%            16%                 16%            24%               24%                22%
-  mean error in metres                 28 m           17 m                17 m           27 m              27 m               27 m
-  median error in metres               22 m           15 m                15 m           22 m              22 m               21 m
-  within the band              1858 of 2103              -                   -   1868 of 2103      1872 of 2103       1897 of 2103
-  pulled in, near a corner            -13 m          -10 m               -10 m          -13 m             -12 m              -12 m
-  moved faster than a walk       114 of 599      56 of 277           48 of 267     115 of 601        123 of 630           1 of 601
+  mean error, of a stretch              28%            18%                 18%            28%               28%                27%
+  median error, of a stretch            22%            15%                 15%            22%               22%                20%
+  mean error in metres                 26 m           17 m                16 m           26 m              25 m               25 m
+  median error in metres               21 m           15 m                15 m           21 m              21 m               20 m
+  within the band              1912 of 2103              -                   -   1924 of 2103      1929 of 2103       1938 of 2103
+  pulled in, near a corner            -11 m           -9 m                -9 m          -11 m             -11 m              -10 m
+  moved faster than a walk       124 of 599      57 of 277           54 of 267     124 of 601        133 of 630           5 of 601
 
   A scan that landed on the wrong stretch is not a small error, it is a different street,
   so it is counted apart rather than averaged into the distances. One placed across a mark

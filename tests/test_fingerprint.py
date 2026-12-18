@@ -2772,9 +2772,32 @@ def answer_at(fraction, lat=None, lon=None, length=100.0):
     return fingerprint.Location(Place("Alfa", "Bravo", fraction, lat, lon, length), 0.9, 1, 0.1)
 
 
+def test_a_scan_is_heard_as_how_near_each_network_sounds():
+    # Thirty decibels quieter is ten times further off, at the path loss
+    # exponent of a street, and only the proportions are kept.
+    cerca, lejos = net("Cerca").key, net("Lejos").key
+    heard = fingerprint._direction([net("Cerca", -50), net("Lejos", -80)], None)
+    assert heard[cerca] / heard[lejos] == pytest.approx(10.0)
+    assert sum(part * part for part in heard.values()) == pytest.approx(1.0)
+    # A card that reads every level six decibels low hears the same.
+    assert fingerprint._direction([net("Cerca", -56), net("Lejos", -86)], None) == heard
+    # Weighed by rarity, the root of it on each side, so that it is the rarity
+    # itself once two directions are multiplied together.
+    rarity = fingerprint.Rarity({cerca: 4.0}, 1.0)
+    weighed = fingerprint._direction([net("Cerca", -50), net("Lejos", -80)], rarity)
+    assert weighed[cerca] / weighed[lejos] == pytest.approx(20.0)
+    # A network with no level, or nothing to tell it by, says nothing, however
+    # loud; and a scan of nothing hears no direction at all.
+    mute = net("Mudo", None, bssid="aa:bb:cc:dd:ee:ee")
+    hidden = SeenNetwork("", None, "wpa2", 2412, -40, None)
+    assert fingerprint._direction([net("Cerca", -50), mute, hidden], None) == {cerca: 1.0}
+    assert fingerprint._direction([], None) == {}
+
+
 def test_the_levels_put_a_scan_near_a_corner_near_that_corner():
     # Taken five metres from Alfa, and answered at 30% by the middle of what
-    # matched: the curves put it back where its levels say it was.
+    # matched: what the map heard along the block puts it back where its levels
+    # say it was.
     levels = fingerprint.Levels.of(graded_block())
     placed = levels.place(answer_at(0.3), slope(0.05))
     assert placed is not None and placed.place.fraction == pytest.approx(0.05, abs=0.011)
@@ -2809,7 +2832,7 @@ def test_the_levels_without_a_length_take_a_block_of_a_hundred_metres():
 
 def test_the_levels_choose_only_where_the_map_has_data():
     # Walked for its first third only: the far end is not chosen, however the
-    # curves carry on past the last fingerprint.
+    # fit carries on past the last fingerprint.
     near_end = [one for one in graded_block() if one.place.fraction <= 0.3]
     placed = fingerprint.Levels.of(near_end).place(answer_at(0.2), slope(0.9))
     assert placed is not None and placed.place.fraction <= 0.5
@@ -2817,6 +2840,33 @@ def test_the_levels_choose_only_where_the_map_has_data():
     # well as any other, and the answer stays where the matching put it.
     twice = fingerprint.Levels.of([mark(0.5, *slope(0.2)), mark(0.5, *slope(0.4))])
     assert twice.place(answer_at(0.5), slope(0.3)).place.fraction == 0.5
+
+
+def test_the_levels_weigh_each_network_as_the_matching_does():
+    # Each end of a long block hears its own network and one heard at both, and
+    # the scan hears the two ends' networks alike, which neither end does: the
+    # ends fit it as well as each other, and it stays on the matching's side.
+    alfa = net("Alfa-side", -60, bssid=A_BSSID)
+    bravo = net("Bravo-side", -60, bssid=B_BSSID)
+    both = net("Ambos", -60)
+    ends = [mark(fraction, alfa, both, length=400.0) for fraction in (0.08, 0.1, 0.12)]
+    ends += [mark(fraction, bravo, both, length=400.0) for fraction in (0.88, 0.9, 0.92)]
+    scan = [replace(alfa, signal_dbm=-55), replace(bravo, signal_dbm=-55)]
+    by_alfa, by_bravo = answer_at(0.3, length=400.0), answer_at(0.7, length=400.0)
+    alike = fingerprint.Levels.of(ends)
+    assert alike.place(by_alfa, scan).place.fraction < 0.5
+    assert alike.place(by_bravo, scan).place.fraction > 0.5
+    # Heard on another block as well, Alfa's network is the commoner, and
+    # Bravo's has the say wherever the matching put the scan; unless rarity is
+    # not weighed, as the matching does not weigh it then.
+    commoner = [*ends, mark(0.5, alfa, street=("Charlie", "Delta"))]
+    assert fingerprint.Levels.of(commoner).place(by_alfa, scan).place.fraction > 0.5
+    unweighed = fingerprint.Levels.of(commoner, by_rarity=False)
+    assert unweighed.place(by_alfa, scan).place.fraction < 0.5
+    # And a rarity worked out elsewhere is the one weighed: `check_map` hands
+    # in the rest of the map's.
+    told = fingerprint.Levels.of(commoner, fingerprint.Rarity({A_BSSID: 3.0}, 1.0))
+    assert told.place(by_bravo, scan).place.fraction < 0.5
 
 
 def test_the_levels_put_the_answer_on_the_line_its_stretch_draws():

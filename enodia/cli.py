@@ -540,8 +540,8 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["matches", "levels"],
         default="matches",
         help="how the place along the stretch is found: the middle of the fingerprints that "
-        "matched, or, experimental, where the scan's levels fit how each network rises and "
-        "falls along the block (default: matches)",
+        "matched, or, experimental, the point of the block where how near each network "
+        "sounds is most like what the scan hears (default: matches)",
     )
     parser.add_argument(
         "--match",
@@ -886,7 +886,7 @@ def run_watch(
     calibration = Calibration() if by_signal else None
     announced: float | None = None
     refused = False
-    levels = Levels.of(known) if args.along == "levels" else None
+    levels = Levels.of(known, by_rarity) if args.along == "levels" else None
     latest = InView([])
 
     def corrected(scans: Iterator[InView]) -> Iterator[InView]:
@@ -1314,7 +1314,7 @@ def run_map(args: argparse.Namespace, map_file: Path) -> int:
             known, scans, sequence=args.sequence, by_signal=by_signal, by_rarity=by_rarity
         )
         if args.along == "levels":
-            found = Levels.of(known).place(found, scans[-1])
+            found = Levels.of(known, by_rarity).place(found, scans[-1])
         print(format_location(found, map_file))
         say_location(voice, found, args.lang, args.ssid_lang)
         return 0

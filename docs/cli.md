@@ -145,12 +145,12 @@ two tables. An outing already in the map is not added twice, and that is asked o
 and not of its name, so it stays true after the notebook's first crossing is put right.
 
 `--along levels` is experimental. The place along the stretch is otherwise the middle of the
-fingerprints that matched; with it, each network heard on the stretch gets a curve of how its
-level rises and falls along the block, fitted from the map, and the answer is where the scan's
-levels fit the curves best. The stretch is still the one the matching chose. The fit is on the
-shape of the levels, not on what they read, so another card lands in the same place, and it
-needs no `--match signal`. Run `--check-map` with it and without it and compare the two tables:
-it stays or goes on what walks measure.
+fingerprints that matched; with it, what the map heard along the block becomes, at every point
+of it, how near each network sounds there, each weighed by its rarity unless `--weigh alike`,
+and the answer is the point most like what the scan hears. The stretch is still the one the
+matching chose. It compares proportions, not what the levels read, so another card lands in the
+same place, and it needs no `--match signal`. Run `--check-map` with it and without it and
+compare the two tables: it stays or goes on what walks measure.
 
 An answer within 15 m of a mark names it, `at the corner of "Rivera y Soca"`, rather than saying
 97% of the way: the error is typically about that size, and a few metres from a corner the

@@ -70,6 +70,7 @@ from enodia.reconcile import (
     format_confusable,
     merged_scans,
     reconcile,
+    signal_weight,
     swept_by_any,
 )
 from enodia.streets import EARTH_RADIUS_M, StreetMap
@@ -1465,138 +1466,176 @@ def band_of(found: Location, lines: Mapping[tuple[str, str], StretchLine]) -> Ba
 
 
 # Placing an answer along its stretch by the levels (`Levels`, `--along levels`),
-# which is experimental. The level a network not heard somewhere is taken to have
-# there, how far apart the fitted points are along the block, how wide the fit
-# around each one is, the best of 5, 8 and 12 m on the sample and on the first
-# real outing, and how much data a point needs around it to be chosen.
-LEVELS_UNHEARD = -95.0
+# which is experimental. How far apart the fitted points are along the block, how
+# wide the fit around each one is, and how much data a point needs around it to
+# be chosen. The width is the best of 6, 8, 12, 16 and 24 m on the two Dolores
+# outings, each held out from the other, if not by much: 15.38 m of mean error
+# at 12, 15.44 at 8 and 15.66 at 24.
 LEVELS_STEP_M = 2.0
 LEVELS_WIDTH_M = 12.0
 LEVELS_SUPPORT = 0.5
 
 
-def _levels(networks: Iterable[SeenNetwork]) -> dict[str, float]:
-    """The level of every identified network with one, never below `LEVELS_UNHEARD`."""
-    return {
-        n.key: max(n.strength, LEVELS_UNHEARD) for n in networks if n.identified and n.has_signal
+def _direction(networks: Iterable[SeenNetwork], weigh: Rarity | None) -> dict[str, float]:
+    """What a scan hears, as a direction: how near each network's level says it is.
+
+    Near rather than loud: `signal_weight` turns a level into one over the
+    distance the log-distance model gives it, as it does to place an access
+    point, so thirty decibels quieter is ten times further off, and a network
+    heard at the floor counts for next to nothing beside one heard across the
+    street. Nearness is counted from the nearest, as one, and each network is
+    weighed by the root of its rarity, so that in the product of two directions
+    it counts for its rarity, as in the matching (`Rarity`), or alike without
+    one. Then the length is taken out: only the proportions are compared, and a
+    card that reads every level six decibels low hears the same direction.
+    """
+    levels = {n.key: n.strength for n in networks if n.identified and n.has_signal}
+    if not levels:
+        return {}
+    loudest = max(levels.values())
+    near = {
+        key: (1.0 if weigh is None else sqrt(weigh(key))) * signal_weight(level - loudest)
+        for key, level in levels.items()
     }
+    length = sqrt(sum(part * part for part in near.values()))
+    return {key: part / length for key, part in near.items()}
 
 
 @dataclass(frozen=True)
-class _Curves:
-    """How every network heard on one stretch rises and falls along it, fitted on a grid."""
+class _Profile:
+    """What the map heard along one stretch, as a direction at every point of it with data."""
 
-    grid: tuple[float, ...]  # fractions of the stretch
-    levels: dict[str, tuple[float, ...]]  # each network's fitted level at each of them
-    support: tuple[float, ...]  # how much data there is around each of them
-    line: tuple[float, float, float, float] | None  # coordinates against the fraction
+    grid: tuple[float, ...]  # fractions of the stretch with data enough around them
+    shares: dict[str, tuple[float, ...]]  # each network's part of the direction at each of them
+    line: StretchLine | None  # coordinates against the fraction
 
 
-def _curves(on_stretch: Sequence[Fingerprint]) -> _Curves | None:
-    """Each network's level along a stretch, by a local linear fit, or None without two points.
+def _profile(on_stretch: Sequence[Fingerprint], weigh: Rarity | None) -> _Profile | None:
+    """What the map heard along a stretch, by a local linear fit, or None without two points.
 
-    Linear and not an average, because an average near the end of a block has
-    data on one side only and bends every curve towards the middle, which is the
-    one bias this is here to take away. A network a fingerprint did not hear is
-    taken to be there at `LEVELS_UNHEARD`: not hearing it is evidence too.
+    Each network's part of the directions heard around a point, fitted as a
+    line through them and read at the point, and then the length taken out as
+    from a scan. Linear and not an average, because an average near the end of
+    a block has data on one side only and bends every point towards the
+    middle: averaged, a scan five metres from a corner went to the corner
+    itself. On the two Dolores outings, each held out from the other, the line
+    put the answers on the right stretch 10.8 m off and the average 11.3 m;
+    over every answer the two were alike, 15.4 m and 15.3 m. A part below
+    nothing, where a line carries on past its data, is nothing.
     """
     heard = [
-        (one.place.fraction, levels) for one in on_stretch if (levels := _levels(one.networks))
+        (one.place.fraction, seen)
+        for one in on_stretch
+        if (seen := _direction(one.networks, weigh))
     ]
     if len(heard) < 2:
         return None
     length = next((one.place.length_m for one in on_stretch if one.place.length_m), BLOCK_M)
     steps = max(round(length / LEVELS_STEP_M), 10)
-    grid = tuple(index / steps for index in range(steps + 1))
-    keys = sorted({key for _, levels in heard for key in levels})
-    fitted: dict[str, list[float]] = {key: [] for key in keys}
-    support = []
-    for point in grid:
+    keys = sorted({key for _, seen in heard for key in seen})
+    grid: list[float] = []
+    shares: dict[str, list[float]] = {key: [] for key in keys}
+    for index in range(steps + 1):
+        point = index / steps
         offsets = [(fraction - point) * length for fraction, _ in heard]
         weights = [exp(-(x * x) / (2 * LEVELS_WIDTH_M**2)) for x in offsets]
         s0 = sum(weights)
+        if s0 < LEVELS_SUPPORT:
+            continue  # too little heard around it to say anything
         s1 = sum(w * x for w, x in zip(weights, offsets, strict=True))
         s2 = sum(w * x * x for w, x in zip(weights, offsets, strict=True))
         spread = s0 * s2 - s1 * s1
-        support.append(s0)
-        for key in keys:
-            values = [levels.get(key, LEVELS_UNHEARD) for _, levels in heard]
-            t0 = sum(w * v for w, v in zip(weights, values, strict=True))
-            t1 = sum(w * x * v for w, x, v in zip(weights, offsets, values, strict=True))
-            # Every point at one fraction has no slope to fit: the plain mean.
-            level = (s2 * t0 - s1 * t1) / spread if spread > 1e-9 * s0 * s2 else t0 / s0
-            fitted[key].append(max(level, LEVELS_UNHEARD))
-    return _Curves(
-        grid,
-        {key: tuple(values) for key, values in fitted.items()},
-        tuple(support),
+        t0 = dict.fromkeys(keys, 0.0)
+        t1 = dict.fromkeys(keys, 0.0)
+        for w, x, (_, seen) in zip(weights, offsets, heard, strict=True):
+            for key, part in seen.items():
+                t0[key] += w * part
+                t1[key] += w * x * part
+        # Every point at one fraction has no slope to fit: the plain mean.
+        if spread > 1e-9 * s0 * s2:
+            fitted = [max((s2 * t0[key] - s1 * t1[key]) / spread, 0.0) for key in keys]
+        else:
+            fitted = [t0[key] / s0 for key in keys]
+        # A point where every part came out below nothing has no direction, and
+        # fits no scan.
+        size = sqrt(sum(part * part for part in fitted)) or 1.0
+        grid.append(point)
+        for key, part in zip(keys, fitted, strict=True):
+            shares[key].append(part / size)
+    return _Profile(
+        tuple(grid),
+        {key: tuple(parts) for key, parts in shares.items()},
         _line([one.place for one in on_stretch]),
     )
 
 
 class Levels:
-    """An answer's place along its stretch, from how its networks rise and fall along it.
+    """An answer's place along its stretch, from how near its networks sound along it.
 
     Experimental, and `--along levels`. The place along the stretch is otherwise
     the middle of the fingerprints that matched, which is only as fine as they
-    are and leans towards the middle of the block near its ends. Here each
-    network heard on the stretch gets a curve of its level along it, fitted from
-    the map, and the answer is the point where the scan's levels fit the curves
-    best. The fit is on their shape, with the mean difference taken out at every
-    point, so a card that reads six decibels low lands in the same place, and it
-    needs no `--match signal`.
+    are and leans towards the middle of the block near its ends. Here what the
+    map heard along the stretch is a direction at every point of it, of how near
+    each network sounds there (`_direction`, `_profile`), and the answer is the
+    point whose direction is nearest the scan's: the largest cosine between the
+    two. Directions and not levels, so a card that reads six decibels low lands
+    in the same place, and it needs no `--match signal`. Each network weighs
+    what it weighs in the matching: its rarity in the map, nothing more when
+    `by_rarity` is False, and the `Rarity` given when one is.
 
     The stretch is never this one's to choose, as with `Pace`: only the fraction
     moves. A stretch with fewer than two fingerprints with levels, or a scan that
     shares no network with it, is answered as it was.
     """
 
-    def __init__(self, fingerprints: Sequence[Fingerprint]) -> None:
+    def __init__(
+        self, fingerprints: Sequence[Fingerprint], by_rarity: bool | Rarity = True
+    ) -> None:
         self.by_stretch: dict[tuple[str, str], list[Fingerprint]] = {}
         for one in fingerprints:
             self.by_stretch.setdefault(one.place.key, []).append(one)
-        self.fitted: dict[tuple[str, str], _Curves | None] = {}
+        if isinstance(by_rarity, Rarity):
+            self.weigh: Rarity | None = by_rarity
+        else:
+            self.weigh = key_weights(fingerprints) if by_rarity else None
+        self.fitted: dict[tuple[str, str], _Profile | None] = {}
 
     @classmethod
-    def of(cls, fingerprints: Sequence[Fingerprint]) -> Self:
-        """Curves for this map's stretches, fitted as each is first asked for."""
-        return cls(fingerprints)
+    def of(cls, fingerprints: Sequence[Fingerprint], by_rarity: bool | Rarity = True) -> Self:
+        """What this map heard along its stretches, fitted as each is first asked for."""
+        return cls(fingerprints, by_rarity)
 
-    def curves(self, key: tuple[str, str]) -> _Curves | None:
-        """The stretch's curves, fitted the first time they are asked for."""
+    def profile(self, key: tuple[str, str]) -> _Profile | None:
+        """What the map heard along the stretch, fitted the first time it is asked for."""
         if key not in self.fitted:
-            self.fitted[key] = _curves(self.by_stretch.get(key, []))
+            self.fitted[key] = _profile(self.by_stretch.get(key, []), self.weigh)
         return self.fitted[key]
 
     def place(self, found: Location | None, networks: Iterable[SeenNetwork]) -> Location | None:
-        """This answer, with its fraction where the scan's levels fit the stretch best."""
+        """This answer, with its fraction where what the scan hears fits the stretch best."""
         if found is None:
             return None
         place = found.place
-        curves = self.curves(place.key)
-        heard = _levels(networks)
-        if curves is None or not heard.keys() & curves.levels.keys():
+        profile = self.profile(place.key)
+        if profile is None:
+            return found
+        heard = _direction(networks, self.weigh)
+        shared = sorted(heard.keys() & profile.shares.keys())
+        if not shared:
             return found
         fits = []
-        for index, fraction in enumerate(curves.grid):
-            if curves.support[index] < LEVELS_SUPPORT:
-                continue
-            misses = [
-                heard.get(key, LEVELS_UNHEARD) - curve[index]
-                for key, curve in curves.levels.items()
-            ]
-            middle = sum(misses) / len(misses)
-            misfit = sum((miss - middle) ** 2 for miss in misses)
-            # Rounded, and then the nearest to where the matching put it: curves
-            # that say nothing about one point over another leave it there.
-            fits.append((round(misfit, 6), abs(fraction - place.fraction), fraction))
+        for index, fraction in enumerate(profile.grid):
+            cosine = sum(heard[key] * profile.shares[key][index] for key in shared)
+            # Rounded, and then the nearest to where the matching put it: a
+            # stretch that says nothing about one point over another leaves it there.
+            fits.append((-round(cosine, 9), abs(fraction - place.fraction), fraction))
         # Never empty: the point of the grid nearest any fingerprint is within a
         # step of it, and the fit there has that fingerprint's full weight.
         fraction = min(fits)[2]
         lat, lon = place.lat, place.lon
-        if curves.line is not None and place.coordinates is not None:
-            lat = curves.line[0] + curves.line[1] * fraction
-            lon = curves.line[2] + curves.line[3] * fraction
+        if profile.line is not None and place.coordinates is not None:
+            lat = profile.line[0] + profile.line[1] * fraction
+            lon = profile.line[2] + profile.line[3] * fraction
         return replace(found, place=replace(place, fraction=fraction, lat=lat, lon=lon))
 
 
@@ -2212,7 +2251,8 @@ def check_map(
     outing, since those are one run too.
 
     `along="levels"` places each answer along its stretch by `Levels`, fitted
-    from the rest of the map, instead of the middle of what matched.
+    from the rest of the map with each network weighed as the matching weighs
+    it, instead of the middle of what matched.
 
     `lookups` is what checks of this same map have asked it already, for this
     check to ask again (`Lookups`), and ValueError when they were of another.
@@ -2243,7 +2283,7 @@ def check_map(
         # held out and not once for every scan of it.
         weigh = rest.weights if by_rarity else False
         pace = Pace.of(rest) if keep_pace else None
-        levels = Levels.of(rest) if along == "levels" else None
+        levels = Levels.of(rest, weigh) if along == "levels" else None
         if calibrate and by_outing:
             calibration = Calibration()
         heard: list[list[SeenNetwork]] = []
