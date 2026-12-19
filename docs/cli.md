@@ -148,7 +148,9 @@ and not of its name, so it stays true after the notebook's first crossing is put
 fingerprints that matched; with it, what the map heard along the block becomes, at every point
 of it, how near each network sounds there, each weighed by its rarity unless `--weigh alike`,
 and the answer is the point most like what the scan hears. The stretch is still the one the
-matching chose. It compares proportions, not what the levels read, so another card lands in the
+matching chose, unless it could not choose between two and the walk did not either: then it is
+the one of the two the scan sounds more like, and the answer still names the other and says it
+is uncertain. It compares proportions, not what the levels read, so another card lands in the
 same place, and it needs no `--match signal`. As in the matching, a network the map heard on a
 frequency the scan did not listen on is left out, so a card of one band is not pulled towards
 wherever the other band sounds faintest. Run `--check-map` with it and without it and

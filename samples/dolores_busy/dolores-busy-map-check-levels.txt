@@ -1,21 +1,22 @@
 Map: 2507 fingerprints, 38 walks over 31 stretches, 1 outing.
 
 Each walk held out in turn, and its scans located from the rest of the map, each answer
-placed along its stretch by the levels, which is experimental:
+placed along its stretch by the levels, which also choose the stretch of a tie that
+nothing else settled, and are experimental:
 
                                 by networks  and by signal  signal, calibrated  settling ties choosing the path  at a walking pace
   scans held out                       2507           2507                2507           2507              2507               2507
-  placed on the right stretch           654            366                 358            655               668                655
-  placed across a mark                 1439            457                 447           1441              1426               1441
-  landed on the wrong stretch            10              0                   0              7                 9                  7
+  placed on the right stretch           656            359                 355            656               658                656
+  placed across a mark                 1442            464                 450           1443              1440               1443
+  landed on the wrong stretch             5              0                   0              4                 5                  4
   not on the map                        404           1684                1702            404               404                404
-  mean error, of a stretch              28%            18%                 18%            28%               28%                27%
+  mean error, of a stretch              28%            18%                 18%            28%               27%                27%
   median error, of a stretch            22%            15%                 15%            22%               22%                20%
-  mean error in metres                 26 m           17 m                16 m           26 m              25 m               25 m
+  mean error in metres                 26 m           16 m                16 m           25 m              25 m               25 m
   median error in metres               21 m           15 m                15 m           21 m              21 m               20 m
-  within the band              1912 of 2103              -                   -   1924 of 2103      1929 of 2103       1938 of 2103
+  within the band              1927 of 2103              -                   -   1934 of 2103      1932 of 2103       1952 of 2103
   pulled in, near a corner            -11 m           -9 m                -9 m          -11 m             -11 m              -10 m
-  moved faster than a walk       124 of 599      57 of 277           54 of 267     124 of 601        133 of 630           5 of 601
+  moved faster than a walk       122 of 601      57 of 267           54 of 264     122 of 601        131 of 615           2 of 601
 
   A scan that landed on the wrong stretch is not a small error, it is a different street,
   so it is counted apart rather than averaged into the distances. One placed across a mark

@@ -34,7 +34,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import cached_property, partial
 from itertools import accumulate, pairwise, repeat
@@ -692,6 +692,11 @@ class Location:
     scattered_m: float | None = None
     settled: int = 0
     alone: Place | None = None
+    # The answer as it would be on the other stretch of a tie nothing settled,
+    # with the evidence of that stretch and not of this one, for `Levels` to
+    # settle the tie with. What else the answer could be is `alternative`; this
+    # is no part of the answer, nor of what makes two answers equal.
+    rival: Location | None = field(default=None, compare=False, repr=False)
 
     @property
     def uncertain(self) -> bool:
@@ -1012,18 +1017,29 @@ def _tied(ranked: Sequence[Candidate]) -> bool:
     return len(ranked) > 1 and _shares(ranked)[0] < DOMINANCE
 
 
+def _apart(candidate: Candidate) -> bool:
+    """Whether what matched on a stretch lies too far apart to be one place.
+
+    Two places in the map answer to the same pair of crossing names, and the
+    weighted middle of them is a point in between that is neither. A stretch's
+    identity is its names, and names are only unique if somebody kept them so,
+    which the map cannot check when it is fed outing by outing.
+    """
+    far = candidate.place.metres(ONE_PLACE_BLOCKS) or ONE_PLACE_M
+    return candidate.apart is not None and candidate.apart > far
+
+
 def _location(
-    candidate: Candidate, alternative: Place | None, settled: int = 0, alone: Place | None = None
+    candidate: Candidate,
+    alternative: Place | None,
+    settled: int = 0,
+    alone: Place | None = None,
+    rival: Location | None = None,
 ) -> Location:
     place = candidate.place
-    far = place.metres(ONE_PLACE_BLOCKS) or ONE_PLACE_M
-    if candidate.apart is not None and candidate.apart > far:
-        # Two places in the map answer to the same pair of crossing names, and
-        # the weighted middle of them is a point in between that is neither.
-        # A stretch's identity is its names, and names are only unique if
-        # somebody kept them so, which the map cannot check when it is fed
-        # outing by outing. The coordinates are withheld rather than averaged:
-        # an invented place on a map is worse than no place.
+    if _apart(candidate):
+        # The coordinates are withheld rather than averaged: an invented place
+        # on a map is worse than no place.
         return Location(
             Place(place.name_from, place.name_to, place.fraction, None, None, place.length_m),
             candidate.score,
@@ -1044,7 +1060,19 @@ def _location(
         candidate.outings,
         settled=settled,
         alone=alone,
+        rival=rival,
     )
+
+
+def _unsettled(first: Candidate, second: Candidate) -> Location:
+    """A tie that nothing settled: the first stretch, with the second named beside it.
+
+    And the answer as it would be on the second, for `Levels` to settle the tie
+    with, unless the second's names stand for two places: what the map heard
+    along it is then two streets'.
+    """
+    rival = None if _apart(second) else _location(second, first.place)
+    return _location(first, second.place, rival=rival)
 
 
 def locate_scan(
@@ -1069,7 +1097,7 @@ def locate_scan(
     ranked = _candidates(fingerprints, networks, by_signal, neighbours, floor, by_rarity)
     if not ranked:
         return None
-    return _location(ranked[0], ranked[1].place if _tied(ranked) else None)
+    return _unsettled(ranked[0], ranked[1]) if _tied(ranked) else _location(ranked[0], None)
 
 
 # How many of the scans before the last one get a say in a tie. Five-second
@@ -1126,7 +1154,7 @@ def locate_sequence(
             if any(_same_walk(candidate.place, place) for place in named):
                 votes[index] += 1
     if votes[0] == votes[1]:
-        return _location(ranked[0], ranked[1].place)
+        return _unsettled(ranked[0], ranked[1])
     chosen, other = (0, 1) if votes[0] > votes[1] else (1, 0)
     return _location(ranked[chosen], ranked[other].place, settled=votes[chosen])
 
@@ -1199,7 +1227,7 @@ def _along_the_path(
         if earlier:
             layers.append(earlier)
     if not layers:
-        return _location(ranked[0], ranked[1].place if _tied(ranked) else None)
+        return _unsettled(ranked[0], ranked[1]) if _tied(ranked) else _location(ranked[0], None)
     layers.append(ranked)
 
     first = _leans(layers[0])
@@ -1222,7 +1250,7 @@ def _along_the_path(
     if len(final) > 1 and share < DOMINANCE:
         # Two paths end about as well on two stretches. Uncertain, and said
         # so, even when the last scan by itself was sure.
-        return _location(best, final[1].place)
+        return _unsettled(best, final[1])
     earlier = len(layers) - 1
     if _tied(ranked):
         other = ranked[1] if best is ranked[0] else ranked[0]
@@ -1620,9 +1648,23 @@ class Levels:
     alone hears them, and held out a pass at a time, leaving it out took the
     mean error from 30.0 m to 29.5 m.
 
-    The stretch is never this one's to choose, as with `Pace`: only the fraction
-    moves. A stretch with fewer than two fingerprints with levels, or a scan that
-    shares no network with it, is answered as it was.
+    The stretch is this one's to choose only in a tie that nothing else settled
+    (`Location.rival`): of the two stretches that matched about alike, the one
+    what the scan hears fits better, and the matching's first when they fit
+    alike. Otherwise only the fraction moves, as with `Pace`. Across the two
+    Dolores outings, each held out from the other, that put 2216 answers of
+    2764 on the right stretch where 2019 were, and none far off where 8 were,
+    and the mean error went from 15.4 m to 13.5 m; a pass at a time, from
+    32.1 m to 31.6 m on the first outing and from 25.8 m to 25.5 m on the
+    second. Choosing among every stretch that matched, tie or not, did no
+    better across the days, 13.6 m, for 655 stretches changed where this
+    changes 474; a pass at a time its mean errors were a few decimetres lower,
+    but on the second outing it took 16 answers off the right stretch, where
+    this puts 2 more on it.
+
+    A stretch with fewer than two fingerprints with levels, or a scan that
+    shares no network with it, is answered as it was, and a tie with one of
+    those on either side stays as the matching left it.
     """
 
     def __init__(
@@ -1672,18 +1714,21 @@ class Levels:
             )
         return self.fitted[key, unheard]
 
-    def place(self, found: Location | None, networks: Iterable[SeenNetwork]) -> Location | None:
-        """This answer, with its fraction where what the scan hears fits the stretch best."""
-        if found is None:
-            return None
-        place = found.place
-        profile = self.profile(place.key, listened(networks))
+    def fit(
+        self, place: Place, heard: Mapping[str, float], heard_on: AbstractSet[int] | None
+    ) -> tuple[float, float, _Profile] | None:
+        """How well what the scan hears (`_direction`) fits the stretch of an answer, and where.
+
+        The largest cosine along the stretch, rounded, the fraction it is at, and
+        the profile it was read from. None for a stretch with no profile, or one
+        that shares no network with the scan.
+        """
+        profile = self.profile(place.key, heard_on)
         if profile is None:
-            return found
-        heard = _direction(networks, self.weigh)
+            return None
         shared = sorted(heard.keys() & profile.shares.keys())
         if not shared:
-            return found
+            return None
         fits = []
         for index, fraction in enumerate(profile.grid):
             cosine = sum(heard[key] * profile.shares[key][index] for key in shared)
@@ -1692,12 +1737,36 @@ class Levels:
             fits.append((-round(cosine, 9), abs(fraction - place.fraction), fraction))
         # Never empty: the point of the grid nearest any fingerprint is within a
         # step of it, and the fit there has that fingerprint's full weight.
-        fraction = min(fits)[2]
+        best, _, fraction = min(fits)
+        return -best, fraction, profile
+
+    def place(self, found: Location | None, networks: Iterable[SeenNetwork]) -> Location | None:
+        """This answer, with its fraction where what the scan hears fits the stretch best.
+
+        And on the other stretch of a tie that nothing settled (`Location.rival`),
+        when what the scan hears fits that one better: still uncertain, and naming
+        the stretch the matching had put first.
+        """
+        if found is None:
+            return None
+        heard = _direction(networks, self.weigh)
+        heard_on = listened(networks)
+        fit = self.fit(found.place, heard, heard_on)
+        if fit is None:
+            return found
+        if found.rival is not None:
+            other = self.fit(found.rival.place, heard, heard_on)
+            if other is not None and other[0] > fit[0]:
+                found, fit = found.rival, other
+        _, fraction, profile = fit
+        place = found.place
         lat, lon = place.lat, place.lon
         if profile.line is not None and place.coordinates is not None:
             lat = profile.line[0] + profile.line[1] * fraction
             lon = profile.line[2] + profile.line[3] * fraction
-        return replace(found, place=replace(place, fraction=fraction, lat=lat, lon=lon))
+        # The tie has had its say, and the other stretch is no longer this one's.
+        moved = replace(place, fraction=fraction, lat=lat, lon=lon)
+        return replace(found, place=moved, rival=None)
 
 
 def follow(
@@ -2359,7 +2428,8 @@ def check_map(
 
     `along="levels"` places each answer along its stretch by `Levels`, fitted
     from the rest of the map with each network weighed as the matching weighs
-    it, instead of the middle of what matched.
+    it, instead of the middle of what matched, and settles by them a tie that
+    nothing else settled.
 
     `lookups` is what checks of this same map have asked it already, for this
     check to ask again (`Lookups`), and ValueError when they were of another.
@@ -2609,7 +2679,8 @@ def format_map_check(
     )
     if along == "levels":
         held = held.removesuffix(":") + (
-            ", each answer placed along its stretch by the levels, which is experimental:"
+            ", each answer placed along its stretch by the levels, which also choose the"
+            " stretch of a tie that nothing else settled, and are experimental:"
         )
     lines = [
         counted.describe(),

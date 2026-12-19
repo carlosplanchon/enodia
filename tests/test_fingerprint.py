@@ -2997,6 +2997,106 @@ def test_the_levels_leave_out_what_the_scan_could_not_hear():
     assert fingerprint.Levels.of(old).place(answer_at(0.5), alone).place.fraction > 0.5
 
 
+def lookalike_blocks():
+    """Two blocks that hear the same two networks, each walked once: one flat, one graded.
+
+    Along the flat one the two come in alike; along the other, as `slope` hears
+    them, one fading from Alfa and one rising towards Bravo. By which networks
+    are in view the two are one block.
+    """
+    clock = datetime(2026, 9, 22, 18, 0, tzinfo=UTC)
+    flat = [
+        mark(
+            step / 10,
+            net("Alfa-side", -70, bssid=A_BSSID),
+            net("Bravo-side", -70, bssid=B_BSSID),
+            walk="llano#0",
+            street=("Charlie", "Delta"),
+            when=clock + timedelta(seconds=5 * step),
+        )
+        for step in range(11)
+    ]
+    graded = [
+        mark(
+            step / 10,
+            *slope(step / 10),
+            walk="pendiente#0",
+            when=clock + timedelta(minutes=5, seconds=5 * step),
+        )
+        for step in range(11)
+    ]
+    return flat, graded
+
+
+def test_the_levels_settle_a_tie_that_nothing_else_settled():
+    flat, graded = lookalike_blocks()
+    known = [*flat, *graded]
+    scan = list(slope(0.05))
+    # By networks the two blocks tie, and the one walked first is the answer.
+    found = locate_scan(known, scan)
+    assert found is not None and found.uncertain
+    assert found.place.key == flat[0].place.key
+    assert found.alternative is not None and found.alternative.key == graded[0].place.key
+    # Faded as across the graded block, five metres from Alfa: there it is, still
+    # uncertain, naming the flat one, and with the graded block's own evidence.
+    levels = fingerprint.Levels.of(known)
+    placed = levels.place(found, scan)
+    assert placed is not None and placed.uncertain
+    assert placed.place.key == graded[0].place.key
+    assert placed.place.fraction == pytest.approx(0.05, abs=0.011)
+    assert placed.alternative == found.place
+    assert (placed.outings, found.outings) == (("pendiente",), ("llano",))
+    # Asked again, the answer stays where it went.
+    assert levels.place(placed, scan) == placed
+    # Nor does a walk settle it whose scan before was nowhere on the map, nor a
+    # path of one scan: the levels settle those as well.
+    for walked in (
+        locate_sequence(known, [[net("Nadie")], scan], "tie"),
+        locate_sequence(known, [scan], "path"),
+    ):
+        moved = levels.place(walked, scan)
+        assert moved is not None and moved.uncertain and moved.place.key == graded[0].place.key
+    # Heard alike, as in the middle of either: the two fit as well as each
+    # other, and the tie stays as the matching left it.
+    even = [net("Alfa-side", -70, bssid=A_BSSID), net("Bravo-side", -70, bssid=B_BSSID)]
+    stays = levels.place(locate_scan(known, even), even)
+    assert stays is not None and stays.place.key == flat[0].place.key
+    # Either way the tie has had its say, and the other stretch goes with it.
+    assert stays.rival is None
+
+
+def test_the_levels_leave_a_tie_the_walk_settled_as_the_walk_settled_it():
+    # The scan before it was on the block next to the flat one, and a walk does
+    # not jump a block in five seconds: the tie is settled, and the levels move
+    # the answer along the flat block only.
+    flat, graded = lookalike_blocks()
+    beside = mark(0.5, net("W"), walk="al lado#0", street=("Delta", "Echo"))
+    known = [*flat, *graded, beside]
+    scan = list(slope(0.05))
+    walked = locate_sequence(known, [[net("W")], scan], "tie")
+    assert walked is not None and walked.settled == 1
+    assert walked.place.key == flat[0].place.key
+    placed = fingerprint.Levels.of(known).place(walked, scan)
+    assert placed is not None and placed.place.key == flat[0].place.key
+
+
+def test_a_tie_carries_the_answer_on_its_other_stretch_unless_those_names_are_two_places():
+    def candidate(street, outing, apart=None):
+        return Candidate(Place(*street, 0.5), 0.0, 0.8, 0.8, 1, None, (outing,), apart)
+
+    first, second = candidate(("Alfa", "Bravo"), "lunes"), candidate(("Charlie", "Delta"), "martes")
+    tie = fingerprint._unsettled(first, second)
+    assert tie.alternative == second.place and tie.rival is not None
+    assert (tie.rival.place, tie.rival.alternative) == (second.place, first.place)
+    assert tie.rival.outings == ("martes",)
+    # No part of the answer, nor of what makes two answers equal.
+    assert tie == fingerprint._location(first, second.place)
+    # Names that stand for two places ten kilometres apart: what the map heard
+    # along them is two streets', and the tie is left to nothing.
+    twice = candidate(("Charlie", "Delta"), "martes", apart=10_000.0)
+    assert fingerprint._unsettled(first, twice).rival is None
+
+
 def test_the_levels_put_the_answer_on_the_line_its_stretch_draws():
     on_the_street = graded_block(where=lambda fraction: (-34.9, -56.2 + 0.001 * fraction))
     levels = fingerprint.Levels.of(on_the_street)
@@ -3042,7 +3142,10 @@ def test_the_check_can_place_along_the_levels():
         check_map(walks, along="elsewhere")
     report = format_map_check(walks, *[levelled] * 6, along="levels")
     said = " ".join(report.split())
-    assert "placed along its stretch by the levels, which is experimental" in said
+    assert (
+        "placed along its stretch by the levels, which also choose the stretch of a tie that"
+        " nothing else settled, and are experimental" in said
+    )
     assert "pulled in, near a corner" in report
 
 

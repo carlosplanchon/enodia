@@ -570,7 +570,8 @@ The place along a stretch is the middle of the fingerprints that matched a scan,
 as fine as they are. `--along levels`, which is experimental, turns instead what the map heard
 along the stretch into a direction at every point of it, of how near each network sounds there,
 and puts the answer at the point whose direction is nearest the scan's. The stretch is still
-the matching's.
+the matching's, unless the matching could not choose between two and nothing else did: then
+the levels choose ([which of two stretches](#which-of-two-stretches-from-the-levels)).
 
 It began from a measurement that was wrong. Counting only the answers that landed on the right
 stretch, the ones near a corner looked pulled thirty metres towards the middle of the block on
@@ -649,6 +650,46 @@ Both outings are the same streets, and what they are measured against between th
 reconciliation's own placing, which is why the flag is still experimental: a third outing, with
 all of this left as it is and its own GPS written in by `--geotag`, is the measurement that
 decides it.
+
+## Which of two stretches, from the levels
+
+When the matching cannot choose between two stretches, the answer names both and says it is
+uncertain, and [the walk settles it](#a-tie-is-settled-by-the-walk-not-by-the-scan) when it can.
+With `--along levels`, a tie the walk did not settle, because there was no walk or it was torn
+the same way, is put to the levels: what the scan hears is set against what the map heard along
+each of the two stretches, as it is along one, and the answer goes to the stretch where it fits
+better, at the point where it fits best. It is still a tie, and still said to be one, with the
+other stretch named beside it: the levels choose which of the two is said first and where the
+answer is drawn, not that there is no doubt. When the two fit alike, or either has nothing to
+fit, the matching's first stays first. A tie the walk settled stays as the walk settled it, since
+the walk is evidence that the levels of one scan are not.
+
+Measured as everything else here, by `--check-map` with the flag, by networks:
+
+| | on the right stretch | far off | mean error | median |
+|---|---|---|---|---|
+| the two Dolores outings, each held out from the other | 2019 → 2216 of 2764 | 8 → 0 | 15.4 → 13.5 m | 11.3 → 10.1 m |
+| the September outing, a pass at a time | 66 → 78 of 518 | 0 → 0 | 32.1 → 31.6 m | 28.4 → 28.2 m |
+| the December outing, a pass at a time | 654 → 656 of 2103 | 10 → 5 | 25.8 → 25.5 m | 21.0 → 20.8 m |
+
+Across the days it moved 474 answers to the other stretch of their tie: 306 from the block next
+door to the right one and 113 the other way, 47 from one block next door to another, and 8 that
+had landed far off to the right block or next to it. The September walk, located from the
+December map, came to 16.2 m from 18.6, and the December walk, located from the September one,
+to 12.9 m from 14.7. Every other column of the report, by signal, settling ties, choosing the
+path, at a walking pace and calibrated, has a lower mean error with it on all three maps, by 0.1
+to 2.2 m, though by signal, choosing the path and calibrated it put 7, 10 and 3 fewer answers on
+the right stretch of the December outing. The answer jumps about as often as before: kept to a
+walking pace, 4 of 65 steps were faster than a walk in September and 2 of 601 in December, where
+3 and 5 were. On the sample it puts one or two answers more on the right stretch in all but one
+column and leaves the errors as the report rounds them.
+
+Choosing among every stretch that matched, tie or not, which is how the idea came, did no better
+across the days, 13.6 m, and changed 655 stretches to do it, 205 of them from the right block to
+the one next door. A pass at a time its mean errors were a few decimetres lower than these, 31.2
+m and 25.3 m, but it took 16 answers off the right stretch of the December outing, where settling
+the ties alone put 2 on it. A stretch the matching was sure of stays the matching's. Like the
+rest of the flag, it waits on the third outing.
 
 ## The path or the point, and why it is a flag
 
