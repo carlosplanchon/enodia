@@ -913,6 +913,25 @@ def test_the_ways_of_checking_a_map_fit_each_stretch_once_along_the_levels(monke
     assert rest.levels(True).weigh is rest.weights and rest.levels(False).weigh is None
 
 
+def test_the_ways_of_checking_a_map_find_which_walks_heard_each_network_once(monkeypatch):
+    # The walks of the rest, and which of them heard each network, are worked out
+    # the first time a scan is set against it, and kept for every scan after, in
+    # every way of checking.
+    here = three_passes()
+    walked = []
+    real = fingerprint._walks
+
+    def walks(fingerprints):
+        walked.append(len(fingerprints))
+        return real(fingerprints)
+
+    monkeypatch.setattr(fingerprint, "_walks", walks)
+    lookups = Lookups(here)
+    for how in CHECKS:
+        check_map(here, **how, lookups=lookups)
+    assert walked == [8, 8, 8]  # once for each walk held out, of the other two
+
+
 def test_lookups_kept_for_one_map_are_not_answers_for_another():
     with pytest.raises(ValueError, match="another map"):
         check_map(two_walks(), lookups=Lookups(two_walks()))
@@ -1004,6 +1023,59 @@ def test_a_lookup_sweeps_only_the_walks_that_could_be_evidence(monkeypatch):
     # With no floor the faint walk is evidence, and is swept. Nothing is still nothing.
     assert locate_scan(known, scan, floor=0.0) == found
     assert len(swept) == 2
+
+
+def test_the_rest_of_a_map_sets_a_scan_only_against_the_walks_that_heard_it(monkeypatch):
+    # A walk that heard none of a scan's networks scores nought throughout and is
+    # never a look, and on a real map that is most of them. The rest of a map
+    # that `check_map` asks again and again keeps which walks heard each network,
+    # sets a scan against those alone, and answers as setting it against every
+    # fingerprint does, ties included, which still go to the walk that comes first.
+    clock = datetime(2026, 9, 22, 18, 0, tzinfo=UTC)
+    first, apart, second = (
+        [
+            mark(
+                fraction,
+                *networks,
+                walk=f"{name}#0",
+                street=street,
+                when=clock + timedelta(seconds=5 * step),
+            )
+            for step, fraction in enumerate((0.2, 0.5, 0.8))
+        ]
+        for name, street, networks in (
+            ("first", ("Alfa", "Bravo"), (net("A"), net("B"))),
+            ("apart", ("Charlie", "Delta"), (net("Y"), net("Z"))),
+            ("second", ("Echo", "Foxtrot"), (net("A"), net("B"))),
+        )
+    )
+    alone = mark(0.5, net("Z"), walk="")  # names no walk, and is one by itself
+    known = [*first, *apart, alone, *second]
+    rest = fingerprint._Rest(known)
+    assert rest.near([net("A").key]) == [first, second]
+    assert rest.near([net("Z").key]) == [apart, [alone]]
+    assert rest.near(["nobody"]) == []
+    scored = []
+    real = fingerprint.similarity
+
+    def similarity(query, one, *args):
+        scored.append(one.walk)
+        return real(query, one, *args)
+
+    monkeypatch.setattr(fingerprint, "similarity", similarity)
+    for scan, heard in (
+        ([net("A"), net("B")], {"first#0", "second#0"}),
+        ([net("Y", -70)], {"apart#0"}),
+        ([net("Q")], set()),
+    ):
+        for by_signal in (False, True):
+            whole = fingerprint._candidates(list(known), scan, by_signal)
+            scored.clear()
+            assert fingerprint._candidates(rest, scan, by_signal) == whole
+            assert set(scored) == heard
+    # Both stretches matched alike, and the first walked is the first answer.
+    tied = fingerprint._candidates(rest, [net("A"), net("B")])
+    assert [one.place.key for one in tied] == [first[0].place.key, second[0].place.key]
 
 
 def test_a_walk_within_rounding_of_the_floor_is_swept_as_it_always_was():

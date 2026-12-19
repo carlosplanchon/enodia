@@ -810,7 +810,7 @@ def _look(scored: Sequence[tuple[float, Fingerprint]], floor: float) -> Look | N
     # scan scores nought throughout, every neighbourhood ties for the best, and
     # every one of them was summed again below. Turned away here, with nought
     # found early in `similarity`, `--check-map` of the second Dolores outing
-    # takes 68 seconds where it took 323. The margin leaves a best scan within
+    # came down from 323 seconds to 68. The margin leaves a best scan within
     # rounding of the floor to the sweep, whose sums can come out a hair above
     # it: three scans at 0.1 average 0.10000000000000002.
     best = max(score for score, _ in scored)
@@ -927,6 +927,18 @@ def _candidates(
     return list(fingerprints.answers[asked][1])
 
 
+def _walks(fingerprints: Iterable[Fingerprint]) -> list[list[Fingerprint]]:
+    """A map's fingerprints walk by walk, each walk where it first comes in the map.
+
+    Each walk speaks once (`Look`), and a fingerprint that names no walk is a
+    walk by itself.
+    """
+    walks: dict[object, list[Fingerprint]] = {}
+    for one in fingerprints:
+        walks.setdefault(one.walk or id(one), []).append(one)
+    return list(walks.values())
+
+
 def _ranked(
     fingerprints: Sequence[Fingerprint],
     query: Mapping[str, float | None],
@@ -936,12 +948,18 @@ def _ranked(
     weights: Rarity | None,
     heard_on: AbstractSet[int] | None = None,
 ) -> list[Candidate]:
-    """`_candidates` worked out: every fingerprint of the map scored against the scan."""
-    by_walk: dict[object, list[tuple[float, Fingerprint]]] = {}
-    for one in fingerprints:
-        score = similarity(query, one, by_signal, weights, heard_on)
-        by_walk.setdefault(one.walk or id(one), []).append((score, one))
-    looks = [look for scored in by_walk.values() if (look := _look(scored, floor)) is not None]
+    """`_candidates` worked out: every fingerprint of the map scored against the scan.
+
+    Of the rest of a map that `check_map` asks again and again, only the walks
+    that heard a network of the scan (`_Rest.near`). Every other walk scores
+    nought throughout and `_look` turns it away, so the answer is the same.
+    """
+    walks = fingerprints.near(query) if isinstance(fingerprints, _Rest) else _walks(fingerprints)
+    looks = []
+    for walk in walks:
+        scored = [(similarity(query, one, by_signal, weights, heard_on), one) for one in walk]
+        if (look := _look(scored, floor)) is not None:
+            looks.append(look)
     if not looks:
         return []
     looks.sort(key=lambda look: look.score, reverse=True)
@@ -2208,8 +2226,9 @@ class _Rest(list[Fingerprint]):
     """The rest of a map with one outing or one walk held out, and what it has been asked.
 
     What `_candidates` answered it, by the question (`Lookups`), what its
-    networks weigh, and what it heard along each stretch (`Levels`), worked out
-    once for every way of matching held against it.
+    networks weigh, which of its walks heard each network (`near`), and what it
+    heard along each stretch (`Levels`), worked out once for every way of
+    matching held against it.
     """
 
     def __init__(self, fingerprints: Iterable[Fingerprint]) -> None:
@@ -2221,12 +2240,43 @@ class _Rest(list[Fingerprint]):
     def weights(self) -> Rarity:
         return key_weights(self)
 
+    @cached_property
+    def walks(self) -> list[list[Fingerprint]]:
+        """Its fingerprints walk by walk (`_walks`)."""
+        return _walks(self)
+
+    @cached_property
+    def _hearing(self) -> dict[str, list[int]]:
+        """Which of its walks heard each network: where they come in `walks`, in order."""
+        hearing: dict[str, list[int]] = {}
+        for at, walk in enumerate(self.walks):
+            for key in set().union(*(one.keys for one in walk)):
+                hearing.setdefault(key, []).append(at)
+        return hearing
+
+    def near(self, keys: Iterable[str]) -> list[list[Fingerprint]]:
+        """Its walks that heard one of these networks, in the order they come in `walks`.
+
+        The only walks worth setting a scan of them against. Every other one
+        shares no network with the scan, so each of its fingerprints scores
+        nought and `_look` turns it away, and finding that out was nearly half of
+        what a lookup cost: on the second Dolores outing a scan shares a network
+        with 221 of the 2441 fingerprints of the rest, on 10 of its 37 walks, and
+        asking only those, `--check-map` takes 38 s where it took 62, for 4 MB
+        more at the peak.
+        """
+        hearing = self._hearing
+        found: set[int] = set()
+        for key in keys:
+            found.update(hearing.get(key, ()))
+        return [self.walks[at] for at in sorted(found)]
+
     def levels(self, by_rarity: bool) -> Levels:
         """What it heard along each stretch, weighed as the matching weighs it (`Levels`).
 
         One for every way of checking, where each had its own and fitted every
         stretch again: on the second Dolores outing, the levels took 39 s of the
-        102 that `--check-map --along levels` took, and kept here they take 12 s of
+        102 that `--check-map --along levels` took, and kept here they took 12 s of
         75, for 19 MB more at the peak.
         """
         if by_rarity not in self._levels:
