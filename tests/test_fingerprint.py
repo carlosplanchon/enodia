@@ -3149,6 +3149,230 @@ def test_the_check_can_place_along_the_levels():
     assert "pulled in, near a corner" in report
 
 
+# --- on any map ---------------------------------------------------------------------
+
+BANDS = (2412, 2437, 5180)
+
+# How many maps each property is tried on: enough for it to come to every case
+# it is about, and few enough for the fast suite.
+DRAWS = 80
+
+
+def any_map(rng):
+    """A small map drawn at random, and a way to walk it: what a property is tried on.
+
+    Two streets of a few blocks each, walked a few times, with a few networks
+    along them. Half the time a block hears what one of the blocks before it
+    heard, as two blocks that look alike do, which is what makes a tie; and
+    each network is loudest somewhere along a block and fades away from there,
+    which is what the levels fit. Some blocks have no coordinates, some no
+    length, and now and then a walk's names stand for a place three
+    kilometres off.
+
+    `scans(count)` walks the streets as a run does, on along a block and round
+    the corner onto the next, and from the end of one street onto the other;
+    heard now and then on another block or nowhere on the map, by a card that
+    may read every level low or high and may sweep only some of the channels.
+    It starts on a block of its own choosing, or at the start of `block` when
+    one is named.
+    """
+    networks = [
+        SeenNetwork(f"Red {n}", f"aa:bb:cc:00:00:{n:02x}", "wpa2", rng.choice(BANDS), None, None)
+        for n in range(rng.randint(2, 5))
+    ]
+    blocks = []
+    for street in (("Alfa", "Bravo", "Charlie", "Delta"), ("Echo", "Foxtrot", "Golf", "Hotel")):
+        blocks += list(itertools.pairwise(street))[: rng.randint(1, 3)]
+    along = {}
+    for number, block in enumerate(blocks):
+        if number and rng.random() < 0.5:
+            heard = [one for one, _, _ in along[rng.choice(blocks[:number])][0]]
+        else:
+            heard = rng.sample(networks, rng.randint(1, len(networks)))
+        loudest = [(one, rng.random(), rng.randint(-70, -40)) for one in heard]
+        lat, lon = -34.9 + rng.uniform(-0.003, 0.003), -56.19 + rng.uniform(-0.003, 0.003)
+        line = (lat, lon, rng.uniform(-0.001, 0.001), rng.uniform(-0.001, 0.001))
+        length = rng.choice((None, 40.0, 60.0))
+        along[block] = (loudest, length, line if rng.random() < 0.7 else None)
+
+    def heard_at(block, fraction, db=0):
+        loudest, _, _ = along[block]
+        levels = [
+            (one, round(level - 40 * abs(fraction - there) + rng.uniform(-3, 3)) + db)
+            for one, there, level in loudest
+        ]
+        return [replace(one, signal_dbm=level) for one, level in levels if level >= -92]
+
+    clock = datetime(2026, 12, 20, 18, 0, tzinfo=UTC)
+    known = []
+    for number in range(rng.randint(2, 7)):
+        block = rng.choice(blocks)
+        _, length, line = along[block]
+        outing = rng.choice(("lunes", "martes", "jueves"))
+        north = 0.03 if rng.random() < 0.1 else 0.0
+        for step, fraction in enumerate(sorted(rng.random() for _ in range(rng.randint(1, 5)))):
+            lat = lon = None
+            if line is not None:
+                lat, lon = line[0] + line[2] * fraction + north, line[1] + line[3] * fraction
+            known.append(
+                Fingerprint(
+                    Place(*block, fraction, lat, lon, length),
+                    tuple(heard_at(block, fraction)),
+                    outing,
+                    f"{outing}#{number}",
+                    clock + timedelta(minutes=10 * number, seconds=5 * step),
+                )
+            )
+
+    def scans(count, block=None):
+        if block is None:
+            which, fraction = rng.randrange(len(blocks)), rng.random()
+        else:
+            which, fraction = blocks.index(block), 0.0
+        db = rng.choice((0, 0, -6, 4))
+        run = []
+        for _ in range(count):
+            roll = rng.random()
+            if roll < 0.05:
+                run.append([net("Ajena", bssid="aa:bb:cc:ff:ff:ff")])
+            else:
+                on = blocks[which] if roll < 0.9 else rng.choice(blocks)
+                networks = heard_at(on, fraction, db)
+                if rng.random() < 0.2:
+                    swept = frozenset(rng.sample(BANDS, rng.randint(1, len(BANDS))))
+                    networks = InView([one for one in networks if one.frequency in swept], swept)
+                run.append(networks)
+            fraction += 0.3
+            if fraction > 1.0:
+                which, fraction = min(which + 1, len(blocks) - 1), fraction - 1.0
+        return run
+
+    return known, scans
+
+
+def card_off_by(scan, db):
+    """The same scan as a card would hear it that reads every level `db` decibels off."""
+    networks = [replace(one, signal_dbm=one.signal_dbm + db) for one in scan]
+    return InView(networks, scan.swept) if isinstance(scan, InView) else networks
+
+
+def test_a_card_that_reads_every_level_off_is_answered_the_same_on_any_map():
+    # The matching asks only which networks are in view, and what a scan hears
+    # along the levels is how near each one sounds beside the nearest
+    # (`_direction`): neither reads a level on its own. A card that reads every
+    # one so many whole decibels off is answered exactly as one that does not,
+    # to the last bit: by the matching, along the levels, and in the ties the
+    # levels settle.
+    rng = random.Random(20261220)
+    seen = set()
+    for _ in range(DRAWS):
+        known, scans = any_map(rng)
+        (here,) = scans(1)
+        off = card_off_by(here, rng.choice([db for db in range(-20, 21) if db]))
+        for weigh in (None, key_weights(known)):
+            assert fingerprint._direction(off, weigh) == fingerprint._direction(here, weigh)
+        found = locate_scan(known, here)
+        assert locate_scan(known, off) == found
+        levels = fingerprint.Levels.of(known)
+        placed = levels.place(found, here)
+        assert levels.place(locate_scan(known, off), off) == placed
+        if found is None:
+            seen.add("nowhere")
+        elif placed.place.key != found.place.key:
+            seen.add("on the other stretch of a tie")
+        elif placed is not found:
+            seen.add("along its stretch")
+    assert seen == {"nowhere", "on the other stretch of a tie", "along its stretch"}
+
+
+def test_an_answer_is_one_of_the_stretches_the_last_scan_matched_on_any_map():
+    # "Never make one up" (`locate_sequence`): the scans before the last one
+    # have a say only among the stretches the last one matched, and with `tie`
+    # only when it could not choose between two, and only between those two.
+    # A scan the map does not know stays unknown however sure the scans before
+    # it were.
+    rng = random.Random(20261220)
+    seen = set()
+    for _ in range(DRAWS):
+        known, scans = any_map(rng)
+        run = scans(rng.randint(1, LOOK_BACK + 1))
+        candidates = fingerprint._candidates(known, run[-1])
+        matched = {one.place.key for one in candidates}
+        answers = {sequence: locate_sequence(known, run, sequence) for sequence in ("tie", "path")}
+        for found in answers.values():
+            assert (found is None) == (not candidates)
+            if found is not None:
+                named = [found.place, found.alternative, found.alone]
+                if found.rival is not None:
+                    named.append(found.rival.place)
+                assert {place.key for place in named if place is not None} <= matched
+                assert found.alternative is None or found.alternative.key != found.place.key
+        tie = answers["tie"]
+        if tie is None:
+            seen.add("nowhere")
+        elif not _tied(candidates):
+            assert tie == locate_scan(known, run[-1])
+            seen.add("sure")
+        else:
+            torn = {one.place.key for one in candidates[:2]}
+            assert tie.place.key in torn
+            # However sure the scans before it were of a third stretch.
+            for third in candidates[2:]:
+                walked = [*scans(LOOK_BACK, third.place.stretch), run[-1]]
+                assert locate_sequence(known, walked, "tie").place.key in torn
+                seen.add("torn, with a third stretch behind it")
+            seen.add("torn")
+    assert seen == {"nowhere", "sure", "torn", "torn, with a third stretch behind it"}
+
+
+def test_the_levels_choose_only_between_the_two_stretches_of_a_tie_on_any_map():
+    # Of an answer the levels move the place along its stretch, and nothing
+    # else; and the stretch only to the other one of a tie nothing settled,
+    # whose answer it then is, naming the stretch the matching put first.
+    # Coordinates only where it had them, and asked again it stays where it went.
+    rng = random.Random(20261220)
+    seen = set()
+    for _ in range(DRAWS):
+        known, scans = any_map(rng)
+        levels = fingerprint.Levels.of(known)
+        run = scans(rng.randint(1, LOOK_BACK + 1))
+        here = run[-1]
+        answers = [
+            locate_scan(known, here),
+            locate_sequence(known, run, "tie"),
+            locate_sequence(known, run, "path"),
+        ]
+        for found in answers:
+            placed = levels.place(found, here)
+            if found is None:
+                assert placed is None
+                continue
+            chosen = found if placed.place.key == found.place.key else found.rival
+            assert chosen is not None
+            assert replace(placed, place=chosen.place) == chosen
+            moved = placed.place
+            assert (moved.stretch, moved.length_m) == (chosen.place.stretch, chosen.place.length_m)
+            assert 0.0 <= moved.fraction <= 1.0
+            assert (moved.coordinates is None) == (chosen.place.coordinates is None)
+            assert placed is found or placed.rival is None
+            assert levels.place(placed, here) == placed
+            if chosen is not found:
+                assert placed.alternative == found.place
+                seen.add("the other stretch")
+            elif found.rival is not None:
+                seen.add("its own stretch, in a tie")
+            if placed is found:
+                seen.add("no fit")
+            seen.add("with coordinates" if moved.coordinates else "without coordinates")
+    assert seen == {
+        "the other stretch",
+        "its own stretch, in a tie",
+        "no fit",
+        "with coordinates",
+        "without coordinates",
+    }
+
+
 # --- how far off an answer may be ---------------------------------------------------
 
 CENTRE = (-34.9, -56.19)
