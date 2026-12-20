@@ -1078,6 +1078,55 @@ def test_the_rest_of_a_map_sets_a_scan_only_against_the_walks_that_heard_it(monk
     assert [one.place.key for one in tied] == [first[0].place.key, second[0].place.key]
 
 
+SHARED = net("Compartida", bssid="aa:bb:cc:00:02:00")
+
+
+def own(number):
+    """A network that one walk of `walks_apart` hears and no other does."""
+    return net("Propia", bssid=f"aa:bb:cc:00:01:{number:02x}")
+
+
+def walks_apart(count, sharing=()):
+    """`count` walks of one fingerprint each, every one on a stretch of its own and
+    hearing a network of its own (`own`), and those `sharing` names `SHARED` too."""
+    return [
+        mark(
+            0.5,
+            own(number),
+            *([SHARED] if number in sharing else []),
+            street=(f"Norte {number}", f"Sur {number}"),
+        )
+        for number in range(count)
+    ]
+
+
+def test_the_rest_of_a_map_settles_a_tie_as_the_whole_map_does_however_far_apart_the_walks():
+    # A tie goes to the walk that comes first in the map, and the rest of a map
+    # hands a scan the walks that heard it in that order: not in the order a set
+    # of where they come keeps them in, which for walks far enough apart is
+    # another. Every pair of sixteen walks, each pair matching its scan alike.
+    known = walks_apart(16)
+    rest = fingerprint._Rest(known)
+    for first, second in itertools.combinations(range(16), 2):
+        scan = [own(first), own(second)]
+        found = fingerprint._candidates(rest, scan)
+        assert found == fingerprint._candidates(list(known), scan)
+        assert [one.place.key for one in found] == [known[first].place.key, known[second].place.key]
+
+
+def test_the_rest_of_a_map_keeps_the_same_five_of_more_walks_that_match_alike():
+    # Seven walks that match a scan alike, spread out over the map, and room for
+    # five of them (`NEIGHBOURS`): the five that come first in the map, from the
+    # rest of it as from the whole of it.
+    for start, step in ((0, 5), (1, 7), (3, 4), (2, 9), (6, 3)):
+        sharing = range(start, start + 7 * step, step)
+        known = walks_apart(sharing[-1] + 1, set(sharing))
+        found = fingerprint._candidates(fingerprint._Rest(known), [SHARED])
+        assert found == fingerprint._candidates(list(known), [SHARED])
+        first = sharing[: fingerprint.NEIGHBOURS]
+        assert [one.place.key for one in found] == [known[number].place.key for number in first]
+
+
 def test_a_walk_within_rounding_of_the_floor_is_swept_as_it_always_was():
     # Three scans at 0.1 average a hair over 0.1, the way 0.1 + 0.2 is not 0.3:
     # a floor of that average is cleared by the walk and not by its best scan,
@@ -3371,6 +3420,55 @@ def test_the_levels_choose_only_between_the_two_stretches_of_a_tie_on_any_map():
         "with coordinates",
         "without coordinates",
     }
+
+
+def many_walks(rng):
+    """A map of many walks drawn at random, and a way to draw what a scan of it hears.
+
+    Each fingerprint hears a few networks of many, so that a scan shares one
+    with a few walks anywhere in the map, and a walk may have heard it on any
+    of its fingerprints, not only on the first. Fractions and levels come from
+    a few, so that walks often match a scan alike.
+    """
+    pool = [net(f"Red {n}", bssid=f"aa:bb:cc:00:03:{n:02x}") for n in range(rng.randint(4, 30))]
+
+    def heard():
+        return [
+            replace(one, signal_dbm=rng.choice((-50, -60, -70)))
+            for one in rng.sample(pool, rng.randint(1, 3))
+        ]
+
+    blocks = [(f"Norte {n}", f"Sur {n}") for n in range(rng.randint(2, 8))]
+    clock = datetime(2026, 12, 20, 18, 0, tzinfo=UTC)
+    known = []
+    for number in range(rng.randint(8, 40)):
+        block = rng.choice(blocks)
+        for step in range(rng.randint(1, 3)):
+            when = clock + timedelta(minutes=number, seconds=5 * step)
+            fraction = rng.choice((0.25, 0.5, 0.75))
+            known.append(mark(fraction, *heard(), walk=f"{number}#0", street=block, when=when))
+    return known, heard
+
+
+def test_the_rest_of_a_map_answers_as_the_whole_map_on_any_map_of_many_walks():
+    # Set against the walks that heard it (`_Rest.near`) or against every
+    # fingerprint of the map, a scan is answered alike, to the last bit, by
+    # networks and by signal, with the weights `check_map` hands in: walks that
+    # heard it on a fingerprint other than their first among them. The order
+    # they come in is for the walks of `walks_apart` to pin down.
+    rng = random.Random(20261220)
+    seen = set()
+    for _ in range(DRAWS):
+        known, heard = many_walks(rng)
+        rest = fingerprint._Rest(known)
+        weights = rest.weights
+        for _ in range(3):
+            scan = heard()
+            for by_signal in (False, True):
+                whole = fingerprint._candidates(list(known), scan, by_signal, by_rarity=weights)
+                assert fingerprint._candidates(rest, scan, by_signal, by_rarity=weights) == whole
+                seen.add("a tie" if _tied(whole) else "one stretch" if whole else "nowhere")
+    assert seen == {"a tie", "one stretch", "nowhere"}
 
 
 # --- how far off an answer may be ---------------------------------------------------
