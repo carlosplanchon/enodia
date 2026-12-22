@@ -336,9 +336,9 @@ def test_a_log_kept_to_the_millisecond_goes_out_to_the_second_and_without_its_bo
     # since then is a pattern of life like the time of day.
     log, paper = outing(tmp_path)
     rows = [json.loads(line) for line in log.read_text().splitlines()]
-    for row in rows:
+    for row, since in zip(rows, (0, 7, 67, 127), strict=True):
         row["time"] = row["time"].replace("-03:00", ".700-03:00")
-        row.update(boottime=5000.25, boot_id="b41d06dc-2ca6-4952-9a27-f8560eb74c82")
+        row.update(boottime=5000.25 + since, boot_id="b41d06dc-2ca6-4952-9a27-f8560eb74c82")
     log.write_text("".join(json.dumps(row) + "\n" for row in rows))
     paper.write_text("17:45:10 Agraciada y Freire\n17:51:00 Agraciada y Solari\n")
     _, public, crossings = exported(tmp_path, files=(log, paper))

@@ -198,7 +198,6 @@ def test_each_event_is_written_as_one_json_object(tmp_path, monkeypatch):
     assert records[3] == {
         "time": "2026-09-05T00:00:00-03:00",
         "event": "disconnected",
-        "boottime": records[3]["boottime"],
         "boot_id": netlog.boot_id(),
         "outing": records[3]["outing"],
         "interface": "wlan0",
@@ -355,7 +354,7 @@ def test_a_scan_carries_nothing_but_what_the_radio_heard(tmp_path, monkeypatch):
     log.record_scan([ap()], "wlan0")
     log.record_scan([], "wlan0")
     full, empty = written(path)
-    clock = {"time", "boottime", "boot_id"}
+    clock = {"time", "boot_id"}  # and `boottime`, beside a time that is not made up
     assert set(full) == set(empty) == {*clock, "event", "outing", "interface", "networks"}
     assert empty["networks"] == []
 

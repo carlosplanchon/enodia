@@ -1082,7 +1082,15 @@ the answer, and a phone that sends in bursts only adds arrivals that say less.
 A bound is not a measurement, so the arrivals in the two and a half minutes before a crossing
 and in those after it each have to bear the answer out to within two seconds. A phone that held
 everything back, or a GNSS time that jumped while the phone learnt the leap seconds, fails one
-side or the other, and the crossing is left for the notebook's owner. What no arrival can show
+side or the other, and the crossing is left for the notebook's owner. The same clock keeps the walk itself in order. A time of day set back in the middle of it puts
+scans after the corner they came before, and corners before the one they followed; set forward,
+it stretches a block. So a walk is read with its times written again from `CLOCK_BOOTTIME`, in
+one place that every command goes through, and only where a step is found: a walk whose clock
+nobody set is read as it always was. A time in the notebook was read off the clock as it stood,
+so it is moved as the records around it were. One the clock said twice is taken as the first
+that fits the route, one it never said as the moment it was set, and both are reported in doubt.
+
+What no arrival can show
 is a delay they all had: it reads as clock. The time of day is the only witness to that, so
 when it puts even the promptest arrival more than two seconds late, nothing is written unless
 `--trust-clock` says to.

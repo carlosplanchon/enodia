@@ -46,6 +46,7 @@ from enodia.netlog import (
     MARK_EVENT,
     LogRecord,
     SeenNetwork,
+    WalkClock,
     counted,
     read_log,
     records_for_outing,
@@ -177,6 +178,11 @@ class Waypoint:
     name: str
     lat: float | None = None
     lon: float | None = None
+    # The clock was set during the walk, and this was written off it: moved to
+    # where the rest of the walk is, so no longer a whole second though it was
+    # cut to one, and by how many seconds that may be wrong.
+    moved: bool = False
+    doubt_s: float = 0.0
 
     @property
     def coordinates(self) -> tuple[float, float] | None:
@@ -235,9 +241,13 @@ def read_notebook(
     carry neither unless the line or a `date` directive says otherwise.
 
     `marks` are the log's button presses, as (number, time): a line without a
-    time takes the next mark in order, or the one it names with `#7`.
+    time takes the next mark in order, or the one it names with `#7`. Marks that
+    come with the walk's clock (see `button_marks`) say what it was when a time
+    was written off it.
     """
+    clock = marks.clock if isinstance(marks, ButtonMarks) else None
     waypoints: list[Waypoint] = []
+    possible: list[list[datetime]] = []  # what each one's time may stand for: one, mostly
     current_day = day
     previous: datetime | None = None
     by_number = dict(marks)
@@ -277,6 +287,8 @@ def read_notebook(
                 )
             continue
         m = NOTEBOOK_LINE.match(line)
+        moved, doubt = False, 0.0
+        moments: list[datetime] = []
         if m:
             try:
                 # Inside the handler with the time: the 31st of February matches
@@ -294,11 +306,15 @@ def read_notebook(
                 )
             except ValueError as exc:  # 25:59, or the 31st of February
                 raise NotebookError(f"{path}:{number}: {line!r} is not a time ({exc})") from exc
-            if previous is not None and previous.replace(microsecond=0) == stamp:
+            if clock is not None:
+                moved = True
+                moments, doubt = _on_the_walk(clock, stamp, previous, bool(m.group("date")))
+                stamp = moments[0]
+            if previous is not None and timedelta() <= previous - stamp < timedelta(seconds=1):
                 # Written to the second, in the very second of a button mark,
                 # which carries its fraction: the same moment, not a day later.
-                stamp = previous
-            if previous is not None and stamp < previous and not m.group("date"):
+                stamp, moved, moments = previous, False, []
+            if clock is None and previous is not None and stamp < previous and not m.group("date"):
                 stamp += timedelta(days=1)
         else:
             if MEANT_A_TIME.match(line):
@@ -365,22 +381,69 @@ def read_notebook(
         where = f"{path}:{number}"
         lat = _coordinate(m.group("lat"), 90.0, "latitude", where)
         lon = _coordinate(m.group("lon"), 180.0, "longitude", where)
-        waypoints.append(Waypoint(stamp, m.group("name").strip(), lat, lon))
+        waypoints.append(Waypoint(stamp, m.group("name").strip(), lat, lon, moved, doubt))
+        possible.append(moments or [stamp])
     if len(waypoints) < 2:
         raise NotebookError(f"{path}: at least two crossings are needed, found {len(waypoints)}")
-    return waypoints
+    return waypoints if clock is None else _in_doubt(waypoints, possible)
 
 
 # --- Positions along the route -----------------------------------------------
 
 
-def button_marks(records: Sequence[LogRecord]) -> list[tuple[int, datetime]]:
-    """The headset button presses in a log, as (number, time)."""
-    return [
+class ButtonMarks(list[tuple[int, datetime]]):
+    """A walk's button presses, and its clock where that was set along the way.
+
+    Together because a notebook is read with both or read wrong: the marks are
+    on the clock as it was put right, and the times written beside them are not.
+    """
+
+    clock: WalkClock | None = None
+
+
+def button_marks(records: Sequence[LogRecord]) -> ButtonMarks:
+    """The headset button presses in a walk, as (number, time), and the clock they are on."""
+    marks = ButtonMarks(
         (r.number, r.time)
         for r in records
         if r.event == MARK_EVENT and r.number is not None and r.time is not None
-    ]
+    )
+    if any(r.wall is not None for r in records):
+        marks.clock = WalkClock(records)
+    return marks
+
+
+def _on_the_walk(
+    clock: WalkClock, said: datetime, previous: datetime | None, dated: bool
+) -> tuple[list[datetime], float]:
+    """The moments of the walk a time written off a clock that was set may stand for.
+
+    Those that do not come before the crossing above, earliest first, on this day
+    or, for a line without its own date, on the next. And the doubt about them,
+    where the clock never said that time at all.
+    """
+    since = None if previous is None else previous - timedelta(seconds=1)
+    for day in (0,) if dated else (0, 1):
+        found, doubt = clock.moments(said + timedelta(days=day))
+        possible = [one for one in found if since is None or one > since]
+        if possible:
+            return possible, doubt
+    return clock.moments(said)
+
+
+def _in_doubt(waypoints: Sequence[Waypoint], possible: Sequence[list[datetime]]) -> list[Waypoint]:
+    """Each crossing with how far off it may be, where the clock said its time twice.
+
+    The first of the two was taken. The other counts against it only if the
+    crossings below leave it room: a walk goes forwards.
+    """
+    settled = []
+    until = max(possible[-1])
+    for point, moments in zip(reversed(waypoints), reversed(possible), strict=True):
+        until = max(one for one in (point.time, *moments) if one <= until or one == point.time)
+        twice = (until - point.time).total_seconds()
+        settled.append(replace(point, doubt_s=max(point.doubt_s, twice)))
+    return settled[::-1]
 
 
 def describe_fraction(name_from: str, name_to: str, fraction: float) -> str:
@@ -1266,6 +1329,7 @@ class Reconciliation:
     # all for a log written before Enodia 0.7.0. See `sightings`.
     sighted: int = 0
     timed: int = 0
+    moved_s: float = 0.0  # how far the laptop's clock was set during the walk
 
     def route_order(self, position: Position) -> tuple[int, float]:
         return (self.waypoints.index(position.start), position.fraction)
@@ -1451,7 +1515,8 @@ def reconcile(
     if not scans:
         raise NotebookError(f"{log_path}: no timestamped scans found")
     first = _when(scans[0])
-    waypoints = read_notebook(notebook_path, first.date(), first.tzinfo, button_marks(records))
+    marks = button_marks(records)
+    waypoints = read_notebook(notebook_path, first.date(), first.tzinfo, marks)
 
     positions = (
         place_by_movement(scans, waypoints, streets)
@@ -1545,6 +1610,7 @@ def reconcile(
     result = Reconciliation(
         waypoints, scans, placed, before, after, [], streets, path_loss, sighted, timed
     )
+    result.moved_s = marks.clock.moved_s if marks.clock is not None else 0.0
     result.networks = sorted(located.values(), key=lambda item: result.route_order(item.position))
     return result
 
@@ -1647,6 +1713,19 @@ def format_report(result: Reconciliation, with_scans: bool = False) -> str:
             f"Sightings placed where they were heard, not where their scan ended: "
             f"{result.timed} of {result.sighted}",
         )
+    if result.moved_s:
+        doubtful = [one for one in w if one.doubt_s >= 1.0]
+        lines.insert(
+            lines.index(""),
+            f"The laptop's clock was set during the walk, by {result.moved_s:.1f} s: the times "
+            "are as if it had been right from the start",
+        )
+        for one in doubtful:
+            lines.insert(
+                lines.index(""),
+                f"  {one.name}: its time in the notebook is {one.doubt_s:.0f} s in doubt, "
+                "from around when the clock was set",
+            )
     if with_scans:
         lines.append("Scans along the route:")
         for placed_scan in result.placed:

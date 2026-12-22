@@ -14,7 +14,7 @@ import socket
 import ifpeek
 import pytest
 
-from enodia import assistant, button, cli, geocode
+from enodia import assistant, button, cli, geocode, netlog
 
 # Every callable ifpeek exposes, minus its types (AccessPoint and friends, which
 # the tests build stand-in data with).
@@ -54,6 +54,23 @@ def no_radio(monkeypatch):
     """Refuse every ifpeek call a test has not deliberately stood in for."""
     for name in SYSTEM_CALLS:
         monkeypatch.setattr(ifpeek, name, _refuse(name))
+
+
+_real_now_iso, _real_boottime = netlog.now_iso, netlog.boottime
+
+
+@pytest.fixture(autouse=True)
+def one_clock(monkeypatch):
+    """No seconds since the start of the machine beside a time of day a test made up.
+
+    A walk whose scans are written a minute apart in no time at all is, by those
+    seconds, one whose clock was set forward a minute before every scan.
+    """
+
+    def boottime(ago=0.0):
+        return _real_boottime(ago) if netlog.now_iso is _real_now_iso else None
+
+    monkeypatch.setattr(netlog, "boottime", boottime)
 
 
 _real_open_socket = geocode.open_socket

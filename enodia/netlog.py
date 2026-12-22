@@ -16,8 +16,9 @@ import secrets
 import time
 import unicodedata
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -217,6 +218,8 @@ class LogRecord:
     # before Enodia 0.11.0.
     boottime: float | None = None
     boot_id: str | None = None
+    # What `time` said in the log, where `steadied` had to change it.
+    wall: datetime | None = field(default=None, compare=False)
 
     @property
     def is_scan(self) -> bool:
@@ -762,7 +765,103 @@ def records_for_outing(records: Sequence[LogRecord], outing: str | None = None) 
         wanted = walks[-1][0] if walks else ""
     else:
         wanted = outing
-    return [record for name, record in walks if name == wanted]
+    return steadied([record for name, record in walks if name == wanted])
+
+
+CLOCK_SET_S = 0.25  # the time of day moving this much at once was set
+CLOCK_NUDGE = 500e-6  # and this much a second is the most NTP moves it without setting it
+
+
+def steadied(records: Sequence[LogRecord]) -> list[LogRecord]:
+    """The records with their times on one clock, where the time of day was set in between.
+
+    Set back, it put scans after the crossing they came before, and the
+    crossings themselves out of order; set forward, it stretched the block it
+    happened on. `boottime` says how long really passed, so the times are
+    written again from it, as they would read had the clock been from the start
+    what it was at the end: whoever set it was putting it right.
+
+    A walk whose clock nobody set comes back as it was, to the last record, and
+    so does one from before logs carried `boottime`.
+    """
+    boots: dict[str, list[tuple[float, float]]] = {}
+    for record in records:
+        if record.time is not None and record.boottime is not None and record.boot_id:
+            offset = record.time.timestamp() - record.boottime
+            boots.setdefault(record.boot_id, []).append((record.boottime, offset))
+    right: dict[str, float] = {}
+    for boot, kept in boots.items():
+        kept.sort()
+        if any(
+            abs(later[1] - earlier[1]) > CLOCK_SET_S + CLOCK_NUDGE * (later[0] - earlier[0])
+            for earlier, later in pairwise(kept)
+        ):
+            right[boot] = kept[-1][1]
+    if not right:
+        return list(records)
+    found = []
+    for record in records:
+        if record.time is not None and record.boottime is not None and record.boot_id in right:
+            offset = record.time.timestamp() - record.boottime
+            by = timedelta(seconds=round(right[record.boot_id] - offset, 3))
+            record = replace(record, time=record.time + by, wall=record.time)
+        found.append(record)
+    return found
+
+
+class WalkClock:
+    """What the time of day was along a walk during which it was set.
+
+    For the times nobody's program wrote: one in the notebook was read off the
+    clock as it stood, and has to be moved as the records around it were.
+    """
+
+    def __init__(self, records: Sequence[LogRecord]) -> None:
+        moments = sorted(
+            (one.time, one.time - one.wall if one.wall is not None else timedelta())
+            for one in records
+            if one.time is not None
+        )
+        # Each stretch between two settings: its first and last record, and how
+        # far the times in it were moved.
+        self._stretches: list[tuple[datetime, datetime, timedelta]] = []
+        for moment, by in moments:
+            if self._stretches:
+                first, _, before = self._stretches[-1]
+                if abs((by - before).total_seconds()) <= CLOCK_SET_S:
+                    self._stretches[-1] = (first, moment, by)
+                    continue
+            self._stretches.append((moment, moment, by))
+
+    @property
+    def moved_s(self) -> float:
+        """The farthest apart two of the clock's settings were, in seconds."""
+        moves = [by.total_seconds() for _, _, by in self._stretches]
+        return max(moves, default=0.0) - min(moves, default=0.0)
+
+    def moments(self, said: datetime) -> tuple[list[datetime], float]:
+        """When the clock said `said`, earliest first, and the doubt where it never did.
+
+        Twice, where it was set back over that time. Never, where it was set
+        forward past it, and then the answer is when it was set, in doubt by as
+        much as it was moved.
+        """
+        found: list[datetime] = []
+        missed: list[tuple[timedelta, datetime]] = []
+        last = len(self._stretches) - 1
+        for index, (_, _, by) in enumerate(self._stretches):
+            moment = said + by
+            # Somewhere between one stretch's last record and the next one's
+            # first the clock was set, so both reach across that.
+            if index > 0 and moment < (start := self._stretches[index - 1][1]):
+                missed.append((start - moment, start))
+            elif index < last and moment > (end := self._stretches[index + 1][0]):
+                missed.append((moment - end, end))
+            else:
+                found.append(moment)
+        if found:
+            return sorted(found), 0.0
+        return [min(missed)[1]], self.moved_s
 
 
 def last_cycle(path: str | Path) -> int:

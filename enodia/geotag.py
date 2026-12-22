@@ -58,6 +58,7 @@ from enodia.netlog import (
 from enodia.reconcile import (
     NOTEBOOK_LINE,
     NotebookError,
+    Waypoint,
     button_marks,
     confusable_crossings,
     corner_streets,
@@ -242,8 +243,8 @@ class SharedClock:
         for record in records:
             if record.time is None or record.boottime is None or record.boot_id is None:
                 continue
-            wall = record.time.timestamp()
-            self._walk.append((wall, record.boottime, record.boot_id))
+            self._walk.append((record.time.timestamp(), record.boottime, record.boot_id))
+            wall = (record.wall or record.time).timestamp()
             self._set.setdefault(record.boot_id, []).append(wall - record.boottime)
         self._walk.sort()
 
@@ -253,10 +254,11 @@ class SharedClock:
         return max((max(one) - min(one) for one in self._set.values()), default=0.0)
 
     def of_time(self, moment: datetime) -> tuple[float, str, float] | None:
-        """A time of day on this clock, which start it is of, and the doubt, in seconds.
+        """A time of the walk on this clock, which start it is of, and the doubt, in seconds.
 
-        Read off the walk's own records either side of it, which carry both. Two
-        that disagree have the time of day set somewhere between them.
+        Read off the walk's own records either side of it, which carry both. They
+        are on one clock already (see `steadied`), so what two of them disagree
+        by is what NTP nudged it in between.
         """
         if not self._walk:
             return None
@@ -412,7 +414,7 @@ def geotag_notebook(
             result.passes.append(GpsPass(crossing, waypoint.time, reason=why))
             continue
         written = NOTEBOOK_LINE.match(strip_comment(crossing.raw)) is not None
-        when, doubt = _when_passed(clock, waypoint.time, None if written else pressed, result)
+        when, doubt = _when_passed(clock, waypoint, None if written else pressed, result)
         if doubt and not trust_clock:
             result.passes.append(GpsPass(crossing, waypoint.time, reason=doubt))
             continue
@@ -431,7 +433,7 @@ def geotag_notebook(
 
 def _when_passed(
     clock: SharedClock,
-    time: datetime,
+    waypoint: Waypoint,
     pressed: dict[datetime | None, LogRecord] | None,
     result: Geotagging,
 ) -> tuple[datetime, str]:
@@ -441,16 +443,20 @@ def _when_passed(
     mark says for itself when it was on the shared clock, and a time in the
     notebook has to be read off the records around it.
     """
+    time = waypoint.time
     mark = pressed.get(time) if pressed is not None else None
     on_clock: tuple[float, str, float] | None
     if mark is not None and mark.boottime is not None and mark.boot_id is not None:
         moment = time  # to the millisecond already
         on_clock = mark.boottime, mark.boot_id, 0.0
     else:
-        moment = moment_of(time)
+        # Cut to the second when it was written, wherever it has been moved since.
+        moment = time + timedelta(seconds=0.5) if waypoint.moved else moment_of(time)
         on_clock = clock.of_time(moment)
     found = clock.gnss_time(on_clock[0], on_clock[1]) if on_clock is not None else None
     lag = result.lag_s
+    if waypoint.doubt_s > CLOCK_DOUBT_S:
+        return moment, f"the laptop's clock was moved {waypoint.doubt_s:.1f} s around then"
     if on_clock is None or found is None:
         result.timed += 1
         off = lag is not None and not -CLOCK_BEHIND_S <= lag <= CLOCK_AHEAD_S
@@ -458,8 +464,6 @@ def _when_passed(
     result.shared += 1
     when, apart = found
     doubt = apart + on_clock[2]
-    if on_clock[2] > CLOCK_DOUBT_S:
-        return when, f"the laptop's clock was moved {on_clock[2]:.1f} s around then"
     if apart == float("inf"):
         return when, f"no position reached the laptop within {ARRIVALS_S:.0f} s of it"
     if doubt > CLOCK_DOUBT_S:

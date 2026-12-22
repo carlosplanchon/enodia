@@ -356,7 +356,7 @@ is never written over.
 What is matched is the laptop's clock, which timed the crossings, against GNSS time, which timed
 the positions. Enodia and asterpipe both also write the seconds since the laptop started, a
 clock nothing sets, and where both logs have it the crossings are timed by that: NTP moving the
-time of day in the middle of the walk moves no crossing. The two logs have to come from the same
+time of day in the middle of the walk moves no crossing, forward or back. The two logs have to come from the same
 laptop without a restart in between. With older logs it is the time of day, and asterpipe's
 arrival times say whether it was right: a position that arrived before the GPS took it means the
 clock was behind. A log written by `gpspipe -w` does not say, and the report says that instead.
