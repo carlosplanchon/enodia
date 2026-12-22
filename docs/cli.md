@@ -354,10 +354,18 @@ coordinates is left as it is. The original notebook is never touched, and a resu
 is never written over.
 
 What is matched is the laptop's clock, which timed the crossings, against GNSS time, which timed
-the positions. A log written by asterpipe also says when each position arrived, by that same
-clock, and the report says whether the clock agreed: a position that arrived before the GPS took
-it means the clock was behind. A log written by `gpspipe -w` does not say, and the report says
-that instead.
+the positions. Enodia and asterpipe both also write the seconds since the laptop started, a
+clock nothing sets, and where both logs have it the crossings are timed by that: NTP moving the
+time of day in the middle of the walk moves no crossing. The two logs have to come from the same
+laptop without a restart in between. With older logs it is the time of day, and asterpipe's
+arrival times say whether it was right: a position that arrived before the GPS took it means the
+clock was behind. A log written by `gpspipe -w` does not say, and the report says that instead.
+
+A crossing whose moment is more than two seconds in doubt is left without coordinates, with the
+reason: the phone held its positions back for minutes around it, its GNSS time jumped, or the
+time of day was off and is all there is. `--trust-clock` places those too. A delay that every
+position had cannot be told from a clock that was ahead, so when none arrived within two seconds
+nothing is placed without that flag.
 
 The street shapes still come from OpenStreetMap. `--geocode notebook.gps.txt --area Montevideo
 --streets streets.jsonl` asks for them, and looks up only the lines the GPS left without
@@ -507,6 +515,7 @@ says which flag is the odd one.
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
 | `--max-speed` | `--geocode` or `--locate --watch`, and not with `--no-walking-pace` |
 | `--out` | `--geocode`, `--geotag` or `--export-public` |
+| `--trust-clock` | `--geotag` |
 | `--ssid`, `--mac-shaped`, `--key-file`, `--keep-places`, `--keep-time` | `--export-public` |
 | `--streets` | `--geocode`, `--reconcile`, `--map-add` or `--live-map` |
 | `--surroundings` | `--geocode` and `--streets` |

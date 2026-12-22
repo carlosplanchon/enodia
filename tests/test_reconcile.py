@@ -197,6 +197,15 @@ def test_read_notebook_midnight_rollover(tmp_path):
     assert w[2].time == datetime(2018, 6, 10, 0, 20, tzinfo=TZ)
 
 
+def test_a_time_written_in_the_second_of_the_mark_above_it_is_not_the_next_day(tmp_path):
+    # The mark carries its fraction and the paper cannot.
+    nb = tmp_path / "libreta.txt"
+    nb.write_text("#1 A\n17:45:03 B\n")
+    press = datetime(2018, 6, 9, 17, 45, 3, 700_000, tzinfo=TZ)
+    w = read_notebook(nb, press.date(), TZ, [(1, press)])
+    assert [one.time for one in w] == [press, press]
+
+
 def test_read_notebook_errors(tmp_path):
     bad = tmp_path / "bad.txt"
     bad.write_text("17:52:10 A\nesto no es una hora\n")

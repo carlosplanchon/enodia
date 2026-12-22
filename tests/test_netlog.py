@@ -2,6 +2,7 @@
 
 import json
 import unicodedata
+from datetime import datetime
 
 from ifpeek import AccessPoint
 
@@ -197,6 +198,8 @@ def test_each_event_is_written_as_one_json_object(tmp_path, monkeypatch):
     assert records[3] == {
         "time": "2026-09-05T00:00:00-03:00",
         "event": "disconnected",
+        "boottime": records[3]["boottime"],
+        "boot_id": netlog.boot_id(),
         "outing": records[3]["outing"],
         "interface": "wlan0",
     }
@@ -352,7 +355,8 @@ def test_a_scan_carries_nothing_but_what_the_radio_heard(tmp_path, monkeypatch):
     log.record_scan([ap()], "wlan0")
     log.record_scan([], "wlan0")
     full, empty = written(path)
-    assert set(full) == set(empty) == {"time", "event", "outing", "interface", "networks"}
+    clock = {"time", "boottime", "boot_id"}
+    assert set(full) == set(empty) == {*clock, "event", "outing", "interface", "networks"}
     assert empty["networks"] == []
 
 
@@ -803,3 +807,31 @@ def test_a_name_is_shown_with_whatever_is_not_printable_written_out():
     everything = shown("".join(map(chr, range(0x3100))))
     assert all(ch.isprintable() or unicodedata.category(ch) == "Zs" for ch in everything)
     assert not any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in everything)
+
+
+# --- the clock nothing sets ----------------------------------------------------
+
+
+def test_a_record_carries_the_shared_clock_and_a_press_when_it_happened(tmp_path):
+    log = NetworkLog(tmp_path / "walk.jsonl")
+    before = netlog.boottime()
+    log.record_mark(1, ago=2.0)
+    (record,) = read_log(log.path)
+    assert record.boot_id == netlog.boot_id() and record.boot_id
+    assert before is not None and record.boottime is not None and record.time is not None
+    assert -2.0 <= record.boottime - before < 0.0
+    now = datetime.now().astimezone()
+    assert 1.9 < (now - record.time).total_seconds() < 4.0
+
+
+def test_a_machine_without_that_clock_writes_none(tmp_path, monkeypatch):
+    monkeypatch.setattr(netlog, "time", object())
+    monkeypatch.setattr(netlog, "BOOT_ID", tmp_path / "none")
+    log = NetworkLog(tmp_path / "walk.jsonl")
+    log.record_mark(1)
+    assert not {"boottime", "boot_id"} & set(json.loads(log.path.read_text(encoding="utf-8")))
+
+
+def test_milliseconds_survive_the_file_and_a_whole_second_stays_one():
+    for stamp in ("2026-09-05T17:00:03.250-03:00", "2026-09-05T17:00:03-03:00"):
+        assert record_to_json(_record_from_json({"event": "mark", "time": stamp}))["time"] == stamp

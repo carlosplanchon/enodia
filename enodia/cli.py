@@ -374,6 +374,12 @@ def build_parser() -> argparse.ArgumentParser:
         "per line, as gpspipe -w or asterpipe up --log writes it. Nothing goes online",
     )
     parser.add_argument(
+        "--trust-clock",
+        action="store_true",
+        help="with --geotag: place the crossings whose moment the clocks leave in doubt too, "
+        "instead of leaving them without coordinates",
+    )
+    parser.add_argument(
         "--export-public",
         nargs=2,
         metavar=("LOG", "NOTEBOOK"),
@@ -1201,7 +1207,13 @@ def run_geotag(args: argparse.Namespace) -> int:
     log, notebook, gps = args.geotag
     target = Path(args.out) if args.out else geotagged_path(notebook)
     try:
-        result = geotag_notebook(log, notebook, gps, outing=say_which_walk(log, args.outing))
+        result = geotag_notebook(
+            log,
+            notebook,
+            gps,
+            outing=say_which_walk(log, args.outing),
+            trust_clock=args.trust_clock,
+        )
         # As with --geocode: nothing placed is nothing to write, not a copy of
         # the notebook to keep in step with the original.
         written = write_geotagged(notebook, target, result) if result.found else 0
@@ -1558,6 +1570,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     # `--out` belongs to the commands that write a file of their own.
     if args.out is not None and not (args.geocode or args.geotag or args.export_public):
         parser.error("--out: only meaningful together with --geocode, --geotag or --export-public")
+    if args.trust_clock and not args.geotag:
+        parser.error("--trust-clock: only meaningful together with --geotag")
     export_only = [
         flag
         for flag, given in (

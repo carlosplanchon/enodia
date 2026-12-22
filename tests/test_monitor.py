@@ -1519,7 +1519,7 @@ def test_two_presses_read_together_keep_their_distance_in_the_log(mon, net, monk
         os.close(read)
     marks = [record for record in log_blocks(mon) if record.event == "mark"]
     assert [record.number for record in marks] == [1, 2]
-    assert (marks[1].time - marks[0].time).total_seconds() == 2
+    assert (marks[1].time - marks[0].time).total_seconds() == pytest.approx(2, abs=0.1)
 
 
 def test_a_press_that_carries_no_time_is_still_written_at_the_moment_it_is_handled(mon, net):

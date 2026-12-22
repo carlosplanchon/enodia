@@ -776,7 +776,10 @@ def export_outing(
     waypoints = read_notebook(notebook, first.date(), first.tzinfo, button_marks(records))
 
     names = Names(key=key, mac_shaped=mac_shaped)
-    shift = Shift(began=earliest(records, waypoints), keep_time=keep_time)
+    # From a whole second, because both files go out to the second: from the middle
+    # of one, a time written to the second would come out a second before itself.
+    began = earliest(records, waypoints).replace(microsecond=0)
+    shift = Shift(began=began, keep_time=keep_time)
     placed = [point for point in waypoints if point.lat is not None and point.lon is not None]
     if placed:
         shift.lat, shift.lon = placed[0].lat, placed[0].lon

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import time
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -34,7 +35,7 @@ BUTTON_LOST_EVENT = "button_lost"
 
 
 def now_iso(ago: float = 0.0) -> str:
-    """Local time as ISO 8601 with offset, e.g. 2026-09-05T00:14:03-03:00.
+    """Local time as ISO 8601 with offset, e.g. 2026-09-05T00:14:03.250-03:00.
 
     `ago` moves it back by that many seconds. A button press the kernel
     timestamped two seconds before the read that delivered it happened two
@@ -42,7 +43,30 @@ def now_iso(ago: float = 0.0) -> str:
     the same second.
     """
     when = datetime.now().astimezone()
-    return (when - timedelta(seconds=ago)).isoformat(timespec="seconds")
+    return (when - timedelta(seconds=ago)).isoformat(timespec="milliseconds")
+
+
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+
+
+def boottime(ago: float = 0.0) -> float | None:
+    """Seconds since the machine started, asleep or awake, `ago` seconds back.
+
+    The time of day is set by whoever keeps it, NTP usually, and may jump in the
+    middle of a walk. Nothing sets this one, so it is what lines a walk up with
+    another log of the same machine. None where the kernel does not keep it.
+    """
+    if not hasattr(time, "CLOCK_BOOTTIME"):
+        return None
+    return round(time.clock_gettime(time.CLOCK_BOOTTIME) - ago, 3)
+
+
+def boot_id() -> str | None:
+    """Which start of the machine `boottime` counts from, or None where nothing says."""
+    try:
+        return BOOT_ID.read_text(encoding="ascii").strip() or None
+    except OSError:
+        return None
 
 
 def channel_for(frequency_mhz: int | None) -> int | None:
@@ -188,6 +212,11 @@ class LogRecord:
     # the radio could not say, and in every log written before Enodia 0.7.0,
     # which reads as it always did: every network missing is missing.
     swept: frozenset[int] | None = None
+    # The same moment as `time` by the clock nothing sets, in seconds since the
+    # machine started, and which start that was. None in every log written
+    # before Enodia kept them.
+    boottime: float | None = None
+    boot_id: str | None = None
 
     @property
     def is_scan(self) -> bool:
@@ -397,6 +426,8 @@ def _record_from_json(fields: dict[str, Any]) -> LogRecord:
             if isinstance(n, dict)
         ],
         swept=frequencies(fields.get("swept")),
+        boottime=number(fields.get("boottime"), 0.0),
+        boot_id=text(fields.get("boot_id")),
     )
 
 
@@ -418,9 +449,13 @@ def record_to_json(record: LogRecord) -> dict[str, Any]:
     """
     out: dict[str, Any] = {}
     if record.time is not None:
-        out["time"] = record.time.isoformat(timespec="seconds")
+        # To the millisecond, except where it was only ever known to the second.
+        whole_second = record.time.microsecond == 0
+        out["time"] = record.time.isoformat(timespec="seconds" if whole_second else "milliseconds")
     out["event"] = record.event
     named: tuple[tuple[str, Any], ...] = (
+        ("boottime", record.boottime),
+        ("boot_id", record.boot_id),
         ("outing", record.outing),
         ("interface", record.interface),
         ("cycle", record.cycle),
@@ -510,6 +545,7 @@ class NetworkLog:
         # every record it writes says which. `--resume` replaces this with the
         # token already in the file, since that run is the same walk continuing.
         self.outing = new_outing()
+        self._boot_id = boot_id()
 
     def write(self, record: LogRecord) -> None:
         """Append one record, serialised the one way records are serialised."""
@@ -532,6 +568,8 @@ class NetworkLog:
         record = LogRecord(
             event=event,
             time=parse_timestamp(now_iso(ago)),
+            boottime=boottime(ago),
+            boot_id=self._boot_id,
             outing=self.outing,
             interface=interface or None,
             **fields,

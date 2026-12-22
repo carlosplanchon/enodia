@@ -294,6 +294,10 @@ def read_notebook(
                 )
             except ValueError as exc:  # 25:59, or the 31st of February
                 raise NotebookError(f"{path}:{number}: {line!r} is not a time ({exc})") from exc
+            if previous is not None and previous.replace(microsecond=0) == stamp:
+                # Written to the second, in the very second of a button mark,
+                # which carries its fraction: the same moment, not a day later.
+                stamp = previous
             if previous is not None and stamp < previous and not m.group("date"):
                 stamp += timedelta(days=1)
         else:

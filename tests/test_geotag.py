@@ -367,6 +367,171 @@ def test_the_clock_that_timed_the_crossings_is_checked_by_when_positions_arrived
     assert said in format_geotagging(result, Path("x"), 2)
 
 
+# --- the clock the two logs share ------------------------------------------------
+
+UP = 5_000.0  # the laptop had been on this long when the walk began
+
+
+def aboard(records, moved=lambda second: 0.0, boot="b1"):
+    """A walk's records with the shared clock, and the time of day moved by `moved(second)`."""
+    found = []
+    for one in records:
+        true = datetime.fromisoformat(one["time"])
+        second = (true - START).total_seconds()
+        wall = (true + timedelta(seconds=moved(second))).isoformat(timespec="milliseconds")
+        found.append({**one, "time": wall, "boottime": UP + second, "boot_id": boot})
+    return found
+
+
+def arriving(reports, late=lambda second: 0.2, moved=lambda second: 0.0, boot="b1"):
+    """gpsd's reports as asterpipe logs them, each `late(second)` after the GPS took it."""
+    found = []
+    for one in reports:
+        second = (datetime.fromisoformat(one["time"]) - START).total_seconds()
+        there = second + late(second)
+        wall = at(there + moved(there)).isoformat(timespec="milliseconds")
+        shared = {"received": wall, "received_boottime": UP + there, "boot_id": boot}
+        found.append({**one, **shared})
+    return found
+
+
+MARKS = [(1, 10), (2, 80), (3, 150)]
+MARKED = "#1 Agraciada y Freire\n#2 Agraciada y Solari\n#3 Agraciada y Freire\n"
+STAY = [*THERE_AND_BACK, (290, KIOSK)]
+
+
+def shared_run(tmp_path, walked, reports, text=MARKED, **options):
+    log = jsonl(tmp_path / "paseo.jsonl", walked)
+    return geotag_notebook(log, notebook(tmp_path, text), gps(tmp_path, reports), **options)
+
+
+def test_the_time_of_day_set_in_the_middle_of_the_walk_moves_no_crossing(tmp_path):
+    # NTP puts the clock 40 s on between the first corner and the second.
+    def moved(second):
+        return 40.0 if second > 50 else 0.0
+
+    result = shared_run(
+        tmp_path, aboard(walk_records(MARKS), moved), arriving(route(STAY), moved=moved)
+    )
+    # Only the phone's own 0.2 s is left, at three metres a second.
+    assert distance_metres(*result.found[1], *FREIRE) < 1.0
+    assert distance_metres(*result.found[2], *SOLARI) < 1.0
+    assert (result.shared, result.timed) == (3, 0)
+    report = format_geotagging(result, Path("x"), 3)
+    assert "The laptop's time of day was moved 40.0 s while the logs ran." in report
+    assert "agreed on GNSS time to within 0.0 s" in report
+
+
+def test_a_clock_that_was_slow_all_along_moves_no_crossing_either(tmp_path):
+    result = shared_run(
+        tmp_path,
+        aboard(walk_records(MARKS), lambda second: -30.0),
+        arriving(route(STAY), moved=lambda second: -30.0),
+    )
+    assert distance_metres(*result.found[2], *SOLARI) < 1.0
+    assert "was behind\nby at least 29.8 s, which moved none" in format_geotagging(
+        result, Path("x"), 3
+    )
+
+
+def test_positions_sent_in_bursts_are_lined_up_by_the_promptest_of_each(tmp_path):
+    result = shared_run(
+        tmp_path,
+        aboard(walk_records(MARKS)),
+        arriving(route(STAY), late=lambda second: 0.2 + (-second % 15)),
+    )
+    assert distance_metres(*result.found[2], *SOLARI) < 1.0
+    assert result.doubt_s < 0.1
+
+
+def test_a_time_in_the_notebook_is_read_off_the_records_around_it(tmp_path):
+    text = "17:00:10 Agraciada y Freire\n17:02:00 Agraciada y Solari\n"
+
+    def moved(second):
+        return 40.0 if second > 50 else 0.0
+
+    # Solari was passed at 80 s, when the clock that was read out said 17:02:00.
+    walked, reports = aboard(walk_records(), moved), arriving(route(STAY), moved=moved)
+    result = shared_run(tmp_path, walked, reports, text)
+    assert distance_metres(*result.found[2], *SOLARI) < 3.0
+    # 17:01:10 is in the hole the clock jumped over: no moment had that time.
+    text = "17:00:10 Agraciada y Freire\n17:01:10 Agraciada y Solari\n"
+    result = shared_run(tmp_path, walked, reports, text)
+    assert sorted(result.found) == [1]
+    assert result.skipped[0].reason == "the laptop's clock was moved 40.0 s around then"
+    trusted = shared_run(tmp_path, walked, reports, text, trust_clock=True)
+    assert sorted(trusted.found) == [1, 2]
+
+
+def test_positions_held_back_around_a_crossing_leave_it_unwritten_unless_told(tmp_path):
+    # Late by five seconds from the second corner on, and for longer than is looked at.
+    walked = aboard(walk_records([(1, 10), (2, 250)]))
+    legs = [(0, FREIRE), (200, SOLARI), (500, KIOSK)]
+    reports = arriving(route(legs), late=lambda second: 5.0 if second > 80 else 0.2)
+    text = "#1 Agraciada y Freire\n#2 Kiosco\n"
+    result = shared_run(tmp_path, walked, reports, text)
+    assert sorted(result.found) == [1]
+    assert result.skipped[0].reason.startswith("the positions around it leave its moment 4.8 s")
+    assert sorted(shared_run(tmp_path, walked, reports, text, trust_clock=True).found) == [1, 2]
+
+
+def test_a_gnss_time_that_jumps_is_doubted_and_not_followed(tmp_path):
+    # A phone that has not heard of the leap seconds yet runs 18 s ahead.
+    early = [
+        {**one, "received_boottime": one["received_boottime"] - 18.0}
+        for one in arriving(route([(0, FREIRE), (20, FREIRE)]))
+    ]
+    later = arriving(route([(21, FREIRE), (400, SOLARI)]))
+    result = shared_run(tmp_path, aboard(walk_records([(1, 30), (2, 200)])), early + later,
+                        "#1 Agraciada y Freire\n#2 Agraciada y Solari\n")  # fmt: skip
+    assert result.found == {}
+    assert all("its GNSS time jumped" in one.reason for one in result.skipped)
+
+
+def test_no_arrival_anywhere_near_a_crossing_is_said(tmp_path):
+    reports = arriving(route(STAY), late=lambda second: 1.0 if second > 280 else 900.0)
+    result = shared_run(tmp_path, aboard(walk_records(MARKS)), reports)
+    assert "no position reached the laptop within 150 s of it" in [
+        one.reason for one in result.skipped
+    ]
+
+
+def test_a_delay_every_position_had_cannot_be_told_from_a_fast_clock(tmp_path):
+    walked, reports = aboard(walk_records(MARKS)), arriving(route(STAY), late=lambda second: 3.0)
+    result = shared_run(tmp_path, walked, reports)
+    assert result.found == {}
+    assert "looked up that much too early" in format_geotagging(result, Path("x"), 0)
+    assert len(shared_run(tmp_path, walked, reports, trust_clock=True).found) == 3
+
+
+def test_logs_of_two_starts_of_the_laptop_go_by_the_time_of_day(tmp_path):
+    result = shared_run(tmp_path, aboard(walk_records(MARKS)), arriving(route(STAY), boot="b2"))
+    assert (result.shared, result.timed) == (0, 3)
+    assert distance_metres(*result.found[2], *SOLARI) < 1.0
+    assert "The laptop's clock agreed" in format_geotagging(result, Path("x"), 3)
+
+
+def test_the_shared_clock_does_without_the_time_of_day_in_the_gps_log(tmp_path):
+    reports = [{**one, "received": None} for one in arriving(route(STAY))]
+    result = shared_run(tmp_path, aboard(walk_records(MARKS)), reports)
+    assert len(result.found) == 3
+    assert "to within 0.0 s.\n" in format_geotagging(result, Path("x"), 3) + "\n"
+
+
+def test_an_epoch_reported_twice_keeps_its_first_arrival_on_the_shared_clock(tmp_path):
+    reports = [tpv(0, *FREIRE, received_boottime=when, boot_id="b1") for when in (10.2, 10.6, None)]
+    (fix,) = read_gps(gps(tmp_path, reports))
+    assert (fix.boottime, fix.boot_id) == (10.2, "b1")
+
+
+@pytest.mark.parametrize("arrived", [-1.5, 3.0])
+def test_a_time_of_day_that_was_off_places_nothing_unless_told(tmp_path, arrived):
+    nb = notebook(tmp_path, "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n")
+    track = gps(tmp_path, route(THERE_AND_BACK, arrived=arrived))
+    assert geotag_notebook(walk(tmp_path), nb, track).found == {}
+    assert len(geotag_notebook(walk(tmp_path), nb, track, trust_clock=True).found) == 2
+
+
 # --- the second notebook -------------------------------------------------------
 
 

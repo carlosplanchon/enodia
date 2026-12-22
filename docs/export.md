@@ -75,6 +75,10 @@ the way a log from before 0.7.0 does, every network where its scan ended. That c
 sighting a few metres of its place, which is the price of not publishing whose network was
 whose.
 
+**Nor does how long the laptop had been on.** Each record's `boottime` and `boot_id` stay
+behind: which start of the laptop it was ties one walk to another, and the time since then is a
+pattern of life. The times go out to the second, as they always did.
+
 **What each scan swept goes out cut to the channels somebody was heard on.** A log written since
 Enodia 0.7.0 says which frequencies each scan swept, so that a network missing from a scan counts
 as gone only where that scan listened. The whole list is every channel the card can tune to and

@@ -331,6 +331,25 @@ def test_the_times_keep_their_intervals_and_lose_their_day(tmp_path):
     ]
 
 
+def test_a_log_kept_to_the_millisecond_goes_out_to_the_second_and_without_its_boot(tmp_path):
+    # Which start of the laptop it was ties one walk to another, and the time
+    # since then is a pattern of life like the time of day.
+    log, paper = outing(tmp_path)
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    for row in rows:
+        row["time"] = row["time"].replace("-03:00", ".700-03:00")
+        row.update(boottime=5000.25, boot_id="b41d06dc-2ca6-4952-9a27-f8560eb74c82")
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    paper.write_text("17:45:10 Agraciada y Freire\n17:51:00 Agraciada y Solari\n")
+    _, public, crossings = exported(tmp_path, files=(log, paper))
+    assert "boot" not in public and "b41d06dc" not in public
+    # The first moment is 17:45:03.700 where the log begins, and both files
+    # still say 17:45:10 the same way.
+    stamps = [json.loads(line)["time"] for line in public.splitlines()]
+    assert "1970-01-01T00:00:07+00:00" in stamps
+    assert "\n00:00:07 " in crossings
+
+
 def test_keeping_the_time_publishes_the_day_and_the_hour_as_they_were(tmp_path):
     # For somebody content to say when they walked: every time as it was
     # recorded, in the notebook as in the log, and the log named by its day.

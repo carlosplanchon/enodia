@@ -2500,6 +2500,21 @@ def test_geotag_writes_a_second_notebook_and_leaves_the_first(capsys, tmp_path):
     assert "17:00:10 Agraciada y Freire @ -34.900105, -56.200000\n" in written
 
 
+def test_geotag_trusts_a_clock_that_was_off_only_when_told(capsys, tmp_path):
+    log, nb, gps = geotaggable(tmp_path)
+    reports = [json.loads(line) for line in gps.read_text().splitlines()]
+    for one in reports:
+        late = datetime.fromisoformat(one["time"]) + timedelta(seconds=9)
+        one["received"] = late.isoformat()
+    gps.write_text("".join(json.dumps(one) + "\n" for one in reports))
+    assert cli.main(["--geotag", str(log), str(nb), str(gps)]) == 1
+    assert "the laptop's clock was off, as said above" in capsys.readouterr().out
+    assert cli.main(["--geotag", str(log), str(nb), str(gps), "--trust-clock"]) == 0
+    with pytest.raises(SystemExit):
+        cli.main(["--trust-clock"])
+    assert "--trust-clock: only meaningful together with --geotag" in capsys.readouterr().err
+
+
 def test_geotag_writes_where_out_says(capsys, tmp_path):
     log, nb, gps = geotaggable(tmp_path)
     mine = tmp_path / "mia.txt"

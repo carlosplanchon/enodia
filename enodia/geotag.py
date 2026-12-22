@@ -16,9 +16,13 @@ the moment the reconciliation will put it, and the walk's log is not optional:
 without it a bare `17:45:03` is on no day and in no time zone.
 
 What is matched is the laptop's clock, which timed the crossings, against GNSS
-time, which timed the positions. That is only as good as the clock, and a log
-written by `asterpipe` says when each position arrived by that same clock,
-which is enough to catch one that was off.
+time, which timed the positions. Where both logs also say when things happened
+in seconds since the laptop started, as Enodia's and `asterpipe`'s do, that is
+the clock used: nothing sets it, so NTP moving the time of day moves no
+crossing. It is lined up with GNSS time by the positions that arrived soonest,
+since a position can arrive late and never early. Otherwise it is the time of
+day, which is only as good as whoever set it, and the arrivals are enough to
+catch one that was off. Crossings the clocks cannot place are not written.
 
 It refuses rather than guesses, as the lookup does. A crossing is one pass of a
 place, and a place is where all its passes put it: the median of them, written
@@ -35,13 +39,22 @@ import json
 from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
 from typing import Any
 
 from enodia.geocode import Crossing, Skipped, left_alone, notebook_with_coordinates, read_crossings
-from enodia.netlog import counted, number, parse_timestamp, read_log, records_for_outing
+from enodia.netlog import (
+    MARK_EVENT,
+    LogRecord,
+    counted,
+    number,
+    parse_timestamp,
+    read_log,
+    records_for_outing,
+    text,
+)
 from enodia.reconcile import (
     NOTEBOOK_LINE,
     NotebookError,
@@ -59,6 +72,10 @@ GPS_GAP_S = 3.0  # the most seconds between the two positions a crossing is plac
 SAME_PLACE_M = 40.0  # passes of one place farther apart than this are not one place
 CLOCK_BEHIND_S = 1.0  # a position arriving this long before the GPS took it: a slow clock
 CLOCK_AHEAD_S = 2.0  # none arriving sooner than this after it: a fast clock, or a slow phone
+CLOCK_DOUBT_S = 2.0  # the most the arrivals around a crossing may disagree about its moment
+CLOCK_MOVED_S = 1.0  # the time of day moving this much against the shared clock was set, not slow
+ARRIVALS_S = 150.0  # how far either side of a crossing the arrivals have to agree
+DRIFT = 100e-6  # how fast the laptop's clock may gain or lose on GNSS time: 0.36 s an hour
 
 
 class GeotagError(ValueError):
@@ -77,6 +94,8 @@ class Fix:
     lon: float
     eph: float | None = None  # the horizontal error gpsd estimates for it, in metres
     received: datetime | None = None  # by the laptop's clock, where the log says (asterpipe)
+    boottime: float | None = None  # the same arrival, in seconds since the laptop started
+    boot_id: str | None = None  # and which start that was
 
 
 def _timestamp(value: Any) -> datetime | None:
@@ -95,7 +114,15 @@ def _fix_from(fields: dict[str, Any]) -> Fix | None:
     lon = number(fields.get("lon"), -180.0, 180.0)
     if mode is None or mode < 2 or when is None or lat is None or lon is None:
         return None
-    return Fix(when, lat, lon, number(fields.get("eph"), 0.0), _timestamp(fields.get("received")))
+    return Fix(
+        when,
+        lat,
+        lon,
+        number(fields.get("eph"), 0.0),
+        _timestamp(fields.get("received")),
+        number(fields.get("received_boottime"), 0.0),
+        text(fields.get("boot_id")),
+    )
 
 
 def read_gps(path: str | Path) -> list[Fix]:
@@ -123,6 +150,9 @@ def read_gps(path: str | Path) -> list[Fix]:
         if earlier is not None and earlier.received is not None:
             if fix.received is None or earlier.received < fix.received:
                 fix = replace(fix, received=earlier.received)
+        if earlier is not None and earlier.boottime is not None:
+            if fix.boottime is None or earlier.boottime < fix.boottime:
+                fix = replace(fix, boottime=earlier.boottime, boot_id=earlier.boot_id)
         found[fix.time] = fix
     return sorted(found.values(), key=lambda one: one.time)
 
@@ -185,6 +215,77 @@ def moment_of(time: datetime) -> datetime:
     return time + timedelta(seconds=0.5) if time.microsecond == 0 else time
 
 
+class SharedClock:
+    """The clock both logs kept, seconds since the laptop started, lined up with GNSS time.
+
+    A position arrives some time after the GPS took it and never before, so each
+    arrival says the shared clock is ahead of GNSS time by at most so much, and
+    says it of the moments around it too, less surely the farther they are, by
+    what the clock may have drifted since. The least of all those is the answer.
+    A phone that sends in bursts only adds arrivals that say less.
+
+    What this cannot see is a delay every position had, which reads as clock.
+    """
+
+    def __init__(self, fixes: Sequence[Fix], records: Sequence[LogRecord]) -> None:
+        self._ahead: dict[str, list[tuple[float, float]]] = {}
+        # The time of day against the shared clock, as each log's lines had it.
+        self._set: dict[str, list[float]] = {}
+        for one in fixes:
+            if one.boottime is not None and one.boot_id is not None:
+                late = one.boottime - one.time.timestamp()
+                self._ahead.setdefault(one.boot_id, []).append((one.boottime, late))
+                if one.received is not None:
+                    offset = one.received.timestamp() - one.boottime
+                    self._set.setdefault(one.boot_id, []).append(offset)
+        self._walk: list[tuple[float, float, str]] = []
+        for record in records:
+            if record.time is None or record.boottime is None or record.boot_id is None:
+                continue
+            wall = record.time.timestamp()
+            self._walk.append((wall, record.boottime, record.boot_id))
+            self._set.setdefault(record.boot_id, []).append(wall - record.boottime)
+        self._walk.sort()
+
+    @property
+    def moved_s(self) -> float:
+        """The most the time of day moved against this clock while either log ran."""
+        return max((max(one) - min(one) for one in self._set.values()), default=0.0)
+
+    def of_time(self, moment: datetime) -> tuple[float, str, float] | None:
+        """A time of day on this clock, which start it is of, and the doubt, in seconds.
+
+        Read off the walk's own records either side of it, which carry both. Two
+        that disagree have the time of day set somewhere between them.
+        """
+        if not self._walk:
+            return None
+        wall = moment.timestamp()
+        index = bisect_left(self._walk, wall, key=lambda one: one[0])
+        beside = self._walk[max(index - 1, 0) : index + 1]
+        near = min(beside, key=lambda one: abs(one[0] - wall))
+        offsets = [one[0] - one[1] for one in beside if one[2] == near[2]]
+        return wall - (near[0] - near[1]), near[2], max(offsets) - min(offsets)
+
+    def gnss_time(self, boottime: float, boot_id: str) -> tuple[datetime, float] | None:
+        """GNSS time at a moment of this clock, and how far the arrivals around it disagree.
+
+        The soonest arrival before the moment and the soonest after each have to
+        bear the answer out. One side that does not is a phone that held its
+        positions back all that while, or a GNSS time that jumped, and either
+        way the answer rests on arrivals from some other time.
+        """
+        arrivals = self._ahead.get(boot_id)
+        if not arrivals:
+            return None
+        ahead = min(late + DRIFT * abs(when - boottime) for when, late in arrivals)
+        before = [late for when, late in arrivals if 0.0 <= boottime - when <= ARRIVALS_S]
+        after = [late for when, late in arrivals if 0.0 < when - boottime <= ARRIVALS_S]
+        soonest = [min(side) for side in (before, after) if side]
+        doubt = max(soonest) - ahead if soonest else float("inf")
+        return datetime.fromtimestamp(boottime - ahead, UTC), max(doubt, 0.0)
+
+
 def _to_the_minute(crossing: Crossing) -> str | None:
     """The time a line gives itself, as written, when it gives it to the minute only."""
     found = NOTEBOOK_LINE.match(strip_comment(crossing.raw))
@@ -244,6 +345,10 @@ class Geotagging:
     last: datetime | None = None
     walked: datetime | None = None  # the walk's first scan, which gives its day and time zone
     lag_s: float | None = None  # how soon any position arrived, by the laptop's clock
+    timed: int = 0  # crossings looked up by the time of day
+    shared: int = 0  # crossings looked up by the clock the two logs share
+    doubt_s: float = 0.0  # the most the arrivals disagreed about any of those that was used
+    moved_s: float = 0.0  # how far the time of day was moved while the logs ran
 
 
 def geotag_notebook(
@@ -253,8 +358,12 @@ def geotag_notebook(
     outing: str | None = None,
     gap_s: float = GPS_GAP_S,
     same_place_m: float = SAME_PLACE_M,
+    trust_clock: bool = False,
 ) -> Geotagging:
-    """Put every crossing where the GPS was as it was passed, and work out which to trust."""
+    """Put every crossing where the GPS was as it was passed, and work out which to trust.
+
+    `trust_clock` places the crossings whose moment the clocks leave in doubt too.
+    """
     crossings = read_crossings(notebook_path)
     if not crossings:
         raise GeotagError(f"{notebook_path}: no crossings found")
@@ -292,13 +401,22 @@ def geotag_notebook(
     lags = [(one.received - one.time).total_seconds() for one in fixes if one.received]
     result.lag_s = min(lags) if lags else None
 
+    clock = SharedClock(fixes, records)
+    result.moved_s = clock.moved_s
+    pressed = {one.time: one for one in records if one.event == MARK_EVENT}
+
     for crossing, waypoint in zip(crossings, waypoints, strict=True):
         minute = _to_the_minute(crossing)
         if minute is not None:
             why = f"{minute} has no seconds, and anywhere in that minute is most of a block away"
             result.passes.append(GpsPass(crossing, waypoint.time, reason=why))
             continue
-        fix, why = position_at(fixes, moment_of(waypoint.time), gap_s)
+        written = NOTEBOOK_LINE.match(strip_comment(crossing.raw)) is not None
+        when, doubt = _when_passed(clock, waypoint.time, None if written else pressed, result)
+        if doubt and not trust_clock:
+            result.passes.append(GpsPass(crossing, waypoint.time, reason=doubt))
+            continue
+        fix, why = position_at(fixes, when, gap_s)
         result.passes.append(GpsPass(crossing, waypoint.time, fix, why))
 
     places: dict[tuple[str, ...], list[GpsPass]] = {}
@@ -309,6 +427,50 @@ def geotag_notebook(
         _settle(result, passes, same_place_m)
     result.skipped.sort(key=lambda one: one.line)
     return result
+
+
+def _when_passed(
+    clock: SharedClock,
+    time: datetime,
+    pressed: dict[datetime | None, LogRecord] | None,
+    result: Geotagging,
+) -> tuple[datetime, str]:
+    """When a crossing was passed, in GNSS time, and why that is in doubt, if it is.
+
+    `pressed` is the button marks by their time, for a crossing timed by one: a
+    mark says for itself when it was on the shared clock, and a time in the
+    notebook has to be read off the records around it.
+    """
+    mark = pressed.get(time) if pressed is not None else None
+    on_clock: tuple[float, str, float] | None
+    if mark is not None and mark.boottime is not None and mark.boot_id is not None:
+        moment = time  # to the millisecond already
+        on_clock = mark.boottime, mark.boot_id, 0.0
+    else:
+        moment = moment_of(time)
+        on_clock = clock.of_time(moment)
+    found = clock.gnss_time(on_clock[0], on_clock[1]) if on_clock is not None else None
+    lag = result.lag_s
+    if on_clock is None or found is None:
+        result.timed += 1
+        off = lag is not None and not -CLOCK_BEHIND_S <= lag <= CLOCK_AHEAD_S
+        return moment, "the laptop's clock was off, as said above" if off else ""
+    result.shared += 1
+    when, apart = found
+    doubt = apart + on_clock[2]
+    if on_clock[2] > CLOCK_DOUBT_S:
+        return when, f"the laptop's clock was moved {on_clock[2]:.1f} s around then"
+    if apart == float("inf"):
+        return when, f"no position reached the laptop within {ARRIVALS_S:.0f} s of it"
+    if doubt > CLOCK_DOUBT_S:
+        return when, (
+            f"the positions around it leave its moment {doubt:.1f} s in doubt: the phone held "
+            "them back, or its GNSS time jumped"
+        )
+    if lag is not None and lag > CLOCK_AHEAD_S:
+        return when, "the phone may have held back every position, as said above"
+    result.doubt_s = max(result.doubt_s, doubt)
+    return when, ""
 
 
 def _settle(result: Geotagging, passes: Sequence[GpsPass], same_place_m: float) -> None:
@@ -379,8 +541,35 @@ def write_geotagged(source: str | Path, target: str | Path, result: Geotagging) 
     return changed
 
 
+def _shared_check(result: Geotagging) -> str:
+    """What the arrivals say about the crossings timed by the clock the two logs share."""
+    lag_s = result.lag_s
+    if lag_s is not None and lag_s > CLOCK_AHEAD_S:
+        return (
+            f"No position arrived sooner than {lag_s:.1f} s after the GPS took it. Either the\n"
+            "laptop's clock was that far ahead of GNSS time, which moves no crossing timed by\n"
+            "the clock the two logs share, or the phone held back every position it sent, and\n"
+            "those crossings are looked up that much too early."
+        )
+    said = (
+        "The crossings were timed by the clock the two logs share, which nothing sets. The\n"
+        f"positions around them agreed on GNSS time to within {result.doubt_s:.1f} s"
+    )
+    if lag_s is None:
+        return f"{said}."
+    if lag_s < -CLOCK_BEHIND_S:
+        return (
+            f"{said}. The time of day was behind\n"
+            f"by at least {-lag_s:.1f} s, which moved none of them."
+        )
+    return (
+        f"{said}, and by the time\n"
+        f"of day the promptest arrived {lag_s:.1f} s after the GPS took it."
+    )
+
+
 def _clock_check(lag_s: float | None) -> str:
-    """What the arrival times say about the laptop's clock, which timed every crossing."""
+    """What the arrival times say about the time of day, where that timed the crossings."""
     if lag_s is None:
         return (
             "The GPS log does not say when its positions arrived, so the laptop's clock,\n"
@@ -389,13 +578,13 @@ def _clock_check(lag_s: float | None) -> str:
     if lag_s < -CLOCK_BEHIND_S:
         return (
             f"A position arrived {-lag_s:.1f} s before the GPS took it, by the laptop's clock:\n"
-            "the clock was behind GNSS time by at least that much, and every crossing was\n"
-            "looked up that much too early."
+            "the clock was behind GNSS time by at least that much, and a crossing looked up\n"
+            "by it is that much too early."
         )
     if lag_s > CLOCK_AHEAD_S:
         return (
             f"No position arrived sooner than {lag_s:.1f} s after the GPS took it. Either the\n"
-            "laptop's clock was that far ahead of GNSS time, and every crossing was looked up\n"
+            "laptop's clock was that far ahead of GNSS time, and a crossing looked up by it is\n"
             "that much too late, or the phone held back every position it sent."
         )
     return (
@@ -434,7 +623,14 @@ def format_geotagging(result: Geotagging, target: Path, written: int) -> str:
             f"gpsd put the error of the positions used at {median(result.errors):.0f} m in the "
             f"middle, and {max(result.errors):.0f} m at worst."
         )
-    lines.append(_clock_check(result.lag_s))
+    if result.shared:
+        lines.append(_shared_check(result))
+    if result.timed or not result.shared:
+        lines.append(_clock_check(result.lag_s))
+    if result.moved_s > CLOCK_MOVED_S:
+        lines.append(
+            f"The laptop's time of day was moved {result.moved_s:.1f} s while the logs ran."
+        )
     if result.skipped:
         lines.append("")
         lines.append("Left without coordinates, to be filled in by hand:")

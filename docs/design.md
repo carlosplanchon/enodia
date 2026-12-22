@@ -231,9 +231,9 @@ below nought milliseconds ago rather than losing the seconds between the two.
 Three things stay as they were. A log without the field reconciles byte for byte as it did, the
 Dolores outing and the bundled sample included, because a network with no moment of its own is
 where its scan is. The map is still made of scans, each placed where its sweep ended, because a
-scan located against it is a sweep that has just ended too. And the record's time is still kept
-to the second, so a sighting's moment carries the same second of doubt every scan and every mark
-always has. The report says when a log carried these times, the pass check says that the shift
+scan located against it is a sweep that has just ended too. And the record's time was still kept
+to the second then, so a sighting's moment in such a log carries the same second of doubt as
+every scan and every mark in it. The report says when a log carried these times, the pass check says that the shift
 it finds is what is left with the lag taken out, and the export withholds them for a reason of
 its own, which [Publishing a walk](export.md) gives.
 
@@ -1060,8 +1060,8 @@ the ground truth the notebook already has room for, coordinates on the crossings
 The crossings are timed by the walk's own log, not by the GPS. A bare `17:45:03` is on no day
 and in no time zone, and a button mark has no time without the log, so reading both the way
 the reconciliation reads them is what puts each crossing at the moment the reconciliation
-will. Enodia writes its times to the second, cut and not rounded, so a press at 17:45:03.9 is
-`17:45:03`: the GPS is asked about the middle of that second, which takes away half a second
+will. A time in the notebook, and in a log from before Enodia kept milliseconds, is to the
+second, cut and not rounded, so 17:45:03.9 is `17:45:03`: the GPS is asked about the middle of that second, which takes away half a second
 that would otherwise always point the same way, the way the walk was going. A time written to
 the minute is not looked up at all. Anywhere in that minute is most of a block away, and a
 corner placed there is the confidently wrong answer the lookup refuses too.
@@ -1073,11 +1073,20 @@ GPS strays and nearer than the next corner, which is what a misnamed crossing or
 looks like. Naming the lines that disagree, and writing none of them, sends the question back
 to the notebook, which is where the answer is.
 
-The match is the laptop's clock against GNSS time, and a clock that is off moves every crossing
-the same way. A log written by asterpipe says when each position arrived by the laptop's
-clock, and that bounds the clock: no position arrives before the GPS took it, so one that seems
-to says the clock was behind by at least that much. It is reported and not corrected, because
-it bounds the error without measuring it.
+The match is the laptop's clock against GNSS time, and the time of day is a clock somebody sets.
+Enodia and asterpipe run on one laptop, so both also write `CLOCK_BOOTTIME`, which nobody does,
+and the crossings go by that. No position arrives before the GPS took it, so every arrival says
+that clock is ahead of GNSS time by at most so much, and says it of other moments too, plus what
+the clock may have drifted in between, taken as 100 parts in a million. The least of those is
+the answer, and a phone that sends in bursts only adds arrivals that say less.
+
+A bound is not a measurement, so the arrivals in the two and a half minutes before a crossing
+and in those after it each have to bear the answer out to within two seconds. A phone that held
+everything back, or a GNSS time that jumped while the phone learnt the leap seconds, fails one
+side or the other, and the crossing is left for the notebook's owner. What no arrival can show
+is a delay they all had: it reads as clock. The time of day is the only witness to that, so
+when it puts even the promptest arrival more than two seconds late, nothing is written unless
+`--trust-clock` says to.
 
 ## What the machine says about itself
 
