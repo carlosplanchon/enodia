@@ -1060,8 +1060,7 @@ the ground truth the notebook already has room for, coordinates on the crossings
 The crossings are timed by the walk's own log, not by the GPS. A bare `17:45:03` is on no day
 and in no time zone, and a button mark has no time without the log, so reading both the way
 the reconciliation reads them is what puts each crossing at the moment the reconciliation
-will. A time in the notebook, and in a log from before Enodia kept milliseconds, is to the
-second, cut and not rounded, so 17:45:03.9 is `17:45:03`: the GPS is asked about the middle of that second, which takes away half a second
+will. A time in the notebook, and in a log from before Enodia 0.11.0, is to the second, cut and not rounded, so 17:45:03.9 is `17:45:03`: the GPS is asked about the middle of that second, which takes away half a second
 that would otherwise always point the same way, the way the walk was going. A time written to
 the minute is not looked up at all. Anywhere in that minute is most of a block away, and a
 corner placed there is the confidently wrong answer the lookup refuses too.

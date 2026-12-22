@@ -214,7 +214,7 @@ class LogRecord:
     swept: frozenset[int] | None = None
     # The same moment as `time` by the clock nothing sets, in seconds since the
     # machine started, and which start that was. None in every log written
-    # before Enodia kept them.
+    # before Enodia 0.11.0.
     boottime: float | None = None
     boot_id: str | None = None
 
