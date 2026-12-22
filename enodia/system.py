@@ -2,13 +2,16 @@
 
 Everything here reads files the kernel and systemd publish -- sysfs, logind's
 configuration -- with the roots as parameters, so that tests hand in a
-directory of their own and never look at the machine they run on.
+directory of their own and never look at the machine they run on. The one
+exception is the clock, whose state the kernel gives only when asked.
 """
 
 from __future__ import annotations
 
+import ctypes
 import os
 import re
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -449,3 +452,44 @@ def lid_switch_setting(
     """
     files = dropin_files(conf, dropins)
     return _last_setting(files, LID_SETTING, section="Login"), unreadable(files)
+
+
+# --- The clock ---------------------------------------------------------------
+
+TIMESYNCD = Path("/run/systemd/timesync/synchronized")  # touched at every synchronization
+MAX_ERROR_US = 16_000_000  # where the kernel's own estimate of the error stops: out of sync
+
+
+class _Timex(ctypes.Structure):
+    """The start of the C library's struct timex, and room for the rest of it."""
+
+    _fields_ = (
+        ("modes", ctypes.c_uint),
+        ("offset", ctypes.c_long),
+        ("freq", ctypes.c_long),
+        ("maxerror", ctypes.c_long),
+        ("rest", ctypes.c_byte * 512),
+    )
+
+
+def clock_synchronized() -> bool | None:
+    """Whether the kernel holds the time of day to be synchronized, or None if it cannot say.
+
+    What `timedatectl` prints, read where it reads it, so that it answers for
+    any NTP daemon and without systemd.
+    """
+    timex = _Timex()  # modes 0, which only reads
+    try:
+        failed = ctypes.CDLL(None).adjtimex(ctypes.byref(timex)) < 0
+    except (OSError, AttributeError):
+        return None
+    return None if failed else timex.maxerror < MAX_ERROR_US
+
+
+def since_last_sync(path: Path = TIMESYNCD) -> float | None:
+    """Seconds since systemd-timesyncd last set the clock right, or None where it never did."""
+    try:
+        age = time.time() - path.stat().st_mtime
+    except OSError:
+        return None
+    return age if age >= 0.0 else None

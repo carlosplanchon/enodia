@@ -1,8 +1,9 @@
 # Setting up the machine
 
-Four things about the laptop have to be settled before an outing, and `enodia --preflight`
+Five things about the laptop have to be settled before an outing, and `enodia --preflight`
 tells you whether they are. Everything here is shown for Arch Linux with systemd. The radio and
-the voice usually work already. The lid and the button usually do not.
+the voice usually work already. The lid and the button usually do not. The clock needs a network
+once, before you leave it behind.
 
 ## The lid
 
@@ -192,3 +193,16 @@ out before an outing rather than after.
 
 See also the [README](../README.md) for what the button does during a walk, and
 [the CLI reference](cli.md) for `--button`.
+
+## The clock
+
+The laptop's clock dates every scan and every mark. NTP keeps it right while there is a network,
+and a walk has none, so the time to set it is before leaving. The preflight's `clock` line says
+whether the kernel holds it to be synchronized and, with systemd-timesyncd, how long ago it last
+was. It is a warning at most: a walk whose clock is off still reconciles, because its times agree
+with each other. What needs it right is comparing them with somebody else's, a GPS log above all.
+
+```bash
+sudo timedatectl set-ntp true     # keep it synchronized from now on
+timedatectl                       # "System clock synchronized: yes"
+```

@@ -1,10 +1,14 @@
 """Tests for the preflight. ifpeek is stood in for; every file root is temporary."""
 
+import ctypes
+import os
+import time
 from typing import ClassVar
 
+import pytest
 from conftest import as_root
 
-from enodia import preflight
+from enodia import preflight, system
 from enodia.button import ButtonMarker
 from enodia.preflight import (
     FAIL,
@@ -14,6 +18,7 @@ from enodia.preflight import (
     check_battery,
     check_button,
     check_channels,
+    check_clock,
     check_interfaces,
     check_lid,
     check_log,
@@ -276,7 +281,58 @@ def test_log_directory_that_cannot_be_made(tmp_path, monkeypatch):
     assert check_log(None).status == FAIL
 
 
+@pytest.mark.parametrize(
+    ("synchronized", "age", "status", "said"),
+    [
+        (True, 720.0, OK, "synchronized, 12 minutes ago"),
+        (True, None, OK, "synchronized"),  # chrony, say, which leaves no such file
+        (True, 200_000.0, OK, "synchronized"),  # and a file from when it was timesyncd
+        (False, 720.0, WARN, "not synchronized, so it may jump"),
+        (None, None, WARN, "the kernel does not say"),
+    ],
+)
+def test_the_clock_is_a_warning_at_most(monkeypatch, synchronized, age, status, said):
+    monkeypatch.setattr(preflight, "clock_synchronized", lambda: synchronized)
+    monkeypatch.setattr(preflight, "since_last_sync", lambda: age)
+    found = check_clock()
+    assert (found.name, found.status) == ("clock", status)
+    assert found.detail.startswith(said) and (status == WARN or found.detail == said)
+
+
+def test_what_the_kernel_says_of_its_clock(monkeypatch):
+    class Libc:
+        def __init__(self, answer, error=0):
+            self.answer, self.error = answer, error
+
+        def adjtimex(self, timex):
+            timex._obj.maxerror = self.error
+            return self.answer
+
+    assert system.clock_synchronized() in (True, False)  # the real one
+    for libc, expected in (
+        (Libc(0, 25_000), True),
+        (Libc(5, 16_000_000), False),
+        (Libc(5, 25_000), True),  # flagged, and its error still counted: timedatectl says yes
+        (Libc(-1), None),
+        (object(), None),  # a C library without the call
+    ):
+        monkeypatch.setattr(ctypes, "CDLL", lambda _name, libc=libc: libc)
+        assert system.clock_synchronized() is expected
+
+
+def test_the_last_synchronization_is_when_its_file_was_touched(tmp_path):
+    mark = tmp_path / "synchronized"
+    assert system.since_last_sync(mark) is None
+    mark.touch()
+    now = time.time()
+    os.utime(mark, (now - 90, now - 90))
+    assert system.since_last_sync(mark) == pytest.approx(90, abs=5)
+    os.utime(mark, (now + 900, now + 900))  # the clock went back since
+    assert system.since_last_sync(mark) is None
+
+
 def test_run_and_format(tmp_path, monkeypatch):
+    monkeypatch.setattr(preflight, "clock_synchronized", lambda: True)
     Radio().install(monkeypatch)
     conf = tmp_path / "logind.conf"
     conf.write_text("[Login]\nHandleLidSwitch=ignore\n")
@@ -296,6 +352,7 @@ def test_run_and_format(tmp_path, monkeypatch):
         "lid",
         "scan mac",
         "button",
+        "clock",
         "battery",
         "log",
     ]

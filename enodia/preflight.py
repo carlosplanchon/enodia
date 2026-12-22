@@ -3,8 +3,8 @@
 The screen is shut inside a backpack for the next four hours, and every check
 here is a failure the operator would otherwise find out about on getting home:
 a Wi-Fi daemon that refuses to scan, a voice engine that is not installed, a
-lid that suspends the laptop, a headset button nobody may read, a battery that
-will not last. Each check answers in one line, and the exit status says whether
+lid that suspends the laptop, a headset button nobody may read, a clock that is
+off, a battery that will not last. Each check answers in one line, and the exit status says whether
 to go.
 """
 
@@ -18,15 +18,18 @@ from typing import Any
 import ifpeek
 
 from enodia.button import ButtonMarker
+from enodia.monitor import describe_duration
 from enodia.netlog import counted
 from enodia.system import (
     OFF,
     ON,
     battery,
+    clock_synchronized,
     data_dir,
     lid_switch_setting,
     scan_mac_setting,
     session_log_path,
+    since_last_sync,
 )
 from enodia.voice import VoiceController, VoiceError, VoiceUnavailable
 
@@ -35,6 +38,9 @@ COLORS = {OK: "\033[32m", WARN: "\033[33m", FAIL: "\033[31m"}
 BOLD, RESET = "\033[1m", "\033[0m"
 BATTERY_WARN_BELOW = 50
 BATTERY_FAIL_BELOW = 20
+# The kernel gives up on a clock some nine hours after its last synchronization,
+# so past this it is another daemon keeping it, and the file is a leftover.
+SYNC_IS_OLD_S = 12 * 3600.0
 
 
 @dataclass(frozen=True)
@@ -352,6 +358,29 @@ def check_button(button: ButtonMarker | None, choice: str) -> Check:
     return Check("button", OK, ", ".join(str(path) for path in opened))
 
 
+def check_clock() -> Check:
+    """Whether the time of day, which dates every scan and every mark, is right.
+
+    A warning at most: the walk and its map need the times to agree with each
+    other, and only a GPS log or somebody else's clock needs them to be right.
+    But a walk leaves the network behind, so this is the last chance to set it.
+    """
+    synchronized = clock_synchronized()
+    if synchronized is None:
+        return Check("clock", WARN, "the kernel does not say whether it is synchronized")
+    if not synchronized:
+        return Check(
+            "clock",
+            WARN,
+            "not synchronized, so it may jump mid-walk or be off against a GPS: connect to a "
+            "network before leaving, with NTP on (sudo timedatectl set-ntp true)",
+        )
+    age = since_last_sync()
+    if age is None or age > SYNC_IS_OLD_S:
+        return Check("clock", OK, "synchronized")
+    return Check("clock", OK, f"synchronized, {describe_duration(age)} ago")
+
+
 def check_battery(root: Path | None = None) -> Check:
     reading = battery() if root is None else battery(root)
     if reading is None:
@@ -411,6 +440,7 @@ def run_preflight(
         check_scan_mac(),
         *([check_channels(interfaces)] if sweep == "busy" else []),
         check_button(button, button_choice),
+        check_clock(),
         check_battery(battery_root),
         check_log(log, log_dir, resume),
     ]
