@@ -1,0 +1,107 @@
+# Dolores with a GPS, a third real outing
+
+The neighbourhood of [the first](../dolores/README.md) and [the second](../dolores_busy/README.md)
+Dolores outings, covered again on 2026-12-23 from 02:06 to 02:34 with `--sweep busy` and a phone's
+GPS logged the whole way: 4.9 km, 41 blocks, 1783 scans and 781 access points. No corner was marked
+with the button: the notebook was written from the GPS. It was faster than a walk, about 10 km/h at
+the median. Published with `--export-public --keep-places --keep-time`, so the streets and the
+times are real and the networks are not.
+
+## What is real, and what is not
+
+Real: the route, the GPS positions, the day and the time of every scan, every level every network
+was heard at, and which network is which.
+
+Not real: the name and the address of every network, and the name of the radio, substituted as in
+the other two outings and with the same key, so a router heard on several has the same pseudonym in
+all of them.
+
+Changed or left out before publishing:
+
+- The phone's own hotspot, which went along and was in nine scans of ten, was taken out of the log.
+- The export writes times to the second, where the walker's log has milliseconds.
+- `dolores-gps-track.jsonl` has the outing and not the rest of the GPS log, before the first
+  crossing and after the last. It keeps the last of gpsd's ten reports of each second, without the
+  fields that name the laptop's boot and the GPS device.
+
+What that still gives away is what the other outings give away, and more exactly: where the walker
+was every second of it. The walker chose that.
+
+## The files
+
+- `dolores-gps-track.jsonl`: the GPS, in gpsd's JSON
+
+- `dolores-gps-notebook.txt`: the 51 crossings, each the moment the GPS was nearest a corner of
+  `../dolores/dolores-streets.jsonl`. The street data is © OpenStreetMap contributors, available
+  under the Open Database License (ODbL); see <https://www.openstreetmap.org/copyright>.
+
+  ```bash
+  uv run python samples/dolores_gps/make_notebook.py > samples/dolores_gps/dolores-gps-notebook.txt
+  ```
+
+- `dolores-gps-outing.jsonl`: the outing, as `--export-public` wrote it
+
+  ```bash
+  enodia --export-public walk.jsonl notebook.txt --keep-places --keep-time --out public
+  ```
+
+- `dolores-gps-map.jsonl`: the fingerprint map of the outing. By the clock, since the crossings are
+  timed by the GPS and the pace was steady.
+
+  ```bash
+  rm -f samples/dolores_gps/dolores-gps-map.jsonl
+  enodia --map-add samples/dolores_gps/dolores-gps-outing.jsonl \
+    samples/dolores_gps/dolores-gps-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
+    --pace clock --map samples/dolores_gps/dolores-gps-map.jsonl
+  ```
+
+- `dolores-gps-check.txt`: the measurement the documentation quotes. How far from the GPS the map
+  puts its scans, how far off the passes of the nine repeated blocks are placed from the rest of the
+  map, and how far from the GPS the maps of the other two outings place this one. About a minute.
+
+  ```bash
+  uv run python samples/dolores_gps/check_gps.py > samples/dolores_gps/dolores-gps-check.txt
+  ```
+
+- `dolores-gps-map-check.txt`, `dolores-gps-map-check-levels.txt`: each pass held out and located
+  from the rest, over every block, by the middle of what matched and by the levels, which is the
+  default
+
+  ```bash
+  enodia --check-map --map samples/dolores_gps/dolores-gps-map.jsonl --along matches \
+    > samples/dolores_gps/dolores-gps-map-check.txt
+  enodia --check-map --map samples/dolores_gps/dolores-gps-map.jsonl \
+    > samples/dolores_gps/dolores-gps-map-check-levels.txt
+  ```
+
+- `dolores-gps-report.txt`, `dolores-gps-pass-check.txt`: the reconciliation with every scan placed,
+  and the nine repeated blocks, one pass against the other
+
+  ```bash
+  enodia --reconcile samples/dolores_gps/dolores-gps-outing.jsonl \
+    samples/dolores_gps/dolores-gps-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
+    --pace clock --scans > samples/dolores_gps/dolores-gps-report.txt
+  enodia --reconcile samples/dolores_gps/dolores-gps-outing.jsonl \
+    samples/dolores_gps/dolores-gps-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
+    --pace clock --check-passes > samples/dolores_gps/dolores-gps-pass-check.txt
+  ```
+
+- `dolores-gps-networks.csv`, `dolores-gps-walk.geojson`, `dolores-gps-plan.svg`: the located access
+  points, the walk for a map, and the walk as a plan over the neighbourhood
+
+  ```bash
+  enodia --reconcile samples/dolores_gps/dolores-gps-outing.jsonl \
+    samples/dolores_gps/dolores-gps-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
+    --pace clock --csv samples/dolores_gps/dolores-gps-networks.csv \
+    --geojson samples/dolores_gps/dolores-gps-walk.geojson \
+    --svg samples/dolores_gps/dolores-gps-plan.svg
+  ```
+
+What the numbers say and do not say is in [the design
+notes](../../docs/design.md#the-third-outing-against-a-gps). `tests/test_samples.py` rebuilds every
+one of these files but the track and the outing, and compares it byte for byte. The slower ones run
+when asked for, as one job of the CI does on every push:
+
+```bash
+ENODIA_SLOW=1 uv run pytest tests/test_samples.py --no-cov
+```

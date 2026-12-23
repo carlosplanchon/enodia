@@ -1629,17 +1629,18 @@ def _profile(
 class Levels:
     """An answer's place along its stretch, from how near its networks sound along it.
 
-    `--along levels`, and the default of the commands since a third outing, set
-    against its own GPS, was placed 14.7 m off with it and 24.1 m without. The place
-    along the stretch is otherwise the middle of the fingerprints that matched,
-    which is only as fine as they are and leans towards the middle of the block near
-    its ends. Here what the map heard along the stretch is a direction at every
-    point of it, of how near each network sounds there (`_direction`, `_profile`),
-    and the answer is the point whose direction is nearest the scan's: the largest
-    cosine between the two. Directions and not levels, so a card that reads six
-    decibels low lands in the same place, and it needs no `--match signal`. Each
-    network weighs what it weighs in the matching: its rarity in the map, nothing
-    more when `by_rarity` is False, and the `Rarity` given when one is.
+    `--along levels`, and the default of the commands since a third outing, mapped
+    by its own GPS, had its repeated passes placed 9.2 m off with it and 14.8 m
+    without. The place along the stretch is otherwise the middle of the fingerprints
+    that matched, which is only as fine as they are and leans towards the middle of
+    the block near its ends. Here what the map heard along the stretch is a
+    direction at every point of it, of how near each network sounds there
+    (`_direction`, `_profile`), and the answer is the point whose direction is
+    nearest the scan's: the largest cosine between the two. Directions and not
+    levels, so a card that reads six decibels low lands in the same place, and it
+    needs no `--match signal`. Each network weighs what it weighs in the matching:
+    its rarity in the map, nothing more when `by_rarity` is False, and the `Rarity`
+    given when one is.
 
     And only what the scan could have heard is set against it, as in the
     matching (`listened`): a network the map heard on a frequency the scan did

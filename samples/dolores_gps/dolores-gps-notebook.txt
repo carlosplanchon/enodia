@@ -1,0 +1,52 @@
+date 2026-12-23
+02:05:42 José Joaquín Barrenechea, Treinta y Tres Orientales @ -33.520442, -58.218303
+02:06:11 José Joaquín Barrenechea y Juan Zorrilla de San Martín @ -33.519700, -58.218848
+02:06:55 Juan Zorrilla de San Martín y Santiago Gadea @ -33.520119, -58.219688
+02:07:32 Juan Zorrilla de San Martín y José Bonifacio Redruello @ -33.520562, -58.220588
+02:08:09 Juan Zorrilla de San Martín y José Pedro Varela @ -33.521026, -58.221516
+02:08:37 Juan Zorrilla de San Martín y Carlos P. Puig @ -33.521498, -58.222440
+02:09:14 Juan Zorrilla de San Martín y Grito de Asencio @ -33.521999, -58.223454
+02:09:45 Treinta y Tres Orientales, Grito de Asencio @ -33.522778, -58.222895
+02:10:15 Carlos María Solari y Grito de Asencio @ -33.523560, -58.222340
+02:10:49 Río Negro y Grito de Asencio @ -33.524360, -58.221780
+02:11:27 Río Negro y Carlos P. Puig @ -33.523891, -58.220774
+02:11:55 Río Negro y José Pedro Varela @ -33.523430, -58.219854
+02:12:27 Río Negro y José Bonifacio Redruello @ -33.522974, -58.218920
+02:12:55 Río Negro y Santiago Gadea @ -33.522543, -58.218001
+02:13:28 José Joaquín Barrenechea y Río Negro @ -33.522096, -58.217061
+02:14:10 Carlos María Solari y José Joaquín Barrenechea @ -33.521193, -58.217740
+02:14:50 Carlos María Solari y Santiago Gadea @ -33.521648, -58.218623
+02:15:28 Carlos María Solari y José Bonifacio Redruello @ -33.522111, -58.219522
+02:16:02 Carlos María Solari y José Pedro Varela @ -33.522585, -58.220431
+02:16:35 Carlos María Solari y Carlos P. Puig @ -33.523059, -58.221357
+02:17:10 Carlos María Solari y Grito de Asencio @ -33.523560, -58.222340
+02:17:42 18 de Julio y Carlos María Solari @ -33.524043, -58.223289
+02:18:17 18 de Julio, Treinta y Tres Orientales @ -33.523257, -58.223836
+02:18:52 Treinta y Tres Orientales, Grito de Asencio @ -33.522778, -58.222895
+02:19:27 Treinta y Tres Orientales, Carlos P. Puig @ -33.522281, -58.221896
+02:20:01 Treinta y Tres Orientales, José Pedro Varela @ -33.521804, -58.220980
+02:20:34 Treinta y Tres Orientales, José Bonifacio Redruello @ -33.521332, -58.220058
+02:21:08 Treinta y Tres Orientales, Santiago Gadea @ -33.520877, -58.219161
+02:21:36 José Joaquín Barrenechea, Treinta y Tres Orientales @ -33.520442, -58.218303
+02:22:03 José Joaquín Barrenechea y Juan Zorrilla de San Martín @ -33.519700, -58.218848
+02:22:38 Juan Zorrilla de San Martín y Santiago Gadea @ -33.520119, -58.219688
+02:23:14 Treinta y Tres Orientales, Santiago Gadea @ -33.520877, -58.219161
+02:23:57 Carlos María Solari y Santiago Gadea @ -33.521648, -58.218623
+02:24:44 Río Negro y Santiago Gadea @ -33.522543, -58.218001
+02:25:22 Río Negro y José Bonifacio Redruello @ -33.522974, -58.218920
+02:26:05 Carlos María Solari y José Bonifacio Redruello @ -33.522111, -58.219522
+02:26:40 Treinta y Tres Orientales, José Bonifacio Redruello @ -33.521332, -58.220058
+02:27:14 Juan Zorrilla de San Martín y José Bonifacio Redruello @ -33.520562, -58.220588
+02:27:53 Juan Zorrilla de San Martín y José Pedro Varela @ -33.521026, -58.221516
+02:28:30 Treinta y Tres Orientales, José Pedro Varela @ -33.521804, -58.220980
+02:29:06 Carlos María Solari y José Pedro Varela @ -33.522585, -58.220431
+02:29:42 Río Negro y José Pedro Varela @ -33.523430, -58.219854
+02:30:14 Río Negro y Carlos P. Puig @ -33.523891, -58.220774
+02:30:50 Carlos María Solari y Carlos P. Puig @ -33.523059, -58.221357
+02:31:25 Treinta y Tres Orientales, Carlos P. Puig @ -33.522281, -58.221896
+02:31:57 Juan Zorrilla de San Martín y Carlos P. Puig @ -33.521498, -58.222440
+02:32:33 Juan Zorrilla de San Martín y Grito de Asencio @ -33.521999, -58.223454
+02:33:11 Treinta y Tres Orientales, Grito de Asencio @ -33.522778, -58.222895
+02:33:44 Carlos María Solari y Grito de Asencio @ -33.523560, -58.222340
+02:34:20 Río Negro y Grito de Asencio @ -33.524360, -58.221780
+02:34:43 Grito de Asencio y María Elena López de Bertullo @ -33.525145, -58.221220

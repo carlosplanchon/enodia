@@ -1,0 +1,67 @@
+Stretches walked more than once, and how far apart the passes put the networks:
+
+  "José Joaquín Barrenechea, Treinta y Tres Orientales" to "José Joaquín Barrenechea y Juan Zorrilla de San Martín", 97 m
+    02:06:04 to 02:06:10, walked there
+    02:21:36 to 02:22:02, walked there
+    11 networks heard on more than one pass
+    the passes disagree by 38% of the stretch (37 m) on average
+    every pass went the same way: no shift to measure
+
+  "José Joaquín Barrenechea y Juan Zorrilla de San Martín" to "Juan Zorrilla de San Martín y Santiago Gadea", 91 m
+    02:06:11 to 02:06:54, walked there
+    02:22:03 to 02:22:36, walked there
+    20 networks heard on more than one pass
+    the passes disagree by 9% of the stretch (8 m) on average
+    every pass went the same way: no shift to measure
+
+  "Juan Zorrilla de San Martín y José Bonifacio Redruello" to "Juan Zorrilla de San Martín y José Pedro Varela", 100 m
+    02:07:32 to 02:08:08, walked there
+    02:27:14 to 02:27:52, walked there
+    43 networks heard on more than one pass
+    the passes disagree by 5% of the stretch (5 m) on average
+    every pass went the same way: no shift to measure
+
+  "Juan Zorrilla de San Martín y Carlos P. Puig" to "Juan Zorrilla de San Martín y Grito de Asencio", 109 m
+    02:08:37 to 02:09:13, walked there
+    02:31:57 to 02:32:32, walked there
+    43 networks heard on more than one pass
+    the passes disagree by 9% of the stretch (10 m) on average
+    every pass went the same way: no shift to measure
+
+  "Juan Zorrilla de San Martín y Grito de Asencio" to "Treinta y Tres Orientales, Grito de Asencio", 101 m
+    02:09:14 to 02:09:44, walked there
+    02:32:33 to 02:33:10, walked there
+    58 networks heard on more than one pass
+    the passes disagree by 8% of the stretch (9 m) on average
+    every pass went the same way: no shift to measure
+
+  "Treinta y Tres Orientales, Grito de Asencio" to "Carlos María Solari y Grito de Asencio", 101 m
+    02:09:45 to 02:10:14, walked there
+    02:33:11 to 02:33:43, walked there
+    49 networks heard on more than one pass
+    the passes disagree by 6% of the stretch (6 m) on average
+    every pass went the same way: no shift to measure
+
+  "Carlos María Solari y Grito de Asencio" to "Río Negro y Grito de Asencio", 103 m
+    02:10:15 to 02:10:48, walked there
+    02:33:44 to 02:34:19, walked there
+    41 networks heard on more than one pass
+    the passes disagree by 5% of the stretch (6 m) on average
+    every pass went the same way: no shift to measure
+
+  "Río Negro y Carlos P. Puig" to "Río Negro y José Pedro Varela", 100 m
+    02:11:27 to 02:11:54, walked there
+    02:29:42 to 02:30:13, walked back
+    49 networks heard on more than one pass
+    the passes disagree by 8% of the stretch (8 m) on average
+    shift in the direction of travel: -2% (2 m), which is what a scan's lag looks like
+
+  "Río Negro y José Bonifacio Redruello" to "Río Negro y Santiago Gadea", 98 m
+    02:12:27 to 02:12:54, walked there
+    02:24:44 to 02:25:21, walked back
+    45 networks heard on more than one pass
+    the passes disagree by 7% of the stretch (7 m) on average
+    shift in the direction of travel: -1% (1 m), which is what a scan's lag looks like
+
+  Mean disagreement over 9 stretches: 11% of a stretch.
+  That is the error bar on placing an access point along a route, measured against nothing but the walk itself.

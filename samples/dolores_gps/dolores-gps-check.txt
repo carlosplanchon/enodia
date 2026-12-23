@@ -1,0 +1,17 @@
+The map against the GPS
+  1783 scans: mean 4.2 m, median 4.0 m, nine in ten 7 m
+
+Each pass located from the rest, on 9 of 41 blocks
+  matches: mean 14.8 m, median 11.5 m, nine in ten 30 m
+    of 597 scans, 435 on the right block, 5 on another street and not in the errors, 19 not on the map
+  levels: mean 9.2 m, median 5.5 m, nine in ten 23 m
+    of 597 scans, 474 on the right block, 4 on another street and not in the errors, 19 not on the map
+
+This outing located from the September and December maps
+  1448 scans within 15 m of a block they know
+  matches: mean 23.6 m, median 21.7 m, nine in ten 42 m
+    960 on the block nearest the GPS, 45 not on the map
+  levels: mean 15.0 m, median 12.7 m, nine in ten 29 m
+    1016 on the block nearest the GPS, 45 not on the map
+  the levels nearer by 8.7 m on average, 7.6 to 9.7 m in 95 of 100 resamplings by the minute
+  335 scans further than that, 124 of them given a place

@@ -175,6 +175,10 @@ BUSY = pytest.param(DOLORES_BUSY, "dolores-busy", id="dolores-busy")
 # A scan a second gave the second outing five times the scans of the first, and
 # rebuilding it or checking its pace would add seconds to every run of the
 # suite, so those are done only when asked for, with the checks that take minutes.
+# The third outing has a GPS for a notebook, so it is placed by the clock and has tests
+# of its own below.
+DOLORES_GPS = SAMPLES / "dolores_gps"
+GPS = pytest.param(DOLORES_GPS, "dolores-gps", id="dolores-gps")
 BUSY_SLOWLY = pytest.param(DOLORES_BUSY, "dolores-busy", id="dolores-busy", marks=slow)
 
 
@@ -182,7 +186,7 @@ def outing_files(folder, prefix):
     return [str(folder / f"{prefix}-outing.jsonl"), str(folder / f"{prefix}-notebook.txt")]
 
 
-@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY])
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY, GPS])
 def test_the_real_outing_names_no_network_and_no_address(folder, prefix):
     # Exported with --keep-places: the streets are real and the networks are
     # not. A name or an address that came through as it was would be somebody's
@@ -255,7 +259,7 @@ def test_the_real_outing_pace_check_is_what_the_command_says(folder, prefix, cap
 
 
 @slow
-@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY])
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY, GPS])
 @pytest.mark.parametrize(
     ("flags", "check"), [(["--along", "matches"], "map-check"), ([], "map-check-levels")]
 )
@@ -267,6 +271,61 @@ def test_the_real_outing_map_check_is_what_the_command_says(folder, prefix, flag
     artifact = folder / f"{prefix}-{check}.txt"
     assert cli.main(["--check-map", "--map", str(mapa), *flags]) == 0
     assert capsys.readouterr().out == artifact.read_text(encoding="utf-8")
+
+
+# --- The third outing, against its GPS -----------------------------------------------
+
+
+def gps_script(monkeypatch, name):
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    return importlib.import_module(name)
+
+
+def test_the_gps_track_is_the_outing_and_nothing_around_it():
+    # The rest of the log says where the walker was before and after, which is
+    # not part of the outing, and which laptop heard it.
+    rows = (DOLORES_GPS / "dolores-gps-track.jsonl").read_text(encoding="utf-8").splitlines()
+    fields = [json.loads(row) for row in rows]
+    assert (
+        fields[0]["time"] >= "2026-12-23T05:05:35" and fields[-1]["time"] <= "2026-12-23T05:34:51"
+    )
+    assert not {"boot_id", "received_boottime", "device"} & {key for one in fields for key in one}
+
+
+def test_the_gps_notebook_is_what_its_script_writes(monkeypatch):
+    written = gps_script(monkeypatch, "make_notebook").notebook()
+    assert written == (DOLORES_GPS / "dolores-gps-notebook.txt").read_text(encoding="utf-8")
+
+
+@slow
+def test_the_gps_outing_artifacts_are_what_the_commands_produce(tmp_path, capsys):
+    mapa = tmp_path / "map.jsonl"
+    clock = [*DOLORES_STREETS, "--pace", "clock"]
+    files = outing_files(DOLORES_GPS, "dolores-gps")
+    assert cli.main(["--map-add", *files, "--map", str(mapa), *clock]) == 0
+    built = sorted(mapa.read_text(encoding="utf-8").splitlines())
+    kept = (DOLORES_GPS / "dolores-gps-map.jsonl").read_text(encoding="utf-8").splitlines()
+    assert built == sorted(kept)
+    capsys.readouterr()
+    for flag, name in (("--scans", "report"), ("--check-passes", "pass-check")):
+        assert cli.main(["--reconcile", *files, *clock, flag]) == 0
+        beside = DOLORES_GPS / f"dolores-gps-{name}.txt"
+        assert capsys.readouterr().out == beside.read_text(encoding="utf-8"), beside
+    made = {name: tmp_path / name for name in ("networks.csv", "walk.geojson", "plan.svg")}
+    flags = ["--csv", str(made["networks.csv"]), "--geojson", str(made["walk.geojson"])]
+    flags += ["--svg", str(made["plan.svg"])]
+    assert cli.main(["--reconcile", *files, *clock, *flags]) == 0
+    for name, written in made.items():
+        beside = DOLORES_GPS / f"dolores-gps-{name}"
+        assert written.read_text(encoding="utf-8") == beside.read_text(encoding="utf-8"), beside
+
+
+@slow
+def test_the_gps_check_is_what_its_script_reports(monkeypatch):
+    # The numbers the README and the design notes quote.
+    out = io.StringIO()
+    gps_script(monkeypatch, "check_gps").report(out)
+    assert out.getvalue() == (DOLORES_GPS / "dolores-gps-check.txt").read_text(encoding="utf-8")
 
 
 # --- Busy against all, simulated ----------------------------------------------------

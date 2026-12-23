@@ -694,38 +694,58 @@ rest of the flag, it waited on the third outing.
 
 ## The third outing, against a GPS
 
-The measurement the two sections above waited for was made on 2026-12-23: the same neighbourhood,
-28 minutes and 4.9 km, 1783 scans with `--sweep busy`, and a phone's GPS logged beside them the
+The measurement the two sections above waited for was made on 2026-12-23: 28 minutes and 4.9 km of
+the same neighbourhood, 1783 scans with `--sweep busy`, and a phone's GPS logged beside them the
 whole way. The matching, the levels and the channel planning were left as they were when the second
-outing chose them. The scans were located from the September and the December maps together, by
-networks, each scan alone, and set against where the GPS was as each was taken. 592 of the 782
-networks heard were on those maps. The scans that count are the 1450 taken within 15 m of a block
-the maps know:
+outing chose them.
+
+**On its own.** The map was made from this outing and nothing older. Its crossings are the 51 times
+the GPS went past a corner OpenStreetMap draws, each within 6 m of it, at the moment it was nearest,
+and the scans between them were placed by the clock, which put them 4.2 m from the GPS on average.
+The phone's own hotspot, which went along, was taken out of the log first. Nine of the 41 blocks
+were passed more than once, and each pass down them was held out and located from the rest, by
+networks, each scan alone, the error being to where the map itself had put the scan:
+
+| 597 scans, on the nine blocks | the middle of the matches | the levels |
+|---|---|---|
+| mean error | 14.8 m | 9.2 m |
+| median error | 11.5 m | 5.5 m |
+| nine in ten within | 30 m | 23 m |
+| on the right block | 435 | 474 |
+| on another street, and not in the errors | 5 | 4 |
+| not on the map | 19 | 19 |
+
+`--check-map` counts the other 32 blocks as well, where holding the only pass out leaves nothing on
+the block and the best answer is the block next door. Over all 1783 scans it gives 25 m by the
+middle and 19 m by the levels, with 402 not on the map either way. So the levels are now the
+default, and `--along matches` is the other way.
+
+**From the older maps.** This is the check the sections above had planned, and it is the weaker one,
+because the maps were not made the way this outing was: the September and December walks had no GPS,
+their crossings were marked with the headset button and their scans placed between them by how the
+networks changed, and September swept every channel every five seconds. What it measures is those
+maps as much as the levels. Against where the GPS was as each scan was taken, over the 1448 scans
+within 15 m of a block those maps know:
 
 | | the middle of the matches | the levels |
 |---|---|---|
-| mean error | 24.1 m | 14.7 m |
-| median error | 22.0 m | 12.3 m |
-| nine in ten within | 43 m | 29 m |
-| on the block nearest the GPS | 926 of 1450 | 993 of 1450 |
-| more than 100 m off | 3 | 2 |
-| not on the map | 74 | 74 |
+| mean error | 23.6 m | 15.0 m |
+| median error | 21.7 m | 12.7 m |
+| on the block nearest the GPS | 960 | 1016 |
+| not on the map | 45 | 45 |
 
-The levels came nearer on 1071 of the 1376 answers and further on 304. The mean gain is 9.4 m, and
-between 8.3 and 10.6 m in 95 of 100 resamplings of the walk by whole minutes, since scans a second
-apart are not separate evidence. Counting scans within 10 or 25 m of a mapped block gives the same
-gain to a decimetre. From the September map alone the error went from 33.3 to 18.8 m, and from the
-December map alone from 17.9 to 14.4 m. With ties settled by the scans before, as a live run settles
-them, it went from 23.9 to 14.7 m. So the levels are now the default, and `--along matches` is
-the other way.
+The levels came nearer by 8.7 m on average, and by 7.6 to 9.7 m in 95 of 100 resamplings of the
+outing by whole minutes. Of the 335 scans further than 15 m from a mapped block, 124 were given a
+place on one, by either way.
 
-What this does not say. It is one outing, in the neighbourhood of the other two, on the same
-streets. The GPS claimed 7.6 m for most of the walk, so part of either error is its own. It was
-faster than a walk, about 10 km/h at the median. No corners were marked, so the truth is the GPS
-at the time of each scan and not a notebook written by `--geotag`, which was the plan. And the
-levels do nothing about answering where the map does not reach: of the 333 scans further than 15 m
-from a mapped block, 110 were given a place on one, by either way. The outing is not among the
-samples.
+What neither says. The passes of the first check are minutes apart on one night, so it is the map
+recognising the same evening, and another day should be expected to do worse. How much worse, on
+maps made this way, needs another outing made this way. It is one neighbourhood. The GPS claimed 7.6
+m for most of the walk, so part of every error is its own. It was faster than a walk, about 10 km/h
+at the median. No corner was marked on the way, so nothing here went through `--geotag`, which was
+the plan. The outing,
+its GPS and the script that measured all this are in
+[`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
 ## The path or the point, and why it is a flag
 

@@ -154,8 +154,8 @@ is uncertain. It compares proportions, not what the levels read, so another card
 same place, and it needs no `--match signal`. As in the matching, a network the map heard on a
 frequency the scan did not listen on is left out, so a card of one band is not pulled towards
 wherever the other band sounds faintest. It was experimental until
-a third real outing, with a GPS, was located 14.7 m off on average by the levels and 24.1 m by the
-middle ([the measurement](design.md#the-third-outing-against-a-gps)). It needs fingerprints along the
+a third real outing, with a GPS, was located from its own other passes 9.2 m off on average by the
+levels and 14.8 m by the middle ([the measurement](design.md#the-third-outing-against-a-gps)). It needs fingerprints along the
 block to choose from: a map whose crossings are a few metres apart leaves it nothing to do. Run
 `--check-map` with each and compare the two tables on your own map.
 

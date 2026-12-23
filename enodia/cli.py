@@ -547,8 +547,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="levels",
         help="how the place along the stretch is found: the middle of the fingerprints that "
         "matched, or the point of the block where how near each network sounds is most like "
-        "what the scan hears, which on a third real outing, set against a GPS, was 15 m off "
-        "on average where the middle was 24 m off (default: levels)",
+        "what the scan hears, which on the blocks a third real outing passed more than once "
+        "was 9 m off on average where the middle was 15 m off (default: levels)",
     )
     parser.add_argument(
         "--match",
