@@ -544,10 +544,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--along",
         choices=["matches", "levels"],
-        default="matches",
+        default="levels",
         help="how the place along the stretch is found: the middle of the fingerprints that "
-        "matched, or, experimental, the point of the block where how near each network "
-        "sounds is most like what the scan hears (default: matches)",
+        "matched, or the point of the block where how near each network sounds is most like "
+        "what the scan hears, which on a third real outing, set against a GPS, was 15 m off "
+        "on average where the middle was 24 m off (default: levels)",
     )
     parser.add_argument(
         "--match",
@@ -1641,7 +1642,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ("--map", args.map is not None),
             ("--match", args.match != "networks"),
             ("--weigh", args.weigh != "rarity"),
-            ("--along", args.along != "matches"),
+            ("--along", args.along != "levels"),
             ("--sequence", args.sequence != "tie"),
         )
         if given

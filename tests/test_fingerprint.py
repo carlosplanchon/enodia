@@ -2880,7 +2880,7 @@ def test_a_card_offset_that_is_not_a_finite_number_is_refused_at_the_door(offset
     assert len(check_map(walks, card_offset=-6.0)) == 2  # a number that is one goes through
 
 
-# --- along the levels (experimental) ----------------------------------------------
+# --- along the levels -------------------------------------------------------------
 
 A_BSSID, B_BSSID = "aa:bb:cc:dd:0a:01", "aa:bb:cc:dd:0b:01"
 
@@ -3193,7 +3193,7 @@ def test_the_check_can_place_along_the_levels():
     said = " ".join(report.split())
     assert (
         "placed along its stretch by the levels, which also choose the stretch of a tie that"
-        " nothing else settled, and are experimental" in said
+        " nothing else settled:" in said
     )
     assert "pulled in, near a corner" in report
 

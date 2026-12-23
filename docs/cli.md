@@ -127,7 +127,7 @@ enodia --locate --watch                                        # keep scanning: 
 enodia --locate --watch --sweep all                            # every channel each scan, every 5 s
 enodia --locate --match signal                                 # score on signal strength too
 enodia --locate --weigh alike                                  # count every network the same
-enodia --locate --along levels                                 # experimental: place it by the levels
+enodia --locate --along matches                                # the middle of what matched, not the levels
 enodia --map other.jsonl --locate                               # a map somewhere else
 ```
 
@@ -144,8 +144,8 @@ a real map can measure them the way the sample did: run `--check-map` with each 
 two tables. An outing already in the map is not added twice, and that is asked of its scans
 and not of its name, so it stays true after the notebook's first crossing is put right.
 
-`--along levels` is experimental. The place along the stretch is otherwise the middle of the
-fingerprints that matched; with it, what the map heard along the block becomes, at every point
+`--along levels` is the default. With `--along matches`, the place along the stretch is the middle
+of the fingerprints that matched; by the levels, what the map heard along the block becomes, at every point
 of it, how near each network sounds there, each weighed by its rarity unless `--weigh alike`,
 and the answer is the point most like what the scan hears. The stretch is still the one the
 matching chose, unless it could not choose between two and the walk did not either: then it is
@@ -153,8 +153,11 @@ the one of the two the scan sounds more like, and the answer still names the oth
 is uncertain. It compares proportions, not what the levels read, so another card lands in the
 same place, and it needs no `--match signal`. As in the matching, a network the map heard on a
 frequency the scan did not listen on is left out, so a card of one band is not pulled towards
-wherever the other band sounds faintest. Run `--check-map` with it and without it and
-compare the two tables: it stays or goes on what walks measure.
+wherever the other band sounds faintest. It was experimental until
+a third real outing, with a GPS, was located 14.7 m off on average by the levels and 24.1 m by the
+middle ([the measurement](design.md#the-third-outing-against-a-gps)). It needs fingerprints along the
+block to choose from: a map whose crossings are a few metres apart leaves it nothing to do. Run
+`--check-map` with each and compare the two tables on your own map.
 
 An answer within 15 m of a mark names it, `at the corner of "Rivera y Soca"`, rather than saying
 97% of the way: the error is typically about that size, and a few metres from a corner the

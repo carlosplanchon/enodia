@@ -26,7 +26,8 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | how far off an answer may be, and why the pace cannot say | *How far off an answer may be* |
 | why an answer says it is at a corner | *A corner is somewhere too* |
 | how another card is calibrated against the map on the run | *Two cards hear one street differently* |
-| what `--along levels` does, and why it is experimental | *Where along the block, from the levels* |
+| what `--along levels` does | *Where along the block, from the levels* |
+| why `--along levels` is the default | *The third outing, against a GPS* |
 | what `--sequence path` does, and what it costs | *The path or the point, and why it is a flag* |
 | what `--check-map` holds out, and what a scan placed across a mark is | *A scan at a mark is on two stretches* |
 | why a block came out on the chord with the street drawn | *A street is more than one way* |
@@ -567,7 +568,7 @@ far done worse, and it stays to be measured.
 ## Where along the block, from the levels
 
 The place along a stretch is the middle of the fingerprints that matched a scan, which is only
-as fine as they are. `--along levels`, which is experimental, turns instead what the map heard
+as fine as they are. `--along levels`, which is the default, turns instead what the map heard
 along the stretch into a direction at every point of it, of how near each network sounds there,
 and puts the answer at the point whose direction is nearest the scan's. The stretch is still
 the matching's, unless the matching could not choose between two and nothing else did: then
@@ -647,9 +648,9 @@ within a metre of it where the average put it at the corner. The width, the path
 and the rarity were each the best of what was tried across the days, though not by much: widths
 of 6 to 24 m, exponents of 2 to 4, and no rarity at all, all came to between 15.4 and 15.7 m.
 Both outings are the same streets, and what they are measured against between the marks is the
-reconciliation's own placing, which is why the flag is still experimental: a third outing, with
-all of this left as it is and its own GPS written in by `--geotag`, is the measurement that
-decides it.
+reconciliation's own placing, which is why the flag stayed experimental until a third outing,
+with all of this left as it was and a GPS of its own, decided it
+([the third outing](#the-third-outing-against-a-gps)).
 
 ## Which of two stretches, from the levels
 
@@ -689,7 +690,42 @@ across the days, 13.6 m, and changed 655 stretches to do it, 205 of them from th
 the one next door. A pass at a time its mean errors were a few decimetres lower than these, 31.2
 m and 25.3 m, but it took 16 answers off the right stretch of the December outing, where settling
 the ties alone put 2 on it. A stretch the matching was sure of stays the matching's. Like the
-rest of the flag, it waits on the third outing.
+rest of the flag, it waited on the third outing.
+
+## The third outing, against a GPS
+
+The measurement the two sections above waited for was made on 2026-12-23: the same neighbourhood,
+28 minutes and 4.9 km, 1783 scans with `--sweep busy`, and a phone's GPS logged beside them the
+whole way. The matching, the levels and the channel planning were left as they were when the second
+outing chose them. The scans were located from the September and the December maps together, by
+networks, each scan alone, and set against where the GPS was as each was taken. 592 of the 782
+networks heard were on those maps. The scans that count are the 1450 taken within 15 m of a block
+the maps know:
+
+| | the middle of the matches | the levels |
+|---|---|---|
+| mean error | 24.1 m | 14.7 m |
+| median error | 22.0 m | 12.3 m |
+| nine in ten within | 43 m | 29 m |
+| on the block nearest the GPS | 926 of 1450 | 993 of 1450 |
+| more than 100 m off | 3 | 2 |
+| not on the map | 74 | 74 |
+
+The levels came nearer on 1071 of the 1376 answers and further on 304. The mean gain is 9.4 m, and
+between 8.3 and 10.6 m in 95 of 100 resamplings of the walk by whole minutes, since scans a second
+apart are not separate evidence. Counting scans within 10 or 25 m of a mapped block gives the same
+gain to a decimetre. From the September map alone the error went from 33.3 to 18.8 m, and from the
+December map alone from 17.9 to 14.4 m. With ties settled by the scans before, as a live run settles
+them, it went from 23.9 to 14.7 m. So the levels are now the default, and `--along matches` is
+the other way.
+
+What this does not say. It is one outing, in the neighbourhood of the other two, on the same
+streets. The GPS claimed 7.6 m for most of the walk, so part of either error is its own. It was
+faster than a walk, about 10 km/h at the median. No corners were marked, so the truth is the GPS
+at the time of each scan and not a notebook written by `--geotag`, which was the plan. And the
+levels do nothing about answering where the map does not reach: of the 333 scans further than 15 m
+from a mapped block, 110 were given a place on one, by either way. The outing is not among the
+samples.
 
 ## The path or the point, and why it is a flag
 

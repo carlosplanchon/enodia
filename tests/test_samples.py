@@ -80,10 +80,10 @@ def test_rivera_sample_rebuilds_the_readme_location(tmp_path, capsys):
     assert cli.main(["--locate", query, "--map", str(mapa), "--voice", "none"]) == 0
     out = capsys.readouterr().out
     assert (
-        'You are between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 53% of the way'
+        'You are between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 66% of the way'
         in out
     )
-    assert "around [-34.90311, -56.15836]" in out
+    assert "around [-34.90311, -56.15854]" in out
     assert "2 walks agree, best similarity 89%, spread 0% of the stretch (1 m)" in out
     assert "from evidence last gathered 2026-09-17 17:02" in out
 
@@ -119,7 +119,8 @@ def test_the_sample_artifacts_are_still_what_the_commands_produce(tmp_path, caps
     passes = (MONTEVIDEO / "rivera-pass-check.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == passes
 
-    assert cli.main(["--check-map", "--map", str(MONTEVIDEO / "rivera-map.jsonl")]) == 0
+    check = ["--check-map", "--map", str(MONTEVIDEO / "rivera-map.jsonl"), "--along", "matches"]
+    assert cli.main(check) == 0
     checked = (MONTEVIDEO / "rivera-map-check.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == checked
 
@@ -256,7 +257,7 @@ def test_the_real_outing_pace_check_is_what_the_command_says(folder, prefix, cap
 @slow
 @pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY])
 @pytest.mark.parametrize(
-    ("flags", "check"), [([], "map-check"), (["--along", "levels"], "map-check-levels")]
+    ("flags", "check"), [(["--along", "matches"], "map-check"), ([], "map-check-levels")]
 )
 def test_the_real_outing_map_check_is_what_the_command_says(folder, prefix, flags, check, capsys):
     # The numbers the documentation quotes for the Dolores outings, which for

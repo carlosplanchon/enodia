@@ -79,11 +79,11 @@ along it stands, and so is when it was walked. The walker chose that.
   ```
 
 - `dolores-map-check.txt`, `dolores-map-check-levels.txt`: each pass held out and located from
-  the rest, without and with the experimental `--along levels`
+  the rest, by the middle of what matched and by the levels, which is the default
 
   ```bash
-  enodia --check-map --map samples/dolores/dolores-map.jsonl > samples/dolores/dolores-map-check.txt
-  enodia --check-map --map samples/dolores/dolores-map.jsonl --along levels > samples/dolores/dolores-map-check-levels.txt
+  enodia --check-map --map samples/dolores/dolores-map.jsonl --along matches > samples/dolores/dolores-map-check.txt
+  enodia --check-map --map samples/dolores/dolores-map.jsonl > samples/dolores/dolores-map-check-levels.txt
   ```
 
 It is one outing, so what `--check-map` holds out is a pass down one stretch and not a day, and

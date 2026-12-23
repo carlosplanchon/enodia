@@ -89,12 +89,12 @@ that again.
   ```
 
 - `dolores-busy-map-check.txt`, `dolores-busy-map-check-levels.txt`: each pass held out and
-  located from the rest, without and with the experimental `--along levels`
+  located from the rest, by the middle of what matched and by the levels, which is the default
 
   ```bash
-  enodia --check-map --map samples/dolores_busy/dolores-busy-map.jsonl \
+  enodia --check-map --map samples/dolores_busy/dolores-busy-map.jsonl --along matches \
     > samples/dolores_busy/dolores-busy-map-check.txt
-  enodia --check-map --map samples/dolores_busy/dolores-busy-map.jsonl --along levels \
+  enodia --check-map --map samples/dolores_busy/dolores-busy-map.jsonl \
     > samples/dolores_busy/dolores-busy-map-check-levels.txt
   ```
 

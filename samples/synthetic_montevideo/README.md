@@ -112,10 +112,11 @@ standard, against the logs.
     --streets samples/synthetic_montevideo/rivera-streets.jsonl --map samples/synthetic_montevideo/rivera-map.jsonl
   ```
 
-- `rivera-map-check.txt`: each outing held out and located from the other
+- `rivera-map-check.txt`: each outing held out and located from the other, by the middle of what
+  matched rather than by the levels, which are the default
 
   ```bash
-  enodia --check-map --map samples/synthetic_montevideo/rivera-map.jsonl > samples/synthetic_montevideo/rivera-map-check.txt
+  enodia --check-map --map samples/synthetic_montevideo/rivera-map.jsonl --along matches > samples/synthetic_montevideo/rivera-map-check.txt
   ```
 
 And the answer the README shows, the query scan located against that map:
@@ -124,4 +125,4 @@ And the answer the README shows, the query scan located against that map:
 enodia --locate samples/synthetic_montevideo/rivera-query.jsonl --map samples/synthetic_montevideo/rivera-map.jsonl --voice none
 ```
 
-It comes out 53% of the way from Brito del Pino to Simón Bolívar. The scan was taken at 60%.
+It comes out 66% of the way from Brito del Pino to Simón Bolívar. The scan was taken at 60%.

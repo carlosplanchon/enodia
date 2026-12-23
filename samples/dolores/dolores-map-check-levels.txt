@@ -2,7 +2,7 @@ Map: 518 fingerprints, 38 walks over 31 stretches, 1 outing.
 
 Each walk held out in turn, and its scans located from the rest of the map, each answer
 placed along its stretch by the levels, which also choose the stretch of a tie that
-nothing else settled, and are experimental:
+nothing else settled:
 
                                 by networks  and by signal  signal, calibrated  settling ties choosing the path  at a walking pace
   scans held out                        518            518                 518            518               518                518

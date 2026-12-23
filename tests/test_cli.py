@@ -1784,19 +1784,22 @@ def test_locate_along_the_levels_puts_a_scan_by_a_corner_at_it(monkeypatch, tmp_
         lambda interface=None, fresh=False: WifiScan(at_alfa(), None),
     )
     flags = ["--locate", "--voice", "none", "-i", "wlan0", "--map", str(mapa)]
-    assert cli.main(flags) == 0
+    assert cli.main([*flags, "--along", "matches"]) == 0
     matched = capsys.readouterr().out
     assert cli.main([*flags, "--along", "levels"]) == 0
     levelled = capsys.readouterr().out
+    # And the levels are what is asked for by asking for nothing.
+    assert cli.main(flags) == 0
+    assert capsys.readouterr().out == levelled
     assert 'You are at "Alfa"' in levelled and 'You are at "Alfa"' not in matched
     watching(monkeypatch, [at_alfa(), at_alfa()])
-    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "2", "--along", "levels"]) == 0
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "2"]) == 0
     assert 'at "Alfa"' in capsys.readouterr().out
 
 
 def test_along_needs_a_command_that_uses_the_map(capsys):
     with pytest.raises(SystemExit) as stopped:
-        cli.main(["--voice", "none", "--button", "off", "--along", "levels"])
+        cli.main(["--voice", "none", "--button", "off", "--along", "matches"])
     assert stopped.value.code == 2
     assert "--along" in capsys.readouterr().err
 
@@ -1950,12 +1953,14 @@ def test_a_busy_watch_plans_its_rounds_and_locates_each_one_filled_in(
     # half a second, which leave Dos and Kiosco out. The log keeps what the round
     # heard, as a walk's does, and what is located is that with the channels it
     # left out filled in from the round before. Casa and Uno alone would put the
-    # second answer near Bravo; filled in, it stays where the walk is.
+    # second answer near Bravo; filled in, it stays where the walk is. By the middle
+    # of what matched, since every network here is as loud from end to end.
     mapa, log, live = crowded(tmp_path), tmp_path / "watch.jsonl", tmp_path / "vivo.html"
     asked = busy_card(monkeypatch)
     handed = handed_to_follow(monkeypatch)
-    places = ["--map", str(mapa), "--log", str(log), "--live-map", str(live)]
-    assert cli.main([*BUSY, "--cycles", "2", *places]) == 0
+    places = ["--map", str(mapa), "--along", "matches"]
+    written = ["--log", str(log), "--live-map", str(live)]
+    assert cli.main([*BUSY, "--cycles", "2", *places, *written]) == 0
     out = capsys.readouterr().out
     first, chosen = asked
     assert first is None and chosen is not None and len(chosen) == 3
@@ -1973,7 +1978,7 @@ def test_a_busy_watch_plans_its_rounds_and_locates_each_one_filled_in(
     swept = "It swept 3 of the 8 channels, and the rest are as the scans before heard them"
     assert f"<div>{swept}</div>" in page
     # The log, read back and filled in the same way, says what the run said.
-    assert cli.main(["--locate", str(log), "--map", str(mapa), "--voice", "none"]) == 0
+    assert cli.main(["--locate", str(log), *places, "--voice", "none"]) == 0
     assert live_lines[-1] in capsys.readouterr().out
 
 
@@ -2020,7 +2025,8 @@ def test_a_daemon_that_sweeps_every_channel_is_named_to_whoever_asked_for_busy(
     mapa = crowded(tmp_path)
     asked = busy_card(monkeypatch, told=False)
     flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "--no-walking-pace"]
-    assert cli.main([*flags, *sweep, "--cycles", "3", "--map", str(mapa)]) == 0
+    places = ["--map", str(mapa), "--along", "matches"]
+    assert cli.main([*flags, *sweep, "--cycles", "3", *places]) == 0
     out = capsys.readouterr().out
     assert asked[0] is None and all(chosen is not None for chosen in asked[1:])
     assert ("asked to sweep 3 channels, the Wi-Fi daemon swept 8." in out) is named

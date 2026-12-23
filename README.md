@@ -22,7 +22,7 @@ It all runs on your machine. The one command that goes online looks your corners
 
 - **Records a walk by ear.** A scan every one to five seconds, depending on your Wi-Fi daemon, every network logged with its signal, and the news in your headphones: "New network found", "Mark 3". Nothing to look at while you walk.
 - **Places everything along your route.** It joins the log with the corners you noted, places each scan between two of them, and estimates where each router stands. Out come a plan in SVG, a table in CSV and the walk in GeoJSON.
-- **Builds a map from your walks** and tells you where a scan was taken: `between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 53% of the way`, or `at the corner of "Rivera y Brito del Pino"`.
+- **Builds a map from your walks** and tells you where a scan was taken: `between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 66% of the way`, or `at the corner of "Rivera y Brito del Pino"`.
 - **Follows you live.** `--locate --watch` scans as you walk, says where you are when it changes, and draws you on a page that reloads itself, over the streets, the water and the parks, with no connection.
 - **Checks itself.** Each estimate has a command that measures it against the walk: a corner held out and placed again, a block walked twice set against itself, a pass held out and found again from the rest of the map.
 
@@ -61,15 +61,15 @@ enodia --locate samples/synthetic_montevideo/rivera-query.jsonl \
 ```
 
 ```text
-You are between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 53% of the way
-  around [-34.90311, -56.15836]
+You are between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 66% of the way
+  around [-34.90311, -56.15854]
   2 walks agree, best similarity 89%, spread 0% of the stretch (1 m)
   from evidence last gathered 2026-09-17 17:02
 ```
 
 The Montevideo example uses invented radios on real streets. [How the sample was made](samples/synthetic_montevideo/README.md).
 
-For real data, try the two walks in Dolores. The first command checks how well the September map finds passes from that same walk and takes about ten seconds. The second holds out a whole walk at a time and locates its scans using the other day's map. Its `by networks` column gives the totals in the [accuracy table](#how-good-is-it).
+For real data, try the two walks in Dolores. The first command checks how well the September map finds passes from that same walk and takes about ten seconds. The second holds out a whole walk at a time and locates its scans using the other day's map. Add `--along matches` to it and its `by networks` column gives the totals in the [accuracy table](#how-good-is-it), which was measured that way.
 
 ```bash
 enodia --check-map --map samples/dolores/dolores-map.jsonl
@@ -155,7 +155,7 @@ Open `live.html` in a browser once and leave it open. `--log` keeps the scans, s
 
 On 22 September and 3 December 2026, the walker marked the same 39 corners along 31 blocks in Dolores, Uruguay. The December walk used `--sweep busy`. Access points heard on both walks keep the same pseudonyms in the published maps. [September walk](samples/dolores/README.md) · [December walk](samples/dolores_busy/README.md)
 
-**Finding yourself on another day.** For each scan, `--check-map` compared the networks in view with the other day's map. The mean error is the distance from the position reconstructed from the marked corners, averaged over scans placed on the recorded block or a block sharing a corner with it. [How the check works](docs/methodology.md#does-the-map-actually-find-you)
+**Finding yourself on another day.** For each scan, `--check-map --along matches` compared the networks in view with the other day's map. The mean error is the distance from the position reconstructed from the marked corners, averaged over scans placed on the recorded block or a block sharing a corner with it. [How the check works](docs/methodology.md#does-the-map-actually-find-you)
 
 | Map used | Walk tested | Recorded block | Adjoining block | Other block | No match | Mean error |
 |---|---|---:|---:|---:|---:|---:|
@@ -163,10 +163,11 @@ On 22 September and 3 December 2026, the walker marked the same 39 corners along
 | December | September (518 scans) | 328 | 164 | 0 | 26 | 25 m |
 | Both checks | 3,025 scans | 2,019 | 737 | 8 | 261 | 24 m |
 
-- **Where along the block.** With the experimental `--along levels`, which places each answer along its block by how near each network sounds, and by the same measure picks between two blocks the matching could not tell apart, the mean error of both checks fell to 13 m: 13 m for the December walk and 16 m for the September one, with 2,216 answers on the recorded block and none on another. [How it works](docs/design.md#where-along-the-block-from-the-levels) · [Which of two blocks](docs/design.md#which-of-two-stretches-from-the-levels)
+- **Against a GPS.** A third outing, on 2026-12-23, was located from the maps of the other two and set against a phone's GPS. Over the 1,450 scans taken within 15 m of a mapped block, the mean error was 15 m with the default `--along levels` and 24 m with `--along matches`; 74 went unmatched either way. [The measurement and its limits](docs/design.md#the-third-outing-against-a-gps)
+- **Where along the block.** With `--along levels`, the default, which places each answer along its block by how near each network sounds, and by the same measure picks between two blocks the matching could not tell apart, the mean error of both checks fell to 13 m: 13 m for the December walk and 16 m for the September one, with 2,216 answers on the recorded block and none on another. [How it works](docs/design.md#where-along-the-block-from-the-levels) · [Which of two blocks](docs/design.md#which-of-two-stretches-from-the-levels)
 - **The corners.** Holding out each corner in turn gave a mean error along the route of 9 m on both walks. Using the clock gave 4 m in September and 3 m in December (`--check-pace`).
 - **The routers.** On the seven blocks walked twice in each outing, the two passes placed the same access points an average of 16% of a block apart in September and 12% in December (`--check-passes`).
-- **Finding yourself within one walk.** With one pass held out at a time, matching by networks gave a mean error of 38 m in September and 29 m in December. Most September scans landed on an adjoining block because 24 of the 31 blocks had only one pass. The experimental `--along levels` brought the means to 32 m and 26 m. In December, 10 scans landed on other blocks and 404 went unmatched with the default settings. [September report](samples/dolores/dolores-map-check.txt) · [December report](samples/dolores_busy/dolores-busy-map-check.txt)
+- **Finding yourself within one walk.** With one pass held out at a time, matching by networks at the middle of what matched, gave a mean error of 38 m in September and 29 m in December. Most September scans landed on an adjoining block because 24 of the 31 blocks had only one pass. The default `--along levels` brought the means to 32 m and 26 m. In December, 10 scans landed on other blocks and 404 went unmatched with `--along matches`. [September report](samples/dolores/dolores-map-check.txt) · [December report](samples/dolores_busy/dolores-busy-map-check.txt)
 - **In the street.** On a separate `--locate --watch` run the day after the September walk, matching by networks in view gave a position for every scan on mapped streets. Including signal strength left a third of those scans without a match.
 
 ## Limits
