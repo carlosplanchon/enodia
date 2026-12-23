@@ -121,7 +121,7 @@ enodia --map-add walk.jsonl notebook.geo.txt --streets streets.jsonl
 
 `--geocode` looks the corners up on OpenStreetMap and writes `notebook.geo.txt` beside the notebook, with the streets and the neighbourhood into `streets.jsonl`. It is optional: without coordinates, every place is a fraction of the way between two corners.
 
-With a GPS logging beside the walk, `enodia --geotag walk.jsonl notebook.txt gps.jsonl` writes `notebook.gps.txt` instead, each corner where the GPS was as you passed it, and nothing goes online. [How it reads the GPS](docs/cli.md#putting-the-notebook-on-the-map-from-a-gps).
+With a GPS logging beside the walk, `enodia --geotag walk.jsonl notebook.txt gps.jsonl` writes `notebook.gps.txt` instead, each corner where the GPS was as you passed it, and nothing goes online. [How it reads the GPS](docs/cli.md#putting-the-notebook-on-the-map-from-a-gps). And if you noted no corners at all, `enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl` writes the whole notebook, a line for each corner the GPS went past. [How it finds them](docs/cli.md#writing-the-notebook-from-a-gps).
 
 The lookup is the one command that goes online. To keep it apart from your own address, send it through Tor: install the `socks` extra (`uv tool install "enodia[socks]"`), start the Tor daemon (on Arch Linux, `sudo pacman -S tor` and `sudo systemctl start tor`), and add `--proxy socks5://127.0.0.1:9050`. [Through Tor](docs/methodology.md#through-tor-if-you-want) says what that hides and what it does not.
 

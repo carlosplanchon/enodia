@@ -427,79 +427,79 @@ Scans along the route:
   02:12:57   15 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 6% of the way
   02:12:58   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 9% of the way
   02:12:59   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 12% of the way
-  02:13:00   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 15% of the way
-  02:13:00   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 15% of the way
-  02:13:01   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 18% of the way
-  02:13:02   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 21% of the way
-  02:13:03   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 24% of the way
-  02:13:04   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 27% of the way
-  02:13:05   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 30% of the way
-  02:13:06   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 33% of the way
-  02:13:06   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 33% of the way
-  02:13:07   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 36% of the way
-  02:13:08   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 39% of the way
-  02:13:09   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 42% of the way
-  02:13:10   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 45% of the way
-  02:13:10   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 45% of the way
-  02:13:11   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 48% of the way
-  02:13:12   19 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 52% of the way
-  02:13:13   18 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 55% of the way
-  02:13:14   11 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 58% of the way
-  02:13:14   21 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 58% of the way
-  02:13:15   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 61% of the way
-  02:13:16   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 64% of the way
-  02:13:17   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 67% of the way
-  02:13:18   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 70% of the way
-  02:13:19   11 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 73% of the way
-  02:13:20   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 76% of the way
-  02:13:21   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 79% of the way
-  02:13:22   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 82% of the way
-  02:13:22   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 82% of the way
-  02:13:23   11 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 85% of the way
-  02:13:24   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 88% of the way
-  02:13:25   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 91% of the way
-  02:13:26   11 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 94% of the way
-  02:13:27   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 97% of the way
-  02:13:28    9 networks  at "José Joaquín Barrenechea y Río Negro"
-  02:13:28   18 networks  at "José Joaquín Barrenechea y Río Negro"
-  02:13:29   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 2% of the way
-  02:13:30   24 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 5% of the way
-  02:13:31   23 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 7% of the way
-  02:13:32   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 10% of the way
-  02:13:33   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 12% of the way
-  02:13:34   16 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 14% of the way
-  02:13:35   20 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 17% of the way
-  02:13:36   19 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 19% of the way
-  02:13:37   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 21% of the way
-  02:13:38   16 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 24% of the way
-  02:13:39   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 26% of the way
-  02:13:40   20 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 29% of the way
-  02:13:41   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 31% of the way
-  02:13:42   25 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 33% of the way
-  02:13:43   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 36% of the way
-  02:13:44   24 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 38% of the way
-  02:13:45   24 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 40% of the way
-  02:13:46   23 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 43% of the way
-  02:13:47   23 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 45% of the way
-  02:13:48   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 48% of the way
-  02:13:49   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 50% of the way
-  02:13:50   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 52% of the way
-  02:13:51   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 55% of the way
-  02:13:52   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 57% of the way
+  02:13:00   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 16% of the way
+  02:13:00   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 16% of the way
+  02:13:01   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 19% of the way
+  02:13:02   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 22% of the way
+  02:13:03   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 25% of the way
+  02:13:04   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 28% of the way
+  02:13:05   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 31% of the way
+  02:13:06   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 34% of the way
+  02:13:06   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 34% of the way
+  02:13:07   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 38% of the way
+  02:13:08   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 41% of the way
+  02:13:09   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 44% of the way
+  02:13:10   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 47% of the way
+  02:13:10   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 47% of the way
+  02:13:11   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 50% of the way
+  02:13:12   19 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 53% of the way
+  02:13:13   18 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 56% of the way
+  02:13:14   11 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 59% of the way
+  02:13:14   21 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 59% of the way
+  02:13:15   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 62% of the way
+  02:13:16   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 66% of the way
+  02:13:17   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 69% of the way
+  02:13:18   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 72% of the way
+  02:13:19   11 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 75% of the way
+  02:13:20   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 78% of the way
+  02:13:21   13 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 81% of the way
+  02:13:22   14 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 84% of the way
+  02:13:22   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 84% of the way
+  02:13:23   11 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 88% of the way
+  02:13:24   12 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 91% of the way
+  02:13:25   16 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 94% of the way
+  02:13:26   11 networks  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 97% of the way
+  02:13:27   12 networks  at "José Joaquín Barrenechea y Río Negro"
+  02:13:28    9 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 2% of the way
+  02:13:28   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 2% of the way
+  02:13:29   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 5% of the way
+  02:13:30   24 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 7% of the way
+  02:13:31   23 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 9% of the way
+  02:13:32   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 12% of the way
+  02:13:33   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 14% of the way
+  02:13:34   16 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 16% of the way
+  02:13:35   20 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 19% of the way
+  02:13:36   19 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 21% of the way
+  02:13:37   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 23% of the way
+  02:13:38   16 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 26% of the way
+  02:13:39   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 28% of the way
+  02:13:40   20 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 30% of the way
+  02:13:41   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 33% of the way
+  02:13:42   25 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 35% of the way
+  02:13:43   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 37% of the way
+  02:13:44   24 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 40% of the way
+  02:13:45   24 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 42% of the way
+  02:13:46   23 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 44% of the way
+  02:13:47   23 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 47% of the way
+  02:13:48   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 49% of the way
+  02:13:49   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 51% of the way
+  02:13:50   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 53% of the way
+  02:13:51   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 56% of the way
+  02:13:52   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 58% of the way
   02:13:53   17 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 60% of the way
-  02:13:54   19 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 62% of the way
-  02:13:55   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 64% of the way
+  02:13:54   19 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 63% of the way
+  02:13:55   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 65% of the way
   02:13:56   25 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 67% of the way
-  02:13:57   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 69% of the way
-  02:13:58   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 71% of the way
+  02:13:57   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 70% of the way
+  02:13:58   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 72% of the way
   02:13:59   19 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 74% of the way
-  02:14:00   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 76% of the way
+  02:14:00   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 77% of the way
   02:14:01   19 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 79% of the way
   02:14:02   21 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 81% of the way
-  02:14:03   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 83% of the way
+  02:14:03   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 84% of the way
   02:14:04   22 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 86% of the way
   02:14:05   13 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 88% of the way
-  02:14:06   19 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 90% of the way
+  02:14:06   19 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 91% of the way
   02:14:07   17 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 93% of the way
   02:14:08   18 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 95% of the way
   02:14:09   17 networks  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 98% of the way
@@ -1424,78 +1424,78 @@ Scans along the route:
   02:28:30   10 networks  at "Treinta y Tres Orientales, José Pedro Varela"
   02:28:31   11 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 3% of the way
   02:28:32   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 6% of the way
-  02:28:33    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 8% of the way
+  02:28:33    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 9% of the way
   02:28:34    6 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 11% of the way
   02:28:34    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 11% of the way
   02:28:35   11 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 14% of the way
   02:28:36    9 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 17% of the way
-  02:28:37    6 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 19% of the way
-  02:28:38    6 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 22% of the way
-  02:28:39    9 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 25% of the way
-  02:28:40   12 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 28% of the way
+  02:28:37    6 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 20% of the way
+  02:28:38    6 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 23% of the way
+  02:28:39    9 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 26% of the way
+  02:28:40   12 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 29% of the way
   02:28:41    9 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 31% of the way
   02:28:41    9 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 31% of the way
-  02:28:42   11 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 33% of the way
-  02:28:44    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 39% of the way
-  02:28:44   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 39% of the way
-  02:28:45   11 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 42% of the way
-  02:28:46   13 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 44% of the way
-  02:28:47   11 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 47% of the way
-  02:28:48    7 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 50% of the way
-  02:28:49    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 53% of the way
-  02:28:50    6 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 56% of the way
-  02:28:51    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 58% of the way
-  02:28:52    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 61% of the way
-  02:28:53   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 64% of the way
-  02:28:54    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 67% of the way
-  02:28:55   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 69% of the way
-  02:28:56   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 72% of the way
-  02:28:57   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 75% of the way
-  02:28:58   12 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 78% of the way
-  02:28:59   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 81% of the way
-  02:29:00   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 83% of the way
-  02:29:01   13 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 86% of the way
-  02:29:01   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 86% of the way
-  02:29:03    9 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 92% of the way
-  02:29:03    9 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 92% of the way
-  02:29:04    6 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 94% of the way
-  02:29:05   12 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 97% of the way
-  02:29:06   10 networks  at "Carlos María Solari y José Pedro Varela"
-  02:29:08   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 6% of the way
-  02:29:08   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 6% of the way
-  02:29:09   14 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 8% of the way
-  02:29:10   14 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 11% of the way
-  02:29:11   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 14% of the way
-  02:29:12   15 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 17% of the way
-  02:29:13   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 19% of the way
-  02:29:14    8 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 22% of the way
-  02:29:15   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 25% of the way
-  02:29:16   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 28% of the way
-  02:29:17   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 31% of the way
-  02:29:18   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 33% of the way
-  02:29:19   12 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 36% of the way
-  02:29:20   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 39% of the way
-  02:29:21   15 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 42% of the way
-  02:29:22   14 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 44% of the way
-  02:29:23   14 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 47% of the way
-  02:29:24   12 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 50% of the way
-  02:29:25    8 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 53% of the way
-  02:29:26    8 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 56% of the way
-  02:29:27   12 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 58% of the way
-  02:29:28   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 61% of the way
-  02:29:29   15 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 64% of the way
-  02:29:30   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 67% of the way
-  02:29:31   12 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 69% of the way
-  02:29:31   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 69% of the way
-  02:29:33   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 75% of the way
-  02:29:33   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 75% of the way
+  02:28:42   11 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 34% of the way
+  02:28:44    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 40% of the way
+  02:28:44   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 40% of the way
+  02:28:45   11 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 43% of the way
+  02:28:46   13 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 46% of the way
+  02:28:47   11 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 49% of the way
+  02:28:48    7 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 51% of the way
+  02:28:49    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 54% of the way
+  02:28:50    6 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 57% of the way
+  02:28:51    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 60% of the way
+  02:28:52    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 63% of the way
+  02:28:53   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 66% of the way
+  02:28:54    8 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 69% of the way
+  02:28:55   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 71% of the way
+  02:28:56   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 74% of the way
+  02:28:57   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 77% of the way
+  02:28:58   12 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 80% of the way
+  02:28:59   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 83% of the way
+  02:29:00   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 86% of the way
+  02:29:01   13 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 89% of the way
+  02:29:01   10 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 89% of the way
+  02:29:03    9 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 94% of the way
+  02:29:03    9 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 94% of the way
+  02:29:04    6 networks  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 97% of the way
+  02:29:05   12 networks  at "Carlos María Solari y José Pedro Varela"
+  02:29:06   10 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 3% of the way
+  02:29:08   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 8% of the way
+  02:29:08   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 8% of the way
+  02:29:09   14 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 11% of the way
+  02:29:10   14 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 14% of the way
+  02:29:11   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 16% of the way
+  02:29:12   15 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 19% of the way
+  02:29:13   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 22% of the way
+  02:29:14    8 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 24% of the way
+  02:29:15   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 27% of the way
+  02:29:16   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 30% of the way
+  02:29:17   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 32% of the way
+  02:29:18   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 35% of the way
+  02:29:19   12 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 38% of the way
+  02:29:20   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 41% of the way
+  02:29:21   15 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 43% of the way
+  02:29:22   14 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 46% of the way
+  02:29:23   14 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 49% of the way
+  02:29:24   12 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 51% of the way
+  02:29:25    8 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 54% of the way
+  02:29:26    8 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 57% of the way
+  02:29:27   12 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 59% of the way
+  02:29:28   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 62% of the way
+  02:29:29   15 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 65% of the way
+  02:29:30   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 68% of the way
+  02:29:31   12 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 70% of the way
+  02:29:31   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 70% of the way
+  02:29:33   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 76% of the way
+  02:29:33   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 76% of the way
   02:29:34   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 78% of the way
   02:29:35   11 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 81% of the way
-  02:29:36   10 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 83% of the way
+  02:29:36   10 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 84% of the way
   02:29:37   15 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 86% of the way
   02:29:38   16 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 89% of the way
   02:29:39   13 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 92% of the way
-  02:29:40   15 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 94% of the way
+  02:29:40   15 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 95% of the way
   02:29:41   16 networks  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 97% of the way
   02:29:42   18 networks  at "Río Negro y José Pedro Varela"
   02:29:43   17 networks  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 3% of the way
@@ -1934,9 +1934,9 @@ Networks along the route (time and place of the strongest sighting):
   02:11:56  <hidden> ap-a146604020c2  -72 dBm, seen 7x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 3% of the way  AP near [-33.52337, -58.21992] +/-16 m (barely pinned down)
   02:11:56  <hidden> ap-55709b03e375  -91 dBm, seen 2x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 3% of the way  AP near [-33.52342, -58.21984] +/-2 m (barely pinned down, few sightings)
   02:11:57  <hidden> ap-7fc49e2cac29  -75 dBm, seen 26x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 6% of the way  AP near [-33.52344, -58.21989] +/-8 m (barely pinned down)
-  02:11:58  <hidden> ap-de30e4c7158d  -76 dBm, seen 20x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 9% of the way  AP near [-33.52333, -58.21968] +/-13 m (barely pinned down)
+  02:11:58  <hidden> ap-de30e4c7158d  -76 dBm, seen 20x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 9% of the way  AP near [-33.52334, -58.21968] +/-13 m (barely pinned down)
   02:12:03  <hidden> ap-6c542e1dd144  -54 dBm, seen 94x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 25% of the way  AP near [-33.52335, -58.21980] +/-27 m
-  02:12:03  <hidden> ap-7107a682031a  -67 dBm, seen 54x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 25% of the way  AP near [-33.52337, -58.21987] +/-20 m (barely pinned down)
+  02:12:03  <hidden> ap-7107a682031a  -67 dBm, seen 54x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 25% of the way  AP near [-33.52337, -58.21986] +/-20 m (barely pinned down)
   02:12:03  <hidden> ap-cc279a13280d  -67 dBm, seen 54x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 25% of the way  AP near [-33.52336, -58.21986] +/-20 m (barely pinned down)
   02:12:03  <hidden> ap-72d257132065  -59 dBm, seen 18x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 25% of the way  AP near [-33.52331, -58.21965] +/-13 m
   02:12:03  <hidden> ap-3f818a3b3362  -84 dBm, seen 5x  between "Río Negro y José Pedro Varela" and "Río Negro y José Bonifacio Redruello", 25% of the way  AP near [-33.52327, -58.21954] +/-11 m (barely pinned down)
@@ -1964,85 +1964,85 @@ Networks along the route (time and place of the strongest sighting):
   02:12:54  <hidden> ap-8f6403537bcb  -68 dBm, seen 14x  between "Río Negro y José Bonifacio Redruello" and "Río Negro y Santiago Gadea", 96% of the way  AP near [-33.52240, -58.21821] +/-34 m (barely pinned down)
   02:12:54  <hidden> ap-d4003d35949d  -88 dBm, seen 2x  between "Río Negro y José Bonifacio Redruello" and "Río Negro y Santiago Gadea", 96% of the way  AP near [-33.52255, -58.21802] +/-2 m (barely pinned down, few sightings)
   02:12:56  <hidden> ap-9aa0ac51a7d5  -80 dBm, seen 4x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 3% of the way  AP near [-33.52230, -58.21816] +/-34 m (barely pinned down)  OPEN
-  02:12:57  <hidden> ap-0a337e92b337  -72 dBm, seen 18x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 6% of the way  AP near [-33.52257, -58.21809] +/-23 m (barely pinned down)
+  02:12:57  <hidden> ap-0a337e92b337  -72 dBm, seen 18x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 6% of the way  AP near [-33.52256, -58.21809] +/-23 m (barely pinned down)
   02:12:57  <hidden> ap-7c09dfda5487  -78 dBm, seen 5x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 6% of the way  AP near [-33.52236, -58.21807] +/-26 m
   02:12:58  <hidden> ap-2c98eab91c3a  -90 dBm, seen 2x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 9% of the way  AP near [-33.52251, -58.21793] +/-2 m (barely pinned down, few sightings)
-  02:13:04  <hidden> ap-215eba0038ff  -47 dBm, seen 8x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 27% of the way  AP near [-33.52244, -58.21778] +/-6 m
-  02:13:04  <hidden> ap-113567951ce4  -61 dBm, seen 21x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 27% of the way  AP near [-33.52243, -58.21777] +/-11 m
-  02:13:04  <hidden> ap-fe59746786b0  -77 dBm, seen 8x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 27% of the way  AP near [-33.52240, -58.21770] +/-4 m (barely pinned down)
-  02:13:06  <hidden> ap-d1ba03afb2b7  -83 dBm, seen 5x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 33% of the way  AP near [-33.52239, -58.21768] +/-2 m (barely pinned down)
-  02:13:09  <hidden> ap-9214f1588093  -75 dBm, seen 11x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 42% of the way  AP near [-33.52235, -58.21760] +/-6 m (barely pinned down)
-  02:13:10  <hidden> ap-595c5d64be25  -66 dBm, seen 3x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 45% of the way  AP near [-33.52240, -58.21769] +/-11 m (barely pinned down)
-  02:13:10  <hidden> ap-b4e888685d4a  -66 dBm, seen 10x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 45% of the way  AP near [-33.52234, -58.21756] +/-7 m
-  02:13:12  <hidden> ap-a4011c470b32  -71 dBm, seen 6x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 52% of the way  AP near [-33.52232, -58.21754] +/-10 m
-  02:13:13  <hidden> ap-3f1b42ec6a5b  -74 dBm, seen 5x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 55% of the way  AP near [-33.52229, -58.21746] +/-4 m (barely pinned down)
-  02:13:14  <hidden> ap-ca1e591c2558  -50 dBm, seen 81x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 58% of the way  AP near [-33.52200, -58.21749] +/-53 m
-  02:13:14  <hidden> ap-5d15c637a93e  -67 dBm, seen 8x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 58% of the way  AP near [-33.52232, -58.21753] +/-17 m
-  02:13:14  <hidden> ap-511fdaf20948  -64 dBm, seen 5x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 58% of the way  AP near [-33.52216, -58.21735] +/-23 m
-  02:13:14  <hidden> ap-624f04bb1e8a  -95 dBm, seen 1x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 58% of the way  AP near [-33.52229, -58.21746] +/-0 m (barely pinned down, few sightings)
-  02:13:15  <hidden> ap-9e99637be0af  -61 dBm, seen 15x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 61% of the way  AP near [-33.52228, -58.21745] +/-8 m
-  02:13:17  <hidden> ap-0db9be82dce4  -55 dBm, seen 8x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 67% of the way  AP near [-33.52223, -58.21734] +/-17 m
-  02:13:17  <hidden> ap-5e332f2794cf  -57 dBm, seen 10x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 67% of the way  AP near [-33.52218, -58.21730] +/-19 m (barely pinned down)
-  02:13:17  <hidden> ap-e3f146946c10  -76 dBm, seen 19x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 67% of the way  AP near [-33.52218, -58.21728] +/-13 m (barely pinned down)
-  02:13:19  <hidden> ap-6f68693a554a  -56 dBm, seen 21x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 73% of the way  AP near [-33.52220, -58.21728] +/-11 m
-  02:13:20  <hidden> ap-de3f47c8ecb0  -47 dBm, seen 96x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 76% of the way  AP near [-33.52218, -58.21753] +/-47 m
-  02:13:20  <hidden> ap-75caad3be232  -47 dBm, seen 112x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 76% of the way  AP near [-33.52213, -58.21753] +/-49 m
-  02:13:20  <hidden> ap-b16b98c7e1ba  -46 dBm, seen 104x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 76% of the way  AP near [-33.52210, -58.21751] +/-48 m
-  02:13:21  <hidden> ap-20c938f97e31  -50 dBm, seen 86x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 79% of the way  AP near [-33.52222, -58.21752] +/-39 m
-  02:13:21  <hidden> ap-01fc89e4cd0d  -51 dBm, seen 87x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 79% of the way  AP near [-33.52223, -58.21753] +/-41 m
-  02:13:21  <hidden> ap-ef81fe97e1e1  -51 dBm, seen 88x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 79% of the way  AP near [-33.52222, -58.21753] +/-40 m
-  02:13:21  <hidden> ap-48e9820b065e  -50 dBm, seen 85x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 79% of the way  AP near [-33.52222, -58.21753] +/-40 m
-  02:13:21  <hidden> ap-043043ad84ca  -93 dBm, seen 1x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 79% of the way  AP near [-33.52219, -58.21726] +/-0 m (barely pinned down, few sightings)
-  02:13:24  <hidden> ap-4f34b5d34f20  -69 dBm, seen 3x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 88% of the way  AP near [-33.52214, -58.21715] +/-2 m (barely pinned down)
-  02:13:25  <hidden> ap-1fc785103f5a  -87 dBm, seen 1x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 91% of the way  AP near [-33.52214, -58.21715] +/-0 m (barely pinned down, few sightings)
-  02:13:26  <hidden> ap-32af7638843f  -45 dBm, seen 76x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 94% of the way  AP near [-33.52210, -58.21742] +/-48 m
-  02:13:26  <hidden> ap-ee8cec2c766f  -62 dBm, seen 41x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 94% of the way  AP near [-33.52213, -58.21729] +/-25 m
-  02:13:26  <hidden> ap-bc5343bb1253  -82 dBm, seen 4x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 94% of the way  AP near [-33.52208, -58.21711] +/-7 m (barely pinned down)
-  02:13:26  <hidden> ap-f9b1171dd6c8  -87 dBm, seen 1x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 94% of the way  AP near [-33.52212, -58.21712] +/-0 m (barely pinned down, few sightings)
-  02:13:28  <hidden> ap-7c1b92da545c  -82 dBm, seen 6x  at "José Joaquín Barrenechea y Río Negro"  AP near [-33.52213, -58.21725] +/-23 m (barely pinned down)
-  02:13:29  <hidden> ap-bc1fc97dc58e  -80 dBm, seen 11x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 2% of the way  AP near [-33.52225, -58.21741] +/-30 m (barely pinned down)
-  02:13:30  <hidden> ap-c99f7b0e0075  -88 dBm, seen 5x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 5% of the way  AP near [-33.52201, -58.21717] +/-20 m (barely pinned down)
-  02:13:30  <hidden> ap-52ba4287df6c  -95 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 5% of the way  AP near [-33.52205, -58.21709] +/-0 m (barely pinned down, few sightings)
-  02:13:31  <hidden> ap-948d9a3e99ef  -66 dBm, seen 9x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 7% of the way  AP near [-33.52205, -58.21718] +/-15 m
-  02:13:31  <hidden> ap-c6e05d1a6778  -91 dBm, seen 3x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 7% of the way  AP near [-33.52197, -58.21716] +/-13 m (barely pinned down)
-  02:13:32  <hidden> ap-e033e5078ca3  -77 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 10% of the way  AP near [-33.52204, -58.21714] +/-6 m (few sightings)
-  02:13:32  <hidden> ap-8b45ad7512d2  -88 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 10% of the way  AP near [-33.52201, -58.21713] +/-0 m (barely pinned down, few sightings)
-  02:13:34  <hidden> ap-543f3ce319f7  -75 dBm, seen 13x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 14% of the way  AP near [-33.52208, -58.21726] +/-23 m
-  02:13:34  <hidden> ap-af7e9b53df98  -60 dBm, seen 26x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 14% of the way  AP near [-33.52203, -58.21718] +/-13 m (barely pinned down)
-  02:13:34  <hidden> ap-8dafa38886d2  -89 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 14% of the way  AP near [-33.52206, -58.21718] +/-11 m (barely pinned down, few sightings)
-  02:13:35  <hidden> ap-2aa0deb4dece  -36 dBm, seen 52x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 17% of the way  AP near [-33.52202, -58.21725] +/-22 m
-  02:13:37  <hidden> ap-0eb31dc5f815  -55 dBm, seen 44x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 21% of the way  AP near [-33.52200, -58.21725] +/-22 m
-  02:13:37  <hidden> ap-df73ceb600fd  -57 dBm, seen 24x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 21% of the way  AP near [-33.52192, -58.21720] +/-11 m
-  02:13:37  <hidden> ap-3daa959925d4  -39 dBm, seen 18x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 21% of the way  AP near [-33.52182, -58.21728] +/-11 m
-  02:13:37  <hidden> ap-fb54bd3cac72  -77 dBm, seen 9x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 21% of the way  AP near [-33.52187, -58.21723] +/-11 m (barely pinned down)
-  02:13:39  <hidden> ap-0a17aed71f08  -65 dBm, seen 13x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 26% of the way  AP near [-33.52186, -58.21725] +/-9 m
-  02:13:41  <hidden> ap-a7d4f561334a  -48 dBm, seen 10x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 31% of the way  AP near [-33.52182, -58.21728] +/-6 m
-  02:13:42  <hidden> ap-c645a40f3986  -58 dBm, seen 11x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 33% of the way  AP near [-33.52179, -58.21729] +/-6 m
-  02:13:42  <hidden> ap-bc6608847114  -80 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 33% of the way  AP near [-33.52179, -58.21729] +/-1 m (barely pinned down, few sightings)
-  02:13:42  <hidden> ap-39c7c9d033de  -85 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 33% of the way  AP near [-33.52179, -58.21729] +/-0 m (barely pinned down, few sightings)
-  02:13:43  <hidden> ap-5121870bbcf3  -65 dBm, seen 9x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 36% of the way  AP near [-33.52184, -58.21725] +/-14 m
-  02:13:44  <hidden> ap-3c263adfe9eb  -55 dBm, seen 11x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 38% of the way  AP near [-33.52178, -58.21731] +/-9 m
-  02:13:44  <hidden> ap-6d98a8accee9  -78 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 38% of the way  AP near [-33.52175, -58.21732] +/-0 m (barely pinned down, few sightings)
-  02:13:45  <hidden> ap-b2e7888a95b2  -67 dBm, seen 25x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 40% of the way  AP near [-33.52171, -58.21735] +/-15 m
-  02:13:47  <hidden> ap-1452cab87b24  -72 dBm, seen 7x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 45% of the way  AP near [-33.52162, -58.21742] +/-5 m (barely pinned down)
-  02:13:48  <hidden> ap-947e4a6cad94  -86 dBm, seen 3x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 48% of the way  AP near [-33.52166, -58.21739] +/-4 m (barely pinned down)
-  02:13:48  <hidden> ap-652184a2e5a0  -80 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 48% of the way  AP near [-33.52167, -58.21738] +/-0 m (barely pinned down, few sightings)
-  02:13:49  <hidden> ap-c011889d17de  -78 dBm, seen 6x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 50% of the way  AP near [-33.52160, -58.21743] +/-4 m (barely pinned down)
-  02:13:50  <hidden> ap-09c1c9db77a7  -78 dBm, seen 5x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 52% of the way  AP near [-33.52166, -58.21739] +/-13 m (barely pinned down)
-  02:13:50  <hidden> ap-9edec8ca18fa  -78 dBm, seen 21x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 52% of the way  AP near [-33.52158, -58.21748] +/-18 m (barely pinned down)
-  02:13:50  <hidden> ap-98f9a5b648e7  -69 dBm, seen 4x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 52% of the way  AP near [-33.52160, -58.21744] +/-4 m
-  02:13:51  <hidden> ap-5c48fcc27fbd  -86 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 55% of the way  AP near [-33.52156, -58.21747] +/-7 m (barely pinned down, few sightings)
-  02:13:51  <hidden> ap-cc758facf64e  -87 dBm, seen 3x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 55% of the way  AP near [-33.52155, -58.21747] +/-8 m (barely pinned down)
-  02:13:54  <hidden> ap-def5c3e41f73  -87 dBm, seen 8x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 62% of the way  AP near [-33.52151, -58.21750] +/-6 m (barely pinned down)
-  02:13:54  <hidden> ap-6985d61a9f9b  -65 dBm, seen 6x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 62% of the way  AP near [-33.52152, -58.21750] +/-3 m (barely pinned down)
-  02:13:59  <hidden> ap-473f0bb535a1  -62 dBm, seen 12x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 74% of the way  AP near [-33.52142, -58.21760] +/-10 m
-  02:14:02  <hidden> ap-1f025c5f3e2b  -85 dBm, seen 6x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 81% of the way  AP near [-33.52131, -58.21769] +/-10 m (barely pinned down)
-  02:14:03  <hidden> ap-8fef5b8dfc53  -73 dBm, seen 5x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 83% of the way  AP near [-33.52136, -58.21764] +/-6 m
+  02:13:04  <hidden> ap-215eba0038ff  -47 dBm, seen 8x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 28% of the way  AP near [-33.52244, -58.21778] +/-6 m
+  02:13:04  <hidden> ap-113567951ce4  -61 dBm, seen 21x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 28% of the way  AP near [-33.52243, -58.21776] +/-11 m
+  02:13:04  <hidden> ap-fe59746786b0  -77 dBm, seen 8x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 28% of the way  AP near [-33.52239, -58.21769] +/-4 m (barely pinned down)
+  02:13:06  <hidden> ap-d1ba03afb2b7  -83 dBm, seen 5x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 34% of the way  AP near [-33.52239, -58.21767] +/-2 m (barely pinned down)
+  02:13:09  <hidden> ap-9214f1588093  -75 dBm, seen 11x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 44% of the way  AP near [-33.52235, -58.21759] +/-6 m (barely pinned down)
+  02:13:10  <hidden> ap-595c5d64be25  -66 dBm, seen 3x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 47% of the way  AP near [-33.52239, -58.21768] +/-12 m (barely pinned down)
+  02:13:10  <hidden> ap-b4e888685d4a  -66 dBm, seen 10x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 47% of the way  AP near [-33.52233, -58.21755] +/-7 m
+  02:13:12  <hidden> ap-a4011c470b32  -71 dBm, seen 6x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 53% of the way  AP near [-33.52232, -58.21752] +/-11 m
+  02:13:13  <hidden> ap-3f1b42ec6a5b  -74 dBm, seen 5x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 56% of the way  AP near [-33.52228, -58.21744] +/-4 m (barely pinned down)
+  02:13:14  <hidden> ap-ca1e591c2558  -50 dBm, seen 81x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 59% of the way  AP near [-33.52199, -58.21750] +/-53 m
+  02:13:14  <hidden> ap-5d15c637a93e  -67 dBm, seen 8x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 59% of the way  AP near [-33.52231, -58.21752] +/-17 m
+  02:13:14  <hidden> ap-511fdaf20948  -64 dBm, seen 5x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 59% of the way  AP near [-33.52215, -58.21735] +/-23 m
+  02:13:14  <hidden> ap-624f04bb1e8a  -95 dBm, seen 1x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 59% of the way  AP near [-33.52228, -58.21744] +/-0 m (barely pinned down, few sightings)
+  02:13:15  <hidden> ap-9e99637be0af  -61 dBm, seen 15x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 62% of the way  AP near [-33.52227, -58.21743] +/-9 m
+  02:13:17  <hidden> ap-0db9be82dce4  -55 dBm, seen 8x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 69% of the way  AP near [-33.52222, -58.21732] +/-17 m
+  02:13:17  <hidden> ap-5e332f2794cf  -57 dBm, seen 10x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 69% of the way  AP near [-33.52217, -58.21729] +/-18 m (barely pinned down)
+  02:13:17  <hidden> ap-e3f146946c10  -76 dBm, seen 19x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 69% of the way  AP near [-33.52217, -58.21727] +/-13 m (barely pinned down)
+  02:13:19  <hidden> ap-6f68693a554a  -56 dBm, seen 21x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 75% of the way  AP near [-33.52219, -58.21726] +/-11 m
+  02:13:20  <hidden> ap-de3f47c8ecb0  -47 dBm, seen 96x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 78% of the way  AP near [-33.52217, -58.21753] +/-47 m
+  02:13:20  <hidden> ap-75caad3be232  -47 dBm, seen 112x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 78% of the way  AP near [-33.52212, -58.21753] +/-49 m
+  02:13:20  <hidden> ap-b16b98c7e1ba  -46 dBm, seen 104x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 78% of the way  AP near [-33.52209, -58.21751] +/-48 m
+  02:13:21  <hidden> ap-20c938f97e31  -50 dBm, seen 86x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 81% of the way  AP near [-33.52221, -58.21751] +/-40 m
+  02:13:21  <hidden> ap-01fc89e4cd0d  -51 dBm, seen 87x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 81% of the way  AP near [-33.52222, -58.21752] +/-42 m (barely pinned down)
+  02:13:21  <hidden> ap-ef81fe97e1e1  -51 dBm, seen 88x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 81% of the way  AP near [-33.52221, -58.21752] +/-40 m
+  02:13:21  <hidden> ap-48e9820b065e  -50 dBm, seen 85x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 81% of the way  AP near [-33.52221, -58.21752] +/-41 m
+  02:13:21  <hidden> ap-043043ad84ca  -93 dBm, seen 1x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 81% of the way  AP near [-33.52218, -58.21724] +/-0 m (barely pinned down, few sightings)
+  02:13:24  <hidden> ap-4f34b5d34f20  -69 dBm, seen 3x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 91% of the way  AP near [-33.52213, -58.21712] +/-2 m (barely pinned down)
+  02:13:25  <hidden> ap-1fc785103f5a  -87 dBm, seen 1x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 94% of the way  AP near [-33.52212, -58.21712] +/-0 m (barely pinned down, few sightings)
+  02:13:26  <hidden> ap-32af7638843f  -45 dBm, seen 76x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 97% of the way  AP near [-33.52209, -58.21742] +/-48 m
+  02:13:26  <hidden> ap-ee8cec2c766f  -62 dBm, seen 41x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 97% of the way  AP near [-33.52212, -58.21728] +/-26 m
+  02:13:26  <hidden> ap-bc5343bb1253  -82 dBm, seen 4x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 97% of the way  AP near [-33.52207, -58.21710] +/-7 m
+  02:13:26  <hidden> ap-f9b1171dd6c8  -87 dBm, seen 1x  between "Río Negro y Santiago Gadea" and "José Joaquín Barrenechea y Río Negro", 97% of the way  AP near [-33.52211, -58.21709] +/-0 m (barely pinned down, few sightings)
+  02:13:28  <hidden> ap-7c1b92da545c  -82 dBm, seen 6x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 2% of the way  AP near [-33.52212, -58.21725] +/-23 m (barely pinned down)
+  02:13:29  <hidden> ap-bc1fc97dc58e  -80 dBm, seen 11x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 5% of the way  AP near [-33.52224, -58.21740] +/-30 m (barely pinned down)
+  02:13:30  <hidden> ap-c99f7b0e0075  -88 dBm, seen 5x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 7% of the way  AP near [-33.52199, -58.21718] +/-19 m (barely pinned down)
+  02:13:30  <hidden> ap-52ba4287df6c  -95 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 7% of the way  AP near [-33.52203, -58.21711] +/-0 m (barely pinned down, few sightings)
+  02:13:31  <hidden> ap-948d9a3e99ef  -66 dBm, seen 9x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 9% of the way  AP near [-33.52204, -58.21719] +/-15 m
+  02:13:31  <hidden> ap-c6e05d1a6778  -91 dBm, seen 3x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 9% of the way  AP near [-33.52195, -58.21717] +/-13 m (barely pinned down)
+  02:13:32  <hidden> ap-e033e5078ca3  -77 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 12% of the way  AP near [-33.52203, -58.21715] +/-6 m (few sightings)
+  02:13:32  <hidden> ap-8b45ad7512d2  -88 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 12% of the way  AP near [-33.52199, -58.21714] +/-0 m (barely pinned down, few sightings)
+  02:13:34  <hidden> ap-543f3ce319f7  -75 dBm, seen 13x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 16% of the way  AP near [-33.52207, -58.21726] +/-23 m
+  02:13:34  <hidden> ap-af7e9b53df98  -60 dBm, seen 26x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 16% of the way  AP near [-33.52201, -58.21718] +/-13 m (barely pinned down)
+  02:13:34  <hidden> ap-8dafa38886d2  -89 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 16% of the way  AP near [-33.52204, -58.21717] +/-11 m (barely pinned down, few sightings)
+  02:13:35  <hidden> ap-2aa0deb4dece  -36 dBm, seen 52x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 19% of the way  AP near [-33.52200, -58.21725] +/-22 m
+  02:13:37  <hidden> ap-0eb31dc5f815  -55 dBm, seen 44x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 23% of the way  AP near [-33.52198, -58.21725] +/-21 m
+  02:13:37  <hidden> ap-df73ceb600fd  -57 dBm, seen 24x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 23% of the way  AP near [-33.52190, -58.21721] +/-11 m
+  02:13:37  <hidden> ap-3daa959925d4  -39 dBm, seen 18x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 23% of the way  AP near [-33.52180, -58.21729] +/-11 m
+  02:13:37  <hidden> ap-fb54bd3cac72  -77 dBm, seen 9x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 23% of the way  AP near [-33.52185, -58.21725] +/-11 m (barely pinned down)
+  02:13:39  <hidden> ap-0a17aed71f08  -65 dBm, seen 13x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 28% of the way  AP near [-33.52185, -58.21726] +/-9 m
+  02:13:41  <hidden> ap-a7d4f561334a  -48 dBm, seen 10x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 33% of the way  AP near [-33.52180, -58.21729] +/-6 m
+  02:13:42  <hidden> ap-c645a40f3986  -58 dBm, seen 11x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 35% of the way  AP near [-33.52178, -58.21730] +/-5 m
+  02:13:42  <hidden> ap-bc6608847114  -80 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 35% of the way  AP near [-33.52177, -58.21730] +/-1 m (barely pinned down, few sightings)
+  02:13:42  <hidden> ap-39c7c9d033de  -85 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 35% of the way  AP near [-33.52178, -58.21730] +/-0 m (barely pinned down, few sightings)
+  02:13:43  <hidden> ap-5121870bbcf3  -65 dBm, seen 9x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 37% of the way  AP near [-33.52183, -58.21726] +/-14 m
+  02:13:44  <hidden> ap-3c263adfe9eb  -55 dBm, seen 11x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 40% of the way  AP near [-33.52176, -58.21732] +/-9 m
+  02:13:44  <hidden> ap-6d98a8accee9  -78 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 40% of the way  AP near [-33.52174, -58.21733] +/-0 m (barely pinned down, few sightings)
+  02:13:45  <hidden> ap-b2e7888a95b2  -67 dBm, seen 25x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 42% of the way  AP near [-33.52170, -58.21736] +/-15 m
+  02:13:47  <hidden> ap-1452cab87b24  -72 dBm, seen 7x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 47% of the way  AP near [-33.52161, -58.21743] +/-5 m (barely pinned down)
+  02:13:48  <hidden> ap-947e4a6cad94  -86 dBm, seen 3x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 49% of the way  AP near [-33.52165, -58.21740] +/-4 m (barely pinned down)
+  02:13:48  <hidden> ap-652184a2e5a0  -80 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 49% of the way  AP near [-33.52165, -58.21739] +/-0 m (barely pinned down, few sightings)
+  02:13:49  <hidden> ap-c011889d17de  -78 dBm, seen 6x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 51% of the way  AP near [-33.52159, -58.21744] +/-4 m (barely pinned down)
+  02:13:50  <hidden> ap-09c1c9db77a7  -78 dBm, seen 5x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 53% of the way  AP near [-33.52165, -58.21739] +/-13 m (barely pinned down)
+  02:13:50  <hidden> ap-9edec8ca18fa  -78 dBm, seen 21x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 53% of the way  AP near [-33.52157, -58.21748] +/-18 m (barely pinned down)
+  02:13:50  <hidden> ap-98f9a5b648e7  -69 dBm, seen 4x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 53% of the way  AP near [-33.52159, -58.21744] +/-4 m
+  02:13:51  <hidden> ap-5c48fcc27fbd  -86 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 56% of the way  AP near [-33.52155, -58.21747] +/-7 m (barely pinned down, few sightings)
+  02:13:51  <hidden> ap-cc758facf64e  -87 dBm, seen 3x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 56% of the way  AP near [-33.52154, -58.21748] +/-8 m (barely pinned down)
+  02:13:54  <hidden> ap-def5c3e41f73  -87 dBm, seen 8x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 63% of the way  AP near [-33.52150, -58.21751] +/-6 m (barely pinned down)
+  02:13:54  <hidden> ap-6985d61a9f9b  -65 dBm, seen 6x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 63% of the way  AP near [-33.52151, -58.21750] +/-3 m (barely pinned down)
+  02:13:59  <hidden> ap-473f0bb535a1  -62 dBm, seen 12x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 74% of the way  AP near [-33.52141, -58.21761] +/-9 m
+  02:14:02  <hidden> ap-1f025c5f3e2b  -85 dBm, seen 6x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 81% of the way  AP near [-33.52131, -58.21770] +/-10 m (barely pinned down)
+  02:14:03  <hidden> ap-8fef5b8dfc53  -73 dBm, seen 5x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 84% of the way  AP near [-33.52135, -58.21764] +/-6 m
   02:14:04  <hidden> ap-2292f6de0808  -73 dBm, seen 8x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 86% of the way  AP near [-33.52130, -58.21768] +/-6 m (barely pinned down)
   02:14:04  <hidden> ap-3204a9df740a  -82 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 86% of the way  AP near [-33.52133, -58.21764] +/-1 m (barely pinned down, few sightings)
-  02:14:05  <hidden> ap-06da53ee58fb  -78 dBm, seen 5x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 88% of the way  AP near [-33.52155, -58.21827] +/-44 m (barely pinned down)
-  02:14:06  <hidden> ap-b82ba722b07a  -46 dBm, seen 90x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 90% of the way  AP near [-33.52138, -58.21796] +/-36 m
-  02:14:06  <hidden> ap-b733acc85374  -82 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 90% of the way  AP near [-33.52126, -58.21773] +/-7 m (barely pinned down, few sightings)
+  02:14:05  <hidden> ap-06da53ee58fb  -78 dBm, seen 5x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 88% of the way  AP near [-33.52154, -58.21827] +/-44 m (barely pinned down)
+  02:14:06  <hidden> ap-b82ba722b07a  -46 dBm, seen 90x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 91% of the way  AP near [-33.52138, -58.21796] +/-36 m
+  02:14:06  <hidden> ap-b733acc85374  -82 dBm, seen 2x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 91% of the way  AP near [-33.52125, -58.21773] +/-7 m (barely pinned down, few sightings)
   02:14:07  <hidden> ap-4dc468ffb2d5  -80 dBm, seen 6x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 93% of the way  AP near [-33.52127, -58.21774] +/-9 m (barely pinned down)
   02:14:07  <hidden> ap-5a2ad6464fbe  -51 dBm, seen 39x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 93% of the way  AP near [-33.52123, -58.21790] +/-31 m
   02:14:07  <hidden> ap-fe50ac49e5a2  -91 dBm, seen 1x  between "José Joaquín Barrenechea y Río Negro" and "Carlos María Solari y José Joaquín Barrenechea", 93% of the way  AP near [-33.52126, -58.21769] +/-0 m (barely pinned down, few sightings)
@@ -2053,12 +2053,12 @@ Networks along the route (time and place of the strongest sighting):
   02:14:10  <hidden> ap-f8c2eb96da2c  -54 dBm, seen 93x  at "Carlos María Solari y José Joaquín Barrenechea"  AP near [-33.52117, -58.21795] +/-54 m
   02:14:10  <hidden> ap-5a5d7a73d5d3  -50 dBm, seen 96x  at "Carlos María Solari y José Joaquín Barrenechea"  AP near [-33.52113, -58.21794] +/-51 m
   02:14:10  <hidden> ap-b0e83707cd2f  -52 dBm, seen 113x  at "Carlos María Solari y José Joaquín Barrenechea"  AP near [-33.52110, -58.21800] +/-60 m
-  02:14:10  <hidden> ap-43bb460ffe50  -49 dBm, seen 113x  at "Carlos María Solari y José Joaquín Barrenechea"  AP near [-33.52117, -58.21794] +/-51 m
+  02:14:10  <hidden> ap-43bb460ffe50  -49 dBm, seen 113x  at "Carlos María Solari y José Joaquín Barrenechea"  AP near [-33.52117, -58.21795] +/-51 m
   02:14:10  <hidden> ap-623898f903e1  -83 dBm, seen 3x  at "Carlos María Solari y José Joaquín Barrenechea"  AP near [-33.52122, -58.21779] +/-6 m (barely pinned down)
-  02:14:11  <hidden> ap-842981cc1431  -69 dBm, seen 39x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 2% of the way  AP near [-33.52128, -58.21772] +/-30 m
-  02:14:11  <hidden> ap-232b9716e618  -68 dBm, seen 41x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 2% of the way  AP near [-33.52126, -58.21774] +/-32 m
+  02:14:11  <hidden> ap-842981cc1431  -69 dBm, seen 39x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 2% of the way  AP near [-33.52128, -58.21772] +/-29 m
+  02:14:11  <hidden> ap-232b9716e618  -68 dBm, seen 41x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 2% of the way  AP near [-33.52125, -58.21774] +/-31 m
   02:14:11  <hidden> ap-6d23cabd5370  -69 dBm, seen 42x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 2% of the way  AP near [-33.52125, -58.21774] +/-32 m
-  02:14:13  <hidden> ap-9bc04c8b1407  -68 dBm, seen 37x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 8% of the way  AP near [-33.52122, -58.21777] +/-31 m
+  02:14:13  <hidden> ap-9bc04c8b1407  -68 dBm, seen 37x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 8% of the way  AP near [-33.52121, -58.21777] +/-31 m
   02:14:13  <hidden> ap-b9b032c270fb  -78 dBm, seen 9x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 8% of the way  AP near [-33.52128, -58.21791] +/-20 m (barely pinned down)
   02:14:14  <hidden> ap-b835bdef1599  -55 dBm, seen 4x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 10% of the way  AP near [-33.52129, -58.21794] +/-16 m
   02:14:22  <hidden> ap-2990e92a7995  -74 dBm, seen 17x  between "Carlos María Solari y José Joaquín Barrenechea" and "Carlos María Solari y Santiago Gadea", 30% of the way  AP near [-33.52128, -58.21789] +/-11 m (barely pinned down)
@@ -2088,10 +2088,10 @@ Networks along the route (time and place of the strongest sighting):
   02:15:38  <hidden> ap-b472e6a2a7a0  -68 dBm, seen 15x  between "Carlos María Solari y José Bonifacio Redruello" and "Carlos María Solari y José Pedro Varela", 29% of the way  AP near [-33.52224, -58.21977] +/-9 m
   02:15:48  <hidden> ap-66c0322f182b  -40 dBm, seen 24x  between "Carlos María Solari y José Bonifacio Redruello" and "Carlos María Solari y José Pedro Varela", 59% of the way  AP near [-33.52237, -58.22002] +/-12 m
   02:15:49  <hidden> ap-93f4fc82b1b0  -70 dBm, seen 11x  between "Carlos María Solari y José Bonifacio Redruello" and "Carlos María Solari y José Pedro Varela", 62% of the way  AP near [-33.52242, -58.22011] +/-8 m
-  02:15:55  <hidden> ap-10b4e3fe64ee  -60 dBm, seen 22x  between "Carlos María Solari y José Bonifacio Redruello" and "Carlos María Solari y José Pedro Varela", 79% of the way  AP near [-33.52242, -58.22029] +/-19 m
+  02:15:55  <hidden> ap-10b4e3fe64ee  -60 dBm, seen 22x  between "Carlos María Solari y José Bonifacio Redruello" and "Carlos María Solari y José Pedro Varela", 79% of the way  AP near [-33.52243, -58.22029] +/-19 m
   02:16:06  <hidden> ap-ee24bb4f67e7  -62 dBm, seen 72x  between "Carlos María Solari y José Pedro Varela" and "Carlos María Solari y Carlos P. Puig", 12% of the way  AP near [-33.52260, -58.22052] +/-21 m
-  02:16:06  <hidden> ap-e4fdd0440946  -69 dBm, seen 13x  between "Carlos María Solari y José Pedro Varela" and "Carlos María Solari y Carlos P. Puig", 12% of the way  AP near [-33.52261, -58.22045] +/-15 m (barely pinned down)
-  02:16:07  <hidden> ap-c57aaa301536  -43 dBm, seen 61x  between "Carlos María Solari y José Pedro Varela" and "Carlos María Solari y Carlos P. Puig", 15% of the way  AP near [-33.52261, -58.22055] +/-23 m
+  02:16:06  <hidden> ap-e4fdd0440946  -69 dBm, seen 13x  between "Carlos María Solari y José Pedro Varela" and "Carlos María Solari y Carlos P. Puig", 12% of the way  AP near [-33.52262, -58.22044] +/-16 m (barely pinned down)
+  02:16:07  <hidden> ap-c57aaa301536  -43 dBm, seen 61x  between "Carlos María Solari y José Pedro Varela" and "Carlos María Solari y Carlos P. Puig", 15% of the way  AP near [-33.52261, -58.22054] +/-23 m
   02:16:07  <hidden> ap-ec96253ef0ab  -72 dBm, seen 6x  between "Carlos María Solari y José Pedro Varela" and "Carlos María Solari y Carlos P. Puig", 15% of the way  AP near [-33.52263, -58.22056] +/-8 m
   02:16:07  <hidden> ap-88e233cf51ef  -72 dBm, seen 4x  between "Carlos María Solari y José Pedro Varela" and "Carlos María Solari y Carlos P. Puig", 15% of the way  AP near [-33.52266, -58.22057] +/-4 m
   02:16:08  <hidden> ap-064108da802e  -51 dBm, seen 31x  between "Carlos María Solari y José Pedro Varela" and "Carlos María Solari y Carlos P. Puig", 18% of the way  AP near [-33.52262, -58.22051] +/-14 m
@@ -2237,7 +2237,7 @@ Networks along the route (time and place of the strongest sighting):
   02:19:52  <hidden> ap-c2d20a954dbc  -66 dBm, seen 11x  between "Treinta y Tres Orientales, Carlos P. Puig" and "Treinta y Tres Orientales, José Pedro Varela", 74% of the way  AP near [-33.52193, -58.22122] +/-7 m
   02:19:52  <hidden> ap-860b5daa1102  -87 dBm, seen 7x  between "Treinta y Tres Orientales, Carlos P. Puig" and "Treinta y Tres Orientales, José Pedro Varela", 74% of the way  AP near [-33.52192, -58.22121] +/-4 m (barely pinned down)
   02:19:54  <hidden> ap-c05344324030  -86 dBm, seen 1x  between "Treinta y Tres Orientales, Carlos P. Puig" and "Treinta y Tres Orientales, José Pedro Varela", 79% of the way  AP near [-33.52190, -58.22117] +/-0 m (barely pinned down, few sightings)
-  02:19:57  <hidden> ap-686e21da673f  -86 dBm, seen 4x  between "Treinta y Tres Orientales, Carlos P. Puig" and "Treinta y Tres Orientales, José Pedro Varela", 88% of the way  AP near [-33.52188, -58.22099] +/-9 m (barely pinned down)
+  02:19:57  <hidden> ap-686e21da673f  -86 dBm, seen 4x  between "Treinta y Tres Orientales, Carlos P. Puig" and "Treinta y Tres Orientales, José Pedro Varela", 88% of the way  AP near [-33.52188, -58.22099] +/-10 m (barely pinned down)
   02:20:01  <hidden> ap-1ae548a3edf4  -81 dBm, seen 14x  at "Treinta y Tres Orientales, José Pedro Varela"  AP near [-33.52110, -58.22138] +/-34 m (barely pinned down)
   02:20:06  <hidden> ap-c1fc07581bbd  -48 dBm, seen 23x  between "Treinta y Tres Orientales, José Pedro Varela" and "Treinta y Tres Orientales, José Bonifacio Redruello", 15% of the way  AP near [-33.52171, -58.22094] +/-18 m
   02:20:07  <hidden> ap-82ca09b87bcb  -72 dBm, seen 4x  between "Treinta y Tres Orientales, José Pedro Varela" and "Treinta y Tres Orientales, José Bonifacio Redruello", 18% of the way  AP near [-33.52173, -58.22084] +/-3 m (barely pinned down)
@@ -2335,7 +2335,7 @@ Networks along the route (time and place of the strongest sighting):
   02:24:33  <hidden> ap-faf67b8fd823  -70 dBm, seen 15x  between "Carlos María Solari y Santiago Gadea" and "Río Negro y Santiago Gadea", 77% of the way  AP near [-33.52237, -58.21813] +/-9 m
   02:24:37  <hidden> ap-5d6ff199960f  -53 dBm, seen 38x  between "Carlos María Solari y Santiago Gadea" and "Río Negro y Santiago Gadea", 85% of the way  AP near [-33.52246, -58.21813] +/-17 m
   02:24:38  <hidden> ap-e070bd86bf7c  -60 dBm, seen 30x  between "Carlos María Solari y Santiago Gadea" and "Río Negro y Santiago Gadea", 87% of the way  AP near [-33.52248, -58.21811] +/-14 m (barely pinned down)
-  02:24:39  <hidden> ap-b8d53654a2f1  -53 dBm, seen 51x  between "Carlos María Solari y Santiago Gadea" and "Río Negro y Santiago Gadea", 89% of the way  AP near [-33.52257, -58.21817] +/-23 m
+  02:24:39  <hidden> ap-b8d53654a2f1  -53 dBm, seen 51x  between "Carlos María Solari y Santiago Gadea" and "Río Negro y Santiago Gadea", 89% of the way  AP near [-33.52257, -58.21816] +/-23 m
   02:24:39  <hidden> ap-ed57845de608  -58 dBm, seen 64x  between "Carlos María Solari y Santiago Gadea" and "Río Negro y Santiago Gadea", 89% of the way  AP near [-33.52252, -58.21811] +/-16 m (barely pinned down)
   02:24:40  <hidden> ap-1cb73977d169  -38 dBm, seen 161x  between "Carlos María Solari y Santiago Gadea" and "Río Negro y Santiago Gadea", 91% of the way  AP near [-33.52253, -58.21820] +/-29 m
   02:24:40  <hidden> ap-d6c2d1bd7a74  -67 dBm, seen 50x  between "Carlos María Solari y Santiago Gadea" and "Río Negro y Santiago Gadea", 91% of the way  AP near [-33.52256, -58.21813] +/-18 m (barely pinned down)
@@ -2417,49 +2417,49 @@ Networks along the route (time and place of the strongest sighting):
   02:28:23  <hidden> ap-091b977d7f1b  -80 dBm, seen 11x  between "Juan Zorrilla de San Martín y José Pedro Varela" and "Treinta y Tres Orientales, José Pedro Varela", 81% of the way  AP near [-33.52163, -58.22103] +/-17 m (barely pinned down)
   02:28:35  <hidden> ap-00523d68b47b  -53 dBm, seen 26x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 14% of the way  AP near [-33.52190, -58.22101] +/-16 m
   02:28:35  <hidden> ap-8e384af669c4  -72 dBm, seen 14x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 14% of the way  AP near [-33.52193, -58.22091] +/-7 m
-  02:28:36  <hidden> ap-cb108f6acc12  -53 dBm, seen 59x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 17% of the way  AP near [-33.52182, -58.22100] +/-25 m
-  02:28:40  <hidden> ap-40abc14dfe06  -70 dBm, seen 13x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 28% of the way  AP near [-33.52203, -58.22082] +/-8 m
-  02:28:42  <hidden> ap-5a43ebbec6af  -34 dBm, seen 53x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 33% of the way  AP near [-33.52208, -58.22078] +/-14 m
-  02:28:42  <hidden> ap-64e2ddfd590f  -71 dBm, seen 10x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 33% of the way  AP near [-33.52199, -58.22088] +/-14 m (barely pinned down)
-  02:28:42  <hidden> ap-e347e4f62680  -58 dBm, seen 26x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 33% of the way  AP near [-33.52204, -58.22081] +/-11 m
-  02:28:47  <hidden> ap-6e9b1e3b6545  -59 dBm, seen 22x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 47% of the way  AP near [-33.52221, -58.22071] +/-13 m
-  02:28:47  <hidden> ap-b72475b9973e  -76 dBm, seen 4x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 47% of the way  AP near [-33.52213, -58.22075] +/-7 m (barely pinned down)
-  02:28:48  <hidden> ap-57138e4d7b53  -72 dBm, seen 19x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 50% of the way  AP near [-33.52214, -58.22074] +/-11 m (barely pinned down)
-  02:28:48  <hidden> ap-4d2c199251a4  -84 dBm, seen 3x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 50% of the way  AP near [-33.52219, -58.22071] +/-2 m (barely pinned down)
-  02:28:49  <hidden> ap-b2df2690d7ac  -52 dBm, seen 38x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 53% of the way  AP near [-33.52214, -58.22073] +/-23 m
-  02:28:58  <hidden> ap-c2838b027252  -75 dBm, seen 11x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 78% of the way  AP near [-33.52236, -58.22059] +/-7 m (barely pinned down)
-  02:29:01  <hidden> ap-f925f2ecd85d  -67 dBm, seen 23x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 86% of the way  AP near [-33.52244, -58.22050] +/-12 m (barely pinned down)
-  02:29:01  <hidden> ap-246093221d48  -68 dBm, seen 3x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 86% of the way  AP near [-33.52246, -58.22052] +/-2 m (barely pinned down)
-  02:29:12  <hidden> ap-254dc3477db2  -61 dBm, seen 43x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 17% of the way  AP near [-33.52264, -58.22037] +/-14 m (barely pinned down)
-  02:29:13  <hidden> ap-ff09be3106bd  -48 dBm, seen 31x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 19% of the way  AP near [-33.52257, -58.22038] +/-23 m
-  02:29:15  <hidden> ap-61714936ef8e  -65 dBm, seen 22x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 25% of the way  AP near [-33.52269, -58.22039] +/-13 m (barely pinned down)
-  02:29:15  <hidden> ap-e031b103b546  -65 dBm, seen 7x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 25% of the way  AP near [-33.52284, -58.22026] +/-5 m (barely pinned down)
-  02:29:15  <hidden> ap-e32140f2d985  -84 dBm, seen 3x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 25% of the way  AP near [-33.52282, -58.22027] +/-2 m (barely pinned down)
-  02:29:16  <hidden> ap-376c9d80b402  -65 dBm, seen 13x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 28% of the way  AP near [-33.52272, -58.22030] +/-11 m (barely pinned down)
-  02:29:16  <hidden> ap-d0afe93fb065  -48 dBm, seen 51x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 28% of the way  AP near [-33.52276, -58.22031] +/-21 m
-  02:29:17  <hidden> ap-b5e23c758440  -67 dBm, seen 32x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 31% of the way  AP near [-33.52277, -58.22026] +/-17 m
-  02:29:17  <hidden> ap-7ada55503c4c  -64 dBm, seen 15x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 31% of the way  AP near [-33.52281, -58.22028] +/-9 m (barely pinned down)
-  02:29:18  <hidden> ap-0f632f28610d  -88 dBm, seen 2x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 33% of the way  AP near [-33.52288, -58.22023] +/-1 m (barely pinned down, few sightings)
-  02:29:20  <hidden> ap-a52625794c2f  -75 dBm, seen 8x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 39% of the way  AP near [-33.52292, -58.22020] +/-6 m (barely pinned down)
-  02:29:21  <hidden> ap-396a165f7270  -72 dBm, seen 4x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 42% of the way  AP near [-33.52296, -58.22018] +/-3 m (barely pinned down)
-  02:29:22  <hidden> ap-7f4b8a2a5e13  -65 dBm, seen 6x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 44% of the way  AP near [-33.52295, -58.22018] +/-4 m
-  02:29:23  <hidden> ap-d336dba52648  -79 dBm, seen 8x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 47% of the way  AP near [-33.52293, -58.22019] +/-6 m (barely pinned down)
-  02:29:24  <hidden> ap-1c2f267d316a  -66 dBm, seen 31x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 50% of the way  AP near [-33.52296, -58.22018] +/-15 m
-  02:29:28  <hidden> ap-afa9f7de4df2  -70 dBm, seen 13x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 61% of the way  AP near [-33.52315, -58.22004] +/-8 m (barely pinned down)
-  02:29:31  <hidden> ap-d424e3e7efb5  -54 dBm, seen 22x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 69% of the way  AP near [-33.52319, -58.22004] +/-15 m
-  02:29:31  <hidden> ap-f01d4dc93c40  -51 dBm, seen 20x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 69% of the way  AP near [-33.52320, -58.22000] +/-14 m
-  02:29:33  <hidden> ap-4f4fd3d5772b  -61 dBm, seen 54x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 75% of the way  AP near [-33.52330, -58.21995] +/-21 m (barely pinned down)  OPEN
-  02:29:33  <hidden> ap-05adf88473a9  -66 dBm, seen 46x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 75% of the way  AP near [-33.52327, -58.21995] +/-18 m (barely pinned down)
+  02:28:36  <hidden> ap-cb108f6acc12  -53 dBm, seen 59x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 17% of the way  AP near [-33.52182, -58.22099] +/-25 m
+  02:28:40  <hidden> ap-40abc14dfe06  -70 dBm, seen 13x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 29% of the way  AP near [-33.52204, -58.22081] +/-8 m
+  02:28:42  <hidden> ap-5a43ebbec6af  -34 dBm, seen 53x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 34% of the way  AP near [-33.52208, -58.22078] +/-14 m
+  02:28:42  <hidden> ap-64e2ddfd590f  -71 dBm, seen 10x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 34% of the way  AP near [-33.52200, -58.22088] +/-14 m (barely pinned down)
+  02:28:42  <hidden> ap-e347e4f62680  -58 dBm, seen 26x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 34% of the way  AP near [-33.52205, -58.22080] +/-11 m
+  02:28:47  <hidden> ap-6e9b1e3b6545  -59 dBm, seen 22x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 49% of the way  AP near [-33.52222, -58.22070] +/-13 m
+  02:28:47  <hidden> ap-b72475b9973e  -76 dBm, seen 4x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 49% of the way  AP near [-33.52214, -58.22074] +/-7 m (barely pinned down)
+  02:28:48  <hidden> ap-57138e4d7b53  -72 dBm, seen 19x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 51% of the way  AP near [-33.52215, -58.22074] +/-12 m (barely pinned down)
+  02:28:48  <hidden> ap-4d2c199251a4  -84 dBm, seen 3x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 51% of the way  AP near [-33.52221, -58.22070] +/-2 m (barely pinned down)
+  02:28:49  <hidden> ap-b2df2690d7ac  -52 dBm, seen 38x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 54% of the way  AP near [-33.52215, -58.22072] +/-23 m
+  02:28:58  <hidden> ap-c2838b027252  -75 dBm, seen 11x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 80% of the way  AP near [-33.52238, -58.22058] +/-7 m (barely pinned down)
+  02:29:01  <hidden> ap-f925f2ecd85d  -67 dBm, seen 23x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 89% of the way  AP near [-33.52246, -58.22049] +/-12 m (barely pinned down)
+  02:29:01  <hidden> ap-246093221d48  -68 dBm, seen 3x  between "Treinta y Tres Orientales, José Pedro Varela" and "Carlos María Solari y José Pedro Varela", 89% of the way  AP near [-33.52248, -58.22051] +/-2 m (barely pinned down)
+  02:29:12  <hidden> ap-254dc3477db2  -61 dBm, seen 43x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 19% of the way  AP near [-33.52266, -58.22036] +/-14 m (barely pinned down)
+  02:29:13  <hidden> ap-ff09be3106bd  -48 dBm, seen 31x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 22% of the way  AP near [-33.52259, -58.22037] +/-24 m
+  02:29:15  <hidden> ap-61714936ef8e  -65 dBm, seen 22x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 27% of the way  AP near [-33.52270, -58.22038] +/-14 m (barely pinned down)
+  02:29:15  <hidden> ap-e031b103b546  -65 dBm, seen 7x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 27% of the way  AP near [-33.52286, -58.22025] +/-5 m (barely pinned down)
+  02:29:15  <hidden> ap-e32140f2d985  -84 dBm, seen 3x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 27% of the way  AP near [-33.52283, -58.22026] +/-2 m (barely pinned down)
+  02:29:16  <hidden> ap-376c9d80b402  -65 dBm, seen 13x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 30% of the way  AP near [-33.52273, -58.22029] +/-11 m (barely pinned down)
+  02:29:16  <hidden> ap-d0afe93fb065  -48 dBm, seen 51x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 30% of the way  AP near [-33.52278, -58.22030] +/-20 m
+  02:29:17  <hidden> ap-b5e23c758440  -67 dBm, seen 32x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 32% of the way  AP near [-33.52278, -58.22025] +/-17 m
+  02:29:17  <hidden> ap-7ada55503c4c  -64 dBm, seen 15x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 32% of the way  AP near [-33.52283, -58.22027] +/-9 m (barely pinned down)
+  02:29:18  <hidden> ap-0f632f28610d  -88 dBm, seen 2x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 35% of the way  AP near [-33.52289, -58.22022] +/-1 m (barely pinned down, few sightings)
+  02:29:20  <hidden> ap-a52625794c2f  -75 dBm, seen 8x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 41% of the way  AP near [-33.52294, -58.22019] +/-6 m (barely pinned down)
+  02:29:21  <hidden> ap-396a165f7270  -72 dBm, seen 4x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 43% of the way  AP near [-33.52297, -58.22017] +/-3 m (barely pinned down)
+  02:29:22  <hidden> ap-7f4b8a2a5e13  -65 dBm, seen 6x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 46% of the way  AP near [-33.52296, -58.22017] +/-4 m
+  02:29:23  <hidden> ap-d336dba52648  -79 dBm, seen 8x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 49% of the way  AP near [-33.52295, -58.22019] +/-6 m (barely pinned down)
+  02:29:24  <hidden> ap-1c2f267d316a  -66 dBm, seen 31x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 51% of the way  AP near [-33.52297, -58.22017] +/-15 m
+  02:29:28  <hidden> ap-afa9f7de4df2  -70 dBm, seen 13x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 62% of the way  AP near [-33.52316, -58.22003] +/-8 m (barely pinned down)
+  02:29:31  <hidden> ap-d424e3e7efb5  -54 dBm, seen 22x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 70% of the way  AP near [-33.52320, -58.22004] +/-15 m
+  02:29:31  <hidden> ap-f01d4dc93c40  -51 dBm, seen 20x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 70% of the way  AP near [-33.52321, -58.21999] +/-14 m
+  02:29:33  <hidden> ap-4f4fd3d5772b  -61 dBm, seen 54x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 76% of the way  AP near [-33.52330, -58.21995] +/-21 m (barely pinned down)  OPEN
+  02:29:33  <hidden> ap-05adf88473a9  -66 dBm, seen 46x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 76% of the way  AP near [-33.52328, -58.21995] +/-17 m (barely pinned down)
   02:29:39  <hidden> ap-d87fcbd416af  -90 dBm, seen 1x  between "Carlos María Solari y José Pedro Varela" and "Río Negro y José Pedro Varela", 92% of the way  AP near [-33.52336, -58.21990] +/-0 m (barely pinned down, few sightings)
   02:29:42  <hidden> ap-205e9c0d4d65  -85 dBm, seen 9x  at "Río Negro y José Pedro Varela"  AP near [-33.52341, -58.21991] +/-8 m (barely pinned down)
-  02:29:43  <hidden> ap-de2a8e504b4f  -41 dBm, seen 122x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 3% of the way  AP near [-33.52337, -58.21993] +/-22 m
+  02:29:43  <hidden> ap-de2a8e504b4f  -41 dBm, seen 122x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 3% of the way  AP near [-33.52337, -58.21992] +/-22 m
   02:29:43  <hidden> ap-1bfdb72b37f3  -58 dBm, seen 41x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 3% of the way  AP near [-33.52340, -58.21988] +/-12 m
   02:29:43  <hidden> ap-444a9d0e37d0  -74 dBm, seen 26x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 3% of the way  AP near [-33.52344, -58.21990] +/-9 m (barely pinned down)
   02:29:43  <hidden> ap-ff0310318798  -85 dBm, seen 1x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 3% of the way  AP near [-33.52344, -58.21988] +/-0 m (barely pinned down, few sightings)
   02:29:44  <hidden> ap-aab6957bab8c  -71 dBm, seen 20x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 6% of the way  AP near [-33.52348, -58.21996] +/-7 m (barely pinned down)
   02:29:44  <hidden> ap-5a170dbb57ea  -92 dBm, seen 1x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 6% of the way  AP near [-33.52346, -58.21991] +/-0 m (barely pinned down, few sightings)
-  02:29:45  <hidden> ap-6acde54dca42  -55 dBm, seen 54x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 9% of the way  AP near [-33.52341, -58.21996] +/-21 m
-  02:29:47  <hidden> ap-6aedbce62d6b  -90 dBm, seen 3x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 16% of the way  AP near [-33.52340, -58.22004] +/-19 m (barely pinned down)
+  02:29:45  <hidden> ap-6acde54dca42  -55 dBm, seen 54x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 9% of the way  AP near [-33.52341, -58.21996] +/-20 m
+  02:29:47  <hidden> ap-6aedbce62d6b  -90 dBm, seen 3x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 16% of the way  AP near [-33.52340, -58.22004] +/-18 m (barely pinned down)
   02:29:48  <hidden> ap-4eeefd3d6002  -75 dBm, seen 12x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 19% of the way  AP near [-33.52350, -58.22001] +/-6 m (barely pinned down)
   02:29:49  <hidden> ap-36cbb2590737  -51 dBm, seen 13x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 22% of the way  AP near [-33.52355, -58.22012] +/-10 m
   02:29:53  <hidden> ap-036aa66bcc09  -60 dBm, seen 25x  between "Río Negro y José Pedro Varela" and "Río Negro y Carlos P. Puig", 34% of the way  AP near [-33.52359, -58.22019] +/-8 m

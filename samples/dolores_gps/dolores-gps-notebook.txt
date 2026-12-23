@@ -13,7 +13,7 @@ date 2026-12-23
 02:11:55 Río Negro y José Pedro Varela @ -33.523430, -58.219854
 02:12:27 Río Negro y José Bonifacio Redruello @ -33.522974, -58.218920
 02:12:55 Río Negro y Santiago Gadea @ -33.522543, -58.218001
-02:13:28 José Joaquín Barrenechea y Río Negro @ -33.522096, -58.217061
+02:13:27 José Joaquín Barrenechea y Río Negro @ -33.522096, -58.217061
 02:14:10 Carlos María Solari y José Joaquín Barrenechea @ -33.521193, -58.217740
 02:14:50 Carlos María Solari y Santiago Gadea @ -33.521648, -58.218623
 02:15:28 Carlos María Solari y José Bonifacio Redruello @ -33.522111, -58.219522
@@ -39,7 +39,7 @@ date 2026-12-23
 02:27:14 Juan Zorrilla de San Martín y José Bonifacio Redruello @ -33.520562, -58.220588
 02:27:53 Juan Zorrilla de San Martín y José Pedro Varela @ -33.521026, -58.221516
 02:28:30 Treinta y Tres Orientales, José Pedro Varela @ -33.521804, -58.220980
-02:29:06 Carlos María Solari y José Pedro Varela @ -33.522585, -58.220431
+02:29:05 Carlos María Solari y José Pedro Varela @ -33.522585, -58.220431
 02:29:42 Río Negro y José Pedro Varela @ -33.523430, -58.219854
 02:30:14 Río Negro y Carlos P. Puig @ -33.523891, -58.220774
 02:30:50 Carlos María Solari y Carlos P. Puig @ -33.523059, -58.221357

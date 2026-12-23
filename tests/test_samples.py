@@ -276,11 +276,6 @@ def test_the_real_outing_map_check_is_what_the_command_says(folder, prefix, flag
 # --- The third outing, against its GPS -----------------------------------------------
 
 
-def gps_script(monkeypatch, name):
-    monkeypatch.syspath_prepend(str(DOLORES_GPS))
-    return importlib.import_module(name)
-
-
 def test_the_gps_track_is_the_outing_and_nothing_around_it():
     # The rest of the log says where the walker was before and after, which is
     # not part of the outing, and which laptop heard it.
@@ -292,9 +287,13 @@ def test_the_gps_track_is_the_outing_and_nothing_around_it():
     assert not {"boot_id", "received_boottime", "device"} & {key for one in fields for key in one}
 
 
-def test_the_gps_notebook_is_what_its_script_writes(monkeypatch):
-    written = gps_script(monkeypatch, "make_notebook").notebook()
-    assert written == (DOLORES_GPS / "dolores-gps-notebook.txt").read_text(encoding="utf-8")
+def test_the_gps_notebook_is_what_the_command_writes(tmp_path):
+    made = tmp_path / "notebook.txt"
+    files = [str(DOLORES_GPS / f"dolores-gps-{name}.jsonl") for name in ("outing", "track")]
+    names = ["--names-from", str(DOLORES / "dolores-notebook.txt"), "--out", str(made)]
+    assert cli.main(["--notebook-from-gps", *files, *DOLORES_STREETS, *names]) == 0
+    beside = DOLORES_GPS / "dolores-gps-notebook.txt"
+    assert made.read_text(encoding="utf-8") == beside.read_text(encoding="utf-8")
 
 
 @slow
@@ -324,7 +323,8 @@ def test_the_gps_outing_artifacts_are_what_the_commands_produce(tmp_path, capsys
 def test_the_gps_check_is_what_its_script_reports(monkeypatch):
     # The numbers the README and the design notes quote.
     out = io.StringIO()
-    gps_script(monkeypatch, "check_gps").report(out)
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_gps").report(out)
     assert out.getvalue() == (DOLORES_GPS / "dolores-gps-check.txt").read_text(encoding="utf-8")
 
 

@@ -414,7 +414,7 @@ def geotag_notebook(
             result.passes.append(GpsPass(crossing, waypoint.time, reason=why))
             continue
         written = NOTEBOOK_LINE.match(strip_comment(crossing.raw)) is not None
-        when, doubt = _when_passed(clock, waypoint, None if written else pressed, result)
+        when, doubt = when_passed(clock, waypoint, None if written else pressed, result)
         if doubt and not trust_clock:
             result.passes.append(GpsPass(crossing, waypoint.time, reason=doubt))
             continue
@@ -431,7 +431,7 @@ def geotag_notebook(
     return result
 
 
-def _when_passed(
+def when_passed(
     clock: SharedClock,
     waypoint: Waypoint,
     pressed: dict[datetime | None, LogRecord] | None,
@@ -597,6 +597,20 @@ def _clock_check(lag_s: float | None) -> str:
     )
 
 
+def clock_report(result: Geotagging) -> str:
+    """What the clocks were found to say, whichever of them timed the crossings."""
+    lines = []
+    if result.shared:
+        lines.append(_shared_check(result))
+    if result.timed or not result.shared:
+        lines.append(_clock_check(result.lag_s))
+    if result.moved_s > CLOCK_MOVED_S:
+        lines.append(
+            f"The laptop's time of day was moved {result.moved_s:.1f} s while the logs ran."
+        )
+    return "\n".join(lines)
+
+
 def format_geotagging(result: Geotagging, target: Path, written: int) -> str:
     """What the GPS placed, what it left alone, and why."""
     span = ""
@@ -627,14 +641,7 @@ def format_geotagging(result: Geotagging, target: Path, written: int) -> str:
             f"gpsd put the error of the positions used at {median(result.errors):.0f} m in the "
             f"middle, and {max(result.errors):.0f} m at worst."
         )
-    if result.shared:
-        lines.append(_shared_check(result))
-    if result.timed or not result.shared:
-        lines.append(_clock_check(result.lag_s))
-    if result.moved_s > CLOCK_MOVED_S:
-        lines.append(
-            f"The laptop's time of day was moved {result.moved_s:.1f} s while the logs ran."
-        )
+    lines.append(clock_report(result))
     if result.skipped:
         lines.append("")
         lines.append("Left without coordinates, to be filled in by hand:")

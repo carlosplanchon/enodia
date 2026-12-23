@@ -3966,7 +3966,7 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220215,
+     -58.220214,
      -33.523601
     ]
    },
@@ -3997,7 +3997,7 @@
     "type": "Point",
     "coordinates": [
      -58.219928,
-     -33.52344
+     -33.523441
     ]
    },
    "properties": {
@@ -4146,8 +4146,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219924,
-     -33.52337
+     -58.219922,
+     -33.523372
     ]
    },
    "properties": {
@@ -4266,8 +4266,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219798,
-     -33.523351
+     -58.219797,
+     -33.523352
     ]
    },
    "properties": {
@@ -4296,8 +4296,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219866,
-     -33.523365
+     -58.219865,
+     -33.523367
     ]
    },
    "properties": {
@@ -4326,8 +4326,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219864,
-     -33.52336
+     -58.219863,
+     -33.523361
     ]
    },
    "properties": {
@@ -4357,7 +4357,7 @@
     "type": "Point",
     "coordinates": [
      -58.219648,
-     -33.523313
+     -33.523314
     ]
    },
    "properties": {
@@ -4447,7 +4447,7 @@
     "type": "Point",
     "coordinates": [
      -58.219825,
-     -33.522742
+     -33.522743
     ]
    },
    "properties": {
@@ -5016,7 +5016,7 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.218133,
+     -58.218132,
      -33.522351
     ]
    },
@@ -5106,7 +5106,7 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.218156,
+     -58.218155,
      -33.522298
     ]
    },
@@ -5136,8 +5136,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.218093,
-     -33.522565
+     -58.218091,
+     -33.522564
     ]
    },
    "properties": {
@@ -5166,8 +5166,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.218067,
-     -33.522363
+     -58.218066,
+     -33.522362
     ]
    },
    "properties": {
@@ -5196,8 +5196,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217929,
-     -33.522509
+     -58.217927,
+     -33.522508
     ]
    },
    "properties": {
@@ -5226,8 +5226,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217783,
-     -33.52244
+     -58.217776,
+     -33.522436
     ]
    },
    "properties": {
@@ -5256,8 +5256,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21777,
-     -33.522433
+     -58.217763,
+     -33.522429
     ]
    },
    "properties": {
@@ -5286,8 +5286,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217697,
-     -33.522399
+     -58.217687,
+     -33.522394
     ]
    },
    "properties": {
@@ -5316,8 +5316,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21768,
-     -33.522391
+     -58.21767,
+     -33.522386
     ]
    },
    "properties": {
@@ -5346,8 +5346,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217603,
-     -33.522354
+     -58.21759,
+     -33.522348
     ]
    },
    "properties": {
@@ -5376,8 +5376,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21769,
-     -33.522395
+     -58.21768,
+     -33.522391
     ]
    },
    "properties": {
@@ -5396,7 +5396,7 @@
     "last_seen": "2026-12-23T02:13:10-03:00",
     "best_seen": "2026-12-23T02:13:10-03:00",
     "placed_by": "estimate",
-    "spread_m": 11,
+    "spread_m": 12,
     "sightings": 3,
     "barely_pinned": true
    }
@@ -5406,8 +5406,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217564,
-     -33.522335
+     -58.21755,
+     -33.522329
     ]
    },
    "properties": {
@@ -5436,8 +5436,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217537,
-     -33.522323
+     -58.217522,
+     -33.522316
     ]
    },
    "properties": {
@@ -5456,7 +5456,7 @@
     "last_seen": "2026-12-23T02:13:16-03:00",
     "best_seen": "2026-12-23T02:13:12-03:00",
     "placed_by": "estimate",
-    "spread_m": 10,
+    "spread_m": 11,
     "sightings": 6,
     "barely_pinned": false
    }
@@ -5466,8 +5466,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217461,
-     -33.522286
+     -58.217444,
+     -33.522278
     ]
    },
    "properties": {
@@ -5496,8 +5496,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217492,
-     -33.521997
+     -58.217497,
+     -33.521986
     ]
    },
    "properties": {
@@ -5526,8 +5526,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217533,
-     -33.522321
+     -58.217518,
+     -33.522313
     ]
    },
    "properties": {
@@ -5556,8 +5556,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217349,
-     -33.52216
+     -58.217346,
+     -33.522148
     ]
    },
    "properties": {
@@ -5586,8 +5586,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21746,
-     -33.522286
+     -58.217443,
+     -33.522278
     ]
    },
    "properties": {
@@ -5616,8 +5616,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217452,
-     -33.522282
+     -58.217434,
+     -33.522274
     ]
    },
    "properties": {
@@ -5636,7 +5636,7 @@
     "last_seen": "2026-12-23T02:13:25-03:00",
     "best_seen": "2026-12-23T02:13:15-03:00",
     "placed_by": "estimate",
-    "spread_m": 8,
+    "spread_m": 9,
     "sightings": 15,
     "barely_pinned": false
    }
@@ -5646,8 +5646,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217339,
-     -33.522228
+     -58.217318,
+     -33.522218
     ]
    },
    "properties": {
@@ -5676,8 +5676,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217296,
-     -33.522185
+     -58.217291,
+     -33.522172
     ]
    },
    "properties": {
@@ -5696,7 +5696,7 @@
     "last_seen": "2026-12-23T02:13:32-03:00",
     "best_seen": "2026-12-23T02:13:17-03:00",
     "placed_by": "estimate",
-    "spread_m": 19,
+    "spread_m": 18,
     "sightings": 10,
     "barely_pinned": true
    }
@@ -5706,8 +5706,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217285,
-     -33.522184
+     -58.217265,
+     -33.522173
     ]
    },
    "properties": {
@@ -5736,8 +5736,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217282,
-     -33.522197
+     -58.217264,
+     -33.522185
     ]
    },
    "properties": {
@@ -5766,8 +5766,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217533,
-     -33.522183
+     -58.217532,
+     -33.522173
     ]
    },
    "properties": {
@@ -5796,8 +5796,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217533,
-     -33.522131
+     -58.217532,
+     -33.522121
     ]
    },
    "properties": {
@@ -5827,7 +5827,7 @@
     "type": "Point",
     "coordinates": [
      -58.217512,
-     -33.522103
+     -33.522093
     ]
    },
    "properties": {
@@ -5856,8 +5856,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21752,
-     -33.52222
+     -58.217513,
+     -33.522212
     ]
    },
    "properties": {
@@ -5876,7 +5876,7 @@
     "last_seen": "2026-12-23T02:25:05-03:00",
     "best_seen": "2026-12-23T02:13:21-03:00",
     "placed_by": "estimate",
-    "spread_m": 39,
+    "spread_m": 40,
     "sightings": 86,
     "barely_pinned": false
    }
@@ -5886,8 +5886,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217531,
-     -33.522227
+     -58.217524,
+     -33.522218
     ]
    },
    "properties": {
@@ -5906,9 +5906,9 @@
     "last_seen": "2026-12-23T02:25:05-03:00",
     "best_seen": "2026-12-23T02:13:21-03:00",
     "placed_by": "estimate",
-    "spread_m": 41,
+    "spread_m": 42,
     "sightings": 87,
-    "barely_pinned": false
+    "barely_pinned": true
    }
   },
   {
@@ -5916,8 +5916,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217526,
-     -33.522224
+     -58.217519,
+     -33.522215
     ]
    },
    "properties": {
@@ -5946,8 +5946,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217525,
-     -33.522223
+     -58.217519,
+     -33.522214
     ]
    },
    "properties": {
@@ -5966,7 +5966,7 @@
     "last_seen": "2026-12-23T02:25:05-03:00",
     "best_seen": "2026-12-23T02:13:21-03:00",
     "placed_by": "estimate",
-    "spread_m": 40,
+    "spread_m": 41,
     "sightings": 85,
     "barely_pinned": false
    }
@@ -5976,8 +5976,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21726,
-     -33.522191
+     -58.217237,
+     -33.52218
     ]
    },
    "properties": {
@@ -6006,8 +6006,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217149,
-     -33.522138
+     -58.217122,
+     -33.522125
     ]
    },
    "properties": {
@@ -6036,8 +6036,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217146,
-     -33.522137
+     -58.21712,
+     -33.522124
     ]
    },
    "properties": {
@@ -6066,8 +6066,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217423,
-     -33.522099
+     -58.217422,
+     -33.522087
     ]
    },
    "properties": {
@@ -6096,8 +6096,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217292,
-     -33.522134
+     -58.217283,
+     -33.522121
     ]
    },
    "properties": {
@@ -6116,7 +6116,7 @@
     "last_seen": "2026-12-23T02:14:18-03:00",
     "best_seen": "2026-12-23T02:13:26-03:00",
     "placed_by": "estimate",
-    "spread_m": 25,
+    "spread_m": 26,
     "sightings": 41,
     "barely_pinned": false
    }
@@ -6126,8 +6126,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21711,
-     -33.522082
+     -58.217098,
+     -33.522067
     ]
    },
    "properties": {
@@ -6148,7 +6148,7 @@
     "placed_by": "estimate",
     "spread_m": 7,
     "sightings": 4,
-    "barely_pinned": true
+    "barely_pinned": false
    }
   },
   {
@@ -6156,8 +6156,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217118,
-     -33.522123
+     -58.21709,
+     -33.52211
     ]
    },
    "properties": {
@@ -6186,8 +6186,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217248,
-     -33.522131
+     -58.217253,
+     -33.522116
     ]
    },
    "properties": {
@@ -6216,8 +6216,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21741,
-     -33.522252
+     -58.217402,
+     -33.522241
     ]
    },
    "properties": {
@@ -6246,8 +6246,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217171,
-     -33.522007
+     -58.217178,
+     -33.52199
     ]
    },
    "properties": {
@@ -6266,7 +6266,7 @@
     "last_seen": "2026-12-23T02:13:49-03:00",
     "best_seen": "2026-12-23T02:13:30-03:00",
     "placed_by": "estimate",
-    "spread_m": 20,
+    "spread_m": 19,
     "sightings": 5,
     "barely_pinned": true
    }
@@ -6276,8 +6276,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217093,
-     -33.522053
+     -58.217108,
+     -33.522033
     ]
    },
    "properties": {
@@ -6306,8 +6306,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217184,
-     -33.522053
+     -58.217188,
+     -33.522037
     ]
    },
    "properties": {
@@ -6336,8 +6336,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217158,
-     -33.521967
+     -58.217172,
+     -33.521949
     ]
    },
    "properties": {
@@ -6366,8 +6366,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217142,
-     -33.522043
+     -58.217148,
+     -33.522025
     ]
    },
    "properties": {
@@ -6396,8 +6396,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217126,
-     -33.52201
+     -58.21714,
+     -33.521991
     ]
    },
    "properties": {
@@ -6426,8 +6426,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217262,
-     -33.522082
+     -58.217264,
+     -33.522067
     ]
    },
    "properties": {
@@ -6456,8 +6456,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217178,
-     -33.52203
+     -58.217179,
+     -33.522014
     ]
    },
    "properties": {
@@ -6486,8 +6486,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217179,
-     -33.522058
+     -58.217175,
+     -33.522043
     ]
    },
    "properties": {
@@ -6516,8 +6516,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217246,
-     -33.522019
+     -58.21725,
+     -33.522004
     ]
    },
    "properties": {
@@ -6546,8 +6546,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217248,
-     -33.521997
+     -58.217252,
+     -33.521982
     ]
    },
    "properties": {
@@ -6566,7 +6566,7 @@
     "last_seen": "2026-12-23T02:24:44-03:00",
     "best_seen": "2026-12-23T02:13:37-03:00",
     "placed_by": "estimate",
-    "spread_m": 22,
+    "spread_m": 21,
     "sightings": 44,
     "barely_pinned": false
    }
@@ -6576,8 +6576,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217203,
-     -33.521921
+     -58.217213,
+     -33.521905
     ]
    },
    "properties": {
@@ -6606,8 +6606,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217279,
-     -33.521816
+     -58.217289,
+     -33.521802
     ]
    },
    "properties": {
@@ -6636,8 +6636,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217235,
-     -33.521865
+     -58.217246,
+     -33.52185
     ]
    },
    "properties": {
@@ -6666,8 +6666,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21725,
-     -33.521864
+     -58.21726,
+     -33.521849
     ]
    },
    "properties": {
@@ -6696,8 +6696,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217279,
-     -33.521818
+     -58.217288,
+     -33.521804
     ]
    },
    "properties": {
@@ -6726,8 +6726,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21729,
-     -33.521792
+     -58.2173,
+     -33.521778
     ]
    },
    "properties": {
@@ -6746,7 +6746,7 @@
     "last_seen": "2026-12-23T02:13:48-03:00",
     "best_seen": "2026-12-23T02:13:42-03:00",
     "placed_by": "estimate",
-    "spread_m": 6,
+    "spread_m": 5,
     "sightings": 11,
     "barely_pinned": false
    }
@@ -6756,8 +6756,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217294,
-     -33.521786
+     -58.217304,
+     -33.521772
     ]
    },
    "properties": {
@@ -6786,8 +6786,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217287,
-     -33.521795
+     -58.217298,
+     -33.521781
     ]
    },
    "properties": {
@@ -6816,8 +6816,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217252,
-     -33.521842
+     -58.217263,
+     -33.521827
     ]
    },
    "properties": {
@@ -6846,8 +6846,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217314,
-     -33.521778
+     -58.217321,
+     -33.521765
     ]
    },
    "properties": {
@@ -6876,8 +6876,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21732,
-     -33.521752
+     -58.217329,
+     -33.521739
     ]
    },
    "properties": {
@@ -6906,8 +6906,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217353,
-     -33.521707
+     -58.217362,
+     -33.521695
     ]
    },
    "properties": {
@@ -6936,8 +6936,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21742,
-     -33.521619
+     -58.217427,
+     -33.521609
     ]
    },
    "properties": {
@@ -6966,8 +6966,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217391,
-     -33.521657
+     -58.2174,
+     -33.521646
     ]
    },
    "properties": {
@@ -6996,8 +6996,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217384,
-     -33.521666
+     -58.217393,
+     -33.521655
     ]
    },
    "properties": {
@@ -7026,8 +7026,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217432,
-     -33.521603
+     -58.217439,
+     -33.521593
     ]
    },
    "properties": {
@@ -7056,8 +7056,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217386,
-     -33.521663
+     -58.217395,
+     -33.521652
     ]
    },
    "properties": {
@@ -7086,8 +7086,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217476,
-     -33.521576
+     -58.217483,
+     -33.521568
     ]
    },
    "properties": {
@@ -7116,8 +7116,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217437,
-     -33.521596
+     -58.217444,
+     -33.521587
     ]
    },
    "properties": {
@@ -7146,8 +7146,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217467,
-     -33.521556
+     -58.217473,
+     -33.521547
     ]
    },
    "properties": {
@@ -7176,8 +7176,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217472,
-     -33.521549
+     -58.217478,
+     -33.521541
     ]
    },
    "properties": {
@@ -7206,8 +7206,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217504,
-     -33.521506
+     -58.21751,
+     -33.521499
     ]
    },
    "properties": {
@@ -7236,8 +7236,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217496,
-     -33.521517
+     -58.217502,
+     -33.52151
     ]
    },
    "properties": {
@@ -7266,8 +7266,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217604,
-     -33.521415
+     -58.217607,
+     -33.52141
     ]
    },
    "properties": {
@@ -7286,7 +7286,7 @@
     "last_seen": "2026-12-23T02:14:37-03:00",
     "best_seen": "2026-12-23T02:13:59-03:00",
     "placed_by": "estimate",
-    "spread_m": 10,
+    "spread_m": 9,
     "sightings": 12,
     "barely_pinned": false
    }
@@ -7296,8 +7296,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217695,
-     -33.521311
+     -58.217696,
+     -33.521309
     ]
    },
    "properties": {
@@ -7326,8 +7326,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217635,
-     -33.521356
+     -58.217638,
+     -33.521352
     ]
    },
    "properties": {
@@ -7356,8 +7356,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217678,
-     -33.521303
+     -58.21768,
+     -33.5213
     ]
    },
    "properties": {
@@ -7386,8 +7386,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217635,
-     -33.521332
+     -58.217638,
+     -33.521329
     ]
    },
    "properties": {
@@ -7446,8 +7446,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217963,
-     -33.521383
+     -58.217964,
+     -33.521382
     ]
    },
    "properties": {
@@ -7476,8 +7476,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217733,
-     -33.521256
+     -58.217734,
+     -33.521255
     ]
    },
    "properties": {
@@ -7506,8 +7506,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217735,
-     -33.52127
+     -58.217736,
+     -33.521269
     ]
    },
    "properties": {
@@ -7536,8 +7536,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.2179,
-     -33.521228
+     -58.217901,
+     -33.521227
     ]
    },
    "properties": {
@@ -7566,8 +7566,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217692,
-     -33.521257
+     -58.217693,
+     -33.521256
     ]
    },
    "properties": {
@@ -7596,7 +7596,7 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.218008,
+     -58.218009,
      -33.521373
     ]
    },
@@ -7626,8 +7626,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217789,
-     -33.521301
+     -58.21779,
+     -33.5213
     ]
    },
    "properties": {
@@ -7656,8 +7656,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217712,
-     -33.52123
+     -58.217713,
+     -33.521229
     ]
    },
    "properties": {
@@ -7716,8 +7716,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217952,
-     -33.521169
+     -58.217954,
+     -33.521167
     ]
    },
    "properties": {
@@ -7746,8 +7746,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217942,
-     -33.521134
+     -58.217943,
+     -33.521132
     ]
    },
    "properties": {
@@ -7776,8 +7776,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.218,
-     -33.521104
+     -58.218002,
+     -33.521102
     ]
    },
    "properties": {
@@ -7806,8 +7806,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217945,
-     -33.521172
+     -58.217946,
+     -33.52117
     ]
    },
    "properties": {
@@ -7866,8 +7866,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217715,
-     -33.521279
+     -58.217718,
+     -33.521276
     ]
    },
    "properties": {
@@ -7886,7 +7886,7 @@
     "last_seen": "2026-12-23T02:21:47-03:00",
     "best_seen": "2026-12-23T02:14:11-03:00",
     "placed_by": "estimate",
-    "spread_m": 30,
+    "spread_m": 29,
     "sightings": 39,
     "barely_pinned": false
    }
@@ -7896,8 +7896,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217737,
-     -33.521256
+     -58.217739,
+     -33.521253
     ]
    },
    "properties": {
@@ -7916,7 +7916,7 @@
     "last_seen": "2026-12-23T02:22:05-03:00",
     "best_seen": "2026-12-23T02:14:11-03:00",
     "placed_by": "estimate",
-    "spread_m": 32,
+    "spread_m": 31,
     "sightings": 41,
     "barely_pinned": false
    }
@@ -7926,8 +7926,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.217741,
-     -33.52125
+     -58.217743,
+     -33.521247
     ]
    },
    "properties": {
@@ -7956,8 +7956,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21777,
-     -33.521217
+     -58.217772,
+     -33.521214
     ]
    },
    "properties": {
@@ -8256,8 +8256,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21837,
-     -33.521535
+     -58.218371,
+     -33.521534
     ]
    },
    "properties": {
@@ -8737,7 +8737,7 @@
     "type": "Point",
     "coordinates": [
      -58.219759,
-     -33.522231
+     -33.522232
     ]
    },
    "properties": {
@@ -8796,8 +8796,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.22002,
-     -33.522368
+     -58.220019,
+     -33.522369
     ]
    },
    "properties": {
@@ -8827,7 +8827,7 @@
     "type": "Point",
     "coordinates": [
      -58.220111,
-     -33.522416
+     -33.522417
     ]
    },
    "properties": {
@@ -8856,8 +8856,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220293,
-     -33.522421
+     -58.22029,
+     -33.522426
     ]
    },
    "properties": {
@@ -8886,8 +8886,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220522,
-     -33.522596
+     -58.220518,
+     -33.522601
     ]
    },
    "properties": {
@@ -8916,8 +8916,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.22045,
-     -33.522609
+     -58.220442,
+     -33.522622
     ]
    },
    "properties": {
@@ -8936,7 +8936,7 @@
     "last_seen": "2026-12-23T02:29:20-03:00",
     "best_seen": "2026-12-23T02:16:06-03:00",
     "placed_by": "estimate",
-    "spread_m": 15,
+    "spread_m": 16,
     "sightings": 13,
     "barely_pinned": true
    }
@@ -8946,8 +8946,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220547,
-     -33.522606
+     -58.220544,
+     -33.52261
     ]
    },
    "properties": {
@@ -8976,8 +8976,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.22056,
-     -33.522631
+     -58.220557,
+     -33.522634
     ]
    },
    "properties": {
@@ -9036,8 +9036,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.22051,
-     -33.522618
+     -58.220507,
+     -33.522623
     ]
    },
    "properties": {
@@ -9096,8 +9096,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220699,
-     -33.522705
+     -58.220697,
+     -33.522708
     ]
    },
    "properties": {
@@ -9127,7 +9127,7 @@
     "type": "Point",
     "coordinates": [
      -58.220716,
-     -33.522725
+     -33.522726
     ]
    },
    "properties": {
@@ -9156,8 +9156,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220712,
-     -33.52272
+     -58.220711,
+     -33.522722
     ]
    },
    "properties": {
@@ -13237,7 +13237,7 @@
     "type": "Point",
     "coordinates": [
      -58.221223,
-     -33.521926
+     -33.521927
     ]
    },
    "properties": {
@@ -13326,8 +13326,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220994,
-     -33.52188
+     -58.220993,
+     -33.521882
     ]
    },
    "properties": {
@@ -13346,7 +13346,7 @@
     "last_seen": "2026-12-23T02:28:38-03:00",
     "best_seen": "2026-12-23T02:19:57-03:00",
     "placed_by": "estimate",
-    "spread_m": 9,
+    "spread_m": 10,
     "sightings": 4,
     "barely_pinned": true
    }
@@ -13387,7 +13387,7 @@
     "type": "Point",
     "coordinates": [
      -58.220935,
-     -33.521708
+     -33.521709
     ]
    },
    "properties": {
@@ -16206,7 +16206,7 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.218131,
+     -58.21813,
      -33.522464
     ]
    },
@@ -16326,8 +16326,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.218197,
-     -33.522526
+     -58.218196,
+     -33.522525
     ]
    },
    "properties": {
@@ -16356,7 +16356,7 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21813,
+     -58.218129,
      -33.522558
     ]
    },
@@ -18336,8 +18336,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.221125,
-     -33.521559
+     -58.221124,
+     -33.52156
     ]
    },
    "properties": {
@@ -18666,8 +18666,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.221013,
-     -33.5219
+     -58.221012,
+     -33.521902
     ]
    },
    "properties": {
@@ -18696,8 +18696,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220912,
-     -33.521927
+     -58.22091,
+     -33.52193
     ]
    },
    "properties": {
@@ -18726,8 +18726,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220996,
-     -33.521819
+     -58.220994,
+     -33.521821
     ]
    },
    "properties": {
@@ -18756,8 +18756,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220818,
-     -33.522034
+     -58.220814,
+     -33.52204
     ]
    },
    "properties": {
@@ -18786,8 +18786,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.22078,
-     -33.522075
+     -58.220775,
+     -33.522083
     ]
    },
    "properties": {
@@ -18816,8 +18816,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.22088,
-     -33.521995
+     -58.220876,
+     -33.522
     ]
    },
    "properties": {
@@ -18846,8 +18846,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.22081,
-     -33.522044
+     -58.220805,
+     -33.522051
     ]
    },
    "properties": {
@@ -18876,8 +18876,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220707,
-     -33.522208
+     -58.220699,
+     -33.522219
     ]
    },
    "properties": {
@@ -18906,8 +18906,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220752,
-     -33.522129
+     -58.220745,
+     -33.522138
     ]
    },
    "properties": {
@@ -18936,8 +18936,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220745,
-     -33.522141
+     -58.220738,
+     -33.522151
     ]
    },
    "properties": {
@@ -18956,7 +18956,7 @@
     "last_seen": "2026-12-23T02:28:53-03:00",
     "best_seen": "2026-12-23T02:28:48-03:00",
     "placed_by": "estimate",
-    "spread_m": 11,
+    "spread_m": 12,
     "sightings": 19,
     "barely_pinned": true
    }
@@ -18966,8 +18966,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220705,
-     -33.522195
+     -58.220697,
+     -33.522206
     ]
    },
    "properties": {
@@ -18996,8 +18996,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220729,
-     -33.522142
+     -58.220723,
+     -33.52215
     ]
    },
    "properties": {
@@ -19026,8 +19026,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220587,
-     -33.522363
+     -58.220576,
+     -33.522379
     ]
    },
    "properties": {
@@ -19056,8 +19056,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220496,
-     -33.522443
+     -58.220486,
+     -33.522457
     ]
    },
    "properties": {
@@ -19086,8 +19086,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220519,
-     -33.522459
+     -58.220506,
+     -33.522478
     ]
    },
    "properties": {
@@ -19116,8 +19116,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220371,
-     -33.522644
+     -58.220363,
+     -33.522655
     ]
    },
    "properties": {
@@ -19146,8 +19146,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220383,
-     -33.522574
+     -58.220374,
+     -33.522586
     ]
    },
    "properties": {
@@ -19166,7 +19166,7 @@
     "last_seen": "2026-12-23T02:29:30-03:00",
     "best_seen": "2026-12-23T02:29:13-03:00",
     "placed_by": "estimate",
-    "spread_m": 23,
+    "spread_m": 24,
     "sightings": 31,
     "barely_pinned": false
    }
@@ -19176,8 +19176,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220387,
-     -33.522688
+     -58.220378,
+     -33.5227
     ]
    },
    "properties": {
@@ -19196,7 +19196,7 @@
     "last_seen": "2026-12-23T02:29:26-03:00",
     "best_seen": "2026-12-23T02:29:15-03:00",
     "placed_by": "estimate",
-    "spread_m": 13,
+    "spread_m": 14,
     "sightings": 22,
     "barely_pinned": true
    }
@@ -19206,8 +19206,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220256,
-     -33.522841
+     -58.220245,
+     -33.522857
     ]
    },
    "properties": {
@@ -19236,8 +19236,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220272,
-     -33.522817
+     -58.220261,
+     -33.522834
     ]
    },
    "properties": {
@@ -19266,8 +19266,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220304,
-     -33.522719
+     -58.220293,
+     -33.522735
     ]
    },
    "properties": {
@@ -19296,8 +19296,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220312,
-     -33.522765
+     -58.220302,
+     -33.52278
     ]
    },
    "properties": {
@@ -19316,7 +19316,7 @@
     "last_seen": "2026-12-23T02:29:37-03:00",
     "best_seen": "2026-12-23T02:29:16-03:00",
     "placed_by": "estimate",
-    "spread_m": 21,
+    "spread_m": 20,
     "sightings": 51,
     "barely_pinned": false
    }
@@ -19326,8 +19326,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220264,
-     -33.522769
+     -58.220255,
+     -33.522783
     ]
    },
    "properties": {
@@ -19356,8 +19356,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220278,
-     -33.522809
+     -58.220267,
+     -33.522826
     ]
    },
    "properties": {
@@ -19386,8 +19386,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220231,
-     -33.522878
+     -58.220221,
+     -33.522893
     ]
    },
    "properties": {
@@ -19416,8 +19416,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220201,
-     -33.522922
+     -58.220192,
+     -33.522936
     ]
    },
    "properties": {
@@ -19446,8 +19446,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220176,
-     -33.522959
+     -58.220167,
+     -33.522971
     ]
    },
    "properties": {
@@ -19476,8 +19476,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220181,
-     -33.522951
+     -58.220172,
+     -33.522964
     ]
    },
    "properties": {
@@ -19506,8 +19506,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220194,
-     -33.522932
+     -58.220185,
+     -33.522945
     ]
    },
    "properties": {
@@ -19536,8 +19536,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220175,
-     -33.52296
+     -58.220167,
+     -33.522973
     ]
    },
    "properties": {
@@ -19566,8 +19566,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220037,
-     -33.523153
+     -58.220032,
+     -33.52316
     ]
    },
    "properties": {
@@ -19596,8 +19596,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.22004,
-     -33.52319
+     -58.220035,
+     -33.523197
     ]
    },
    "properties": {
@@ -19626,8 +19626,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219997,
-     -33.523201
+     -58.219993,
+     -33.523207
     ]
    },
    "properties": {
@@ -19656,8 +19656,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219948,
-     -33.523298
+     -58.219946,
+     -33.523301
     ]
    },
    "properties": {
@@ -19686,8 +19686,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219952,
-     -33.523274
+     -58.219949,
+     -33.523278
     ]
    },
    "properties": {
@@ -19706,7 +19706,7 @@
     "last_seen": "2026-12-23T02:29:47-03:00",
     "best_seen": "2026-12-23T02:29:33-03:00",
     "placed_by": "estimate",
-    "spread_m": 18,
+    "spread_m": 17,
     "sightings": 46,
     "barely_pinned": true
    }
@@ -19716,8 +19716,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219902,
-     -33.52336
+     -58.219901,
+     -33.523362
     ]
    },
    "properties": {
@@ -19746,8 +19746,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219915,
-     -33.523406
+     -58.219914,
+     -33.523407
     ]
    },
    "properties": {
@@ -19776,8 +19776,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.219925,
-     -33.523365
+     -58.219924,
+     -33.523367
     ]
    },
    "properties": {
@@ -19806,8 +19806,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21988,
-     -33.523404
+     -58.219879,
+     -33.523405
     ]
    },
    "properties": {
@@ -19956,8 +19956,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.21996,
-     -33.523411
+     -58.219959,
+     -33.523412
     ]
    },
    "properties": {
@@ -19976,7 +19976,7 @@
     "last_seen": "2026-12-23T02:30:08-03:00",
     "best_seen": "2026-12-23T02:29:45-03:00",
     "placed_by": "estimate",
-    "spread_m": 21,
+    "spread_m": 20,
     "sightings": 54,
     "barely_pinned": false
    }
@@ -19986,8 +19986,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.220041,
-     -33.5234
+     -58.220039,
+     -33.523403
     ]
    },
    "properties": {
@@ -20006,7 +20006,7 @@
     "last_seen": "2026-12-23T02:29:47-03:00",
     "best_seen": "2026-12-23T02:29:47-03:00",
     "placed_by": "estimate",
-    "spread_m": 19,
+    "spread_m": 18,
     "sightings": 3,
     "barely_pinned": true
    }
@@ -21186,8 +21186,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     -58.221187,
-     -33.522963
+     -58.221186,
+     -33.522964
     ]
    },
    "properties": {
@@ -21277,7 +21277,7 @@
     "type": "Point",
     "coordinates": [
      -58.221409,
-     -33.522919
+     -33.52292
     ]
    },
    "properties": {
@@ -23653,7 +23653,7 @@
    "properties": {
     "kind": "crossing",
     "name": "José Joaquín Barrenechea y Río Negro",
-    "time": "2026-12-23T02:13:28-03:00"
+    "time": "2026-12-23T02:13:27-03:00"
    }
   },
   {
@@ -24043,7 +24043,7 @@
    "properties": {
     "kind": "crossing",
     "name": "Carlos María Solari y José Pedro Varela",
-    "time": "2026-12-23T02:29:06-03:00"
+    "time": "2026-12-23T02:29:05-03:00"
    }
   },
   {

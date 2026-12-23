@@ -701,7 +701,7 @@ outing chose them.
 
 **On its own.** The map was made from this outing and nothing older. Its crossings are the 51 times
 the GPS went past a corner OpenStreetMap draws, each within 6 m of it, at the moment it was nearest,
-and the scans between them were placed by the clock, which put them 4.2 m from the GPS on average.
+and the scans between them were placed by the clock, which put them 4.1 m from the GPS on average.
 The phone's own hotspot, which went along, was taken out of the log first. Nine of the 41 blocks
 were passed more than once, and each pass down them was held out and located from the rest, by
 networks, each scan alone, the error being to where the map itself had put the scan:
@@ -717,7 +717,7 @@ networks, each scan alone, the error being to where the map itself had put the s
 
 `--check-map` counts the other 32 blocks as well, where holding the only pass out leaves nothing on
 the block and the best answer is the block next door. Over all 1783 scans it gives 25 m by the
-middle and 19 m by the levels, with 402 not on the map either way. So the levels are now the
+middle and 19 m by the levels, with 404 not on the map either way. So the levels are now the
 default, and `--along matches` is the other way.
 
 **From the older maps.** This is the check the sections above had planned, and it is the weaker one,
@@ -1150,6 +1150,14 @@ What no arrival can show
 is a delay they all had: it reads as clock. The time of day is the only witness to that, so
 when it puts even the promptest arrival more than two seconds late, nothing is written unless
 `--trust-clock` says to.
+
+For an outing nobody noted a corner of, `--notebook-from-gps` writes the notebook itself, and what it
+writes is still a notebook. The first map made from a GPS, by a script, had a crossing for every
+second. Its scans were a metre from where they were taken and it could answer very little: 1,700
+stretches of three metres, one scan in each, so nothing changed along any of them for the levels to
+place a scan by, and a second pass of a block was somewhere else under another name. The GPS is
+asked only which corners were passed and when, and gives up some of its accuracy between them for a
+map that knows what a block is.
 
 ## What the machine says about itself
 

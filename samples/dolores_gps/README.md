@@ -32,11 +32,15 @@ was every second of it. The walker chose that.
 - `dolores-gps-track.jsonl`: the GPS, in gpsd's JSON
 
 - `dolores-gps-notebook.txt`: the 51 crossings, each the moment the GPS was nearest a corner of
-  `../dolores/dolores-streets.jsonl`. The street data is © OpenStreetMap contributors, available
+  `../dolores/dolores-streets.jsonl`, called as the first outing called it. The street data is © OpenStreetMap contributors, available
   under the Open Database License (ODbL); see <https://www.openstreetmap.org/copyright>.
 
   ```bash
-  uv run python samples/dolores_gps/make_notebook.py > samples/dolores_gps/dolores-gps-notebook.txt
+  rm -f samples/dolores_gps/dolores-gps-notebook.txt
+  enodia --notebook-from-gps samples/dolores_gps/dolores-gps-outing.jsonl \
+    samples/dolores_gps/dolores-gps-track.jsonl --streets samples/dolores/dolores-streets.jsonl \
+    --names-from samples/dolores/dolores-notebook.txt \
+    --out samples/dolores_gps/dolores-gps-notebook.txt
   ```
 
 - `dolores-gps-outing.jsonl`: the outing, as `--export-public` wrote it

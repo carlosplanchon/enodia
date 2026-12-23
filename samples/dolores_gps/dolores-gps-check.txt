@@ -1,5 +1,5 @@
 The map against the GPS
-  1783 scans: mean 4.2 m, median 4.0 m, nine in ten 7 m
+  1783 scans: mean 4.1 m, median 3.9 m, nine in ten 6 m
 
 Each pass located from the rest, on 9 of 41 blocks
   matches: mean 14.8 m, median 11.5 m, nine in ten 30 m

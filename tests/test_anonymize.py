@@ -571,7 +571,7 @@ def test_out_belongs_to_the_commands_that_write_a_file_of_their_own(capsys):
     with pytest.raises(SystemExit) as stopped:
         cli.main(["--voice", "none", "--button", "off", "--out", "algo"])
     assert stopped.value.code == 2
-    assert "--out: only meaningful together with --geocode, --geotag or --export-public" in (
+    assert "--out: only meaningful together with --geocode, --geotag, --notebook-from-gps or" in (
         capsys.readouterr().err
     )
 

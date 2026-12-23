@@ -25,6 +25,7 @@ with WifiMonitor(
 | `enodia.fingerprint` | `add_to_map(map, log, notebook)`, `read_map(path)`, `locate_scan(fingerprints, networks)`, `locate_sequence(fingerprints, scans, sequence="tie")`, `follow(fingerprints, scans, sequence="tie")`, `stretch_lines(fingerprints)`, `band_of(found, lines)`, `check_map(fingerprints)`, `scan_now(interfaces=None, planner=None)`, which answers with an `InView` of the networks heard and the frequencies swept, each card sweeping what a `ChannelPlanner` plans when one is handed in, `canonical(a, b, fraction)` |
 | `enodia.geocode` | `geocode_notebook(notebook, area)`, `read_crossings(path)`, `junction_of(a, b, places)`, `overpass_query(streets, area)`, `surroundings_query(bbox)`, `drawn_surroundings(elements)`, `parse_proxy(url)` |
 | `enodia.geotag` | `geotag_notebook(log, notebook, gps, outing=None, trust_clock=False)`, `read_gps(path)`, `position_at(fixes, when)`, `write_geotagged(notebook, target, result)` |
+| `enodia.crossings` | `notebook_from_gps(log, gps, streets, outing=None, names_from=None, trust_clock=False)`, `corners_of(streets)`, `passes(fixes, corners)`, `write_notebook(target, result)` |
 | `enodia.draw` | `svg_map(result, streets)`, `live_map(fingerprints, found, trail, said, streets, notes=lines, written=when, band=band)`, `Frame.around(places)` |
 | `enodia.streets` | `read_streets(path)`, `write_streets(path, drawn)`, `StreetMap.between(here, there)`, `point_along(line, fraction)` |
 | `enodia.preflight` | `run_preflight(...)`, `format_preflight(checks, color)` |

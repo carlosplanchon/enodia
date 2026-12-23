@@ -374,6 +374,46 @@ The street shapes still come from OpenStreetMap. `--geocode notebook.gps.txt --a
 --streets streets.jsonl` asks for them, and looks up only the lines the GPS left without
 coordinates, since a line that carries them is never looked up again.
 
+## Writing the notebook from a GPS
+
+```bash
+enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl      # writes walk.notebook.txt
+enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl --names-from notebook.geo.txt
+enodia --map-add walk.jsonl walk.notebook.txt --streets streets.jsonl --pace clock
+```
+
+For a walk nobody noted the corners of, with a GPS logging beside it. Each time the GPS came within
+15 m of a corner in the streets file is a crossing, at the moment it was nearest, and the notebook
+is written beside the walk's log with coordinates on every line. Nothing goes online, and a notebook
+already there is never written over. The GPS log is read as `--geotag` reads it, the times written
+are the laptop's, worked out by the same clocks, and a crossing more than two seconds in doubt is
+left out and said, unless `--trust-clock` is given.
+
+It writes corners and not every position, because a stretch between two crossings is what the map
+learns by. A line for every second makes stretches a few metres long with one scan in each, under
+names no other walk will have.
+
+Where the walk left the way between two corners by more than 25 m, because it turned round halfway
+down a block or cut through a square, a mark named by its date and time is added where it was
+farthest off. Without it those scans would be placed on the block nobody was on. Where the GPS has
+no position for more than three seconds, a corner passed then is not guessed, and the report names
+the gap. The crossings are those of the walk, and the one before its first scan and the one after
+its last when they were within two minutes.
+
+A corner is called by its two streets in alphabetical order, so two walks written this way agree.
+`--names-from` takes a notebook with coordinates, and a corner within 8 m of one in it keeps the
+name it has there, so that a map joins these blocks to those of an older walk.
+
+The streets have to be there first. For a neighbourhood you have no file of, write a notebook with
+two corners at opposite ends of it, one line each, and ask once: `--geocode corners.txt --area
+Montevideo --streets streets.jsonl --surroundings` brings every named street in the box around
+them, and some 300 m beyond. The corners of all of them count, and not only of the two you named.
+
+With crossings timed by a GPS, `--pace clock` shares out a steady walk better than the default: on
+[the outing it was tried on](../samples/dolores_gps/README.md) the scans came 4 m from the GPS on
+average. A phone that shares its connection is a network that walks with you, and is worth turning
+off before you leave.
+
 ## What is spoken
 
 Every message is printed as `Say (Silent: ...) > text`. Events are spoken. The per-cycle status
@@ -517,10 +557,11 @@ says which flag is the odd one.
 |---|---|
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
 | `--max-speed` | `--geocode` or `--locate --watch`, and not with `--no-walking-pace` |
-| `--out` | `--geocode`, `--geotag` or `--export-public` |
-| `--trust-clock` | `--geotag` |
+| `--out` | `--geocode`, `--geotag`, `--notebook-from-gps` or `--export-public` |
+| `--trust-clock` | `--geotag` or `--notebook-from-gps` |
+| `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
 | `--ssid`, `--mac-shaped`, `--key-file`, `--keep-places`, `--keep-time` | `--export-public` |
-| `--streets` | `--geocode`, `--reconcile`, `--map-add` or `--live-map` |
+| `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps` or `--live-map` |
 | `--surroundings` | `--geocode` and `--streets` |
 | `--live-map`, `--no-walking-pace` | `--locate --watch` |
 | `--card-offset` | `--check-map` |
@@ -528,14 +569,14 @@ says which flag is the odd one.
 | `--svg-names` | `--svg` |
 | `--pace` | `--reconcile` or `--map-add` |
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
-| `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--locate LOG` or `--geocode --marks` |
+| `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--sweep busy` | the walk, `--locate --watch` or `--preflight`, and not with `--no-fresh`, which asks for no sweep to choose channels for. A `--locate` of one scan is a first round, which sweeps every channel. Left out, `--sweep` is `busy` for those three and `all` with `--no-fresh`, and asks nothing of the other commands |
 
 Each of those exits with status 2, the way a bad command line does.
 
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
-`--locate`, `--check-map`, `--geocode`, `--geotag`, `--open-networks`, `--export-public` and
+`--locate`, `--check-map`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--open-networks`, `--export-public` and
 `--button list` are each a whole run, so two of them on one line are refused the same way, instead of one of
 them running and the other being dropped without a word. And a number that cannot be used is
 refused there too, before anything is read: `--path-loss` has to be above zero, and

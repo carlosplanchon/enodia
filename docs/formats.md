@@ -75,11 +75,11 @@ wc -l 2026-09-14T17-45-03.jsonl          # how many records the outing produced
 {"park": [[[-33.518, -58.221], [-33.518, -58.220], [-33.517, -58.220]]]}
 ```
 
-`street` lines are the streets the notebook names, and the only ones a scan is placed along. The rest come with `--surroundings` and are only drawn: `road` is every named street in the box, walked or not, `water` and `park` are areas given as a list of rings drawn together even-odd, so an island in a river is a hole in it, and `river` is a waterway drawn as a line. A line that is not one of these, or a point that is not two finite numbers on the earth, is skipped, and a file written before these kinds existed reads as it always did.
+`street` lines are the streets the notebook names, and the only ones a scan is placed along. The rest come with `--surroundings` and are only drawn, but for the `road` lines, whose corners `--notebook-from-gps` looks for too: `road` is every named street in the box, walked or not, `water` and `park` are areas given as a list of rings drawn together even-odd, so an island in a river is a hole in it, and `river` is a waterway drawn as a line. A line that is not one of these, or a point that is not two finite numbers on the earth, is skipped, and a file written before these kinds existed reads as it always did.
 
 ## A GPS log
 
-Enodia never writes one, and `--geotag` reads one: gpsd's JSON, one report per line, as `gpspipe -w` writes it, or as `asterpipe up --log` does with its arrival added to each report, by the time of day and by the seconds since the laptop started.
+Enodia never writes one, and `--geotag` and `--notebook-from-gps` read one: gpsd's JSON, one report per line, as `gpspipe -w` writes it, or as `asterpipe up --log` does with its arrival added to each report, by the time of day and by the seconds since the laptop started.
 
 ```
 {"class":"TPV","mode":3,"time":"2026-09-05T20:00:10.000Z","lat":-34.900105,"lon":-56.199838,"eph":4.2,"received":"2026-09-05T17:00:10.312-03:00","received_boottime":5021.774,"boot_id":"0f6c2d0e-5b7a-4a52-9c39-6f2f5b1d8e47"}

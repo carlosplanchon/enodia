@@ -18,6 +18,7 @@ from enodia import __version__
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
 from enodia.channels import INTERVAL, ChannelPlanner
+from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
 from enodia.draw import live_map, mapped_places, svg_map
 from enodia.fingerprint import (
     CALIBRATION_PAIRS,
@@ -374,10 +375,25 @@ def build_parser() -> argparse.ArgumentParser:
         "per line, as gpspipe -w or asterpipe up --log writes it. Nothing goes online",
     )
     parser.add_argument(
+        "--notebook-from-gps",
+        nargs=2,
+        metavar=("LOG", "GPS"),
+        help="write the notebook of a walk nobody noted the corners of, from a GPS that was "
+        "logging beside it: a crossing for each corner of --streets it went past, at the moment "
+        "it was nearest, and a mark wherever the walk left the way between two of them. The GPS "
+        "is read as --geotag reads it. Nothing goes online",
+    )
+    parser.add_argument(
+        "--names-from",
+        metavar="NOTEBOOK",
+        help="with --notebook-from-gps: a notebook with coordinates whose corners keep the names "
+        "they have in it, so that a map joins the blocks of both outings",
+    )
+    parser.add_argument(
         "--trust-clock",
         action="store_true",
-        help="with --geotag: place the crossings whose moment the clocks leave in doubt too, "
-        "instead of leaving them without coordinates",
+        help="with --geotag or --notebook-from-gps: place the crossings whose moment the clocks "
+        "leave in doubt too, instead of leaving them out",
     )
     parser.add_argument(
         "--export-public",
@@ -1226,6 +1242,36 @@ def run_geotag(args: argparse.Namespace) -> int:
     return 0 if done else 1
 
 
+def run_notebook(args: argparse.Namespace) -> int:
+    """Write the notebook of a walk from the GPS that was logging beside it."""
+    log, gps = args.notebook_from_gps
+    target = Path(args.out) if args.out else notebook_path(log)
+    try:
+        if not Path(args.streets).exists():
+            # `read_streets` takes a missing file for no geometry, which is
+            # right where the streets only refine an answer. Here they are it.
+            raise GeotagError(
+                f"{args.streets}: no such streets file. --geocode --streets --surroundings "
+                "writes one, from a notebook with two corners of the neighbourhood in it"
+            )
+        result = notebook_from_gps(
+            log,
+            gps,
+            read_streets(args.streets),
+            outing=say_which_walk(log, args.outing),
+            names_from=args.names_from,
+            trust_clock=args.trust_clock,
+        )
+        written = len(result.crossed) >= 2
+        if written:
+            write_notebook(target, result)
+    except (GeotagError, NotebookError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(format_notebook(result, target))
+    return 0 if written else 1
+
+
 def run_map(args: argparse.Namespace, map_file: Path) -> int:
     """The map commands: add an outing to it, look yourself up in it, or measure it."""
     by_signal = args.match == "signal"
@@ -1569,10 +1615,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if geocode_only and not args.geocode:
         parser.error(f"{', '.join(geocode_only)}: only meaningful together with --geocode")
     # `--out` belongs to the commands that write a file of their own.
-    if args.out is not None and not (args.geocode or args.geotag or args.export_public):
-        parser.error("--out: only meaningful together with --geocode, --geotag or --export-public")
-    if args.trust_clock and not args.geotag:
-        parser.error("--trust-clock: only meaningful together with --geotag")
+    from_gps = args.notebook_from_gps
+    if args.out is not None and not (args.geocode or args.geotag or from_gps or args.export_public):
+        parser.error(
+            "--out: only meaningful together with --geocode, --geotag, --notebook-from-gps "
+            "or --export-public"
+        )
+    if args.trust_clock and not (args.geotag or from_gps):
+        parser.error("--trust-clock: only meaningful together with --geotag or --notebook-from-gps")
+    if args.names_from is not None and not from_gps:
+        parser.error("--names-from: only meaningful together with --notebook-from-gps")
+    if from_gps and args.streets is None:
+        parser.error("--notebook-from-gps: --streets is needed, to say where the corners are")
     export_only = [
         flag
         for flag, given in (
@@ -1587,11 +1641,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if export_only and not args.export_public:
         parser.error(f"{', '.join(export_only)}: only meaningful together with --export-public")
     if args.streets is not None and not (
-        args.geocode or args.reconcile or args.map_add or args.live_map
+        args.geocode or args.reconcile or args.map_add or args.live_map or from_gps
     ):
         parser.error(
-            "--streets: only meaningful together with --geocode, --reconcile, --map-add "
-            "or --live-map"
+            "--streets: only meaningful together with --geocode, --reconcile, --map-add, "
+            "--notebook-from-gps or --live-map"
         )
     if args.max_speed != MAX_WALKING_SPEED_MS and not (args.geocode or args.watch):
         parser.error("--max-speed: only meaningful together with --geocode or --locate --watch")
@@ -1608,12 +1662,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.map_add
         or args.export_public
         or args.geotag
+        or from_gps
         or (args.geocode and args.marks)
     ) or bool(args.locate)
     if args.outing is not None and not reads_a_log:
         parser.error(
             "--outing: only meaningful together with --reconcile, --map-add, "
-            "--export-public, --geotag, --locate LOG or --geocode --marks"
+            "--export-public, --geotag, --notebook-from-gps, --locate LOG or --geocode --marks"
         )
     if args.svg is not None and not args.reconcile:
         parser.error("--svg: only meaningful together with --reconcile")
@@ -1668,6 +1723,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ("--open-networks", args.open_networks is not None),
             ("--geocode", args.geocode is not None),
             ("--geotag", args.geotag is not None),
+            ("--notebook-from-gps", from_gps is not None),
             ("--reconcile", args.reconcile is not None),
             ("--map-add", args.map_add is not None),
             ("--locate", args.locate is not None),
@@ -1745,6 +1801,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.geotag:
         return run_geotag(args)
+    if args.notebook_from_gps:
+        return run_notebook(args)
 
     if args.reconcile:
         return run_reconcile(args)
