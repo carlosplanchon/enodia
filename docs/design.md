@@ -28,6 +28,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | how another card is calibrated against the map on the run | *Two cards hear one street differently* |
 | what `--along levels` does | *Where along the block, from the levels* |
 | why `--along levels` is the default | *The third outing, against a GPS* |
+| how a run is measured against a GPS, and why only afterwards | *A run set against a GPS* |
 | why the clock says how far along a block each scan was, and not the networks | *The clock shares out a block* |
 | what `--sequence path` does, and what it costs | *The path or the point, and why it is a flag* |
 | what `--check-map` holds out, and what a scan placed across a mark is | *A scan at a mark is on two stretches* |
@@ -846,6 +847,54 @@ the plan. The outing,
 its GPS and the script that measured all this are in
 [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
+## A run set against a GPS
+
+`--check-map` measures a map against itself. Where a scan was taken is where the map has it, which
+is as good as its notebook, and a scan from a block that nothing else in the map went down is held
+out like any other, so it cannot say how often a run names a place where it should name none. That,
+and how far off a live run is, had been measured by the scripts of one sample, on that sample.
+`--locate LOG --gps GPS` measures them on anybody's walk, and how far behind you the run was too.
+
+**The GPS measures, and nothing else.** No answer has anything of it. A run that took a hint from
+the GPS would be nearer to it, and would say nothing of what the radios can do alone.
+
+**What is measured is what was on the page.** The command and the check go through one piece of code
+(`LiveRun`): the tie settled by the scans before, the levels, the pace, whether the run is on the
+map, and the last answer held over a scan that matched nothing. Two copies of that would have come
+apart the first time one was changed. The third outing's scans were given to the command by a
+made-up card, with its radio off for six cycles, and the log it wrote was read back: each of 2,367
+answers was the same, by default, with the signal, and with the path, the middle of the matches and
+no pace together.
+
+**It is done afterwards.** The last position to have arrived as a scan is taken is about a second
+old, which on the third outing was 3 m back and in a car would be 13 m, and would be counted against
+the run. In a log there is a position either side of every scan. And nothing of it can get in the
+way of the walk.
+
+**A walk that is in the map is left out of it.** Each of its scans would find itself, and the
+report would be of how well a map remembers. The walk is known by the token it wrote, as anywhere
+else, so it is found whatever its notebook had it called.
+
+**The block is judged by where it is.** By the names, the block the run gave was the one nearest the
+GPS for three answers in four, and nearly all the rest were the next one, past a corner: where two
+blocks meet, which is nearer is a matter of a metre or two, and the GPS is off by more. And one
+block can have two names in a map, from two notebooks. So the right block is any that the GPS was
+within 15 m of.
+
+**How far behind it runs is measured along the way.** The distance between an answer and the GPS is
+mostly the matching landing here or there. What is left of it on average, along the way
+somebody was going, is the run being late, and a delay put on purpose into a made-up run comes back
+as it was put, to within a metre. But the answers of one block are off together, so a scan a
+second is not a measurement a second. The report takes each minute as one, says how much they leave
+in doubt, and says nothing with under ten of them.
+
+Of the third outing, on a map of the other two, it says that a scan taken on a mapped block was
+given a place 99 times in a hundred, on the right block 92 times in a hundred, 14 m off on average
+and 3 m behind, give or take 4. More than 50 m from any mapped block it still gave a place to 15 in
+a hundred. The band held all but 5 of 1,430 answers and promises two in three, so with a scan a
+second it is far wider than it need be, as [the busy channels](#the-busy-channels-more-often) had
+it already. The GPS put its own error at 8 m, and no figure here is better than that.
+
 ## The clock shares out a block
 
 Between two crossings something has to say how far along the block each scan was. Up to Enodia
@@ -1252,10 +1301,11 @@ case, and it says the times are simply not known.
 
 ## A GPS beside the walk, never in it
 
-Enodia has no GPS on purpose, and that stays true: nothing in the walk reads one, and nothing
-that finds you on a map does. What a GPS logging on its own beside the walk can give is a
-better map, afterwards. The first thing it gives is the ground truth the notebook already has
-room for, coordinates on the crossings, and `--geotag` writes them there. Three choices in it are worth saying.
+Enodia has no GPS on purpose, and that stays true: nothing in the walk reads one, and nothing that
+finds you on a map does. What a GPS logging on its own beside the walk can give is a better map,
+afterwards, and [a measure of the answers](#a-run-set-against-a-gps). The first thing it gives is
+the ground truth the notebook already has room for, coordinates on the crossings, and `--geotag`
+writes them there. Three choices in it are worth saying.
 
 The crossings are timed by the walk's own log, not by the GPS. A bare `17:45:03` is on no day
 and in no time zone, and a button mark has no time without the log, so reading both the way

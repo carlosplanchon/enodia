@@ -18,6 +18,7 @@ from enodia.draw import BLOCK
 from enodia.fingerprint import (
     CALIBRATION_PAIRS,
     Calibration,
+    LiveRun,
     Location,
     OnTheMap,
     Pace,
@@ -33,6 +34,7 @@ from enodia.fingerprint import (
 )
 from enodia.netlog import SeenNetwork, read_log
 from enodia.reconcile import check_passes, reconcile
+from enodia.replay import check_run
 from enodia.voice import ESpeak
 
 
@@ -580,14 +582,19 @@ def test_the_library_does_by_default_what_the_command_does():
     asked = cli.build_parser().parse_args([])
     for functions, name, default in (
         ((reconcile, add_to_map, check_passes), "by_movement", asked.pace == "movement"),
-        ((check_map, format_map_check), "along", asked.along),
+        ((check_map, format_map_check, LiveRun, check_run), "along", asked.along),
         (
-            (check_map, format_map_check, locate_sequence, follow),
+            (check_map, format_map_check, locate_sequence, follow, LiveRun, check_run),
             "by_rarity",
             asked.weigh != "alike",
         ),
-        ((check_map, locate_sequence, follow), "by_signal", asked.match == "signal"),
-        ((locate_sequence, follow), "sequence", asked.sequence),
+        (
+            (check_map, locate_sequence, follow, LiveRun, check_run),
+            "by_signal",
+            asked.match == "signal",
+        ),
+        ((locate_sequence, follow, LiveRun, check_run), "sequence", asked.sequence),
+        ((check_run,), "max_speed_ms", asked.max_speed),
     ):
         for function in functions:
             assert inspect.signature(function).parameters[name].default == default, function
@@ -1839,7 +1846,7 @@ def test_the_speed_the_answers_are_kept_to_is_the_one_asked_for(monkeypatch, tmp
     [
         (
             ["--max-speed", "7"],
-            "--max-speed: only meaningful together with --geocode or --locate --watch",
+            "--max-speed: only meaningful together with --geocode, --locate --watch or --locate",
         ),
         (["--locate", "--max-speed", "7"], "--max-speed: only meaningful together with --geocode"),
         (
@@ -2133,8 +2140,10 @@ def busy_card(monkeypatch, told=True):
 
 def handed_to_follow(monkeypatch):
     """The networks of every scan the run hands to `follow`, by name, as they go in."""
+    from enodia import fingerprint
+
     handed = []
-    real = cli.follow
+    real = fingerprint.follow
 
     def spying(known, scans, *rest):
         def watched():
@@ -2144,7 +2153,7 @@ def handed_to_follow(monkeypatch):
 
         return real(known, watched(), *rest)
 
-    monkeypatch.setattr(cli, "follow", spying)
+    monkeypatch.setattr(fingerprint, "follow", spying)
     return handed
 
 

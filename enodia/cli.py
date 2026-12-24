@@ -27,6 +27,7 @@ from enodia.fingerprint import (
     Fingerprint,
     InView,
     Levels,
+    LiveRun,
     Location,
     Lookups,
     OnTheMap,
@@ -36,7 +37,6 @@ from enodia.fingerprint import (
     band_m,
     band_of,
     check_map,
-    follow,
     format_location,
     format_map_check,
     how_sure,
@@ -78,6 +78,7 @@ from enodia.netlog import (
     outings,
     parse_timestamp,
     read_log,
+    records_for_outing,
     shown,
 )
 from enodia.preflight import format_preflight, run_preflight
@@ -95,6 +96,7 @@ from enodia.reconcile import (
     format_report,
     reconcile,
 )
+from enodia.replay import RunCheckError, check_run, format_run_check
 from enodia.streets import StreetMap, read_streets, write_streets
 from enodia.system import data_dir, map_path, session_log_path
 from enodia.track import GpsTrack
@@ -169,6 +171,11 @@ RELEGATED = (
 )
 
 
+def replays(args: argparse.Namespace) -> bool:
+    """Whether a log is to be located scan by scan and set against a GPS."""
+    return bool(args.locate) and args.gps is not None
+
+
 def notes_on(args: argparse.Namespace, walking: bool) -> list[str]:
     """What to know about the options asked for, before anything is run with them.
 
@@ -177,7 +184,8 @@ def notes_on(args: argparse.Namespace, walking: bool) -> list[str]:
     or the machine checked for one.
     """
     notes = []
-    if not (args.check_pace or args.check_passes or args.check_map):
+    checks = args.check_pace or args.check_passes or args.check_map or replays(args)
+    if not checks:
         notes += [
             f"{one.flag} {one.value} is {one.kind}: {one.why}"
             for one in RELEGATED
@@ -382,7 +390,9 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="GPS",
         help="with --reconcile or --map-add: the log of a GPS that was running beside the walk, "
         "read as --geotag reads it. Each scan goes where the GPS was, on the block the notebook "
-        "has it on, and only those it cannot place are shared out as --pace says",
+        "has it on, and only those it cannot place are shared out as --pace says. With --locate "
+        "LOG: every scan of the log is located as --locate --watch does it, and set against where "
+        "the GPS was, to see how far off each one was",
     )
     parser.add_argument(
         "--path-loss",
@@ -589,8 +599,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="M_PER_S",
         help="how fast you move, at most, in metres per second: with --geocode the pace above "
         "which a stretch is taken for a wrong lookup rather than a fast walk, to raise for an "
-        "outing on a bicycle; with --locate --watch the most your speed is taken for, which "
-        "hardly moves the answers (default: %(default)s)",
+        "outing on a bicycle; with --locate --watch, or --locate LOG --gps, the most your speed "
+        "is taken for, which hardly moves the answers (default: %(default)s)",
     )
     parser.add_argument(
         "--map",
@@ -613,7 +623,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="LOG",
         help="scan now and say where on the map you are, or, given a log, locate its last "
-        "scan; says so instead of guessing when nothing in view matches the map",
+        "scan, or with --gps every one of them; says so instead of guessing when nothing in view "
+        "matches the map",
     )
     parser.add_argument(
         "--watch",
@@ -625,7 +636,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-walking-pace",
         dest="walking_pace",
         action="store_false",
-        help="with --locate --watch: take each scan's place along the stretch as it comes, "
+        help="with --locate --watch, or --locate LOG --gps: take each scan's place along the "
+        "stretch as it comes, "
         "which is nearer in a car, instead of keeping the answers to the pace somebody walks "
         "at (default: kept)",
     )
@@ -881,6 +893,7 @@ def run_watch(
     # filled in, for the panel; None when there was nothing to fill in.
     filled: tuple[int, int] | None = None
     pace = Pace.of(known, args.max_speed) if args.walking_pace else None
+    run = LiveRun(known, pace, args.sequence, by_signal, by_rarity, args.along)
     live = None if args.live_map is None else Path(args.live_map)
     drawn = None
     trail: deque[tuple[float, float]] = deque(maxlen=TRAIL)
@@ -988,7 +1001,7 @@ def run_watch(
                 if blocked_since is None:
                     voice.say("Radio blocked", lang=args.lang)
                     blocked_since = stamp
-                standing.forget()
+                run.blocked()
                 if live is not None:
                     # Drawn all the same: left alone, the page would go on
                     # showing the last answer as the current one.
@@ -1021,35 +1034,21 @@ def run_watch(
                 if remaining > 0:
                     time.sleep(remaining)
 
-    calibration = Calibration() if by_signal else None
-    # By the signal the similarities are on a scale of their own, and far below what
-    # the networks have to reach, so any match finds you and three misses lose you.
-    standing = OnTheMap(found_from=0.0, lost_after=0.0) if by_signal else OnTheMap()
     announced: float | None = None
     refused = False
-    levels = Levels.of(known, by_rarity) if args.along == "levels" else None
-    latest = InView([])
 
-    def corrected(scans: Iterator[InView]) -> Iterator[InView]:
-        """Each scan at the levels the map's card would have read, once the run knows them."""
-        nonlocal announced, refused, latest
-        for seen in scans:
-            if calibration is None:
-                latest = seen
-                yield seen
-                continue
-            calibration.learn(known, seen, by_rarity)
-            offset, measured = calibration.offset, calibration.measured
-            if offset is not None and (
-                announced is None or abs(offset - announced) >= CALIBRATION_NEWS_DB
-            ):
-                print(card_reads(offset), flush=True)
-                announced = offset
-            elif offset is None and measured is not None and not refused:
-                print(card_refused(measured), flush=True)
-                refused = True
-            latest = calibration.correct(seen)
-            yield latest
+    def tell_of_the_card(calibration: Calibration) -> None:
+        """What the run has learned of the card, the first time and when it changes."""
+        nonlocal announced, refused
+        offset, measured = calibration.offset, calibration.measured
+        if offset is not None and (
+            announced is None or abs(offset - announced) >= CALIBRATION_NEWS_DB
+        ):
+            print(card_reads(offset), flush=True)
+            announced = offset
+        elif offset is None and measured is not None and not refused:
+            print(card_refused(measured), flush=True)
+            refused = True
 
     previous: Location | None = None
     first = True
@@ -1057,54 +1056,52 @@ def run_watch(
     headline = ""
     try:
         # One answer for each scan handed in, which is what keeps `cycle` and
-        # `latest` those of the scan each answer is for.
-        for answer in follow(known, corrected(fresh()), args.sequence, by_signal, by_rarity):
-            if levels is not None:
-                answer = levels.place(answer, latest)
-            now = time.monotonic()
-            found = answer if pace is None else pace.keep(answer, now)
-            on_map = standing.keep(found, now)
+        # `run.look` those of the scan each answer is for.
+        for step in run.follow(fresh(), time.monotonic):
+            if run.calibration is not None:
+                tell_of_the_card(run.calibration)
+            found, here = step.found, step.shown
             stamp = time.strftime("%H:%M:%S")
             if found is None:
                 said = "not on the map"
             else:
                 said = found.describe() + (", uncertain" if found.uncertain else "")
-            weak = ", not enough to go by" if found is not None and not on_map else ""
+            weak = ", not enough to go by" if found is not None and here is None else ""
             print(f"{stamp}  {said}{weak}", flush=True)
-            if found is None and on_map and previous is not None:
+            if found is None and here is not None:
                 # Held: nothing is said, and the page goes on showing the last
                 # answer and says why, until a scan matches again or the run
                 # is no longer on the map.
                 if live is not None:
-                    band = None if lines is None else band_of(previous, lines)
+                    band = None if lines is None else band_of(here, lines)
                     told = telemetry(
                         cycle,
-                        latest.networks,
+                        run.look.networks,
                         mapped,
-                        previous,
+                        here,
                         pace,
-                        calibration,
+                        run.calibration,
                         banded=banded,
                         filled=filled,
-                        standing=standing,
+                        standing=run.standing,
                     )
-                    draw(live, previous, headline, [*told, *recording], band, moved=False)
+                    draw(live, here, headline, [*told, *recording], band, moved=False)
                 continue
-            if not on_map:
+            if here is None:
                 found, said = None, "not on the map"
             headline = f"{stamp}  {said}"
             if live is not None:
                 band = None if lines is None or found is None else band_of(found, lines)
                 told = telemetry(
                     cycle,
-                    latest.networks,
+                    run.look.networks,
                     mapped,
                     found,
                     pace,
-                    calibration,
+                    run.calibration,
                     banded=banded,
                     filled=filled,
-                    standing=standing,
+                    standing=run.standing,
                 )
                 draw(live, found, headline, [*told, *recording], band)
             if first or spoken(found) != spoken(previous):
@@ -1408,6 +1405,27 @@ def gps_track(args: argparse.Namespace) -> GpsTrack | None:
     return GpsTrack(args.gps, trust_clock=args.trust_clock) if args.gps is not None else None
 
 
+def run_against_gps(args: argparse.Namespace, map_file: Path) -> int:
+    """`--locate LOG --gps GPS`: every scan of a log located as a live run does it, and how far
+    from where the GPS was."""
+    try:
+        check = check_run(
+            read_map(map_file),
+            records_for_outing(read_log(args.locate), say_which_walk(args.locate, args.outing)),
+            GpsTrack(args.gps, trust_clock=args.trust_clock),
+            max_speed_ms=args.max_speed if args.walking_pace else None,
+            sequence=args.sequence,
+            by_signal=args.match == "signal",
+            by_rarity=args.weigh == "rarity",
+            along=args.along,
+        )
+    except (GeotagError, NotebookError, OSError, RunCheckError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(format_run_check(check))
+    return 0
+
+
 def run_map(
     args: argparse.Namespace, map_file: Path, shown: Callable[[Path], object] | None = None
 ) -> int:
@@ -1488,6 +1506,8 @@ def run_map(
             file=sys.stderr,
         )
         return 1
+    if replays(args):
+        return run_against_gps(args, map_file)
     voice = make_voice(args.voice)
     try:
         try:
@@ -1803,12 +1823,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--streets: only meaningful together with --geocode, --reconcile, --map-add, "
             "--notebook-from-gps, --live-map or --assistant"
         )
-    if args.max_speed != MAX_WALKING_SPEED_MS and not (args.geocode or args.watch):
-        parser.error("--max-speed: only meaningful together with --geocode or --locate --watch")
-    if args.max_speed != MAX_WALKING_SPEED_MS and args.watch and not args.walking_pace:
+    # The runs that keep their answers to a pace, one as it happens and one from its log.
+    paced = args.watch or replays(args)
+    if args.max_speed != MAX_WALKING_SPEED_MS and not (args.geocode or paced):
+        parser.error(
+            "--max-speed: only meaningful together with --geocode, --locate --watch "
+            "or --locate LOG --gps"
+        )
+    if args.max_speed != MAX_WALKING_SPEED_MS and paced and not args.walking_pace:
         parser.error("--max-speed and --no-walking-pace contradict each other")
-    if not args.walking_pace and not args.watch:
-        parser.error("--no-walking-pace: only meaningful together with --locate --watch")
+    if not args.walking_pace and not paced:
+        parser.error(
+            "--no-walking-pace: only meaningful together with --locate --watch "
+            "or --locate LOG --gps"
+        )
     if args.live_map is not None and not (args.watch or args.assistant):
         parser.error("--live-map: only meaningful together with --locate --watch or --assistant")
     if args.surroundings and not (args.geocode and args.streets):
@@ -1849,8 +1877,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     chooses_a_map = mapping or args.assistant
     if args.pace is not None and not (args.reconcile or args.map_add):
         parser.error("--pace: only meaningful together with --reconcile or --map-add")
-    if args.gps is not None and not (args.reconcile or args.map_add or args.assistant):
-        parser.error("--gps: only meaningful together with --reconcile, --map-add or --assistant")
+    if args.gps is not None and args.locate == "":
+        parser.error(
+            "--gps: with --locate it takes a LOG. Record the run with --log FILE, and set it "
+            "against the GPS afterwards with --locate FILE --gps"
+        )
+    if args.gps is not None and not (
+        args.reconcile or args.map_add or args.locate or args.assistant
+    ):
+        parser.error(
+            "--gps: only meaningful together with --reconcile, --map-add, --locate LOG "
+            "or --assistant"
+        )
     if args.gps is not None and args.check_pace:
         parser.error(
             "--gps: not meaningful with --check-pace, which compares the two ways of doing "

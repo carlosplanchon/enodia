@@ -21,12 +21,14 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from statistics import median
 
 from enodia.geotag import (
     CLOCK_AHEAD_S,
     CLOCK_BEHIND_S,
+    Fix,
     GeotagError,
     Geotagging,
     SharedClock,
@@ -70,9 +72,7 @@ class GpsTrack:
         positions: Sequence[Position | None],
     ) -> tuple[list[Position | None], GpsPlacing]:
         """The scans where the GPS puts them, and what it could not place, and why."""
-        clock = SharedClock(self.fixes, records)
-        lags = [(one.received - one.time).total_seconds() for one in self.fixes if one.received]
-        clocks = Geotagging(lag_s=min(lags) if lags else None)
+        beside = Beside(self, records)
         fractions: list[float | None] = []
         left: Counter[str] = Counter()
         off: list[float] = []
@@ -84,17 +84,10 @@ class GpsTrack:
             if line is None:
                 left[NOWHERE] += 1
                 continue
-            moment = Waypoint(scan.time, "", None, None)
-            when, doubt = when_passed(clock, moment, {scan.time: scan}, clocks)
-            if doubt and not self.trust_clock:
-                left[DOUBTFUL] += 1
-                continue
-            fix, _ = position_at(self.fixes, when)
+            when = beside.moment(scan)
+            fix, why = (None, DOUBTFUL) if when is None else beside.position(when)
             if fix is None:
-                left[SILENT] += 1
-                continue
-            if fix.eph is not None and fix.eph > POOR_FIX_M:
-                left[POOR] += 1
+                left[why] += 1
                 continue
             fraction, away = _along(line, (fix.lat, fix.lon))
             if away > OFF_BLOCK_M:
@@ -103,9 +96,40 @@ class GpsTrack:
             fractions[-1] = fraction
             off.append(away)
         placing = GpsPlacing(
-            len(off), dict(left.most_common()), median(off) if off else None, _said(clocks)
+            len(off), dict(left.most_common()), median(off) if off else None, beside.said
         )
         return _filled(scans, positions, fractions), placing
+
+
+class Beside:
+    """Where a GPS was as the scans of one walk were taken, by the clocks `--geotag` goes by."""
+
+    def __init__(self, track: GpsTrack, records: Sequence[LogRecord]) -> None:
+        self.track = track
+        self._clock = SharedClock(track.fixes, records)
+        lags = [(one.received - one.time).total_seconds() for one in track.fixes if one.received]
+        self._clocks = Geotagging(lag_s=min(lags) if lags else None)
+
+    def moment(self, scan: LogRecord) -> datetime | None:
+        """When a scan was taken, in GNSS time, or None where the clocks leave that in doubt."""
+        assert scan.time is not None  # both that ask leave out the scans without one
+        moment = Waypoint(scan.time, "", None, None)
+        when, doubt = when_passed(self._clock, moment, {scan.time: scan}, self._clocks)
+        return None if doubt and not self.track.trust_clock else when
+
+    def position(self, when: datetime) -> tuple[Fix | None, str]:
+        """Where the GPS was then, and no reason; or None, and why it cannot say."""
+        fix, _ = position_at(self.track.fixes, when)
+        if fix is None:
+            return None, SILENT
+        if fix.eph is not None and fix.eph > POOR_FIX_M:
+            return None, POOR
+        return fix, ""
+
+    @property
+    def said(self) -> str:
+        """What the scans asked for so far were timed by, and what is known of it."""
+        return _said(self._clocks)
 
 
 def _drawn(position: Position) -> Line | None:

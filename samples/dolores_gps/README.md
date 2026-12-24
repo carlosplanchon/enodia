@@ -99,6 +99,17 @@ was every second of it. The walker chose that.
     > samples/dolores_gps/dolores-gps-off-the-map.txt
   ```
 
+- `dolores-gps-run-check.txt`: the outing as `--locate --watch` would have run on a map of the other
+  two, set against its GPS: how often it gave a place on their streets and off them, how far off and
+  how far behind. Under half a minute.
+
+  ```bash
+  cat samples/dolores/dolores-map.jsonl samples/dolores_busy/dolores-busy-map.jsonl > two.jsonl
+  enodia --locate samples/dolores_gps/dolores-gps-outing.jsonl \
+    --gps samples/dolores_gps/dolores-gps-track.jsonl --map two.jsonl \
+    > samples/dolores_gps/dolores-gps-run-check.txt
+  ```
+
 - `dolores-gps-pace-check.txt`: each middle crossing held out and found again, by movement and by the
   clock. On this outing too the clock found them better, 5 m against 8 m.
 

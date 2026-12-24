@@ -1,0 +1,23 @@
+Map: 3025 fingerprints, 76 walks over 31 stretches, 2 outings.
+
+1783 scans from 02:06:04 to 02:34:25 on 2026-12-23, each located as --locate --watch
+locates it, and set against where the GPS was as it was taken:
+
+                          on the map       near it        off it
+  scans                         1448            94           241
+  given a place           1430 (99%)      61 (65%)      35 (15%)
+  on the right block      1319 (92%)             -             -
+  mean error                    14 m          39 m         100 m
+  median error                  13 m          39 m          69 m
+  nine in ten within            25 m          54 m         237 m
+
+  On the map is within 15 m of a block it has, by the GPS, and off it is over 50 m from
+  every one, where the right answer is no place at all. The right block is one the GPS was
+  within 15 m of. An error is the straight line from where the GPS was to where the run
+  had you.
+
+  It ran 3 m behind you, give or take 4: 1 s at the 10 km/h you were going.
+  The band that the live map shades around an answer held 1425 of the 1430 given on the
+  map. It promises two in three.
+  The GPS put its own error at 8 m in the middle, and that is in every distance here.
+  Timed by the laptop's time of day, which agreed with GNSS time.

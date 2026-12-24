@@ -218,7 +218,7 @@ def test_a_gps_log_with_no_position_is_an_error(files, tmp_path, command, capsys
 @pytest.mark.parametrize(
     ("flags", "said"),
     [
-        (["--gps", "a"], "--gps: only meaningful together with --reconcile, --map-add or --ass"),
+        (["--gps", "a"], "--gps: only meaningful together with --reconcile, --map-add, --locate"),
         (["--reconcile", "a", "b", "--gps", "c", "--check-pace"], "not meaningful with --check-p"),
     ],
 )

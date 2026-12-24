@@ -48,6 +48,7 @@ import ifpeek
 from enodia.channels import ChannelPlanner
 from enodia.geocode import MAX_WALKING_SPEED_MS
 from enodia.netlog import (
+    LogRecord,
     SeenNetwork,
     _refuse_constant,
     counted,
@@ -2238,6 +2239,93 @@ def _fresh_scan(card: str, frequencies: frozenset[int] | None) -> ifpeek.WifiSca
     return ifpeek.wifi_scan(interface=card, fresh=True, frequencies=frequencies)
 
 
+# --- A live run ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Step:
+    """One scan of a live run: what it found, and where the run says you are after it."""
+
+    found: Location | None  # what it matched, kept to the pace, or None when that was nothing
+    # That, or the last answer while the run holds it over a scan that matched
+    # nothing, or None while it is not on the map.
+    shown: Location | None
+
+
+class LiveRun:
+    """What `--locate --watch` makes of its scans, one after another.
+
+    Each is placed with the ones before it (`follow`), along its stretch by the
+    levels (`Levels`), and kept to a pace (`Pace`), and the run goes by it while it
+    is on the map (`OnTheMap`). Matching by the signal, the card is calibrated as it
+    goes (`Calibration`), and the levels corrected before they are compared.
+
+    It has no radio, no clock, no voice and no page, which are the command's: the
+    scans come from outside, and so does the time each answer is given at. So a log
+    of the run goes through it again afterwards (`replay`) and says what the run
+    said, and what is measured of a run is what somebody saw on the page.
+    """
+
+    def __init__(
+        self,
+        fingerprints: Sequence[Fingerprint],
+        pace: Pace | None = None,
+        sequence: str = "tie",
+        by_signal: bool = False,
+        by_rarity: bool = True,
+        along: str = "levels",
+    ) -> None:
+        self.fingerprints = fingerprints
+        self.pace = pace
+        self.sequence = sequence
+        self.by_signal = by_signal
+        # What the networks weigh, worked out once for the whole run.
+        self.weigh = key_weights(fingerprints) if by_rarity else False
+        self.levels = Levels.of(fingerprints, self.weigh) if along == "levels" else None
+        self.calibration = Calibration() if by_signal else None
+        # By the signal the similarities are on a scale of their own, and far below
+        # what the networks have to reach, so any match finds you and three misses
+        # lose you.
+        self.standing = OnTheMap(found_from=0.0, lost_after=0.0) if by_signal else OnTheMap()
+        self.look = InView([])  # the last scan, as it was set against the map
+        self._last: Location | None = None
+
+    def _heard(self, scan: InView) -> InView:
+        """A scan at the levels the map's card would have read, once the run knows them."""
+        if self.calibration is not None:
+            self.calibration.learn(self.fingerprints, scan, self.weigh)
+            scan = self.calibration.correct(scan)
+        self.look = scan
+        return scan
+
+    def follow(self, scans: Iterable[InView], clock: Callable[[], float]) -> Iterator[Step]:
+        """What the run makes of each scan handed in, as it is handed in.
+
+        `clock` is asked for the time, in seconds, once each answer is worked out.
+        """
+        answers = follow(
+            self.fingerprints,
+            map(self._heard, scans),
+            self.sequence,
+            self.by_signal,
+            self.weigh,
+        )
+        for answer in answers:
+            if self.levels is not None:
+                answer = self.levels.place(answer, self.look)
+            now = clock()
+            found = answer if self.pace is None else self.pace.keep(answer, now)
+            if not self.standing.keep(found, now):
+                self._last = None
+            elif found is not None:
+                self._last = found
+            yield Step(found, self._last)
+
+    def blocked(self) -> None:
+        """The radio was off for a cycle, and what the run knew says nothing of where it is now."""
+        self.standing.forget()
+
+
 def scans_from_log(
     log_path: str | Path, outing: str | None = None, count: int = LOOK_BACK + 1
 ) -> list[InView]:
@@ -2506,6 +2594,27 @@ class Lookups:
                 one for one in self.fingerprints if (one.outing if by_outing else one.walk) != key
             )
         return self._rest[key]
+
+
+def without_walk(
+    fingerprints: Sequence[Fingerprint], records: Iterable[LogRecord]
+) -> tuple[Sequence[Fingerprint], tuple[str, ...]]:
+    """The map as if a walk had never been added to it, and the names it had that walk under.
+
+    For locating a walk that may be in the map, where each of its scans would find
+    itself and be a few metres off. It is the same walk by the token it wrote
+    (`outing_token`), whatever the notebook had it called and however many times it went
+    in. A log from before there was one is known by when its scans were taken.
+    """
+    records = list(records)
+    tokens = {one.outing for one in records if one.outing}
+    times = set() if tokens else {one.time for one in records if one.time is not None}
+
+    def its_own(one: Fingerprint) -> bool:
+        return outing_token(one.outing) in tokens or one.time in times
+
+    itself = sorted({one.outing for one in fingerprints if its_own(one)})
+    return _Rest(one for one in fingerprints if not its_own(one)), tuple(itself)
 
 
 def check_map(

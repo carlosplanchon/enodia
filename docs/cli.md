@@ -110,6 +110,7 @@ enodia --check-map                                             # hold out a pass
 enodia --check-map --match signal                              # the same, scored on signal as well
 enodia --check-map --weigh alike                               # the same, every network counted alike
 enodia --check-map --card-offset -6                            # heard as a card reading 6 dB lower would
+enodia --locate LOG --gps gps.jsonl                            # a run against where a GPS was, scan by scan
 ```
 
 `--check-pace` needs coordinates on the crossings, since it measures in metres along the walk.
@@ -129,6 +130,9 @@ where the scan was taken, in a straight line, than the band `--live-map` draws a
 and 60 m more for all the similarity short of a perfect match. It is given only for matching by
 networks weighed by rarity, the one way it was measured. [The methodology notes](methodology.md)
 say what each of the three can and cannot tell you.
+
+Those three go by your own walks. With the log of a GPS that went along there is a fourth, which
+goes by where you really were: [checking a run against a GPS](#checking-a-run-against-a-gps).
 
 ## The map, and finding yourself again
 
@@ -260,8 +264,9 @@ enodia --locate watch.jsonl --map other.jsonl
 
 With `--log FILE` it also records what it scanned, one scan record per cycle in the walk's own
 format, so the run can be located again later with `--locate FILE`, against another map or with
-other flags. Without it nothing is written, and `--dir` is refused: a run that only locates is
-not an outing, and does not belong among them.
+other flags, or [set against a GPS](#checking-a-run-against-a-gps) that went along. Without it
+nothing is written, and `--dir` is refused: a run that only locates is not an outing, and does not
+belong among them.
 
 ```bash
 enodia --locate --watch --live-map live.html --streets streets.jsonl
@@ -311,6 +316,73 @@ same: with each of three real outings located from the other two, it put 3,237 o
 the right stretch, and `--sequence tie` put 3,232. On the one walk made with it, it came onto a new
 block two scans late once in eighteen turns and was never right where the default was wrong.
 
+## Checking a run against a GPS
+
+```bash
+enodia --locate --watch --log watch.jsonl                       # in the street, a GPS logging beside it
+enodia --locate watch.jsonl --gps gps.jsonl                     # at home: how far off was each answer?
+enodia --locate watch.jsonl --gps gps.jsonl --no-walking-pace   # and how far would it have been without this?
+```
+
+Every scan of the log is located again as `--locate --watch` located it, and each answer is set
+against where the GPS was as that scan was taken. The GPS is a log of gpsd's, which `asterpipe up
+--log gps.jsonl` writes, and it only measures: no answer has anything of it. This is the third
+Dolores outing on a map of the other two, a little over twenty seconds of work:
+
+```text
+Map: 3025 fingerprints, 76 walks over 31 stretches, 2 outings.
+
+1783 scans from 02:06:04 to 02:34:25 on 2026-12-23, each located as --locate --watch
+locates it, and set against where the GPS was as it was taken:
+
+                          on the map       near it        off it
+  scans                         1448            94           241
+  given a place           1430 (99%)      61 (65%)      35 (15%)
+  on the right block      1319 (92%)             -             -
+  mean error                    14 m          39 m         100 m
+  median error                  13 m          39 m          69 m
+  nine in ten within            25 m          54 m         237 m
+
+  On the map is within 15 m of a block it has, by the GPS, and off it is over 50 m from
+  every one, where the right answer is no place at all. The right block is one the GPS was
+  within 15 m of. An error is the straight line from where the GPS was to where the run
+  had you.
+
+  It ran 3 m behind you, give or take 4: 1 s at the 10 km/h you were going.
+  The band that the live map shades around an answer held 1425 of the 1430 given on the
+  map. It promises two in three.
+  The GPS put its own error at 8 m in the middle, and that is in every distance here.
+  Timed by the laptop's time of day, which agreed with GNSS time.
+```
+
+- **On the map, near it, off it** is by where the GPS was. A place given off the map is a wrong
+  one, however sure it looked, and between the two there is no saying which it should have been.
+- **Given a place** counts what the page showed: the last answer too, while the run held it over a
+  scan that matched nothing.
+- **On the right block** goes by distance and not by name. At a corner any of the blocks that meet
+  there will do.
+- **Behind you** is how far back along the way you were going the answers were, on average. It
+  changes a good deal from one minute to the next, so it comes with what that leaves in doubt, and
+  takes ten minutes of moving on the map. The page adds to it what it waits before it reloads.
+- **The GPS's own error** is in every figure, so differences of two or three metres say nothing.
+
+Any walk's log will do, and not only a run's: it then says what the run would have shown. When the
+walk is in the map already it is left out of it first, since each scan would find itself there, and
+a map with nothing else in it has nothing to say. `--outing` picks one walk of a log that holds
+several. The clocks are judged as `--geotag` judges them, a scan whose moment they leave in doubt is
+left out, and `--trust-clock` uses it anyway. A scan is left out too where the GPS had no position,
+or gave its own error as over 25 m, and the report counts them by reason.
+
+A phone that shares its connection is a network that walks with you, and one the map does not have
+makes every scan that hears it match a little less. With the phone's own in the log of the third
+outing, a run on the first one's map gave a place to 94% of the scans taken on it, and without it to
+98%. `asterpipe` reaches the laptop by Bluetooth or a cable, so the phone's Wi-Fi hotspot can stay
+off.
+
+`--match`, `--weigh`, `--along`, `--sequence`, `--no-walking-pace` and `--max-speed` do what they do
+with `--watch`, so one log can be set against the GPS each way. The logs that the menu's FOLLOW
+ALONG keeps are in `watch`, a directory beside the outings.
+
 ## Legacy and experimental options
 
 The defaults are the ones to use. Each of these is another way of doing the same thing, and none
@@ -333,10 +405,11 @@ a file is the same report:
 note: --along matches is legacy: between two days it was 24 m off, where levels, the default, was 13 m off
 ```
 
-`--check-pace`, `--check-passes` and `--check-map` do not print it, since comparing the two ways is
-what they are for. `--check-pace` compares the two paces by itself, and `--check-map` prints the
-signal and the path in columns beside the default. For the other two, run `--check-map` with each
-and compare the tables, on your own map or on the published ones, which take a minute to three:
+`--check-pace`, `--check-passes`, `--check-map` and `--locate LOG --gps` do not print it, since
+comparing the two ways is what they are for. `--check-pace` compares the two paces by itself, and
+`--check-map` prints the signal and the path in columns beside the default. For the other two, run
+`--check-map` with each and compare the tables, on your own map or on the published ones, which take
+a minute to three:
 
 ```bash
 cat samples/dolores/dolores-map.jsonl samples/dolores_busy/dolores-busy-map.jsonl > two.jsonl
@@ -695,7 +768,7 @@ says which flag is the odd one.
 | flag | needs |
 |---|---|
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
-| `--max-speed` | `--geocode` or `--locate --watch`, and not with `--no-walking-pace` |
+| `--max-speed` | `--geocode`, `--locate --watch` or `--locate LOG --gps`, and not with `--no-walking-pace` |
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps` or `--export-public` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
@@ -703,13 +776,13 @@ says which flag is the odd one.
 | `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--live-map` or `--assistant` |
 | `--surroundings` | `--geocode` and `--streets` |
 | `--live-map` | `--locate --watch` or `--assistant` |
-| `--no-walking-pace` | `--locate --watch` |
+| `--no-walking-pace` | `--locate --watch` or `--locate LOG --gps` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--svg`, `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
 | `--svg-names` | `--svg` |
 | `--pace` | `--reconcile` or `--map-add` |
-| `--gps` | `--reconcile`, `--map-add` or `--assistant`, and not with `--check-pace` |
+| `--gps` | `--reconcile`, `--map-add`, `--locate LOG` or `--assistant`, and not with `--check-pace` |
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
 | `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |

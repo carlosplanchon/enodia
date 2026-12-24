@@ -346,6 +346,24 @@ def test_the_gps_check_is_what_its_script_reports(monkeypatch):
 
 
 @slow
+def test_the_run_set_against_the_gps_is_what_the_command_reports(tmp_path, capsys):
+    # What the manual shows of the report, and the numbers the README gives.
+    mapa = tmp_path / "two.jsonl"
+    older = (DOLORES / "dolores-map.jsonl", DOLORES_BUSY / "dolores-busy-map.jsonl")
+    mapa.write_text("".join(one.read_text(encoding="utf-8") for one in older), encoding="utf-8")
+    log, track = (str(DOLORES_GPS / f"dolores-gps-{one}.jsonl") for one in ("outing", "track"))
+    assert cli.main(["--locate", log, "--gps", track, "--map", str(mapa)]) == 0
+    kept = (DOLORES_GPS / "dolores-gps-run-check.txt").read_text(encoding="utf-8")
+    assert capsys.readouterr().out == kept
+
+
+def test_the_manual_shows_the_report_of_a_run_as_it_is():
+    manual = (SAMPLES.parent / "docs" / "cli.md").read_text(encoding="utf-8")
+    kept = (DOLORES_GPS / "dolores-gps-run-check.txt").read_text(encoding="utf-8")
+    assert f"```text\n{kept}```\n" in manual
+
+
+@slow
 def test_the_two_paces_against_the_gps_are_what_their_script_reports(monkeypatch):
     # The numbers the design notes give for the clock being the default.
     out = io.StringIO()
