@@ -387,7 +387,7 @@ enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl --names-
 enodia --map-add walk.jsonl walk.notebook.txt --streets streets.jsonl --gps gps.jsonl
 ```
 
-For a walk nobody noted the corners of, with a GPS logging beside it. Each time the GPS came within
+For a walk with a GPS logging beside it whose corners nobody wrote down. Each time the GPS came within
 15 m of a corner in the streets file is a crossing, at the moment it was nearest, and the notebook
 is written beside the walk's log with coordinates on every line. Nothing goes online, and a notebook
 already there is never written over. The GPS log is read as `--geotag` reads it, the times written
@@ -401,9 +401,21 @@ names no other walk will have.
 Where the walk left the way between two corners by more than 25 m, because it turned round halfway
 down a block or cut through a square, a mark named by its date and time is added where it was
 farthest off. Without it those scans would be placed on the block nobody was on. Where the GPS has
-no position for more than three seconds, a corner passed then is not guessed, and the report names
-the gap. The crossings are those of the walk, and the one before its first scan and the one after
+no position for more than three seconds, a corner passed then is not guessed without a mark, and the
+report names the gap. The crossings are those of the walk, and the one before its first scan and the one after
 its last when they were within two minutes.
+
+If you pressed the button along the way, its marks count too:
+
+- A mark at a corner the GPS found, or within 15 seconds of one, is that crossing and adds nothing.
+- A mark within 25 m of a corner the GPS did not find, because it strayed or went silent, adds the
+  crossing, at the moment you pressed. In a silence of up to 20 seconds the place is worked out from
+  the positions either side. If the GPS went silent right at a corner, the mark gives the time.
+- Any other mark is left out, and the report gives its line with the time, and the place if it is
+  known, for you to put the name in: a silence longer than that, two corners nearly as near, or no
+  corner at all.
+
+You need not mark every corner, and one you did not mark is no less a crossing.
 
 A corner is called by its two streets in alphabetical order, so two walks written this way agree.
 `--names-from` takes a notebook with coordinates, and a corner within 8 m of one in it keeps the

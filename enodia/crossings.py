@@ -18,6 +18,12 @@ through a square, the notebook has to say so, or those scans land on a street
 nobody was on: a mark is added where the GPS was farthest off, and it is named
 by its moment, since a name another outing also had would make the two one place.
 
+The button's marks count too, where there are any. One pressed at a corner the GPS
+found is that crossing and not another. One pressed where the GPS missed the
+corner, because it strayed or went silent for a moment, says there was one, and
+the corner is written when only one can be meant. The rest are reported with a
+line to fill in, since nobody but who pressed the button knows what they are.
+
 The times written are the laptop's, which are what the scans have, and are
 worked out from GNSS time by the clocks `--geotag` uses, the other way round.
 """
@@ -42,10 +48,11 @@ from enodia.geotag import (
     Geotagging,
     SharedClock,
     clock_report,
+    position_at,
     read_gps,
     when_passed,
 )
-from enodia.netlog import LogRecord, counted, read_log, records_for_outing
+from enodia.netlog import MARK_EVENT, LogRecord, counted, read_log, records_for_outing
 from enodia.reconcile import NotebookError, Waypoint, corner_streets, folded, merged_scans
 from enodia.streets import Place, StreetMap, distance_metres, nearest_point
 
@@ -53,6 +60,9 @@ NEAR_CORNER_M = 15.0  # how near a corner the GPS has to come to have gone past 
 ASTRAY_M = 25.0  # how far from the block between two crossings the GPS may be and be on it
 SAME_CORNER_M = 8.0  # how near a corner another notebook places is that corner
 EDGE_S = 120.0  # how long before the first scan, or after the last, a crossing still counts
+PRESSED_M = 25.0  # how near a corner the button has to be pressed to have been pressed at it
+PRESSED_S = 15.0  # how long before or after a crossing a press that is at no corner is still of it
+PRESSED_GAP_S = 20.0  # the longest silence of the GPS a press is given a place in
 METRES_A_DEGREE = 111_320.0
 
 
@@ -75,6 +85,17 @@ class Crossed:
     off_m: float = 0.0  # how near the GPS came
     mark: bool = False
     said: datetime | None = None  # the time to write, by the laptop's clock
+    pressed: int | None = None  # the button's mark that said so, where the GPS alone did not
+
+
+@dataclass(frozen=True)
+class Unplaced:
+    """A press of the button that is at no corner that can be told, and why."""
+
+    number: int
+    said: datetime  # by the laptop's clock
+    place: Place | None
+    why: str
 
 
 @dataclass
@@ -87,6 +108,9 @@ class GpsNotebook:
     scans: int = 0  # in the walk
     covered: int = 0  # of them, those between the first crossing and the last
     clocks: Geotagging = field(default_factory=Geotagging)  # what the clocks were found to say
+    marks: int = 0  # times the button was pressed
+    agreed: int = 0  # of them, those at a crossing the GPS had found
+    unplaced: list[Unplaced] = field(default_factory=list)  # and those at no corner
 
 
 # --- The corners -------------------------------------------------------------
@@ -261,6 +285,89 @@ def followed(fixes: Sequence[Fix], crossed: Sequence[Crossed], streets: StreetMa
     return kept
 
 
+# --- The button --------------------------------------------------------------
+
+
+def _corner_at(place: Place, corners: Sequence[Corner]) -> tuple[Corner | None, str]:
+    """The one corner a press at this place can be of, or None and why there is none.
+
+    The next nearest has to be twice as far. Between two that are nearly as near
+    the GPS cannot choose, and its error is of that size.
+    """
+
+    def away(corner: Corner) -> float:
+        return max(distance_metres(*corner.place, *place) - corner.across_m, 0.0)
+
+    nearest, *others = sorted(corners, key=away)[:2]
+    if away(nearest) > PRESSED_M:
+        return None, f"{away(nearest):.0f} m from the nearest corner, {nearest.name}"
+    if others and away(others[0]) < 2 * away(nearest):
+        return None, f"as near {others[0].name} as {nearest.name}"
+    return nearest, ""
+
+
+def _one_visit(fixes: Sequence[Fix], corner: Corner, one: datetime, other: datetime) -> bool:
+    """Whether the walk was at a corner all the while between two moments, as the GPS saw it."""
+    start, end = min(one, other), max(one, other)
+    inside = _between(fixes, start, end)
+    times = [start, *(each.time for each in inside), end]
+    if any((b - a).total_seconds() > PRESSED_GAP_S for a, b in pairwise(times)):
+        return False
+    reach = PRESSED_M + corner.across_m
+    return all(distance_metres(*corner.place, each.lat, each.lon) <= reach for each in inside)
+
+
+def _silence(fixes: Sequence[Fix], when: datetime) -> tuple[datetime, ...]:
+    """The two ends of the silence of the GPS a moment is in, or nothing when it is in none."""
+    if position_at(fixes, when)[0] is not None:
+        return ()
+    index = bisect_left(fixes, when, key=lambda one: one.time)
+    return tuple(one.time for one in fixes[max(index - 1, 0) : index + 1])
+
+
+def _with_the_button(
+    fixes: Sequence[Fix],
+    corners: Sequence[Corner],
+    crossed: Sequence[Crossed],
+    presses: Sequence[tuple[LogRecord, datetime, str]],
+    result: GpsNotebook,
+) -> list[Crossed]:
+    """The crossings, and those only the button says there were, in order.
+
+    `presses` is each mark, when it was pressed by GNSS time, and any doubt
+    about that. What could not be placed goes into `result`.
+    """
+    found = list(crossed)
+    for record, when, doubt in presses:
+        if record.number is None or record.time is None:
+            continue
+        result.marks += 1
+        fix = None if doubt else position_at(fixes, when, PRESSED_GAP_S)[0]
+        place = None if fix is None else (fix.lat, fix.lon)
+        corner, why = None, doubt or "the GPS had no position then"
+        if place is not None:
+            corner, why = _corner_at(place, corners)
+        if corner is not None and place is not None:
+            # Found at the very end of a silence the button was pressed in, a crossing
+            # has the moment the GPS went silent or came back, and not its own.
+            cut = _silence(fixes, when)
+            found = [one for one in found if one.place != corner.place or one.when not in cut]
+            here = [one for one in found if one.place == corner.place]
+            if any(_one_visit(fixes, corner, one.when, when) for one in here):
+                result.agreed += 1
+                continue
+            off = distance_metres(*corner.place, *place)
+            found.append(Crossed(when, corner.name, corner.place, off, pressed=record.number))
+        elif not doubt and any(
+            abs((one.when - when).total_seconds()) <= PRESSED_S for one in found
+        ):
+            result.agreed += 1  # pressed a little before the corner, or a little after
+        else:
+            said = _to_the_second(record.wall or record.time)
+            result.unplaced.append(Unplaced(record.number, said, place, why))
+    return sorted(found, key=lambda one: one.when)
+
+
 # --- The laptop's clock ------------------------------------------------------
 
 
@@ -344,7 +451,18 @@ def notebook_from_gps(
         moved_s=clock.moved_s,
     )
     edge = timedelta(seconds=EDGE_S)
-    timed = [(_by_the_walk(clock, one.when), one) for one in passes(fixes, corners)]
+    presses = [
+        (
+            one,
+            *when_passed(clock, Waypoint(one.time, "", None, None), {one.time: one}, result.clocks),
+        )
+        for one in records
+        if one.event == MARK_EVENT and one.time is not None
+    ]
+    if trust_clock:
+        presses = [(one, when, "") for one, when, _ in presses]
+    went = _with_the_button(fixes, corners, passes(fixes, corners), presses, result)
+    timed = [(_by_the_walk(clock, one.when), one) for one in went]
     before = [one for one in timed if times[0] - edge <= one[0] <= times[0]][-1:]
     during = [one for one in timed if times[0] < one[0] < times[-1]]
     after = [one for one in timed if times[-1] <= one[0] <= times[-1] + edge][:1]
@@ -411,6 +529,7 @@ def format_notebook(result: GpsNotebook, target: Path) -> str:
     """What the GPS went past, what it could not say, and what is left outside."""
     clocks = result.clocks
     corners = [one for one in result.crossed if not one.mark]
+    pressed = [one for one in corners if one.pressed is not None]
     marks = [one for one in result.crossed if one.mark]
     if len(result.crossed) < 2:
         lines = [
@@ -427,13 +546,35 @@ def format_notebook(result: GpsNotebook, target: Path) -> str:
                 f"written to {target}."
             )
         ]
-        if corners:
-            offs = [one.off_m for one in corners]
+        offs = [one.off_m for one in corners if one.pressed is None]
+        if offs:
+            them = "the others" if pressed else "them"
             lines.append(
-                f"The GPS came within {max(offs):.0f} m of every one of them, and within "
+                f"The GPS came within {max(offs):.0f} m of every one of {them}, and within "
                 f"{median(offs):.0f} m of half."
             )
         lines.append(f"{result.covered} of {counted(result.scans, 'scan')} are between them.")
+    if result.marks:
+        lines.append(
+            f"The button was pressed {counted(result.marks, 'time')}, {result.agreed} of them at "
+            "crossings already found."
+        )
+    if pressed:
+        lines.append("")
+        lines.append(
+            "The GPS missed these or was silent as they were passed, and the button says when:"
+        )
+        lines += [f"  {one.said:%H:%M:%S} {one.name}, mark {one.pressed}" for one in pressed]
+    if result.unplaced:
+        lines.append("")
+        lines.append(
+            "These marks are at no corner that can be told, and are not in the notebook. If one\n"
+            "should be, put its line where its time goes, with the name of the place:"
+        )
+        for each in result.unplaced:
+            where = "" if each.place is None else f" @ {each.place[0]:.6f}, {each.place[1]:.6f}"
+            lines.append(f"  {each.said:%H:%M:%S} NAME{where}")
+            lines.append(f"    mark {each.number}: {each.why}")
     if marks:
         lines.append("")
         lines.append(
@@ -445,7 +586,8 @@ def format_notebook(result: GpsNotebook, target: Path) -> str:
         zone = clocks.walked.tzinfo if clocks.walked is not None else None
         lines.append("")
         lines.append(
-            "The GPS has no position here, and a corner passed then is not in the notebook:"
+            "The GPS has no position here, and a corner passed then is not in the notebook"
+            + (" unless\nthe button marked it:" if result.marks else ":")
         )
         lines += [
             f"  {here.astimezone(zone):%H:%M:%S} to {there.astimezone(zone):%H:%M:%S}"

@@ -1,6 +1,6 @@
 """The notebook written from a GPS: which corners, when, and what happens between them."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from test_geotag import START, aboard, arriving, at, gps, jsonl, route, tpv, walk, walk_records
@@ -253,6 +253,127 @@ def test_only_the_walk_is_written_and_the_crossings_either_side_of_it(tmp_path):
     # And one long before the walk is another errand's.
     later = jsonl(tmp_path / "mas.jsonl", walk_records(start=195))
     assert [one.name for one in made(tmp_path, log=later).crossed] == ["Agraciada, Treinta y Tres"]
+
+
+# --- the button -----------------------------------------------------------------
+
+
+def pressed(tmp_path, *marks):
+    """The walk with the button pressed, as (number, second)."""
+    return walk(tmp_path, marks)
+
+
+def test_a_mark_at_a_crossing_the_gps_found_is_that_crossing(tmp_path):
+    # On the corner, a little early, and late enough to be well down the block.
+    plain = notebook_text(made(tmp_path).crossed)
+    log = pressed(tmp_path, (1, 10), (2, 65), (3, 143))
+    result = made(tmp_path, log=log)
+    assert notebook_text(result.crossed) == plain
+    assert (result.marks, result.agreed, result.unplaced) == (3, 3, [])
+    said = format_notebook(result, tmp_path / "x.txt")
+    assert "The button was pressed 3 times, 3 of them at crossings already found." in said
+    assert "NAME" not in said
+
+
+def test_a_mark_in_a_short_silence_says_the_corner_was_there(tmp_path):
+    # Silent from 63 to 77, going past Solari at 70.
+    reports = route(ALONG, skip=range(64, 77))
+    # By the GPS alone it was passed when the positions came back, seven seconds late.
+    assert lines(made(tmp_path, reports=reports))[2] == "17:01:17 Agraciada y Solari"
+    # A mark to the second is taken for the middle of it, and written to the nearest.
+    result = made(tmp_path, reports=reports, log=pressed(tmp_path, (7, 70)))
+    assert lines(result)[1:] == [
+        "17:00:10 Agraciada y Freire",
+        "17:01:11 Agraciada y Solari",
+        "17:02:10 Agraciada, Treinta y Tres",
+    ]
+    assert result.crossed[1].place == (NORTH, MIDDLE)
+    said = format_notebook(result, tmp_path / "x.txt")
+    assert "the button says when:\n  17:01:11 Agraciada y Solari, mark 7" in said
+    assert "within 0 m of every one of the others" in said
+    assert "unless\nthe button marked it:\n  17:01:03 to 17:01:17" in said
+
+
+def test_a_mark_pressed_late_on_a_bicycle_is_of_the_crossing_just_passed(tmp_path):
+    legs = [(0, (NORTH, WEST - 0.0002)), (10, (NORTH, WEST)), (30, (NORTH, MIDDLE))]
+    legs += [(50, (NORTH, EAST)), (300, (NORTH, EAST))]
+    result = made(tmp_path, legs, log=pressed(tmp_path, (2, 39)))  # 43 m on
+    assert (len(result.crossed), result.agreed, result.unplaced) == (3, 1, [])
+
+
+def test_a_mark_where_the_gps_strayed_from_the_corner_says_it_was_there(tmp_path):
+    # 20 m north of the street all along: too far to have gone past any corner.
+    away = 0.00018
+    legs = [(second, (lat + away, lon)) for second, (lat, lon) in ALONG]
+    assert made(tmp_path, legs).crossed == []
+    log = pressed(tmp_path, (1, 10), (2, 70), (3, 72), (4, 130))
+    result = made(tmp_path, legs, log=log)
+    assert [one.name for one in result.crossed] == [
+        "Agraciada y Freire",
+        "Agraciada y Solari",
+        "Agraciada, Treinta y Tres",
+    ]
+    assert (result.marks, result.agreed) == (4, 1)  # 3 is 2 again, pressed twice
+    assert [one.pressed for one in result.crossed] == [1, 2, 4]
+    assert "every one of" not in format_notebook(result, tmp_path / "x.txt")
+
+
+def test_a_mark_at_no_corner_is_said_with_the_line_to_fill_in(tmp_path):
+    result = made(tmp_path, log=pressed(tmp_path, (5, 40)))
+    assert len(result.crossed) == 3 and result.agreed == 0
+    said = format_notebook(result, tmp_path / "x.txt")
+    assert "  17:00:40 NAME @ -34.900000, -56.199492\n    mark 5: 45 m from the nearest" in said
+
+
+def test_a_mark_in_a_long_silence_is_given_no_place(tmp_path):
+    reports = route(ALONG, skip=range(40, 101))
+    result = made(tmp_path, reports=reports, log=pressed(tmp_path, (2, 70)))
+    assert [one.name for one in result.crossed] == [
+        "Agraciada y Freire",
+        "Agraciada, Treinta y Tres",
+    ]
+    said = format_notebook(result, tmp_path / "x.txt")
+    assert "  17:01:10 NAME\n    mark 2: the GPS had no position then" in said
+
+
+def test_a_corner_come_back_to_after_a_long_silence_is_two_crossings(tmp_path):
+    # Past Freire at 10, silent until 50, and pressed there again, 20 m off the street.
+    off = (NORTH + 0.00018, WEST)
+    legs = [(0, (NORTH, WEST - 0.0002)), (10, (NORTH, WEST)), (50, off), (300, off)]
+    reports = route(legs, skip=range(12, 50))
+    result = made(tmp_path, reports=reports, log=pressed(tmp_path, (1, 60)))
+    assert result.agreed == 0 and not result.unplaced
+
+
+def test_a_mark_between_two_corners_as_near_is_not_guessed(tmp_path):
+    close = MIDDLE + 0.0003  # 27 m on
+    street = Street("Agraciada", ((NORTH, WEST), (NORTH, MIDDLE), (NORTH, close), (NORTH, EAST)))
+    town = StreetMap(roads=(street, down("Solari", MIDDLE), down("Pasaje", close)))
+    legs = [(0, (NORTH + 0.00016, MIDDLE + 0.00014)), (300, (NORTH + 0.00016, MIDDLE + 0.00014))]
+    result = made(tmp_path, legs, town, log=pressed(tmp_path, (9, 70)))
+    assert result.crossed == []
+    assert [one.why for one in result.unplaced] == [
+        "as near Agraciada y Pasaje as Agraciada y Solari"
+    ]
+
+
+def test_a_mark_whose_moment_is_in_doubt_is_not_placed_unless_told(tmp_path):
+    late = [dict(one) for one in route(ALONG, skip=range(64, 77))]
+    for one in late:
+        taken = datetime.fromisoformat(one["time"])
+        one["received"] = (taken + timedelta(seconds=9)).isoformat()
+    log = pressed(tmp_path, (7, 70))
+    result = made(tmp_path, reports=late, log=log)
+    assert [one.why for one in result.unplaced] == ["the laptop's clock was off, as said above"]
+    trusted = made(tmp_path, reports=late, log=log, trust_clock=True)
+    assert [one.pressed for one in trusted.crossed] == [None, 7, None]
+
+
+def test_a_mark_with_no_number_is_no_mark(tmp_path):
+    log = walk(tmp_path)
+    with log.open("a", encoding="utf-8") as more:
+        more.write(f'{{"time": "{at(40).isoformat()}", "event": "mark", "outing": "o1"}}\n')
+    assert made(tmp_path, log=log).marks == 0
 
 
 # --- the clocks -----------------------------------------------------------------

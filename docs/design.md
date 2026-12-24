@@ -1159,6 +1159,14 @@ place a scan by, and a second pass of a block was somewhere else under another n
 asked only which corners were passed and when, and gives up some of its accuracy between them for a
 map that knows what a block is.
 
+The button's marks are the other witness, and each is asked what it is good for. The GPS knows
+where, and the button knows that there was a corner and when. So a mark never moves a crossing the
+GPS saw well, and does say that one it missed was there. It is given a name only when a single
+corner can be meant. No outing yet has both, so this was tried on the third Dolores one with made
+up marks and silences: with the GPS silent for 14 seconds around 12 of its 51 crossings, it found 40
+of them alone and all 51 with the marks. In silences of 30 seconds the marks were left to be named by hand,
+and none was named wrong.
+
 Between the crossings, `--gps` puts each scan where the GPS was. It was measured before it was
 written, on the third Dolores outing: each pass of a repeated block located from the rest of the
 map, one scan at a time by the levels, and compared with the GPS itself. The map's own scans came

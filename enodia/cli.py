@@ -389,8 +389,9 @@ def build_parser() -> argparse.ArgumentParser:
         metavar=("LOG", "GPS"),
         help="write the notebook of a walk nobody noted the corners of, from a GPS that was "
         "logging beside it: a crossing for each corner of --streets it went past, at the moment "
-        "it was nearest, and a mark wherever the walk left the way between two of them. The GPS "
-        "is read as --geotag reads it. Nothing goes online",
+        "it was nearest, and a mark wherever the walk left the way between two of them. The "
+        "button's marks in the log add the corners the GPS missed. The GPS is read as --geotag "
+        "reads it. Nothing goes online",
     )
     parser.add_argument(
         "--names-from",
