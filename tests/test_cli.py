@@ -3,6 +3,7 @@
 import importlib.metadata
 import inspect
 import json
+import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -1486,7 +1487,8 @@ def test_a_blocked_radio_is_drawn_on_the_live_map_instead_of_left_looking_curren
     ]
     assert [found is None for found, *_ in drawn] == [False, True, True, False]
     assert [trail for _, _, trail, _, _ in drawn] == [1, 1, 1, 2]  # blocked, it stays put
-    assert drawn[1][3] == drawn[2][3] == ["Radio blocked since 12:00:05"]
+    grey = "The grey dot is the last place known, 0 s ago"  # the clock of this run stands still
+    assert drawn[1][3] == drawn[2][3] == ["Radio blocked since 12:00:05", grey]
     assert drawn[3][3][0] == "Scan 4: 1 network heard, which the map knows"
     page = drawn[1][4]
     assert f'<p class="lost">12:00:05  {blocked}</p>' in page
@@ -1499,12 +1501,13 @@ def test_a_blocked_radio_is_drawn_on_the_live_map_instead_of_left_looking_curren
 
 
 def test_the_live_map_keeps_the_answer_it_holds_and_says_why(monkeypatch, tmp_path, capsys):
-    # The line on top stays the answer's, with its own time, the dot is not
-    # greyed, and the panel says what the scan found before it says the answer.
+    # The line on top stays the answer's, with its own time, the dot is in doubt and
+    # not greyed, and the panel says what the scan found before it says the answer.
+    # Once it is lost, the panel says how old the dot is, which its colour does not.
     mapa = placed_streets(tmp_path)
     live = tmp_path / "vivo.html"
-    watching(monkeypatch, [heard("Casa", "Kiosco"), [], []], every=5.0)
-    stamps = iter(["12:00:00", "12:00:05", "12:00:10"])
+    watching(monkeypatch, [heard("Casa", "Kiosco"), [], [], []], every=5.0)
+    stamps = iter(["12:00:00", "12:00:05", "12:00:10", "12:00:15"])
     monkeypatch.setattr(cli.time, "strftime", lambda fmt, *rest: next(stamps))
     drawn = []
     real = cli.live_map
@@ -1513,11 +1516,17 @@ def test_the_live_map_keeps_the_answer_it_holds_and_says_why(monkeypatch, tmp_pa
         "live_map",
         lambda *a, **k: drawn.append((a[1], a[3], k["notes"], real(*a, **k))) or drawn[-1][-1],
     )
-    flags = ["--map", str(mapa), "--cycles", "3", "--live-map", str(live)]
+    flags = ["--map", str(mapa), "--cycles", "4", "--live-map", str(live)]
     assert cli.main([*WATCH, *flags]) == 0
     answer = '12:00:00  between "Alfa" and "Bravo", 20% of the way'
-    assert [said for _, said, _, _ in drawn] == [answer, answer, answer]
-    assert [found.place.name_from for found, *_ in drawn] == ["Alfa", "Alfa", "Alfa"]
+    lost = "12:00:15  not on the map"
+    assert [said for _, said, _, _ in drawn] == [answer, answer, answer, lost]
+    assert [found and found.place.name_from for found, *_ in drawn] == [
+        "Alfa",
+        "Alfa",
+        "Alfa",
+        None,
+    ]
     holding = "the answer before stays until 3 in a row, over 5 seconds, match nothing"
     assert drawn[1][2][:2] == [
         "Scan 2: no networks heard",
@@ -1525,8 +1534,12 @@ def test_the_live_map_keeps_the_answer_it_holds_and_says_why(monkeypatch, tmp_pa
     ]
     assert drawn[2][2][1] == f"Nothing on the map looks like the last 2 scans: {holding}"
     assert drawn[2][2][2] == drawn[0][2][1]  # and then how sure that answer was
-    assert '<circle class="you here"' in drawn[2][3]
-    assert "Not on the map" not in capsys.readouterr().out
+    states = [re.findall(r'<circle class="you (\w+)"', page) for *_, page in drawn]
+    assert states == [["here"], ["unsure"], ["unsure"], ["lost"]]
+    grey = "The grey dot is the last place known, 15 s ago"
+    assert [grey in notes for _, _, notes, _ in drawn] == [False, False, False, True]
+    assert not any("grey dot" in note for _, _, notes, _ in drawn[:3] for note in notes)
+    assert capsys.readouterr().out.count("> Not on the map") == 1
 
 
 def test_by_the_signal_three_misses_lose_you_and_any_match_finds_you(monkeypatch, tmp_path, capsys):
@@ -1547,6 +1560,9 @@ def test_by_the_signal_three_misses_lose_you_and_any_match_finds_you(monkeypatch
     assert drawn[15][1][1] == f"Nothing on the map looks like this scan: {holding}"
     assert drawn[16][1][1] == f"Nothing on the map looks like the last 2 scans: {holding}"
     assert not any("to say where" in note for _, notes in drawn for note in notes)
+    # There is a grey dot once there has been an answer, and not before.
+    grey = [note for _, notes in drawn for note in notes if "grey dot" in note]
+    assert grey == ["The grey dot is the last place known, 3 s ago"]
     assert capsys.readouterr().out.count("> Not on the map") == 2
 
 

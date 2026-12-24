@@ -80,6 +80,7 @@ from enodia.netlog import (
     boot_id,
     counted,
     find_open_networks,
+    how_long,
     number,
     outings,
     read_log,
@@ -940,6 +941,7 @@ def run_watch(
     live = None if args.live_map is None else Path(args.live_map)
     drawn = None
     trail: deque[tuple[float, float]] = deque(maxlen=TRAIL)
+    trail_at = 0.0  # when the last of it was put there, by the run's clock
     if live is not None and not mapped_places(known):
         print(f"error: {map_file}: no coordinates to draw", file=sys.stderr)
         return 1
@@ -981,19 +983,26 @@ def run_watch(
         notes: Sequence[str],
         band: Band | None = None,
         *,
-        moved: bool = True,
+        held: bool = False,
     ) -> None:
         """This cycle's page, written beside the target and renamed onto it.
 
         `notes` are of the scan and its answer, and the lines of the GPS and of
-        the log, which every page has, come after them.
+        the log, which every page has, come after them. Between them, without an
+        answer, is how old the grey dot is. Nothing else on the page says so, and
+        somebody walking is some way from it in half a minute.
 
-        `moved` is False for an answer held over a scan that matched nothing,
-        which is not a step of the walk and is not added to the trail again.
+        `held` is for an answer held over a scan that matched nothing, which is not
+        a step of the walk, is not added to the trail again and is drawn in doubt.
         """
-        where = None if found is None or not moved else found.place
+        nonlocal trail_at
+        where = None if found is None or held else found.place
         if where is not None and where.lat is not None and where.lon is not None:
             trail.append((where.lat, where.lon))
+            trail_at = time.monotonic()
+        if found is None and trail:
+            age = how_long(time.monotonic() - trail_at)
+            notes = [*notes, f"The grey dot is the last place known, {age} ago"]
         fix = None if beside is None else beside.here
         page = live_map(
             known,
@@ -1006,6 +1015,7 @@ def run_watch(
             written=time.time(),
             band=band,
             gps=None if fix is None else ((fix.lat, fix.lon), fix.eph),
+            held=held,
         )
         # A name nobody can guess, made with O_EXCL, for the reason the map's
         # own temporary is. A fixed name beside the page, opened for writing
@@ -1171,7 +1181,7 @@ def run_watch(
                             filled=filled,
                             standing=run.standing,
                         )
-                        draw(live, here, headline, told, band, moved=False)
+                        draw(live, here, headline, told, band, held=True)
                     continue
                 if here is None:
                     found, said = None, "not on the map"

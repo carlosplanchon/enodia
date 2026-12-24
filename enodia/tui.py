@@ -55,7 +55,7 @@ from enodia.fingerprint import (
     rounded_down,
     stretch_lines,
 )
-from enodia.netlog import LogRecord, counted
+from enodia.netlog import LogRecord, counted, how_long
 from enodia.reconcile import corner_streets, folded, is_stop
 from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun
 from enodia.streets import Line, StreetMap, east_north
@@ -147,8 +147,9 @@ class State(NamedTuple):
 
 
 PLACED = State("placed", DARK_HERE, "━")
-HELD = State("held", blend(DARK_HERE, DARK_PAPER, 0.7), "━")
 UNSURE = State("uncertain", DARK_UNSURE, "╍")
+# In doubt as well: by the GPS of the third outing it is wrong more often than an uncertain one.
+HELD = State("held", DARK_UNSURE, "╍")
 WEAK = State("too weak", DARK_LOST, "─")
 NOWHERE = State("not on the map", DARK_LOST, "─")
 BLOCKED = State("radio blocked", DARK_LOST, "·")
@@ -177,7 +178,8 @@ def trouble(moment: Moment, gps: bool) -> str | None:
     """What there is to go and look at in a scan, or None.
 
     By the GPS, what the report counts as wrong. Without one nothing says that an answer
-    is wrong, and what there is to look at is where the run itself had doubts.
+    is wrong, and what there is to look at is where the run itself had doubts: an answer
+    that is uncertain, one that is held, or none.
     """
     if moment is NOT_YET:
         return None
@@ -187,6 +189,8 @@ def trouble(moment: Moment, gps: bool) -> str | None:
         return moment.wrong
     if moment.shown is None:
         return NOWHERE.word
+    if moment.found is None:
+        return HELD.word
     return UNSURE.word if moment.shown.uncertain else None
 
 
@@ -322,6 +326,15 @@ class Tape:
             now = trouble(self.moments[at], gps)
             if now is not None and (at == 0 or now != trouble(self.moments[at - 1], gps)):
                 return at
+        return None
+
+    def unanswered_s(self, index: int) -> float | None:
+        """How long before a scan the last one was that gave an answer the run went by, in
+        seconds, or None when none had. It is nought at a scan that gives one.
+        """
+        for at in range(index, -1, -1):
+            if self.moments[at].found is not None and self.moments[at].shown is not None:
+                return max(self.at[index] - self.at[at], 0.0)
         return None
 
     def lately(self, index: int) -> range:
@@ -864,12 +877,17 @@ def _panel(tape: Tape, view: View, width: int) -> list[Row]:
 
     The answer, then the GPS, then what the answer was given on. A figure is always on the
     line it was on, so that going from one scan to the next shows which of them changed.
+
+    Beside an answer that is held is how old it is, and where there is none, for how long
+    there has been none: the dot on the map is of then, and looks as if it were of now.
     """
     moment = tape.moments[view.index]
     state, shown, found = state_of(moment), moment.shown, moment.found
-    rows = [Row(state.word.upper(), ink=state.ink, bold=True)]
+    since = tape.unanswered_s(view.index)
+    age = "" if since is None else how_long(since)
+    rows = [Row(state.word.upper(), f"for {age}" if state is HELD else "", state.ink, bold=True)]
     if shown is None:
-        rows += [Row(), Row(), Row(), Row()]
+        rows += [Row("No answer for", age) if age else Row(), Row(), Row(), Row()]
     else:
         place = shown.place
         street, start, end = named(place.name_from, place.name_to)
@@ -1166,7 +1184,7 @@ LIVE_HELP = {
 def _meanings(tape: Tape) -> list[tuple[str, str, str]]:
     """The marks there are, their colour, and what they mean."""
     marks = [
-        ("●", DARK_HERE, "Where the run had you, and grey where it last did"),
+        ("●", DARK_HERE, "Where it had you: amber in doubt, grey once lost"),
         ("○", DARK_UNSURE, "Where it could as easily have had you"),
     ]
     if tape.gps:

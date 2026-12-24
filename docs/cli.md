@@ -208,13 +208,13 @@ is kept only where the cards sweep what fits in it, as they do by default. `--cy
 after N scans, and Ctrl+C whenever.
 
 Whether you are on the map at all is decided by the last scans together, since one is misleading
-both ways: on the map a round of a few channels can match nothing between two that do, and a block or
-two past its edge a scan now and then still matches a little. The run says where you are once the
+both ways: on the map a round of a few channels can match nothing between two that do, and a block
+or two past its edge a scan now and then still matches a little. The run says where you are once the
 scans of the last fifteen seconds match the map by 18% on average, one that matched nothing counting
 as nought, and that the map has lost you once three in a row, over five seconds at least, have
 matched nothing. Until then the last answer is held: nothing is said, and the live map goes on
-showing it. The line printed for each scan still says what that scan found, and ends in "not enough
-to go by" when the run does not take it. A blocked radio starts all of this again. With
+showing it, in amber. The line printed for each scan still says what that scan found, and ends in
+"not enough to go by" when the run does not take it. A blocked radio starts all of this again. With
 `--match signal`, whose similarities are on another scale, three misses in a row lose you and any
 match finds you.
 
@@ -277,37 +277,37 @@ enodia --locate --watch --live-map live.html --streets streets.jsonl
 `--live-map FILE` draws the same run: every cycle it writes a page with the map's own
 fingerprints as violet dots, where you are as a large one with your last few answers fading
 behind it, and the line the terminal printed on top. Open it once in a browser and leave it
-open, since the page reloads itself every interval. An answer the scans could not settle is
-drawn in another colour, and when the map loses you the last place it knew stays greyed. Around
-where you are, the page shades every mapped street within the distance the answer may be off by,
-20 m and 60 m more for all the similarity it lacks, which on the first real outing held two
-answers in three. An answer the scans could not settle marks the other stretch it could be on
-with a hollow dot. The band is not drawn under `--match signal` or `--weigh alike`, where that
-distance was never measured. `--streets` adds the streets, and whatever `--surroundings`
-brought: the water, the parks and every named street. It needs a map whose fingerprints carry
-coordinates, which is one built from a notebook that `--geocode` has been through. A `--streets`
-file that is not there is an error, as a missing map is, and not a page quietly drawn with no
-streets. The mouse wheel zooms where the pointer is, a drag moves the view, and the buttons zoom
-in, out, back to the whole map, or follow you: zoomed in, each reload keeps you in the middle
-until you drag the map away. The keys `+`, `-`, `0` and `f` do the same. The page is light or
-dark as the system is. The Dark or Light button, or the key `t`, turns it to the other and keeps
-it there. The zoom and the theme are kept in the page's address,
-`live.html#view=x,y,width&follow&theme=dark`, which is how they last from one reload to the
-next. A copy is kept in the browser tab as well, so that a button pressed in the instant a
-reload sets out is not lost with it. The buttons and the keys answer from the moment the page
-appears, even while it is still reading the map.
+open, since the page reloads itself every interval. An answer in doubt is drawn in amber: one
+the scans could not settle, or one held over scans that match nothing. When the map loses you
+the last place it knew stays, greyed, and the panel says how old it is. Around where you are,
+the page shades every mapped street within the distance the answer may be off by, 20 m and 60 m
+more for all the similarity it lacks, which on the first real outing held two answers in three.
+An answer the scans could not settle marks the other stretch it could be on with a hollow dot.
+The band is not drawn under `--match signal` or `--weigh alike`, where that distance was never
+measured. `--streets` adds the streets, and whatever `--surroundings` brought: the water, the
+parks and every named street. It needs a map whose fingerprints carry coordinates, which is one
+built from a notebook that `--geocode` has been through. A `--streets` file that is not there is
+an error, as a missing map is, and not a page quietly drawn with no streets. The mouse wheel
+zooms where the pointer is, a drag moves the view, and the buttons zoom in, out, back to the
+whole map, or follow you: zoomed in, each reload keeps you in the middle until you drag the map
+away. The keys `+`, `-`, `0` and `f` do the same. The page is light or dark as the system is.
+The Dark or Light button, or the key `t`, turns it to the other and keeps it there. The zoom and
+the theme are kept in the page's address, `live.html#view=x,y,width&follow&theme=dark`, which is
+how they last from one reload to the next. A copy is kept in the browser tab as well, so that a
+button pressed in the instant a reload sets out is not lost with it. The buttons and the keys
+answer from the moment the page appears, even while it is still reading the map.
 
-A panel at the top left says what the run is doing: how long ago the page was written, the scan
-by its cycle number with how many networks it heard and how many of them the map knows, and how
-many of the channels it swept itself when the scans before it filled in the rest, how many scans
-in a row have matched nothing while an answer is held over them, how well the last seconds match
-the map when that is too little for an answer, how sure the answer is and what settled a tie, in
-the words `--locate` prints, how far off it may be, the pace once two answers have measured it,
-what the run has learned about the card under `--match signal`, how far off it was by the GPS with
-[`--gps`](#checking-a-run-against-a-gps), and the log it is recording to. A page that has stopped
-changing looks just like a live one, so when no new page has come for three intervals, and never
-less than half a minute, the first line turns amber and asks whether Enodia is still running. When
-the radio is blocked the page is still written, with the last place greyed and the panel saying
+A panel at the top left says what the run is doing: how long ago the page was written, the scan by
+its cycle number with how many networks it heard and how many of them the map knows, and how many of
+the channels it swept itself when the scans before it filled in the rest, how many scans in a row
+have matched nothing while an answer is held over them, how well the last seconds match the map when
+that is too little for an answer, how old the grey dot is, how sure the answer is and what settled a
+tie, in the words `--locate` prints, how far off it may be, the pace once two answers have measured
+it, what the run has learned about the card under `--match signal`, how far off it was by the GPS
+with [`--gps`](#checking-a-run-against-a-gps), and the log it is recording to. A page that has
+stopped changing looks just like a live one, so when no new page has come for three intervals, and
+never less than half a minute, the first line turns amber and asks whether Enodia is still running.
+When the radio is blocked the page is still written, with the last place greyed and the panel saying
 since when.
 
 ```bash
@@ -448,25 +448,27 @@ GPS that was on for an hour and a half.
 | `q`, or Ctrl+C | leave |
 
 - **On the map** the blocks are violet and the streets around them grey, with `--streets`. The dot
-  is where the run had you, blue, or amber when it was uncertain, with the last minute and a half
-  behind it and the streets it may be on shaded, as on the live map. An amber ring is the other
+  is where the run had you, blue, or amber when it was uncertain or held, with the last minute and a
+  half behind it and the streets it may be on shaded, as on the live map. An amber ring is the other
   place it could as easily have been. The dot turns grey, where it last was, when the run no longer
-  says where you are. The red diamond is where the GPS was at that scan. An arrow at the edge is one
-  of them further out, that way, and `Z` takes in more of what is around the map.
-- **The panel** has the answer, what the GPS says of it, and what it was given on: how well the scan
-  matched and the last fifteen seconds of them, how many of the networks it heard the map knows, how
-  many channels it swept itself, and the pace. Every line is where it was at the scan before, so
-  going from one to the next shows what changed.
+  says where you are, and the panel says for how long. The red diamond is where the GPS was at that
+  scan. An arrow at the edge is one of them further out, that way, and `Z` takes in more of what is
+  around the map.
+- **The panel** has the answer, with how old it is when it is held, what the GPS says of it, and
+  what it was given on: how well the scan matched and the last fifteen seconds of them, how many of
+  the networks it heard the map knows, how many channels it swept itself, and the pace. Every line
+  is where it was at the scan before, so going from one to the next shows what changed.
 - **Under the map** is what there is to say of that scan, in the words of the live map: the other
   place, an answer held over scans that match nothing, how far short the match is, a radio that was
   blocked.
 - **The whole run** is on one line, several scans to a cell and each cell what most of them are:
-  blue for a place, amber for an uncertain one, grey for none, and a red `x` for a wrong one. Over
-  it is how far they were from the GPS, up to 50 m. Without a GPS it is how well they matched.
+  blue for a place, amber for one that was uncertain or held, grey for none, and a red `x` for a
+  wrong one. Over it is how far they were from the GPS, up to 50 m. Without a GPS it is how well
+  they matched.
 
 What is wrong is what the report counts as wrong: another block, a place given off the map, or none
 given on it. The figures are the report's own. Without a GPS nothing says that an answer is wrong,
-and `n` goes to where the run was uncertain or had no answer.
+and `n` goes to where the run was uncertain, held its answer or had none.
 
 It takes a terminal of 66 columns by 20 lines, is better in 100 by 30, and in a smaller one says
 only the answer. The map is drawn in braille dots, which any terminal in a window has and the text

@@ -745,6 +745,7 @@ def live_map(
     written: float | None = None,
     band: Band | None = None,
     gps: tuple[Place, float | None] | None = None,
+    held: bool = False,
 ) -> str:
     """One moment of `--locate --watch`, as a page that reloads itself every interval.
 
@@ -778,6 +779,9 @@ def live_map(
     `gps` is where a GPS that goes along had you last, a diamond over whatever is
     there, in a ring of the metres it put its own error at, where it gave one. The
     answer within that ring is as near as this GPS can tell.
+
+    `held` says that `found` is the answer before scans that have matched nothing. It
+    has the colour of one that could not be settled: it is off more often than those.
     """
     places = mapped_places(known)
     frame = Frame.around(places or [(0.0, 0.0)], width)
@@ -794,7 +798,7 @@ def live_map(
     ]
     if streets is not None:
         out += _background(frame, streets)
-    state = "lost" if found is None else "unsure" if found.uncertain else "here"
+    state = "lost" if found is None else "unsure" if held or found.uncertain else "here"
     colour = STATES[state][0]
     if band is not None and band.pieces:
         # One path for all of it, so that where two pieces meet at a corner the

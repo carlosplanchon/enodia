@@ -15,6 +15,7 @@ from enodia.netlog import (
     channel_for,
     counted,
     find_open_networks,
+    how_long,
     integer,
     last_cycle,
     last_outing,
@@ -784,6 +785,21 @@ def test_a_count_is_written_with_the_noun_it_counts():
     ]
     assert counted(1, "stretch", "stretches") == "1 stretch"
     assert counted(31, "stretch", "stretches") == "31 stretches"
+
+
+def test_how_long_is_in_seconds_and_then_in_minutes():
+    # Ten seconds are some way on foot, and after two minutes they are no longer the point.
+    assert [how_long(seconds) for seconds in (0.0, 1.4, 84.0, 119.0)] == [
+        "0 s",
+        "1 s",
+        "84 s",
+        "119 s",
+    ]
+    assert [how_long(seconds) for seconds in (120.0, 725.0, 7200.0)] == [
+        "2 min",
+        "12 min",
+        "120 min",
+    ]
 
 
 def test_a_name_is_shown_with_whatever_is_not_printable_written_out():

@@ -1,0 +1,34 @@
+The third outing located from the older ones, and what its GPS says of it.
+
+On both maps, by what the answer was given on
+                           answers   wrong     off
+the scan                       927      7%    16 m
+the scan, uncertain            543     11%    15 m
+held over 1 scan                31     19%    30 m
+held over 2                     14     36%    47 m
+held over 3 or more             11     73%   104 m
+held, all of them               56     34%    48 m
+
+On September's alone, by what the answer was given on
+                           answers   wrong    off
+the scan                       718     13%   19 m
+the scan, uncertain            635     19%   18 m
+held over 1 scan                77     26%   25 m
+held over 2                     34     26%   27 m
+held over 3 or more             26     50%   42 m
+held, all of them              137     31%   29 m
+
+On December's alone, by what the answer was given on
+                           answers   wrong    off
+the scan                      1103      6%   14 m
+the scan, uncertain            300      7%   14 m
+held over 1 scan                43      9%   25 m
+held over 2                     17     12%   32 m
+held over 3 or more             17     24%   60 m
+held, all of them               77     13%   34 m
+
+Without an answer, the grey dot where the last one was
+                           scans   how old   at the most   from the GPS
+both maps                    214      34 s          72 s          106 m
+September's alone            244      37 s          82 s          103 m
+December's alone             254      36 s          84 s          108 m

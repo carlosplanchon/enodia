@@ -602,8 +602,9 @@ def test_a_gps_that_goes_quiet_is_taken_off_the_page_until_it_is_back(
     assert [second for second, (there, _) in seen.items() if not there] == list(range(16, 21))
     assert seen[15][1][-1].startswith("The answer at 17:00:08 was")
     assert seen[16][1][-1] == "No position from the GPS for 6 s"
-    since, quiet = seen[18][1]
+    since, grey, quiet = seen[18][1]
     assert since.startswith("Radio blocked since") and quiet == "No position from the GPS for 8 s"
+    assert grey == "The grey dot is the last place known, 2 s ago"
     # Back, and what it was silent through is said to have been so, until the first scan after.
     silent = "is not set against the GPS: the GPS had no position then"
     assert seen[21][1][-1] == f"The scan of 17:00:16 {silent}"

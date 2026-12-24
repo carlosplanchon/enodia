@@ -99,6 +99,14 @@ was every second of it. The walker chose that.
     > samples/dolores_gps/dolores-gps-off-the-map.txt
   ```
 
+- `dolores-gps-held.txt`: how good the answers are that `--locate --watch` holds over scans that
+  match nothing, against the ones a scan gave, and how old the last one was where there was none.
+  This outing located from the maps of the other two, together and each alone. Half a minute.
+
+  ```bash
+  uv run python samples/dolores_gps/check_held.py > samples/dolores_gps/dolores-gps-held.txt
+  ```
+
 - `dolores-gps-run-check.txt`: the outing as `--locate --watch` would have run on a map of the other
   two, set against its GPS: how often it gave a place on their streets and off them, how far off and
   how far behind. Under half a minute.

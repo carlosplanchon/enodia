@@ -488,12 +488,13 @@ fastest, so a real one may do worse. The script and its numbers are in
 the scans of the last fifteen seconds match the map by 18% on average, each by the similarity of its
 answer, and one that matched nothing as nought. It says that the map has lost you once three scans
 in a row, over five seconds at least, have matched nothing. Until then the last answer is held: the
-voice says nothing, the live page goes on showing it with the time it was given, and its panel says
-that the scans since matched nothing. While the map has lost you, a scan that matches something is
-not shown, and the panel says how far short the average is. The line printed for each scan says what
-that scan found either way, and adds "not enough to go by" when the run does not take it. A blocked
-radio starts all of it again. The page greyed the answer while the radio was blocked, as the last
-place known and not the current one, and a scan after that which matches nothing says so at once.
+voice says nothing, the live page goes on showing it, in amber and with the time it was given, and
+its panel says that the scans since matched nothing. While the map has lost you, a scan that matches
+something is not shown, and the panel says how far short the average is. The line printed for each
+scan says what that scan found either way, and adds "not enough to go by" when the run does not take
+it. A blocked radio starts all of it again. The page greyed the answer while the radio was blocked,
+as the last place known and not the current one, and a scan after that which matches nothing says so
+at once.
 
 One scan is misleading both ways. On the map, a round of a few channels hears a handful of networks
 and can match nothing between two that do. In twenty minutes of `--sweep busy` along streets the map
@@ -537,6 +538,24 @@ in ten. What is still shown off the map is near it: past 100 m, where a place wa
 time, there is none. The values were chosen on these same outings, and all that is really off the
 map in them is three stretches of one. The script and its numbers, with other values of each, are in
 [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
+
+A held answer is not as good as one the scan gave, and the longer it is held the worse it is. So it
+is drawn in amber, like an uncertain one, on the page and on the terminal, where up to 0.14.0 it was
+blue. And with no GPS to say what is wrong, `n` on the terminal stops at it too. This is the third
+outing on the maps of the other two, by its GPS:
+
+| what the answer was given on | answers | wrong | how far off |
+|---|---|---|---|
+| the scan | 927 | 7% | 16 m |
+| the scan, uncertain | 543 | 11% | 15 m |
+| held over one scan that matched nothing | 31 | 19% | 30 m |
+| held over two | 14 | 36% | 47 m |
+| held over three or more | 11 | 73% | 104 m |
+
+They are few. On the map of either outing alone there are more of them, and the order is the same.
+Without an answer, what is left is a grey dot where the last one was, and nothing said how old it
+was: 34 seconds in the middle case and 72 at the most, with the GPS 106 m away by then, which is a
+block. Now the panel says it. The script is `check_held.py`, in the same place.
 
 With `--match signal` it is as it was: three misses in a row lose you and any match finds you. Its
 similarities are on a scale of their own, far lower, and it says "not on the map" far more often as
@@ -935,9 +954,9 @@ run itself had doubts, and the key is not said to do the same.
 
 **No answer is told from another by a colour alone.** Whoever cannot tell the red from the blue, or
 has asked for no colours, has it in a word or in the shape of a mark: the `x` before what is wrong,
-the broken line where the run was uncertain, the diamond that is no dot. What goes with the colours
-is which of two trails is whose and the shade on the streets an answer may be on, and how far those
-go is in the panel as a figure.
+the broken line where the run was uncertain or held its answer, the diamond that is no dot. What
+goes with the colours is which of two trails is whose and the shade on the streets an answer may be
+on, and how far those go is in the panel as a figure.
 
 **There is more to see than the map.** What is off it is an arrow at the edge, which says which
 way and not how far. With the whole map in view that was all there was of the GPS for some twenty
@@ -1118,12 +1137,13 @@ is under the Open Database License, which asks to be credited, and every picture
 says so at the foot.
 
 The harder part is the one the plan of a walk already had: a dot on real streets reads as a
-fact. So an answer the scans could not settle between two stretches is drawn in another colour,
-with a hollow dot on the other stretch it could be on, and when the map loses you the last place
-it knew stays on the page greyed, with the words saying so, rather than vanishing or, worse,
-staying the colour of an answer. The streets nobody walked are drawn and named and never used to
-place anything. They are kept apart from the notebook's own because a street that runs near both
-marks of a block would otherwise compete for a block it does not belong to.
+fact. So an answer in doubt is drawn in another colour, whether the scans could not settle it
+between two stretches, with a hollow dot on the other one it could be on, or it is held over
+scans that match nothing. And when the map loses you the last place it knew stays on the page
+greyed, with the words saying so and how old it is, rather than vanishing or, worse, staying the
+colour of an answer. The streets nobody walked are drawn and named and never used to place
+anything. They are kept apart from the notebook's own because a street that runs near both marks
+of a block would otherwise compete for a block it does not belong to.
 
 Zooming it is the page's own business, a few lines of script and nothing fetched. The page is
 written again and reloaded every cycle, so a zoom held in the page would be lost every five

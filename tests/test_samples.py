@@ -394,6 +394,15 @@ def test_when_the_outings_are_off_the_map_is_what_its_script_reports(monkeypatch
     assert out.getvalue() == beside.read_text(encoding="utf-8")
 
 
+@slow
+def test_how_good_a_held_answer_is_is_what_its_script_reports(monkeypatch):
+    # The numbers the design notes give for drawing one as an answer in doubt.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_held").report(out)
+    assert out.getvalue() == (DOLORES_GPS / "dolores-gps-held.txt").read_text(encoding="utf-8")
+
+
 # --- Busy against all, simulated ----------------------------------------------------
 
 SWEEP = SAMPLES / "sweep_simulation"

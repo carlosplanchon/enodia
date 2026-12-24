@@ -567,6 +567,12 @@ def test_how_sure_the_answer_is_is_a_class_as_well_as_a_colour():
     assert '<circle class="you here"' in sure and '<p class="here">' in sure
     assert '<circle class="you unsure"' in doubtful and '<circle class="ring unsure"' in doubtful
     assert '<p class="unsure">' in doubtful
+    # The answer before is in doubt while the scans match nothing, however sure it was.
+    held = live_map(fingerprints(), found(), [HERE_NOW], "x", held=True)
+    assert '<circle class="you unsure"' in held and '<p class="unsure">' in held
+    assert dot(held) == UNSURE and "here" not in re.findall(
+        r'class="(?:you|band|ring) (\w+)"', held
+    )
     assert '<circle class="you lost"' in lost and '<p class="lost">' in lost
 
 

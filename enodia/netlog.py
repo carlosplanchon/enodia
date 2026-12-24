@@ -337,6 +337,11 @@ def counted(number: int, one: str, many: str | None = None) -> str:
     return f"{number} {one if number == 1 else many or one + 's'}"
 
 
+def how_long(seconds: float) -> str:
+    """How long something has gone on for: "84 s", and from two minutes on, "12 min"."""
+    return f"{seconds:.0f} s" if seconds < 120 else f"{seconds / 60:.0f} min"
+
+
 def shown(name: str) -> str:
     """A name as it can be printed: whatever in it is not printable, written out.
 

@@ -314,11 +314,22 @@ def test_without_a_gps_they_go_where_the_run_was_not_sure(tape, alone):
     for seen in (pressing(alone), pressing(tape, "g")):
         assert not seen.gps
         stops = []
-        for _ in range(4):
-            press("n", seen, tape, 0.0)
+        for key in "nnnnnnpppppp":
+            press(key, seen, tape, 0.0)
             stops.append(seen.index + 1)
-        assert stops == [3, 13, 27, 27]
+        # Uncertain, held, without a radio, held again and lost. And back the same way.
+        assert stops[:6] == [3, 12, 13, 25, 27, 27]
+        assert stops[6:] == [25, 13, 12, 3, 1, 1]
     assert pressing(alone, "g").gps is False and pressing(tape, "g", "g").gps is True
+
+
+def test_each_doubt_is_a_kind_of_its_own(tape):
+    # So that they stop where one becomes another. Lost, a scan now and then matches a little,
+    # and it is as lost.
+    doubts = {state_of(one).word: tui.trouble(one, False) for one in tape.moments}
+    assert doubts.pop("placed") is None and doubts.pop("too weak") == "not on the map"
+    assert set(doubts) == {"uncertain", "held", "not on the map", "radio blocked"}
+    assert all(doubt == word for word, doubt in doubts.items())
 
 
 def test_what_was_said_of_a_key_lasts_until_the_next(tape):
@@ -494,6 +505,33 @@ def test_the_gps_says_what_is_wrong_and_when_there_is_no_saying(tape, cycle, say
     assert {name: known[name] for name in says} == says
 
 
+@pytest.mark.parametrize("size", [LEAST, (100, 30)])
+def test_what_is_not_of_the_scan_says_how_old_it_is(tape, size):
+    # A scan every ten seconds. Held, it is beside the word, and without an answer it is for
+    # how long there has been none, which is nothing to say before there was one.
+    side = size[0] - max(round(size[0] * 0.36), 30) + 1
+    said = {
+        cycle: [re.split(" {2,}", line[side:].strip()) for line in shown(tape, cycle, *size)[1:3]]
+        for cycle in (1, 2, 11, 12, 13, 14, 15, 25, 26, 27, 30)
+    }
+    assert said == {
+        1: [["NOT ON THE MAP"], [""]],
+        2: [["TOO WEAK"], [""]],
+        11: [["PLACED"], ["Real"]],
+        12: [["HELD", "for 10 s"], ["Real"]],
+        13: [["RADIO BLOCKED"], ["No answer for", "20 s"]],
+        14: [["RADIO BLOCKED"], ["No answer for", "30 s"]],
+        15: [["PLACED"], ["Real"]],
+        25: [["HELD", "for 10 s"], ["Real"]],
+        26: [["HELD", "for 20 s"], ["Real"]],
+        27: [["NOT ON THE MAP"], ["No answer for", "30 s"]],
+        30: [["NOT ON THE MAP"], ["No answer for", "60 s"]],
+    }
+    # Of a log whose clock was set back meanwhile, which there is no telling by it.
+    tape.at[11] = tape.at[10] - 3600
+    assert "for 0 s" in shown(tape, 12, *size)[1]
+
+
 def test_a_figure_is_on_the_same_line_at_every_scan(tape):
     for height in (22, 30, 36, 50):
         where = set()
@@ -578,6 +616,19 @@ def test_the_other_place_it_may_be_is_drawn_too(tape):
     }
     assert abs(x - there) <= 1 and y > up
     assert "it could as easily be between" in lines[23]
+
+
+def test_an_answer_that_is_held_is_in_the_colour_of_doubt(tape):
+    # As the one before it was not: the dot, its streets, its word and how far along it is.
+    for cycle, ink in ((11, DARK_HERE), (12, DARK_UNSURE)):
+        canvas = canvas_of(tape, cycle)
+        assert [cell[1] for row in canvas.rows[2:24] for cell in row[:62] if cell[0] == "●"] == [
+            ink
+        ]
+        band = blend(ink, DARK_PAPER, 0.3)
+        lit = {cell[2] for row in canvas.rows[2:24] for cell in row[:62]}
+        assert band in lit and lit <= {DARK_PAPER, band, blend(DARK_GPS, DARK_PAPER, 0.6)}
+        assert canvas.rows[1][65][1] == ink and ink in {cell[1] for cell in canvas.rows[5][65:]}
 
 
 def test_the_two_of_them_in_one_cell_are_both_seen(tape):
@@ -800,8 +851,9 @@ def test_the_whole_run_is_on_one_line_with_how_far_off_it_was(tape):
     lines = canvas.text()
     marks = lines[-3][7:105]
     assert len(marks) == 98 and marks.count("●") == 1
-    # In the order of the walk: what was wrong at the start, unsure, and so on to the end.
-    assert re.fullmatch(r"x{6}x?╍+━*●━+x+·+━+x+─+", marks)
+    # In the order of the walk: what was wrong at the start, unsure, and so on to the end,
+    # where an answer is held before it is wrong.
+    assert re.fullmatch(r"x{6}x?╍+━*●━+x+·+━+╍+x+─+", marks)
     # Fifty metres is the whole of the graph, and what was 220 m off is no taller.
     graph = [line[7:105] for line in lines[-6:-3]]
     assert [line[1:6].strip() for line in lines[-6:-3]] == ["50 m", "from", "GPS"]
@@ -863,6 +915,8 @@ def test_the_help_says_the_keys_and_the_marks(tape, alone):
     for one in ("THE KEYS, AND THE MARKS", "Play, or stop", "With the GPS, or without it"):
         assert one in said
     assert "Nearer, or farther: twice, four times, and back" in said
+    assert "Where it had you: amber in doubt, grey once lost" in said
+    assert "grey once lost " in "\n".join(canvas_of(tape, 8, *LEAST, help=True).text())
     assert "Where the GPS was. It has no part in the answers" in said
     assert "Wrong by the GPS, as the report counts it" in said
     without = "\n".join(shown(alone, 8, help=True))
@@ -1312,6 +1366,12 @@ def test_the_state_says_whether_it_is_followed_and_when_the_last_scan_was(going,
     assert re.split(r" {3,}", looking(live, view).text()[-2]) == says
 
 
+def test_followed_it_says_how_old_an_answer_is_as_it_does_from_its_log(going):
+    for now, says in ((101.0, "PLACED"), (110.9, "HELD for 10 s"), (122.9, "RADIO BLOCKED")):
+        assert " ".join(looking(going(now)).text()[1][65:].split()) == says
+    assert "No answer for                 20 s" in looking(going(122.9)).text()[2]
+
+
 def test_a_run_whose_scans_stop_coming_says_so(going):
     live = going(62.0, late_s=lambda: 15.0)
     for now, says, ink in ((75.0, "the last scan 15 s ago", tui.MUTED), (75.3, "", DARK_UNSURE)):
@@ -1334,7 +1394,7 @@ def test_the_line_of_the_run_is_filled_a_cell_at_a_time_and_then_starts_again_at
     assert looking(live, held).text()[-3][7:].index("●") == 3
     # What a cell says is what there is to say by then of its scan, and of no other.
     live = going(110.9)
-    assert looking(live, held).text()[-3][7:20] == "xx╍●╍━━━━━━━┈"
+    assert looking(live, held).text()[-3][7:20] == "xx╍●╍━━━━━━╍┈"
     going.later(live, 111.4)
     assert looking(live, held).text()[-3][7:20] == "xx╍●╍━━━━━━x┈"
     first = going(-1.0, against=False)
