@@ -23,6 +23,21 @@ Seconds are optional. Coordinates go after an `@`, latitude then longitude, and 
 
 Name each crossing the same way every time. "Rivera y Obligado" one week and "Obligado y Rivera" the next are two different corners as far as Enodia is concerned. It is caught rather than corrected: `--reconcile` and `--check-map` name the pairs written both ways round and ask you to settle on one spelling, and they do not merge them, because "Treinta y Tres" is one street and not the corner of Treinta and Tres, and no rule can tell those two shapes apart from a name on its own. So when a street has a "y" in its own name, write its corners with a comma, "Treinta y Tres, Rivera": a comma splits a name and nothing else then does, so the " y " inside a half is left alone, and that is what lets `--geocode` look the corner up and `--export-public` rename it street by street. Without a comma, " y ", " e ", " esq. ", " esquina ", " & " and " / " all join two streets. Case, accents and extra spaces are forgiven.
 
+### A stop
+
+The scans between two crossings are placed at a steady pace, so a wait the notebook leaves out is spread down the next block with them. Write the corner on two lines, when you got there and when you went on:
+
+```
+17:49:00 Rivera y Simón Bolívar
+17:52:30 Rivera y Simón Bolívar
+```
+
+With the button, press it both times and give the two marks the same name. Every scan between the two is then at that corner, and the block after it starts when you did. A few seconds at a kerb are not worth it, and with a GPS log of the walk `--gps` places a stop without being told.
+
+It is meant for corners. A wait halfway down a block can be written the same way, under a name of its own, and its scans come out right, but on the map that name cuts the block in two, and no other walk down it will have the name.
+
+### What is refused
+
 A line that cannot be right stops the reconciliation with its number and its reason rather than being read as best it can. [The design notes](design.md) say which lines are refused and why each refusal earns its keep.
 
 ### The headset button

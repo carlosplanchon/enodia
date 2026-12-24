@@ -100,7 +100,7 @@ enodia --preflight --aloud --log walk.jsonl
 enodia --log walk.jsonl
 ```
 
-Press the headset button at every corner, the first and the last included. Enodia answers "Mark 1", "Mark 2" and so on. Two or three blocks are enough for a first try. Ctrl+C ends the walk.
+Press the headset button at every corner, the first and the last included. Enodia answers "Mark 1", "Mark 2" and so on. If you wait at one, press again as you go on, and give both marks that corner's name in the next step. Two or three blocks are enough for a first try. Ctrl+C ends the walk.
 
 **2. Write the corners down** in `notebook.txt`, one line per mark:
 
@@ -141,7 +141,7 @@ Open `live.html` in a browser once and leave it open. `--log` keeps the scans, s
 
 **Every spot sounds different.** From any point on a street you hear a particular set of Wi-Fi networks, some loud and some faint. That set is the spot's fingerprint (Wi-Fi fingerprinting), and a walk records one every five seconds by default.
 
-**Placing the walk.** You press the button at each corner, and Enodia spreads the scans between two corners by how fast the networks around you changed (the Jaccard distance between one scan and the next, added up along the block). If they stayed the same for a while, you had stopped. If they turned over quickly, you were moving. Where they say nothing either way, it assumes a steady pace (linear interpolation on the clock).
+**Placing the walk.** You press the button at each corner, and Enodia spreads the scans between two corners along the block at a steady pace (linear interpolation on the clock). A wait at a corner stays at the corner if you marked it twice, when you got there and when you went on. With a GPS log of the walk (`--gps`), each scan goes where the GPS was instead.
 
 **Placing the routers.** Each router goes in the middle of where it was heard, leaning towards where it was loudest (a weighted centroid, with weights from the log-distance path loss model). One heard all along the walk gets a ring instead of a dot, because the walk never pinned it down.
 
@@ -166,10 +166,24 @@ On 22 September and 3 December 2026, the walker marked the same 39 corners along
 | Both checks | 3,025 scans | 2,019 | 737 | 8 | 261 | 24 m |
 
 - **Where along the block.** With `--along levels`, the default, which places each answer along its block by how near each network sounds, and by the same measure picks between two blocks the matching could not tell apart, the mean error of both checks fell to 13 m: 13 m for the December walk and 16 m for the September one, with 2,216 answers on the recorded block and none on another. [How it works](docs/design.md#where-along-the-block-from-the-levels) · [Which of two blocks](docs/design.md#which-of-two-stretches-from-the-levels)
-- **The corners.** Holding out each corner in turn gave a mean error along the route of 9 m on both walks. Using the clock gave 4 m in September and 3 m in December (`--check-pace`).
+- **The corners.** Holding out each corner in turn and placing it by the clock, the default, gave a mean error along the route of 4 m in September and 3 m in December (`--check-pace`). By the legacy `--pace movement` it was 9 m on both. Both maps were made that way, which was the default up to Enodia 0.12.0.
 - **The routers.** On the seven blocks walked twice in each outing, the two passes placed the same access points an average of 16% of a block apart in September and 12% in December (`--check-passes`).
 - **Finding yourself within one walk.** With one pass held out at a time, matching by networks at the middle of what matched gave a mean error of 38 m in September and 29 m in December. Most September scans landed on an adjoining block because 24 of the 31 blocks had only one pass. The default `--along levels` brought the means to 32 m and 26 m. In December, 10 scans landed on other blocks and 404 went unmatched with `--along matches`. [September report](samples/dolores/dolores-map-check.txt) · [December report](samples/dolores_busy/dolores-busy-map-check.txt)
 - **In the street.** On a separate `--locate --watch` run the day after the September walk, matching by networks in view gave a position for every scan on mapped streets. Including signal strength left a third of those scans without a match.
+
+## Legacy and experimental options
+
+The defaults are the ones to use. These are other ways of doing the same things, and none of them has proved better than its default. Enodia says so when you use one.
+
+| Option | Label | Default | What it does instead | Measured |
+|---|---|---|---|---|
+| `--pace movement` | legacy | `clock` | Spreads the scans of a block by how much the networks in view change, not by the time | Corners 8 to 9 m off on three outings, against 3 to 5 m |
+| `--along matches` | legacy | `levels` | Places you at the middle of the fingerprints that matched | 24 m off between two days, against 13 m |
+| `--weigh alike` | legacy | `rarity` | Counts every network the same, common or rare | About the same on three outings |
+| `--match signal` | experimental | `networks` | Compares signal strength as well | No answer for 77% of the scans between two days, against 9% |
+| `--sequence path` | experimental | `tie` | Lets the scans before the last one overrule it | About the same on three outings |
+
+**Legacy** is how Enodia did it before the default took its place, kept so that an older map can be made again. **Experimental** is something tried since, kept so that it can go on being measured. [How to measure them](docs/cli.md#legacy-and-experimental-options)
 
 ## Limits
 

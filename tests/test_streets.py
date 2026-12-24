@@ -279,6 +279,10 @@ def test_the_report_says_how_many_blocks_followed_the_drawing(tmp_path, monkeypa
         in report
     )
     assert "Blocks:" not in format_report(reconcile(log.path, nb, by_movement=False))
+    # A stop written down twice, with a scan in it, is not a block nobody drew.
+    ends = [f"{lat}, {lon}" for lat, lon in (BEND[0], BEND[-1])]
+    nb.write_text(f"17:00 A @ {ends[0]}\n17:04 B @ {ends[1]}\n17:08 B @ {ends[1]}\n")
+    assert "Blocks: 1 of 1 follow" in format_report(reconcile(log.path, nb, streets=CURVE))
 
 
 def test_the_buildings_go_into_the_file_and_come_back_out(tmp_path):

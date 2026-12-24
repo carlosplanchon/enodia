@@ -324,7 +324,9 @@ def build_map(folder: Path, routers: Sequence[Router], rng: random.Random) -> li
     for token, start, walk in walks:
         day = Day.of(routers, rng, 0.0)
         log, notebook = map_walk(folder, token, start, walk, routers, day, rng)
-        add_to_map(target, log, notebook, outing=token)
+        # By movement, the default up to Enodia 0.12.0, which is what the numbers the
+        # documentation quotes were measured with.
+        add_to_map(target, log, notebook, by_movement=True, outing=token)
     return read_map(target)
 
 

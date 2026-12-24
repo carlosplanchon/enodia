@@ -91,6 +91,16 @@ def folded(name: str) -> str:
     return "".join(letter for letter in plain if not unicodedata.combining(letter))
 
 
+def is_stop(name_from: str, name_to: str) -> bool:
+    """Whether two crossings in a row are one place: a stop, written down when it began
+    and again when it ended.
+
+    That is how a notebook tells the clock of a wait, which would otherwise be spread
+    down the next block. There is no way along it, and it is not a block.
+    """
+    return folded(name_from) == folded(name_to)
+
+
 def corner_streets(name: str) -> tuple[str, str] | None:
     """The two streets a corner is named after, as written, or None if it is not one.
 
@@ -453,7 +463,7 @@ def describe_fraction(name_from: str, name_to: str, fraction: float) -> str:
     phrased alike, since to the operator holding the notebook they are the same
     kind of thing.
     """
-    if fraction <= 0.0 or name_from == name_to:
+    if fraction <= 0.0 or is_stop(name_from, name_to):
         return f'at "{name_from}"'
     if fraction >= 1.0:
         return f'at "{name_to}"'
@@ -880,11 +890,18 @@ def place_by_movement(
 ) -> list[Position | None]:
     """Where each scan was, sharing out every stretch by observed movement.
 
-    Interpolating on the clock assumes a steady pace, and the README has to ask
-    the operator to write a place down twice when they stop. The log already
-    holds the evidence of that stop -- the same networks, scan after scan -- so
-    this reads it instead of asking. Where there is no evidence (a single scan
-    in the stretch, or no turnover at all) it falls back to the clock.
+    The legacy way, which was the default up to Enodia 0.12.0. Interpolating on
+    the clock assumes a steady pace, so a stop is spread down the block unless
+    the notebook has it twice, when it began and when it ended. The log can hold
+    the evidence of that stop -- the same networks, scan after scan -- and this
+    reads it instead of asking. Where there is no evidence (a single scan in the
+    stretch, or no turnover at all) it falls back to the clock.
+
+    On three real outings the clock did better all the same. Networks at the
+    edge of hearing come and go by themselves, and where a scan sweeps a third of
+    the channels every second or so that is nearly all the turnover there is: it
+    was the same under two metres a second as over three, so a stop would look
+    like a walk.
     """
     members: dict[int, list[int]] = {}
     for index, scan in enumerate(scans):
@@ -1503,7 +1520,7 @@ class Reconciliation:
 def reconcile(
     log_path: str | Path,
     notebook_path: str | Path,
-    by_movement: bool = True,
+    by_movement: bool = False,
     streets: StreetMap | None = None,
     outing: str | None = None,
     path_loss: float = PATH_LOSS_EXPONENT,
@@ -1512,8 +1529,9 @@ def reconcile(
     """Join a log with a notebook: positions for every scan and every network.
 
     :param by_movement: share out each stretch between crossings by how much
-        the networks in view turned over, instead of by the clock. Falls back
-        to the clock wherever the scans show no movement to go on.
+        the networks in view turned over, instead of by the clock: the legacy
+        way, see `place_by_movement`. Falls back to the clock wherever the scans
+        show no movement to go on.
     :param streets: the blocks as OpenStreetMap draws them, from `--geocode
         --streets`. Without it a scan sits on the straight line between two
         crossings, which is what this has always done.
@@ -1724,11 +1742,13 @@ def format_report(result: Reconciliation, with_scans: bool = False) -> str:
         "",
     ]
     if result.streets is not None:
-        # One entry per block with scans on it. A streets file that drew none
-        # of the blocks walked used to look exactly like one that drew them all.
+        # One entry per block with scans on it, and a stop is not a block. A streets
+        # file that drew none of the blocks walked used to look exactly like one that
+        # drew them all.
         blocks = {
             result.waypoints.index(one.position.start): one.position.line is not None
             for one in result.placed
+            if not is_stop(one.position.start.name, one.position.end.name)
         }
         drawn = sum(1 for followed in blocks.values() if followed)
         lines.insert(
@@ -1877,6 +1897,10 @@ def check_pace(
     What the methods actually differ on is how far along the way the scan is,
     so that is the measure: the fraction each method gave, against the fraction
     of the two legs the crossing sits at, in metres of the two legs.
+
+    Neither end of a stop (`is_stop`) is held out. Taking one of the two away
+    leaves the other, and spreads down a block a wait that the notebook does not
+    leave there.
     """
     records = records_for_outing(read_log(log_path), outing)
     scans = merged_scans([r for r in records if r.is_scan and r.time is not None])
@@ -1889,6 +1913,8 @@ def check_pace(
     for index in range(1, len(waypoints) - 1):
         before, held, after = waypoints[index - 1 : index + 2]
         if not all(point.has_coordinates for point in (before, held, after)):
+            continue
+        if is_stop(before.name, held.name) or is_stop(held.name, after.name):
             continue
         # The two legs that meet at the crossing, along the street when it is
         # drawn and straight when it is not, and how far along them it sits.
@@ -1921,7 +1947,8 @@ def format_pace_check(results: Sequence[HeldOut]) -> str:
     if not results:
         return (
             "Nothing to check: this needs coordinates on at least three crossings in a "
-            "row, so that a held-out one has something to be measured against."
+            "row, so that a held-out one has something to be measured against. A stop "
+            "written down twice is not held out."
         )
     lines = [
         (
@@ -1946,7 +1973,7 @@ def format_pace_check(results: Sequence[HeldOut]) -> str:
     if abs(gap) < 0.5:
         lines.append("  Nothing to choose between them here.")
     elif gap > 0:
-        lines.append(f"  Reading the pace wins by {gap:.0f} m on average.")
+        lines.append(f"  Reading the pace wins by {gap:.0f} m: use --pace movement on this route.")
     else:
         lines.append(f"  The clock wins by {-gap:.0f} m: keep --pace clock on this route.")
     return "\n".join(lines)
@@ -2095,7 +2122,11 @@ def _one_pass(
 
 
 def repeated_stretches(result: Reconciliation) -> list[RepeatedStretch]:
-    """The stretches this route walked more than once, and what each pass said."""
+    """The stretches this route walked more than once, and what each pass said.
+
+    Two stops at one corner (`is_stop`) are not one of them: from a corner to
+    itself there is no stretch for two passes to disagree along.
+    """
     scans_of: dict[int, list[PlacedScan]] = {}
     heard_on: dict[int, list[Sighting]] = {}
     found = sightings(result.placed, result.waypoints, result.streets)
@@ -2107,6 +2138,8 @@ def repeated_stretches(result: Reconciliation) -> list[RepeatedStretch]:
 
     repeated = []
     for stretch in route_stretches(result.waypoints, result.streets):
+        if is_stop(stretch.name_from, stretch.name_to):
+            continue
         walked = [
             (segment, forwards)
             for segment, forwards in zip(stretch.segments, stretch.forwards, strict=True)
@@ -2145,7 +2178,7 @@ def repeated_stretches(result: Reconciliation) -> list[RepeatedStretch]:
 def check_passes(
     log_path: str | Path,
     notebook_path: str | Path,
-    by_movement: bool = True,
+    by_movement: bool = False,
     streets: StreetMap | None = None,
     outing: str | None = None,
     path_loss: float = PATH_LOSS_EXPONENT,

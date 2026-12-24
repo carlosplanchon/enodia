@@ -3,6 +3,7 @@
 import importlib.metadata
 import json
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from ifpeek import AccessPoint, WifiScan
@@ -357,12 +358,23 @@ def reconcilable(tmp_path):
     return log, nb
 
 
-def test_pace_defaults_to_movement_and_can_be_switched(tmp_path, capsys):
+def test_pace_is_the_clock_unless_asked_otherwise(tmp_path, capsys):
+    # Three scans, two minutes and four apart, and no network in two of them: by movement
+    # the two steps are as long as each other.
     log, nb = reconcilable(tmp_path)
-    assert cli.main(["--reconcile", str(log), str(nb)]) == 0
-    assert "Networks placed" in capsys.readouterr().out
-    assert cli.main(["--reconcile", str(log), str(nb), "--pace", "clock"]) == 0
-    assert "Networks placed" in capsys.readouterr().out
+    nb.write_text("17:00 A\n17:10 B\n")
+    said, kept = {}, {}
+    for pace in (None, "clock", "movement"):
+        flags = [] if pace is None else ["--pace", pace]
+        assert cli.main(["--reconcile", str(log), str(nb), "--scans", *flags]) == 0
+        said[pace] = capsys.readouterr().out
+        mapa = tmp_path / f"{pace}.jsonl"
+        assert cli.main(["--map-add", str(log), str(nb), "--map", str(mapa), *flags]) == 0
+        capsys.readouterr()
+        kept[pace] = [one.place.fraction for one in read_map(mapa)]
+    assert said[None] == said["clock"] != said["movement"]
+    assert kept[None] == kept["clock"] == pytest.approx([0.2, 0.4, 0.8])
+    assert kept["movement"] == pytest.approx([0.2, 0.5, 0.8])
 
 
 def test_the_path_loss_exponent_is_a_flag_and_the_report_says_when_it_is_not_the_default(
@@ -508,12 +520,71 @@ def test_reconcile_flags_without_reconcile_are_an_error(flags, capsys):
         assert flag in err
 
 
-def test_pace_is_movement_unless_asked_otherwise(tmp_path, capsys):
-    log, nb = reconcilable(tmp_path)
-    assert cli.build_parser().parse_args([]).pace is None  # nothing given: movement
-    assert cli.main(["--reconcile", str(log), str(nb)]) == 0
-    assert cli.main(["--reconcile", str(log), str(nb), "--pace", "movement"]) == 0
-    assert "Networks placed" in capsys.readouterr().out
+# --- what is kept and is not the one to use ---------------------------------------
+
+
+@pytest.mark.parametrize("one", cli.RELEGATED, ids=lambda one: one.value)
+def test_a_relegated_option_says_so_when_it_is_used_and_not_when_it_is_compared(
+    one, tmp_path, capsys
+):
+    log, nb, mapa = mapped(tmp_path)
+    assert cli.main(["--map-add", str(log), str(nb), "--map", str(mapa)]) == 0
+    chosen = [one.flag, one.value]
+    if one.flag == "--pace":
+        use = ["--reconcile", str(log), str(nb)]
+        comparisons = [[*use, "--check-pace"], [*use, "--check-passes"]]
+    else:
+        use = ["--locate", str(log), "--map", str(mapa), "--voice", "none"]
+        comparisons = [["--check-map", "--map", str(mapa)]]
+    capsys.readouterr()
+    assert cli.main(use) == 0
+    assert capsys.readouterr().err == ""  # the default has nothing to say
+    assert cli.main([*use, *chosen]) == 0
+    heard = capsys.readouterr()
+    # Beside the report and never in it, so that one sent to a file is the same report.
+    assert heard.err == f"note: {one.flag} {one.value} is {one.kind}: {one.why}\n"
+    assert "note:" not in heard.out
+    for comparison in comparisons:
+        assert cli.main([*comparison, *chosen]) == 0
+        assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("one", cli.RELEGATED, ids=lambda one: one.value)
+def test_a_relegated_option_is_labelled_wherever_it_is_offered(one):
+    # The help, the README and the manual were three places to forget one of them in.
+    (offered,) = [
+        action for action in cli.build_parser()._actions if one.flag in action.option_strings
+    ]
+    default, other = offered.choices
+    assert other == one.value and one.kind in ("legacy", "experimental")
+    assert f"'{one.value}' ({one.kind})" in offered.help
+    assert f"(default: {default})" in offered.help
+    for page in ("README.md", "docs/cli.md"):
+        rows = (Path(__file__).parents[1] / page).read_text(encoding="utf-8").splitlines()
+        labelled = f"| `{one.flag} {one.value}` | {one.kind} | `{default}` |"
+        assert sum(row.startswith(labelled) for row in rows) == 1, page
+
+
+def test_the_assistant_says_it_before_its_menu(monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert cli.main(["--assistant", "--along", "matches", "--no-log-every-scan"]) == 2
+    first, second = capsys.readouterr().err.splitlines()
+    assert first.startswith("note: --along matches is legacy")
+    assert second.startswith("note: --no-log-every-scan leaves the scans out")
+
+
+@pytest.mark.parametrize("command", [[], ["--preflight"], ["--button", "list"]])
+def test_a_walk_with_no_scans_in_its_log_is_said_before_it_is_walked(command, monkeypatch, capsys):
+    # A log like that gives `--reconcile` and `--map-add` nothing to place, and it was
+    # found out at home.
+    for run in ("run_walk", "run_preflight_command"):
+        monkeypatch.setattr(cli, run, lambda args: 0)
+    monkeypatch.setattr(cli, "list_input_devices", list)
+    assert cli.main(command) == 0
+    assert capsys.readouterr().err == ""
+    assert cli.main([*command, "--no-log-every-scan"]) == 0
+    walking = command != ["--button", "list"]
+    assert ("cannot be reconciled or added to a map" in capsys.readouterr().err) is walking
 
 
 # --- the headset button -----------------------------------------------------------

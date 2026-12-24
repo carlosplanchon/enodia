@@ -10,7 +10,7 @@ import time
 from collections import deque
 from collections.abc import Iterator, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
@@ -119,6 +119,87 @@ TIME_BEAT_S = 5 * 60.0
 MISSES_BEFORE_LOST = 3
 
 
+@dataclass(frozen=True)
+class Relegated:
+    """A way of doing something that is kept, and is not the one to use.
+
+    `legacy` is how Enodia did it before something better took its place, kept so that
+    an old map or report can be made again. `experimental` is something tried since
+    that has not done better than the default, kept so that it can go on being measured.
+    """
+
+    flag: str
+    value: str
+    kind: str
+    why: str
+
+    def given(self, args: argparse.Namespace) -> bool:
+        return getattr(args, self.flag.removeprefix("--")) == self.value
+
+
+# What each says of itself is measured: `--pace` by `--check-pace` on each of the three
+# Dolores outings, and the rest by `--check-map`, the figures between two days on the maps
+# of the first two together and the others on those of all three.
+RELEGATED = (
+    Relegated(
+        "--pace",
+        "movement",
+        "legacy",
+        "on three real outings the clock, the default, came nearer. --check-pace says which "
+        "does on yours",
+    ),
+    Relegated(
+        "--along",
+        "matches",
+        "legacy",
+        "between two days it was 24 m off, where levels, the default, was 13 m off",
+    ),
+    Relegated(
+        "--weigh",
+        "alike",
+        "legacy",
+        "on three real outings it did about the same as rarity, the default",
+    ),
+    Relegated(
+        "--match",
+        "signal",
+        "experimental",
+        "between two days it gave no answer to 77% of the scans, where networks, the "
+        "default, gave none to 9%",
+    ),
+    Relegated(
+        "--sequence",
+        "path",
+        "experimental",
+        "on three real outings it did about the same as tie, the default",
+    ),
+)
+
+
+def notes_on(args: argparse.Namespace, walking: bool) -> list[str]:
+    """What to know about the options asked for, before anything is run with them.
+
+    With one of the checks nothing is said of a relegated one, since comparing it with
+    the default is what they are for. `walking` is whether a walk is about to be logged,
+    or the machine checked for one.
+    """
+    notes = []
+    if not (args.check_pace or args.check_passes or args.check_map):
+        notes += [
+            f"{one.flag} {one.value} is {one.kind}: {one.why}"
+            for one in RELEGATED
+            if one.given(args)
+        ]
+    if walking and args.no_log_every_scan:
+        # Said before the walk and not after it, when `--reconcile` finds nothing in
+        # the log to place and there is no going back for it.
+        notes.append(
+            "--no-log-every-scan leaves the scans out of the log: this walk cannot be "
+            "reconciled or added to a map"
+        )
+    return notes
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="enodia",
@@ -177,7 +258,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-log-every-scan",
         action="store_true",
-        help="log only connection changes and new networks, not every scan",
+        help="log only connection changes and new networks, not every scan. A walk logged like "
+        "this cannot be reconciled or added to a map",
     )
     parser.add_argument(
         "--say-status",
@@ -295,11 +377,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--pace",
-        choices=["movement", "clock"],
-        help="with --reconcile: how to share out each stretch between two crossings. "
-        "'movement' reads the pace from how much the networks in view turn over, "
-        "so a stop stays a stop; 'clock' interpolates on time, assuming a steady "
-        "pace (default: movement)",
+        choices=["clock", "movement"],
+        help="with --reconcile or --map-add: how to share out each stretch between two "
+        "crossings. 'clock' interpolates on time, assuming a steady pace, so a stop goes in the "
+        "notebook twice, when it begins and when it ends; 'movement' (legacy) reads the pace "
+        "from how much the networks in view turn over, and came out further off on three real "
+        "outings (default: clock)",
     )
     parser.add_argument(
         "--gps",
@@ -574,40 +657,46 @@ def build_parser() -> argparse.ArgumentParser:
         "the map's would (below, when negative), to see what another card costs each way of "
         "matching and what calibrating on the run wins back (default: the same card)",
     )
-    parser.add_argument(
-        "--along",
-        choices=["matches", "levels"],
-        default="levels",
-        help="how the place along the stretch is found: the middle of the fingerprints that "
-        "matched, or the point of the block where how near each network sounds is most like "
-        "what the scan hears, which on the blocks a third real outing passed more than once "
-        "was 9 m off on average where the middle was 15 m off (default: levels)",
+    matching = parser.add_argument_group(
+        "matching a scan against the map",
+        "The defaults are the ones to use. One marked (legacy) is how Enodia did it before, and "
+        "one marked (experimental) has not done better than the default: they are kept to be "
+        "compared with it, by --check-map.",
     )
-    parser.add_argument(
+    matching.add_argument(
+        "--along",
+        choices=["levels", "matches"],
+        default="levels",
+        help="how the place along the stretch is found: 'levels' is the point of the block where "
+        "how near each network sounds is most like what the scan hears; 'matches' (legacy) is "
+        "the middle of the fingerprints that matched, which between two days was 24 m off on "
+        "average where 'levels' was 13 m off (default: levels)",
+    )
+    matching.add_argument(
         "--match",
         choices=["networks", "signal"],
         default="networks",
-        help="what a fingerprint is matched on: which networks are in view, or also how "
-        "strong they came in. 'signal' is barely tested and has so far done worse: on the one "
-        "real walk that tried it, it lost 38 of 111 scans on streets the map knows, where "
-        "'networks' lost none (default: networks)",
+        help="what a fingerprint is matched on: 'networks' is which ones are in view; 'signal' "
+        "(experimental) is also how strong they came in, which between two days gave no answer "
+        "to 77%% of the scans, where 'networks' gave none to 9%% (default: networks)",
     )
-    parser.add_argument(
+    matching.add_argument(
         "--weigh",
         choices=["rarity", "alike"],
         default="rarity",
         help="what a network in view counts for when matched: 'rarity' weighs each by how "
         "rare it is in the map, so a router heard everywhere says less than one heard on "
-        "one block; 'alike' counts them all the same (default: rarity)",
+        "one block; 'alike' (legacy) counts them all the same, which did about as well on three "
+        "real outings (default: rarity)",
     )
-    parser.add_argument(
+    matching.add_argument(
         "--sequence",
         choices=["tie", "path"],
         default="tie",
         help="with --locate LOG, --locate --watch or --check-map: what the scans before the last "
-        "one do. 'tie' settles a tie between two stretches; 'path' chooses the likeliest path "
-        "through all of them and can overrule the last scan. 'path' is barely tested and has so "
-        "far done no better, and was late onto a new block (default: tie)",
+        "one do. 'tie' settles a tie between two stretches; 'path' (experimental) chooses the "
+        "likeliest path through all of them and can overrule the last scan, which did about as "
+        "well on three real outings (default: tie)",
     )
     return parser
 
@@ -1304,7 +1393,7 @@ def run_map(args: argparse.Namespace, map_file: Path) -> int:
             result = reconcile(
                 log,
                 notebook,
-                by_movement=args.pace != "clock",
+                by_movement=args.pace == "movement",
                 streets=walked_streets(args.streets),
                 outing=say_which_walk(log, args.outing),
                 gps=gps_track(args),
@@ -1439,7 +1528,7 @@ def run_reconcile(args: argparse.Namespace) -> int:
     """Join a log with its notebook, and write out whatever was asked for."""
     log, notebook = args.reconcile
     try:
-        by_movement = args.pace != "clock"
+        by_movement = args.pace == "movement"
         drawn = walked_streets(args.streets)
         walk = say_which_walk(log, args.outing)
         gps = gps_track(args)
@@ -1801,6 +1890,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--sweep busy: only meaningful for the walk, --locate --watch or --preflight, "
             f"not with {commands[0]}"
         )
+    # On standard error, so that a report sent to a file is the same report.
+    for note in notes_on(args, walking=not commands or commands == ["--preflight"]):
+        print(f"note: {note}", file=sys.stderr)
 
     if args.assistant:
         # Imported here and not at the top: the assistant is a leaf this entry

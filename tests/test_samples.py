@@ -23,6 +23,9 @@ DOLORES = SAMPLES / "dolores"
 TZ = timezone(timedelta(hours=-3))
 STREETS = ["--streets", str(MONTEVIDEO / "rivera-streets.jsonl")]
 OUTINGS = ("rivera-2026-09-14", "rivera-2026-09-17")
+# The default up to Enodia 0.12.0, which is what the two older real outings and this one
+# were placed by. The clock is the default now, and their READMEs name this in the commands.
+MOVEMENT = ["--pace", "movement"]
 
 
 def generator():
@@ -70,7 +73,7 @@ def build_map(target):
     """The map of both outings, the way samples/synthetic_montevideo/README.md builds it."""
     for outing in OUTINGS:
         log, notebook = MONTEVIDEO / f"{outing}.jsonl", MONTEVIDEO / f"{outing}.txt"
-        command = ["--map-add", str(log), str(notebook)]
+        command = ["--map-add", str(log), str(notebook), *MOVEMENT]
         assert cli.main([*command, "--map", str(target), *STREETS]) == 0
 
 
@@ -101,14 +104,15 @@ def test_the_sample_artifacts_are_still_what_the_commands_produce(tmp_path, caps
     # change a line of the report and the file beside it goes on describing
     # output the code no longer produces, which is the failure this whole
     # project keeps finding in other forms.
-    assert cli.main(reconcile("rivera-2026-09-14", "--scans")) == 0
+    assert cli.main(reconcile("rivera-2026-09-14", *MOVEMENT, "--scans")) == 0
     assert capsys.readouterr().out == (MONTEVIDEO / "rivera-report.txt").read_text(encoding="utf-8")
 
     # One run writes all three. Separate from the one above because each of
     # these flags adds a line to the report naming the file it wrote.
     made = {name: tmp_path / name for name in ("networks.csv", "walk.geojson", "plan.svg")}
     flags = ["--csv", str(made["networks.csv"]), "--geojson", str(made["walk.geojson"])]
-    assert cli.main(reconcile("rivera-2026-09-14", *flags, "--svg", str(made["plan.svg"]))) == 0
+    flags += [*MOVEMENT, "--svg", str(made["plan.svg"])]
+    assert cli.main(reconcile("rivera-2026-09-14", *flags)) == 0
     capsys.readouterr()
     for name, written in made.items():
         beside = MONTEVIDEO / f"rivera-{name}"
@@ -117,7 +121,7 @@ def test_the_sample_artifacts_are_still_what_the_commands_produce(tmp_path, caps
     assert cli.main(reconcile("rivera-2026-09-14", "--check-pace")) == 0
     pace = (MONTEVIDEO / "rivera-pace-check.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == pace
-    assert cli.main(reconcile("rivera-2026-09-17", "--check-passes")) == 0
+    assert cli.main(reconcile("rivera-2026-09-17", *MOVEMENT, "--check-passes")) == 0
     passes = (MONTEVIDEO / "rivera-pass-check.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == passes
 
@@ -182,6 +186,7 @@ BUSY = pytest.param(DOLORES_BUSY, "dolores-busy", id="dolores-busy")
 DOLORES_GPS = SAMPLES / "dolores_gps"
 GPS = pytest.param(DOLORES_GPS, "dolores-gps", id="dolores-gps")
 BUSY_SLOWLY = pytest.param(DOLORES_BUSY, "dolores-busy", id="dolores-busy", marks=slow)
+GPS_SLOWLY = pytest.param(DOLORES_GPS, "dolores-gps", id="dolores-gps", marks=slow)
 
 
 def outing_files(folder, prefix):
@@ -221,7 +226,7 @@ def test_the_two_real_outings_were_pseudonymised_with_one_key():
 def test_the_real_outing_map_is_what_its_outing_builds(folder, prefix, tmp_path):
     mapa = tmp_path / "map.jsonl"
     command = ["--map-add", *outing_files(folder, prefix), "--map", str(mapa), *DOLORES_STREETS]
-    assert cli.main(command) == 0
+    assert cli.main([*command, *MOVEMENT]) == 0
     built = sorted(mapa.read_text(encoding="utf-8").splitlines())
     kept = sorted((folder / f"{prefix}-map.jsonl").read_text(encoding="utf-8").splitlines())
     assert built == kept
@@ -236,25 +241,26 @@ def test_the_real_outing_artifacts_are_what_the_commands_produce(folder, prefix,
     # The report, the checks of the passes walked twice, and one run for the
     # plan, the table and the GeoJSON, all of them from the exported outing, as
     # the synthetic sample is held to its own.
-    assert cli.main(reconcile_real(folder, prefix, "--scans")) == 0
+    assert cli.main(reconcile_real(folder, prefix, *MOVEMENT, "--scans")) == 0
     report = (folder / f"{prefix}-report.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == report
-    assert cli.main(reconcile_real(folder, prefix, "--check-passes")) == 0
+    assert cli.main(reconcile_real(folder, prefix, *MOVEMENT, "--check-passes")) == 0
     passes = (folder / f"{prefix}-pass-check.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == passes
     made = {name: tmp_path / name for name in ("networks.csv", "walk.geojson", "plan.svg")}
     flags = ["--csv", str(made["networks.csv"]), "--geojson", str(made["walk.geojson"])]
-    assert cli.main(reconcile_real(folder, prefix, *flags, "--svg", str(made["plan.svg"]))) == 0
+    flags += [*MOVEMENT, "--svg", str(made["plan.svg"])]
+    assert cli.main(reconcile_real(folder, prefix, *flags)) == 0
     capsys.readouterr()
     for name, written in made.items():
         beside = folder / f"{prefix}-{name}"
         assert written.read_text(encoding="utf-8") == beside.read_text(encoding="utf-8"), beside
 
 
-@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY_SLOWLY])
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY_SLOWLY, GPS_SLOWLY])
 def test_the_real_outing_pace_check_is_what_the_command_says(folder, prefix, capsys):
     # Every middle crossing held out and found again, by movement and by the
-    # clock: on both walks the clock won, which is what those files say.
+    # clock: on the three outings the clock won, which is why it is the default.
     assert cli.main(reconcile_real(folder, prefix, "--check-pace")) == 0
     pace = (folder / f"{prefix}-pace-check.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == pace
@@ -337,6 +343,15 @@ def test_the_gps_check_is_what_its_script_reports(monkeypatch):
     monkeypatch.syspath_prepend(str(DOLORES_GPS))
     importlib.import_module("check_gps").report(out)
     assert out.getvalue() == (DOLORES_GPS / "dolores-gps-check.txt").read_text(encoding="utf-8")
+
+
+@slow
+def test_the_two_paces_against_the_gps_are_what_their_script_reports(monkeypatch):
+    # The numbers the design notes give for the clock being the default.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_pace").report(out)
+    assert out.getvalue() == (DOLORES_GPS / "dolores-gps-pace.txt").read_text(encoding="utf-8")
 
 
 # --- Busy against all, simulated ----------------------------------------------------

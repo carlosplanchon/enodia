@@ -188,6 +188,23 @@ def test_a_walk_that_swept_some_channels_a_cycle_still_maps_all_that_was_in_view
     assert [n.ssid for n in scans_from_log(log.path)[-1]] == ["Bar", "Casa"]
 
 
+def test_every_scan_of_a_stop_is_at_its_corner_in_the_map(tmp_path, monkeypatch):
+    # Kept as it was reconciled, how much of the wait had gone by read as a share of a
+    # block: two outings that waited at one corner were most of a stretch apart there.
+    log, nb = walk_log(
+        tmp_path,
+        monkeypatch,
+        [(f"2026-09-05T17:0{minute}:00-03:00", [ap("Casa")]) for minute in (1, 3, 5, 7)],
+        "17:00 Alfa @ -34.9, -56.190\n17:02 Bravo @ -34.9, -56.189\n"
+        "17:06 Bravo @ -34.9, -56.189\n17:08 Charlie @ -34.9, -56.188\n",
+    )
+    before, *waiting, after = fingerprints_from(reconcile(log, nb), "paseo")
+    assert before.place.fraction == after.place.fraction == pytest.approx(0.5)
+    for one in waiting:
+        assert one.place.stretch == ("Bravo", "Bravo") and one.place.fraction == 0.0
+        assert one.place.coordinates == (-34.9, -56.189) and one.place.length_m == 0.0
+
+
 # --- the file -----------------------------------------------------------------
 
 
@@ -3552,6 +3569,20 @@ def test_an_answer_with_its_coordinates_withheld_or_no_line_to_draw_on_has_no_ba
     assert fingerprint.band_of(withheld, lines) is None
     unlined = fingerprint.Location(Place("Norte", "Sur", 0.5, *point(0, 50), 100.0), 0.75, 1, 0.0)
     assert fingerprint.band_of(unlined, lines) is None
+
+
+def test_the_band_of_a_stop_is_the_streets_that_meet_at_its_corner():
+    # A wait written down twice has no line of its own, being one corner, and the live
+    # map drew no band there however well it knew the streets around it.
+    lines = {
+        Place("Oeste", "Esquina", 0.5).key: straight((-100, 0), (0, 0)),
+        Place("Esquina", "Este", 0.5).key: straight((0, 0), (100, 0)),
+    }
+    stop = fingerprint.Location(Place("Esquina", "esquina", 0.0, *point(0, 0), 0.0), 0.75, 1, 0.0)
+    band = fingerprint.band_of(stop, lines)
+    assert band is not None and band.radius_m == 35.0
+    ends = [distance_metres(*start, *end) for start, end in band.pieces]
+    assert ends == pytest.approx([35.0, 35.0], abs=0.01)
 
 
 def test_one_walk_has_nothing_to_spread_and_the_answer_does_not_say_it_did():

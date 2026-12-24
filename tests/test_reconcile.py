@@ -28,6 +28,7 @@ from enodia.reconcile import (
     check_passes,
     checked_path_loss,
     confusable_crossings,
+    describe_fraction,
     distance_metres,
     filled_in,
     format_confusable,
@@ -482,7 +483,7 @@ def test_a_stop_stays_a_stop_instead_of_being_smeared(tmp_path, monkeypatch):
     nb.write_text("17:00 Start\n17:10 End\n")
 
     by_clock = [s.position.fraction for s in reconcile(log, nb, by_movement=False).placed]
-    by_movement = [s.position.fraction for s in reconcile(log, nb).placed]
+    by_movement = [s.position.fraction for s in reconcile(log, nb, by_movement=True).placed]
 
     assert by_clock == pytest.approx([0.2, 0.4, 0.6, 0.8])
     assert by_movement == pytest.approx([0.2, 0.2, 0.2, 0.8])
@@ -505,7 +506,7 @@ def test_a_steady_pace_lands_where_the_clock_would(tmp_path, monkeypatch):
     nb.write_text("17:00 Start\n17:10 End\n")
 
     by_clock = [s.position.fraction for s in reconcile(log, nb, by_movement=False).placed]
-    by_movement = [s.position.fraction for s in reconcile(log, nb).placed]
+    by_movement = [s.position.fraction for s in reconcile(log, nb, by_movement=True).placed]
     assert by_movement == pytest.approx(by_clock)
 
 
@@ -523,8 +524,63 @@ def test_with_nothing_to_go_on_it_falls_back_to_the_clock(tmp_path, monkeypatch)
     )
     nb = tmp_path / "libreta.txt"
     nb.write_text("17:00 A\n17:10 B\n17:20 C\n")
-    placed = reconcile(log, nb).placed
+    placed = reconcile(log, nb, by_movement=True).placed
     assert [s.position.fraction for s in placed] == pytest.approx([0.2, 0.4, 0.6])
+
+
+def test_a_stop_is_written_down_twice_for_the_clock(tmp_path, monkeypatch):
+    # A block in two minutes, four minutes stood at the corner and another block. Said
+    # once, the wait is walked: the two scans taken at the corner are most of the way
+    # down the next block, and the one taken halfway down it is nearly at its end.
+    log = write_log(
+        tmp_path / "networks.jsonl",
+        monkeypatch,
+        [(f"2026-09-05T17:0{minute}:00-03:00", seen("A")) for minute in (1, 3, 5, 7)],
+    )
+    nb = tmp_path / "libreta.txt"
+
+    def places():
+        return [
+            describe_fraction(one.start.name, one.end.name, one.fraction)
+            for one in (scan.position for scan in reconcile(log, nb).placed)
+        ]
+
+    nb.write_text("17:00 A\n17:02 Río Negro\n17:08 C\n")
+    assert places()[1:] == [
+        f'between "Río Negro" and "C", {share} of the way' for share in ("17%", "50%", "83%")
+    ]
+    # Twice, it is a wait, and an accent forgotten the second time does not undo it.
+    nb.write_text("17:00 A\n17:02 Río Negro\n17:06 rio negro\n17:08 C\n")
+    assert places() == [
+        'between "A" and "Río Negro", 50% of the way',
+        'at "Río Negro"',
+        'at "Río Negro"',
+        'between "rio negro" and "C", 50% of the way',
+    ]
+
+
+def test_a_stop_is_neither_held_out_nor_a_block_walked_twice(tmp_path, monkeypatch):
+    # Out and back with a wait at B each way, every block at the same pace.
+    log = write_log(
+        tmp_path / "networks.jsonl",
+        monkeypatch,
+        [(f"2026-09-05T17:{minute:02d}:00-03:00", seen("A")) for minute in range(1, 16)],
+    )
+    nb = tmp_path / "libreta.txt"
+    where = {"A": "-34.90, -56.190", "B": "-34.90, -56.189", "C": "-34.90, -56.188"}
+    walk = [(0, "A"), (2, "B"), (6, "B"), (8, "C"), (10, "B"), (14, "B"), (16, "A")]
+    nb.write_text("".join(f"17:{at:02d} {name} @ {where[name]}\n" for at, name in walk))
+    # Without one end of a wait the other is still there, and the wait would be spread
+    # down a block that the notebook does not spread it down.
+    (held,) = check_pace(log, nb)
+    assert held.waypoint.name == "C" and held.by_time == pytest.approx(0, abs=1)
+    # And from a corner to itself there is nothing for two passes to disagree along.
+    walked = check_passes(log, nb)
+    assert [(one.name_from, one.name_to) for one in walked] == [("A", "B"), ("B", "C")]
+
+    nb.write_text("".join(f"17:{at:02d} {name} @ {where[name]}\n" for at, name in walk[:4]))
+    assert check_pace(log, nb) == []
+    assert "A stop written down twice is not held out." in format_pace_check([])
 
 
 def test_a_hole_in_the_log_is_skipped_and_the_scans_around_it_measure_the_pace(tmp_path):
@@ -547,9 +603,9 @@ def test_a_hole_in_the_log_is_skipped_and_the_scans_around_it_measure_the_pace(t
     )
     nb = tmp_path / "libreta.txt"
     nb.write_text("17:00 Start\n17:10 End\n")
-    placed = reconcile(log, nb).placed
+    placed = reconcile(log, nb, by_movement=True).placed
     assert len(placed) == 3
-    # The stop stays a stop: the second scan sits where the first did. By the
+    # By movement the stop stays a stop: the second scan sits where the first did. By the
     # clock it would have been 0.4.
     assert [s.position.fraction for s in placed] == pytest.approx([0.2, 0.2, 0.6])
 
@@ -573,7 +629,7 @@ def test_a_hole_in_the_scans_is_filled_at_the_pace_of_the_rest_of_the_stretch(
     )
     nb = tmp_path / "libreta.txt"
     nb.write_text("17:00:00 Start\n17:00:50 End\n")
-    placed = reconcile(log, nb).placed
+    placed = reconcile(log, nb, by_movement=True).placed
     assert [s.position.fraction for s in placed] == pytest.approx([0.0, 0.1, 0.2, 0.8, 0.9, 1.0])
 
 
@@ -698,7 +754,7 @@ def test_check_pace_holds_out_a_crossing_and_measures_both_methods(tmp_path, mon
 
     report = format_pace_check(checks)
     assert "Middle" in report and "mean error" in report
-    assert "Reading the pace wins by" in report
+    assert "use --pace movement on this route" in report
 
 
 def test_check_pace_measures_along_the_walk_where_the_route_turns(tmp_path, monkeypatch):
@@ -1479,7 +1535,7 @@ def test_two_interfaces_standing_still_are_not_walking(tmp_path, monkeypatch):
     nb = tmp_path / "libreta.txt"
     nb.write_text("17:00 Start\n17:10 End\n")
 
-    placed = reconcile(log.path, nb).placed
+    placed = reconcile(log.path, nb, by_movement=True).placed
     assert len(placed) == 2  # two cycles, not four records
     # Standing still, so the clock is all there is to go on and the two land
     # where it puts them. Before the fix they were spread down the block by a
@@ -1507,7 +1563,7 @@ def test_a_cycle_that_only_one_card_answered_is_no_evidence_of_walking(tmp_path,
             log.record_scan(seen("X", "Y", "Z"), "wlan1")
     nb = tmp_path / "libreta.txt"
     nb.write_text("17:00 Start\n17:10 End\n")
-    placed = reconcile(log.path, nb).placed
+    placed = reconcile(log.path, nb, by_movement=True).placed
     assert [one.position.fraction for one in placed] == pytest.approx([0.2, 0.4, 0.6, 0.8])
 
 

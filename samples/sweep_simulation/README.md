@@ -11,7 +11,7 @@ heard, never what a faster one would. So the radio is simulated. Each round a st
 is heard channel by channel, a tenth of a second each, from where the walker is while that
 channel is being swept, and the clock that moves on is the one `ChannelPlanner` plans by.
 What decides is not simulated: the map is built by `add_to_map` from a log and a notebook, as
-`--map-add` builds one, and each run is the loop of `--locate --watch`, planned by
+`--map-add --pace movement` builds one, and each run is the loop of `--locate --watch`, planned by
 `ChannelPlanner.sweep`, filled in by `LastHeard`, located by `follow`, kept to a walk by `Pace`,
 with a miss held over as the command holds it.
 
@@ -29,6 +29,10 @@ corner and comes back two. Every strategy hears the same street on the same day.
   ```
 
 `tests/test_samples.py` holds the report to what the script writes, with `ENODIA_SLOW=1`.
+
+`--pace movement` was the default when this was measured, and is legacy now. With the map made by the
+clock instead, every row of both streets comes out 1.0 to 1.9 m closer and in the same order, and
+`busy` is still closer than sweeping everything on every one of the ten streets.
 
 ## What it says
 

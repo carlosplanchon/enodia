@@ -70,11 +70,14 @@ them can drift from the code: a checked-in artifact nobody can regenerate is ind
 from one written by hand to agree with the documentation. The generator is held to the same
 standard, against the logs.
 
+The report, the plan, the pass check and the map were made with `--pace movement`, the default up to
+Enodia 0.12.0 and legacy now, so the commands name it.
+
 - `rivera-report.txt`: the reconciliation of the first outing, with every scan placed
 
   ```bash
   enodia --reconcile samples/synthetic_montevideo/rivera-2026-09-14.jsonl samples/synthetic_montevideo/rivera-2026-09-14.txt \
-    --streets samples/synthetic_montevideo/rivera-streets.jsonl --scans > samples/synthetic_montevideo/rivera-report.txt
+    --streets samples/synthetic_montevideo/rivera-streets.jsonl --pace movement --scans > samples/synthetic_montevideo/rivera-report.txt
   ```
 
 - `rivera-networks.csv`, `rivera-walk.geojson`, `rivera-plan.svg`: the located routers, the
@@ -83,7 +86,7 @@ standard, against the logs.
 
   ```bash
   enodia --reconcile samples/synthetic_montevideo/rivera-2026-09-14.jsonl samples/synthetic_montevideo/rivera-2026-09-14.txt \
-    --streets samples/synthetic_montevideo/rivera-streets.jsonl --csv samples/synthetic_montevideo/rivera-networks.csv \
+    --streets samples/synthetic_montevideo/rivera-streets.jsonl --pace movement --csv samples/synthetic_montevideo/rivera-networks.csv \
     --geojson samples/synthetic_montevideo/rivera-walk.geojson --svg samples/synthetic_montevideo/rivera-plan.svg
   ```
 
@@ -99,7 +102,7 @@ standard, against the logs.
 
   ```bash
   enodia --reconcile samples/synthetic_montevideo/rivera-2026-09-17.jsonl samples/synthetic_montevideo/rivera-2026-09-17.txt \
-    --streets samples/synthetic_montevideo/rivera-streets.jsonl --check-passes > samples/synthetic_montevideo/rivera-pass-check.txt
+    --streets samples/synthetic_montevideo/rivera-streets.jsonl --pace movement --check-passes > samples/synthetic_montevideo/rivera-pass-check.txt
   ```
 
 - `rivera-map.jsonl`: the fingerprint map of both outings
@@ -107,9 +110,9 @@ standard, against the logs.
   ```bash
   rm -f samples/synthetic_montevideo/rivera-map.jsonl
   enodia --map-add samples/synthetic_montevideo/rivera-2026-09-14.jsonl samples/synthetic_montevideo/rivera-2026-09-14.txt \
-    --streets samples/synthetic_montevideo/rivera-streets.jsonl --map samples/synthetic_montevideo/rivera-map.jsonl
+    --streets samples/synthetic_montevideo/rivera-streets.jsonl --pace movement --map samples/synthetic_montevideo/rivera-map.jsonl
   enodia --map-add samples/synthetic_montevideo/rivera-2026-09-17.jsonl samples/synthetic_montevideo/rivera-2026-09-17.txt \
-    --streets samples/synthetic_montevideo/rivera-streets.jsonl --map samples/synthetic_montevideo/rivera-map.jsonl
+    --streets samples/synthetic_montevideo/rivera-streets.jsonl --pace movement --map samples/synthetic_montevideo/rivera-map.jsonl
   ```
 
 - `rivera-map-check.txt`: each outing held out and located from the other, by the middle of what

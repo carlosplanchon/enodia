@@ -102,8 +102,10 @@ def blocks_of(known):
     return {one.place.key: tuple(ends[name] for name in one.place.key) for one in known}
 
 
-def of_the_older_maps(track, out):
-    known = [one for path in OLDER for one in read_map(path)]
+def located_from(known, track):
+    """This outing's scans located from another map: a row for each one within reach of a
+    block it knows, and how many of those it missed, how many were beyond, and how many of
+    the ones beyond it gave a place."""
     blocks, weigh = blocks_of(known), key_weights(known)
     levels = Levels.of(known, weigh)
     whens = [one.time for one in read_log(OUTING) if one.is_scan]
@@ -122,25 +124,35 @@ def of_the_older_maps(track, out):
             answers = (found.place, levels.place(found, scan).place)
             errors = [distance_metres(*here, one.lat, one.lon) for one in answers]
             rows.append((when, errors, [one.key == block for one in answers]))
+    return rows, missed, beyond, placed_beyond
+
+
+def by_the_minute(gains):
+    """The mean of what each moment gained, and what 95 of 100 resamplings make of it. By
+    whole minutes, since scans a second apart are not separate evidence."""
+    minutes = defaultdict(list)
+    for when, gain in gains:
+        minutes[when.replace(second=0)].append(gain)
+    rng, whole = random.Random(1), list(minutes.values())
+    means = sorted(
+        mean(gain for one in rng.choices(whole, k=len(whole)) for gain in one)
+        for _ in range(RESAMPLED)
+    )
+    return mean(gain for _, gain in gains), means[RESAMPLED // 40], means[-RESAMPLED // 40]
+
+
+def of_the_older_maps(track, out):
+    known = [one for path in OLDER for one in read_map(path)]
+    rows, missed, beyond, placed_beyond = located_from(known, track)
     print("\nThis outing located from the September and December maps", file=out)
     print(f"  {len(rows) + missed} scans within {ON_THE_MAP_M:g} m of a block they know", file=out)
     for index, way in enumerate(WAYS):
         print(f"  {way}: {spread([errors[index] for _, errors, _ in rows])}", file=out)
         right = sum(on[index] for _, _, on in rows)
         print(f"    {right} on the block nearest the GPS, {missed} not on the map", file=out)
-    gains = [(when, errors[0] - errors[1]) for when, errors, _ in rows]
-    minutes = defaultdict(list)
-    for when, gain in gains:
-        minutes[when.replace(second=0)].append(gain)
-    # By whole minutes, since scans a second apart are not separate evidence.
-    rng, whole = random.Random(1), list(minutes.values())
-    means = sorted(
-        mean(gain for one in rng.choices(whole, k=len(whole)) for gain in one)
-        for _ in range(RESAMPLED)
-    )
-    low, high = means[RESAMPLED // 40], means[-RESAMPLED // 40]
+    gain, low, high = by_the_minute([(when, one[0] - one[1]) for when, one, _ in rows])
     print(
-        f"  the levels nearer by {mean(gain for _, gain in gains):.1f} m on average, "
+        f"  the levels nearer by {gain:.1f} m on average, "
         f"{low:.1f} to {high:.1f} m in 95 of 100 resamplings by the minute",
         file=out,
     )

@@ -23,6 +23,10 @@ along it stands, and so is when it was walked. The walker chose that.
 
 ## The files
 
+The map, the report, the plan and the pass check were made with `--pace movement`, the default up to
+Enodia 0.12.0 and legacy now. They stay as they were, since the documentation quotes them, so the
+commands name it.
+
 - `dolores-outing.jsonl`, `dolores-notebook.txt`: the outing, as `--export-public` wrote it
 
   ```bash
@@ -40,14 +44,16 @@ along it stands, and so is when it was walked. The walker chose that.
   ```bash
   rm -f samples/dolores/dolores-map.jsonl
   enodia --map-add samples/dolores/dolores-outing.jsonl samples/dolores/dolores-notebook.txt \
-    --streets samples/dolores/dolores-streets.jsonl --map samples/dolores/dolores-map.jsonl
+    --streets samples/dolores/dolores-streets.jsonl --pace movement \
+    --map samples/dolores/dolores-map.jsonl
   ```
 
 - `dolores-report.txt`: the reconciliation of the outing, with every scan placed
 
   ```bash
   enodia --reconcile samples/dolores/dolores-outing.jsonl samples/dolores/dolores-notebook.txt \
-    --streets samples/dolores/dolores-streets.jsonl --scans > samples/dolores/dolores-report.txt
+    --streets samples/dolores/dolores-streets.jsonl --pace movement \
+    --scans > samples/dolores/dolores-report.txt
   ```
 
 - `dolores-networks.csv`, `dolores-walk.geojson`, `dolores-plan.svg`: the located access points,
@@ -57,8 +63,9 @@ along it stands, and so is when it was walked. The walker chose that.
 
   ```bash
   enodia --reconcile samples/dolores/dolores-outing.jsonl samples/dolores/dolores-notebook.txt \
-    --streets samples/dolores/dolores-streets.jsonl --csv samples/dolores/dolores-networks.csv \
-    --geojson samples/dolores/dolores-walk.geojson --svg samples/dolores/dolores-plan.svg
+    --streets samples/dolores/dolores-streets.jsonl --pace movement \
+    --csv samples/dolores/dolores-networks.csv --geojson samples/dolores/dolores-walk.geojson \
+    --svg samples/dolores/dolores-plan.svg
   ```
 
 - `dolores-pace-check.txt`: each middle crossing held out and found again, by movement and by
@@ -75,7 +82,8 @@ along it stands, and so is when it was walked. The walker chose that.
 
   ```bash
   enodia --reconcile samples/dolores/dolores-outing.jsonl samples/dolores/dolores-notebook.txt \
-    --streets samples/dolores/dolores-streets.jsonl --check-passes > samples/dolores/dolores-pass-check.txt
+    --streets samples/dolores/dolores-streets.jsonl --pace movement \
+    --check-passes > samples/dolores/dolores-pass-check.txt
   ```
 
 - `dolores-map-check.txt`, `dolores-map-check-levels.txt`: each pass held out and located from

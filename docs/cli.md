@@ -29,10 +29,13 @@ enodia --button /dev/input/event7         # mark crossings with that device's bu
 enodia --no-fresh                         # read the daemon's view instead of scanning
 enodia -t 1                               # as many channels a scan as fit in a second (iwd -E or wpa_supplicant)
 enodia --sweep all                        # every channel each scan, every 5 s, instead of a third of them
-enodia --no-log-every-scan                # log only connection changes and new networks
+enodia --no-log-every-scan                # log only connection changes and new networks: no use for a map
 enodia --resume                           # carry on with the outing under way, if its log is under 30 minutes old
 enodia --cycles 3                         # stop after 3 scans instead of running until Ctrl+C
 ```
+
+A walk logged with `--no-log-every-scan` cannot be reconciled or added to a map, since the scans
+are what those place. Enodia says so before the walk starts.
 
 ## Before the walk
 
@@ -45,7 +48,7 @@ enodia --preflight --aloud                # ...and hear the voice, in each langu
 
 ```bash
 enodia --reconcile LOG notebook.txt                            # the report
-enodia --reconcile LOG notebook.txt --pace clock               # share out each stretch on time
+enodia --reconcile LOG notebook.txt --pace movement            # legacy: by the networks, not on time
 enodia --reconcile LOG notebook.txt --gps gps.jsonl             # place the scans by a GPS log
 enodia --reconcile LOG notebook.txt --path-loss 2               # weigh the strongest sightings more
 enodia --reconcile LOG notebook.txt --outing 3f9a2b10           # one walk of a file that holds several
@@ -57,11 +60,17 @@ enodia --reconcile LOG notebook.geo.txt --streets streets.jsonl --svg plan.svg -
 enodia --open-networks LOG                                     # the unencrypted ones, strongest first
 ```
 
-`--pace movement` is the default and reads the pace from how much the networks in view turn
-over, so that a stop stays a stop. A hole in the scans, or a cycle that only one of two cards
-answered, is no evidence either way and is filled at the pace of the rest of the stretch.
-`--pace clock` interpolates on time instead, assuming a steady walk. Which one is better for
-your route is not a matter of opinion: `--check-pace` below measures it.
+`--pace clock` is the default and shares each stretch out on time, as a steady walk. A wait is
+therefore something the notebook has to say, by [naming the corner twice](formats.md#a-stop),
+when you got there and when you went on.
+
+`--pace movement` is legacy, the default up to Enodia 0.12.0. It reads the pace from how much the
+networks in view turn over, so that a stop would stay a stop by itself. A hole in the scans, or a
+cycle that only one of two cards answered, is no evidence either way to it, and is filled at the
+pace of the rest of the stretch. On three real outings it placed the corners 8 to 9 m off, where
+the clock was 3 to 5 m off, and [the design notes](design.md#the-clock-shares-out-a-block) say
+why. Which one is better for your route is not a matter of opinion: `--check-pace` below measures
+it.
 
 `--gps GPS` places the scans by the log of a GPS that was running beside the walk, here and in
 `--map-add`, as [explained below](#placing-the-scans-by-a-gps). `--pace` then says only how to
@@ -128,42 +137,44 @@ enodia --map-add LOG notebook.txt                               # add an outing 
 enodia --map-add LOG notebook.txt --streets streets.jsonl        # along the street shapes
 enodia --locate                                                # scan now: where am I?
 enodia --locate LOG                                            # or a log's last scan, with the ones before it
-enodia --locate LOG --sequence path                            # let the scans before it choose the path
+enodia --locate LOG --sequence path                            # experimental: let the scans before it choose the path
 enodia --locate --watch                                        # keep scanning: where am I, as it changes
 enodia --locate --watch --sweep all                            # every channel each scan, every 5 s
-enodia --locate --match signal                                 # score on signal strength too
-enodia --locate --weigh alike                                  # count every network the same
-enodia --locate --along matches                                # the middle of what matched, not the levels
+enodia --locate --match signal                                 # experimental: score on signal strength too
+enodia --locate --weigh alike                                  # legacy: count every network the same
+enodia --locate --along matches                                # legacy: the middle of what matched, not the levels
 enodia --map other.jsonl --locate                               # a map somewhere else
 ```
 
 `--match networks` is the default and matches on which networks are in view, each weighed by how
 rare it is in the map: a router heard everywhere says less than one heard on one block. `--match
-signal` also weighs how strongly each came in, which is more precise and less portable between
-radios, since two cards report different numbers for the same room. `--match signal` is barely
-tested, and what little there is says it does worse: on the first real walk made to locate, it
-answered "not on the map" for 38 of 111 scans taken on streets the map knows, where `--match
-networks` lost none, and where both answered it was no more exact. It is there to be measured,
-not to be relied on. `--weigh rarity` is that weighing, and the default. `--weigh alike` counts
-every network the same, which is what the matching did before the weights, and is there so that
-a real map can measure them the way the sample did: run `--check-map` with each and compare the
-two tables. An outing already in the map is not added twice, and that is asked of its scans
-and not of its name, so it stays true after the notebook's first crossing is put right.
+signal` is experimental. It also weighs how strongly each came in, which is less portable between
+radios, since two cards report different numbers for the same room. Between two days it answered
+"not on the map" for 77% of the scans, where `--match networks` did for 9%, and where both
+answered it was no more exact.
 
-`--along levels` is the default. With `--along matches`, the place along the stretch is the middle
-of the fingerprints that matched; by the levels, what the map heard along the block becomes, at every point
-of it, how near each network sounds there, each weighed by its rarity unless `--weigh alike`,
-and the answer is the point most like what the scan hears. The stretch is still the one the
-matching chose, unless it could not choose between two and the walk did not either: then it is
-the one of the two the scan sounds more like, and the answer still names the other and says it
-is uncertain. It compares proportions, not what the levels read, so another card lands in the
-same place, and it needs no `--match signal`. As in the matching, a network the map heard on a
-frequency the scan did not listen on is left out, so a card of one band is not pulled towards
-wherever the other band sounds faintest. It was experimental until
-a third real outing, with a GPS, was located from its own other passes 9.2 m off on average by the
-levels and 14.8 m by the middle ([the measurement](design.md#the-third-outing-against-a-gps)). It needs fingerprints along the
-block to choose from: a map whose crossings are a few metres apart leaves it nothing to do. Run
-`--check-map` with each and compare the two tables on your own map.
+`--weigh rarity` is that weighing, and the default. `--weigh alike` is legacy: it counts every
+network the same, which is what the matching did up to Enodia 0.1.9, and on three real outings it
+did about as well.
+
+An outing already in the map is not added twice, and that is asked of its scans and not of its
+name, so it stays true after the notebook's first crossing is put right.
+
+`--along levels` is the default. What the map heard along the block becomes, at every point of it,
+how near each network sounds there, each weighed by its rarity unless `--weigh alike`, and the
+answer is the point most like what the scan hears. The stretch is still the one the matching
+chose, unless it could not choose between two and the walk did not either: then it is the one of
+the two the scan sounds more like, and the answer still names the other and says it is uncertain.
+It compares proportions, not what the levels read, so another card lands in the same place, and it
+needs no `--match signal`. As in the matching, a network the map heard on a frequency the scan did
+not listen on is left out, so a card of one band is not pulled towards wherever the other band
+sounds faintest. It needs fingerprints along the block to choose from: a map whose crossings are a
+few metres apart leaves it nothing to do.
+
+`--along matches` is legacy, the way up to Enodia 0.11.1: the answer is at the middle of the
+fingerprints that matched. Between two days it was 24 m off on average, where the levels were 13 m
+off, and a third outing, with a GPS, was located from its own other passes 14.8 m off by the middle
+and 9.2 m by the levels ([the measurement](design.md#the-third-outing-against-a-gps)).
 
 An answer within 15 m of a mark names it, `at the corner of "Rivera y Soca"`, rather than saying
 97% of the way: the error is typically about that size, and a few metres from a corner the
@@ -275,15 +286,53 @@ page has come for three intervals, and never less than half a minute, the first 
 and asks whether Enodia is still running. When the radio is blocked the page is still written,
 with the last place greyed and the panel saying since when.
 
-`--sequence tie` is that, and the default. `--sequence path` asks the scans before it every
-time, not only on a tie: it chooses the likeliest path through all of them, staying on a stretch
-for nothing, stepping onto one that shares a mark for a little, jumping anywhere else for a lot,
-and the answer is where that path ends. It can overrule the last scan, in both directions, and
-the price of a jump is a number no walk has measured yet, which is why it is a flag:
-`--check-map` reports both. It is barely tested and so far no better: on the sample and on the
-Dolores outing it put fewer scans on the right stretch than `--sequence tie`, 135 against 136
-and 55 against 69, and on the one walk made with it, it came onto a new block two scans late
-once in eighteen turns and was never right where the default was wrong.
+`--sequence tie` is that, and the default. `--sequence path` is experimental. It asks the scans
+before it every time, not only on a tie: it chooses the likeliest path through all of them, staying
+on a stretch for nothing, stepping onto one that shares a mark for a little, jumping anywhere else
+for a lot, and the answer is where that path ends. It can overrule the last scan, in both
+directions, and the price of a jump is a number no walk has measured yet. It has done about the
+same: with each of three real outings located from the other two, it put 3,237 of 4,808 scans on
+the right stretch, and `--sequence tie` put 3,232. On the one walk made with it, it came onto a new
+block two scans late once in eighteen turns and was never right where the default was wrong.
+
+## Legacy and experimental options
+
+The defaults are the ones to use. Each of these is another way of doing the same thing, and none
+has proved better than its default.
+
+| Option | Label | Default | Measured |
+|---|---|---|---|
+| `--pace movement` | legacy | `clock` | the corners 9, 9 and 8 m off on three outings, against 4, 3 and 5 m |
+| `--along matches` | legacy | `levels` | 24 m off between two days, against 13 m |
+| `--weigh alike` | legacy | `rarity` | on three outings, 3,219 of 4,808 scans on the right stretch against 3,229, both 16 m off |
+| `--match signal` | experimental | `networks` | no answer for 77% of the scans between two days, against 9% |
+| `--sequence path` | experimental | `tie` | on three outings, 3,237 of 4,808 scans on the right stretch against 3,232, both 16 m off |
+
+**Legacy** is how Enodia did it before the default took its place, kept so that an older map or
+report can be made again. **Experimental** is something tried since, kept so that it can go on
+being measured. Using one prints a line that says so, on standard error, so that a report sent to
+a file is the same report:
+
+```text
+note: --along matches is legacy: between two days it was 24 m off, where levels, the default, was 13 m off
+```
+
+`--check-pace`, `--check-passes` and `--check-map` do not print it, since comparing the two ways is
+what they are for. `--check-pace` compares the two paces by itself, and `--check-map` prints the
+signal and the path in columns beside the default. For the other two, run `--check-map` with each
+and compare the tables, on your own map or on the published ones, which take a minute to three:
+
+```bash
+cat samples/dolores/dolores-map.jsonl samples/dolores_busy/dolores-busy-map.jsonl > two.jsonl
+cat two.jsonl samples/dolores_gps/dolores-gps-map.jsonl > three.jsonl
+enodia --check-map --map two.jsonl
+enodia --check-map --map two.jsonl --along matches
+enodia --check-map --map three.jsonl
+enodia --check-map --map three.jsonl --weigh alike
+```
+
+Not every option that is off by default is one of these. `--sweep all`, `--no-fresh` and
+`--no-walking-pace`, for instance, are for other situations.
 
 ## Putting the notebook on the map
 
@@ -428,10 +477,9 @@ Montevideo --streets streets.jsonl --surroundings` brings every named street in 
 them, and some 300 m beyond. The corners of all of them count, and not only of the two you named.
 
 The scans between the corners can go by the GPS too, with `--gps`, as the next section says. Without
-it, and with crossings timed by a GPS, `--pace clock` shares out a steady walk better than the default: on
-[the outing it was tried on](../samples/dolores_gps/README.md) the scans came 4 m from the GPS on
-average. A phone that shares its connection is a network that walks with you, and is worth turning
-off before you leave.
+it they are shared out by the clock, which put them 4 m from the GPS on average on [the outing it
+was tried on](../samples/dolores_gps/README.md), a steady one. A phone that shares its connection is
+a network that walks with you, and is worth turning off before you leave.
 
 ## Placing the scans by a GPS
 
@@ -460,7 +508,7 @@ The map is written as it always was, so outings with a GPS and without one go in
 outing already in it is not added again: to place it by the GPS, build the map anew in another file.
 
 It is worth most when you stopped. On [the outing it was tried on](../samples/dolores_gps/README.md),
-walked at an even pace, it placed later scans no better than `--pace clock`.
+covered at an even pace, it placed later scans no better than the clock did.
 [Design](design.md#a-gps-beside-the-walk-never-in-it) has the numbers.
 
 ## What is spoken

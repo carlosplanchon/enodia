@@ -24,6 +24,9 @@ that again.
 
 ## The files
 
+As in the first outing, the map, the report, the plan and the pass check were made with `--pace
+movement`, the default up to Enodia 0.12.0 and legacy now, and the commands name it.
+
 - `dolores-busy-outing.jsonl`, `dolores-busy-notebook.txt`: the outing, as `--export-public`
   wrote it
 
@@ -42,7 +45,7 @@ that again.
   rm -f samples/dolores_busy/dolores-busy-map.jsonl
   enodia --map-add samples/dolores_busy/dolores-busy-outing.jsonl \
     samples/dolores_busy/dolores-busy-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
-    --map samples/dolores_busy/dolores-busy-map.jsonl
+    --pace movement --map samples/dolores_busy/dolores-busy-map.jsonl
   ```
 
 - `dolores-busy-report.txt`: the reconciliation of the outing, with every scan placed
@@ -50,7 +53,7 @@ that again.
   ```bash
   enodia --reconcile samples/dolores_busy/dolores-busy-outing.jsonl \
     samples/dolores_busy/dolores-busy-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
-    --scans > samples/dolores_busy/dolores-busy-report.txt
+    --pace movement --scans > samples/dolores_busy/dolores-busy-report.txt
   ```
 
 - `dolores-busy-networks.csv`, `dolores-busy-walk.geojson`, `dolores-busy-plan.svg`: the located
@@ -62,7 +65,7 @@ that again.
   ```bash
   enodia --reconcile samples/dolores_busy/dolores-busy-outing.jsonl \
     samples/dolores_busy/dolores-busy-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
-    --csv samples/dolores_busy/dolores-busy-networks.csv \
+    --pace movement --csv samples/dolores_busy/dolores-busy-networks.csv \
     --geojson samples/dolores_busy/dolores-busy-walk.geojson \
     --svg samples/dolores_busy/dolores-busy-plan.svg
   ```
@@ -85,7 +88,7 @@ that again.
   ```bash
   enodia --reconcile samples/dolores_busy/dolores-busy-outing.jsonl \
     samples/dolores_busy/dolores-busy-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
-    --check-passes > samples/dolores_busy/dolores-busy-pass-check.txt
+    --pace movement --check-passes > samples/dolores_busy/dolores-busy-pass-check.txt
   ```
 
 - `dolores-busy-map-check.txt`, `dolores-busy-map-check-levels.txt`: each pass held out and

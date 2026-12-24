@@ -1,0 +1,54 @@
+Crossings held out, and how far along the walk each method put the nearest scan from them:
+  crossing                            by movement   by clock
+  José Joaquín Barrenechea y Juan Zo         18 m       22 m  <-
+  Juan Zorrilla de San Martín y Sant         11 m       11 m  <-
+  Juan Zorrilla de San Martín y José         18 m        2 m
+  Juan Zorrilla de San Martín y José         12 m       14 m  <-
+  Juan Zorrilla de San Martín y Carl          2 m       10 m  <-
+  Juan Zorrilla de San Martín y Grit         11 m        5 m
+  Treinta y Tres Orientales, Grito d          4 m        2 m
+  Carlos María Solari y Grito de Ase          7 m        5 m
+  Río Negro y Grito de Asencio                2 m        4 m  <-
+  Río Negro y Carlos P. Puig                  5 m       12 m  <-
+  Río Negro y José Pedro Varela               2 m        6 m  <-
+  Río Negro y José Bonifacio Redruel         10 m        5 m
+  Río Negro y Santiago Gadea                  6 m        5 m
+  José Joaquín Barrenechea y Río Neg          1 m        7 m  <-
+  Carlos María Solari y José Joaquín         14 m        7 m
+  Carlos María Solari y Santiago Gad          2 m        3 m  <-
+  Carlos María Solari y José Bonifac          4 m        6 m  <-
+  Carlos María Solari y José Pedro V          5 m        2 m
+  Carlos María Solari y Carlos P. Pu          4 m        0 m
+  Carlos María Solari y Grito de Ase          6 m        3 m
+  18 de Julio y Carlos María Solari           2 m        6 m  <-
+  18 de Julio, Treinta y Tres Orient         17 m        1 m
+  Treinta y Tres Orientales, Grito d         11 m        3 m
+  Treinta y Tres Orientales, Carlos          10 m        2 m
+  Treinta y Tres Orientales, José Pe          3 m        2 m
+  Treinta y Tres Orientales, José Bo         13 m        3 m
+  Treinta y Tres Orientales, Santiag          6 m        7 m  <-
+  José Joaquín Barrenechea, Treinta           2 m        4 m  <-
+  José Joaquín Barrenechea y Juan Zo         15 m       15 m
+  Juan Zorrilla de San Martín y Sant          5 m        2 m
+  Treinta y Tres Orientales, Santiag          4 m        8 m  <-
+  Carlos María Solari y Santiago Gad          1 m        3 m  <-
+  Río Negro y Santiago Gadea                  4 m        3 m
+  Río Negro y José Bonifacio Redruel         22 m        0 m
+  Carlos María Solari y José Bonifac         18 m        5 m
+  Treinta y Tres Orientales, José Bo          1 m        1 m
+  Juan Zorrilla de San Martín y José          4 m        6 m  <-
+  Juan Zorrilla de San Martín y José          4 m        2 m
+  Treinta y Tres Orientales, José Pe         11 m        3 m
+  Carlos María Solari y José Pedro V         11 m        1 m
+  Río Negro y José Pedro Varela              10 m        3 m
+  Río Negro y Carlos P. Puig                  1 m        2 m  <-
+  Carlos María Solari y Carlos P. Pu         16 m        2 m
+  Treinta y Tres Orientales, Carlos          17 m        5 m
+  Juan Zorrilla de San Martín y Carl          9 m        2 m
+  Juan Zorrilla de San Martín y Grit          3 m        7 m  <-
+  Treinta y Tres Orientales, Grito d         14 m        7 m
+  Carlos María Solari y Grito de Ase          8 m        3 m
+  Río Negro y Grito de Asencio               23 m       22 m
+
+  mean error: 8 m by movement, 5 m by clock
+  The clock wins by 3 m: keep --pace clock on this route.

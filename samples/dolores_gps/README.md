@@ -67,6 +67,24 @@ was every second of it. The walker chose that.
   uv run python samples/dolores_gps/check_gps.py > samples/dolores_gps/dolores-gps-check.txt
   ```
 
+- `dolores-gps-pace.txt`: why the clock is the default `--pace`. How far from the GPS each of the two
+  ways puts these scans, how far from it this outing is located from maps of the other two made each
+  way, and how much the networks turn over between two scans, which is what `--pace movement` takes
+  for ground covered. About a minute.
+
+  ```bash
+  uv run python samples/dolores_gps/check_pace.py > samples/dolores_gps/dolores-gps-pace.txt
+  ```
+
+- `dolores-gps-pace-check.txt`: each middle crossing held out and found again, by movement and by the
+  clock. On this outing too the clock found them better, 5 m against 8 m.
+
+  ```bash
+  enodia --reconcile samples/dolores_gps/dolores-gps-outing.jsonl \
+    samples/dolores_gps/dolores-gps-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
+    --check-pace > samples/dolores_gps/dolores-gps-pace-check.txt
+  ```
+
 - `dolores-gps-map-check.txt`, `dolores-gps-map-check-levels.txt`: each pass held out and located
   from the rest, over every block, by the middle of what matched and by the levels, which is the
   default

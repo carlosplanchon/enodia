@@ -809,9 +809,8 @@ def implausible_stretches(
     """Consecutive crossings the coordinates say were walked faster than anyone walks.
 
     An upper bound and never a lower one. A slow stretch is somebody standing
-    still, which is ordinary and is the reason `place_by_movement` exists at all,
-    but nobody covers eight hundred metres in ninety seconds, so a pair that says
-    they did is a crossing put in the wrong place.
+    still, which is ordinary, but nobody covers eight hundred metres in ninety
+    seconds, so a pair that says they did is a crossing put in the wrong place.
 
     `placed` is keyed by line number and holds whatever coordinates that line
     will end up with, the ones already written in the notebook included.

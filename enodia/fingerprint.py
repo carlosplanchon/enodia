@@ -69,6 +69,7 @@ from enodia.reconcile import (
     filled_in,
     folded,
     format_confusable,
+    is_stop,
     merged_scans,
     reconcile,
     signal_weight,
@@ -273,6 +274,9 @@ def fingerprints_from(result: Reconciliation, outing: str) -> list[Fingerprint]:
 
     Each with what was in view on the channels its scan did not sweep, from the
     scans before it (`filled_in`), the ones before the first crossing included.
+
+    One taken during a stop (`is_stop`) is at that corner, and how much of the
+    wait had gone by is not kept: it would read as a share of a block.
     """
     # By identity: `reconcile` places its own scans, the very objects. A
     # reconciliation built with placed scans that are not among its scans has
@@ -287,6 +291,8 @@ def fingerprints_from(result: Reconciliation, outing: str) -> list[Fingerprint]:
         name_from, name_to, fraction = canonical(
             position.start.name, position.end.name, position.fraction
         )
+        if is_stop(name_from, name_to):
+            fraction = 0.0
         length = position.length_m
         place = position.coordinates
         networks = {network.key: network for network in scan.networks if network.identified}
@@ -510,7 +516,7 @@ def add_to_map(
     map_path: str | Path,
     log_path: str | Path,
     notebook_path: str | Path,
-    by_movement: bool = True,
+    by_movement: bool = False,
     streets: StreetMap | None = None,
     outing: str | None = None,
     gps: Whereabouts | None = None,
@@ -1515,10 +1521,11 @@ def band_of(found: Location, lines: Mapping[tuple[str, str], StretchLine]) -> Ba
     """Where an answer may be: every stretch of the map within `band_m` of it.
 
     None when the answer has no coordinates, which keeps the withheld ones
-    withheld, or when its own stretch has no line to draw on.
+    withheld, or when its own stretch has no line to draw on, unless it is a
+    stop (`is_stop`), which is a corner and the streets around it are the band.
     """
-    centre = found.place.coordinates
-    if centre is None or found.place.key not in lines:
+    centre, own = found.place.coordinates, found.place.key
+    if centre is None or (own not in lines and not is_stop(*own)):
         return None
     radius = band_m(found.score)
     pieces = []

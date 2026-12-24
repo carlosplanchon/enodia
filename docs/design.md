@@ -28,6 +28,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | how another card is calibrated against the map on the run | *Two cards hear one street differently* |
 | what `--along levels` does | *Where along the block, from the levels* |
 | why `--along levels` is the default | *The third outing, against a GPS* |
+| why the clock says how far along a block each scan was, and not the networks | *The clock shares out a block* |
 | what `--sequence path` does, and what it costs | *The path or the point, and why it is a flag* |
 | what `--check-map` holds out, and what a scan placed across a mark is | *A scan at a mark is on two stretches* |
 | why a block came out on the chord with the street drawn | *A street is more than one way* |
@@ -120,10 +121,10 @@ bet the path always made, made visible.
 
 ## A hole in the scans is not a step
 
-The pace is read off how much the networks in view turn over from one scan to the next, and
-turnover saturates: once nothing is shared, a step reads as 1 whether it took five seconds or
-a minute. So a hole in the scans, a daemon that refused for a minute, counted as one step of
-walking, and everything after it on the stretch was placed too early. On a synthetic 300 m
+`--pace movement` reads the pace off how much the networks in view turn over from one scan to the
+next, and turnover saturates: once nothing is shared, a step reads as 1 whether it took five
+seconds or a minute. So a hole in the scans, a daemon that refused for a minute, counted as one
+step of walking, and everything after it on the stretch was placed too early. On a synthetic 300 m
 stretch walked at a steady pace, a 60 s hole moved the scans after it 13 m on average and 23 m
 at worst, while the clock, which cannot saturate, was not moved at all. A step longer than
 three of the usual ones is a hole now, and a hole is filled at the average rate of the rest of
@@ -562,8 +563,13 @@ scans on streets the map knows, where matching on the networks lost none. The le
 from the mapping day's by anything from +4 to +19 dB from one network to the next, which no
 single correction fixes, and the way the laptop was carried may be why; that is not yet known.
 The run had also begun indoors, beside a router the map had only heard from the pavement, and
-that taught the calibration a difference that was not the card. It is barely tested, it has so
-far done worse, and it stays to be measured.
+that taught the calibration a difference that was not the card.
+
+The Dolores outings have since said the same. With each of the first two located from the other,
+matching by signal found no place for 2,337 of the 3,025 scans, where the networks found none for
+261, and where both answered it was no nearer. With each of the three located from the other two it
+was 3,276 of 4,808, against 351. So it is experimental: it stays to be compared, and it is not what
+a walk should use.
 
 ## Where along the block, from the levels
 
@@ -747,6 +753,50 @@ the plan. The outing,
 its GPS and the script that measured all this are in
 [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
+## The clock shares out a block
+
+Between two crossings something has to say how far along the block each scan was. Up to Enodia
+0.12.0 it was the networks: two scans in a row that hear the same ones were taken in one place, two
+with none in common were taken a way apart, and a block was shared out by how much the view turned
+over from each scan to the next. What it promised was that a stop would stay a stop with nobody
+writing it down.
+
+It lost to the clock each time it was measured. The first three rows are each middle crossing held
+out and found again (`--check-pace`), and the last two are against the GPS of the third outing:
+
+| mean error | by the networks | by the clock |
+|---|---|---|
+| September, every channel each five seconds | 9 m | 4 m |
+| December, a third of the channels each second | 9 m | 3 m |
+| the third outing, the same, and faster than a walk | 8 m | 5 m |
+| the scans of the third outing, from its GPS | 5.6 m | 4.1 m |
+| the third outing, located by the levels from maps of the other two made each way | 15.0 m | 14.3 m |
+
+The last is small and not chance: the clock's maps came nearer by 0.1 to 1.3 m in 95 of 100
+resamplings of the outing by whole minutes.
+
+The reason is what turns over. A router at the edge of hearing is in one scan and not in the next
+with nobody moving, and it counts for as much as one left behind. Where a scan sweeps a third of the
+channels and the next one comes a second later, that is nearly all there is: on the third outing
+0.41 of the view turned over from one scan to the next at under 2 m/s, 0.40 at 2 to 3 m/s and 0.41
+at over 3 m/s. Adding that up along a block is counting scans, which is a clock with noise in it.
+Compared further and further apart and followed back to no distance at all, two scans of one block
+still differ by 93% of what one step's do, in December and on the third outing. In September, with
+every channel in each scan and seven metres between them, it was 32%. There the turnover did measure
+the walk, and the clock was still better.
+
+What this gives up is the stop nobody wrote down, and on those rates it was never had: with `--sweep
+busy`, somebody standing still would have looked much like somebody walking. No outing here has a
+long stop in it to say so outright. A stop is now the notebook's to say, on two lines, when the
+walker got there and when they went on, or a GPS's, with `--gps`. The scans between the two lines
+are all at that corner, in the map as well. It is not a block, so nothing counts it as one, and
+`--check-pace` does not hold either line out.
+
+`--pace movement` stays, as a legacy option. The published maps of the first two outings were made
+by it, and so was every figure these notes quote from them, and `--check-pace` goes on comparing the
+two on any walk with coordinates. The numbers here are in
+[`samples/dolores_gps/`](../samples/dolores_gps/README.md), with the script that measured them.
+
 ## The path or the point, and why it is a flag
 
 `--sequence tie` is the rule above: the scans before the last one speak only when it cannot
@@ -775,14 +825,15 @@ the other place. A last scan that was beyond doubt is kept: overruling it would 
 and its lean is worth more than one.
 
 That cost, and the price of a jump, which is a number nobody has measured, are why this is a
-flag and not the new rule. It is the same reason `--pace` and `--match` are flags: choosing
-for the operator before a real walk has measured the two would be inventing the result, and
-`--check-map` reports both, in columns of their own, so that the walk can.
+flag and not the new rule: choosing for the operator before a real walk had measured the two would
+have been inventing the result, and `--check-map` reports both, in columns of their own, so that
+the walk can.
 
-Where it stands: barely tested, and so far worse. It put fewer scans on the right stretch than
-settling ties on the sample and on the Dolores outing, and walked with, it was late onto a
-new block and never right where the default was wrong. It stays so that a second outing over the
-same streets can measure it, and goes if that says the same.
+Where it stands: measured, and no better. With each of three outings over the same streets located
+from the other two, the path put 3,237 of the 4,808 scans on the right stretch and settling ties
+3,232, both 16 m off on average. Walked with, it was late onto a new block and never right where
+the default was wrong. So it is experimental, kept to be compared, and the default stays where it
+was.
 
 ## A scan at a mark is on two stretches
 
@@ -1176,8 +1227,10 @@ even walk, where the scans sit on the block is not what limits the answer.
 
 A stop is another matter. With stops of a minute added to a third of the passes, by repeating the
 real scans around a moment and the GPS's own wander while the phone lay still, the answer was
-11.1 m off by the GPS, 13.9 m by the clock and 14.3 m by movement. The stops were simulated on one
-outing, so the size of that is a guess and only its direction is not.
+11.1 m off by the GPS, 13.9 m by the clock with nobody to write the stop down, and 14.3 m by
+movement. The stops were simulated on one outing, so the size of that is a guess and only its
+direction is not. The scans repeated were those up to two either side of the moment, so the networks
+went on changing a little more than for somebody standing still, which tells against movement.
 
 So the GPS decides the fraction along a block and nothing else. The blocks stay the notebook's,
 and the map does not say which of its scans a GPS placed or trust those more: on these numbers
@@ -1352,12 +1405,12 @@ while forty networks are in view, and an earlier Enodia that took `DOWN` for a d
 announced it all the way and threw every scan out as evidence of pace.
 
 That was the first claim in Enodia a real walk settled either way, and it settled it against the
-code. It is no longer the only one: every measured result in the README now comes from a later
-one, the Dolores outing in [`samples/dolores/`](../samples/dolores/README.md). The corners held
-out and placed again, the routers of the blocks walked twice and the passes located from the
-rest of the map can be run again from what it publishes; the scans matched in the street come
-from walking the same streets with Enodia the next day. What one outing cannot say is how any of
-it holds on another day, and that is the measurement still missing. Where the sections above set
+code. It is no longer the only one: every measured result in the README now comes from later
+ones, the three Dolores outings in [`samples/`](../samples/README.md). The corners held out and
+placed again, the routers of the blocks walked twice and the passes located from the rest of the
+map can be run again from what they publish; the scans matched in the street come from walking the
+streets of the first with Enodia the next day. How any of it holds on another day is what the
+second and the third were for, each located from the others. Where the sections above set
 "the sample" beside the Dolores outing, they mean the bundled Rivera example, whose
 OpenStreetMap corners and geometry are real and whose radios and outings are synthetic, built to
 have a known answer, and the script beside them says exactly how. That is why `--check-pace`,
