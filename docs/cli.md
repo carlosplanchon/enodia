@@ -442,7 +442,7 @@ GPS that was on for an hour and a half.
 | `n`, `p` | the next place something goes wrong, or the one before |
 | `-`, `+` | slower, or faster: from half the pace of the walk to 32 times it |
 | Tab, or `t` | the map, or a table of the scans |
-| `z` | nearer: twice, four times, and back. The view goes after the GPS, or after the answer |
+| `z`, `Z` | nearer, or farther: twice, four times, and back to the whole map. Nearer, the view goes after the GPS, or after the answer. Farther, the map stays in the middle, with more around it |
 | `g` | with the GPS, or without it |
 | `?` | the keys, and what the marks are |
 | `q`, or Ctrl+C | leave |
@@ -452,7 +452,7 @@ GPS that was on for an hour and a half.
   behind it and the streets it may be on shaded, as on the live map. An amber ring is the other
   place it could as easily have been. The dot turns grey, where it last was, when the run no longer
   says where you are. The red diamond is where the GPS was at that scan. An arrow at the edge is one
-  of them further out, that way.
+  of them further out, that way, and `Z` takes in more of what is around the map.
 - **The panel** has the answer, what the GPS says of it, and what it was given on: how well the scan
   matched and the last fifteen seconds of them, how many of the networks it heard the map knows, how
   many channels it swept itself, and the pace. Every line is where it was at the scan before, so

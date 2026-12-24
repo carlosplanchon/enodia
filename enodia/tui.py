@@ -78,7 +78,7 @@ BEHIND_S = 0.5
 # What a run that goes on has to say of itself, or answers to a key, stays for so long.
 SAID_S = 10.0
 SPEEDS = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
-ZOOMS = (1, 2, 4)
+ZOOMS = (0.25, 0.5, 1.0, 2.0, 4.0)  # 1 is the whole map
 PAGE = 30  # scans, with Page Up and Page Down
 STEPS = {
     **dict.fromkeys(("left", "up", "h", "k"), -1),
@@ -96,10 +96,10 @@ TRAIL_S = 90.0
 FRESH_S = 15.0
 JUMP_MS = 25.0
 JUMP_M = 50.0
-# What there is around the blocks at the farthest zoom, for a GPS that left the map a little.
+# What there is around the blocks with the whole map in view, for a GPS that left it a little.
 AROUND_M = 40.0
 LEAST_M = 100.0  # and the least there is across it, on a map of one block
-SCALES = (1000, 500, 200, 100, 50, 20, 10, 5)
+SCALES = (10_000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5)
 # What fills the graph under the map: the distance from the GPS, or how well a scan matched.
 # On the third Dolores outing nineteen answers in twenty were nearer than that, and some nine
 # matches in ten were no better.
@@ -495,7 +495,7 @@ class View:
     playing: bool = False
     speed: float = 1.0
     due: float = field(default=0.0, compare=False)  # when the next scan is, played
-    zoom: int = 1
+    zoom: float = 1.0
     table: bool = False
     gps: bool = False  # only where there is one
     help: bool = False
@@ -592,8 +592,10 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
         view.speed = SPEEDS[min(max(at, 0), len(SPEEDS) - 1)]
     elif key in ("tab", "t"):
         view.table = not view.table
-    elif key == "z":
-        view.zoom = ZOOMS[(ZOOMS.index(view.zoom) + 1) % len(ZOOMS)]
+    elif key in ("z", "Z"):
+        at = ZOOMS.index(view.zoom) + (1 if key == "z" else -1)
+        # Past the last one, either way, there is the whole map again.
+        view.zoom = ZOOMS[at] if 0 <= at < len(ZOOMS) else 1.0
     elif key == "g" and tape.gps:
         view.gps = not view.gps
     elif key == "?":
@@ -704,16 +706,17 @@ class Plan:
         return [self.metres(place) for place in line]
 
     def window(
-        self, width: int, height: int, zoom: int, at: tuple[float, float] | None = None
+        self, width: int, height: int, zoom: float, at: tuple[float, float] | None = None
     ) -> Window:
-        """All of the plan in so many cells, or the part of it a place is in, nearer.
+        """All of the plan in so many cells, with more around it farther out, or the part of
+        it a place is in, nearer.
 
         The place is not kept in the middle, or the streets would go by under a dot that
         stands still. The window moves by halves of itself, when what it follows has come
         within a quarter of its edge.
         """
         scale = zoom * min((2 * width - 1) / self.across, (4 * height - 1) / self.tall)
-        if zoom == 1 or at is None:
+        if zoom <= 1 or at is None:
             return Window(width, height, scale, (0.0, 0.0))
         east, north = self.metres(at)
         half_across, half_tall = width / scale, 2 * height / scale
@@ -783,6 +786,12 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         for x, y in shade.cells:
             canvas.tint(box.x + x, box.y + y, blend(state.ink, PAPER, 0.3))
 
+    # Under the marks, since the last line is where the arrow to what is south of it goes.
+    _draw_scale(canvas, box, window.scale / 2)
+    if plan.roads:
+        credit = " © OpenStreetMap contributors "
+        canvas.put_right(box.x + box.width, box.y + box.height - 1, credit, MUTED, paper=PAPER)
+
     def mark(place: Place, one: str, ink: str) -> Dot:
         cell, arrow = window.cell(plan.metres(place))
         canvas.mark(box.x + cell[0], box.y + cell[1], arrow or one, ink, bold=True)
@@ -797,10 +806,6 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         if cell == under:
             # One cell for the two of them: the red is behind.
             canvas.tint(box.x + cell[0], box.y + cell[1], blend(DARK_GPS, PAPER, 0.6))
-    _draw_scale(canvas, box, window.scale / 2)
-    if plan.roads:
-        credit = " © OpenStreetMap contributors "
-        canvas.put_right(box.x + box.width, box.y + box.height - 1, credit, MUTED, paper=PAPER)
 
 
 def _draw_scale(canvas: Canvas, box: Box, scale: float) -> None:
@@ -1109,7 +1114,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
         ("n p", "mistakes" if view.gps else "doubts", 0),
         ("- +", "speed", 2),
         ("Tab", "map" if view.table else "scans", 0),
-        ("z", "zoom", 1),
+        ("z Z", "zoom", 1),
         ("g", "no GPS" if view.gps else "GPS", 3),
         ("?", "help", 0),
         ("q", "end" if tape.live else "quit", 0),
@@ -1146,7 +1151,7 @@ HELP = (
     ("n p", "The next place something goes wrong, or the one before"),
     ("- +", "Slower, or faster"),
     ("Tab", "The map, or a table of the scans"),
-    ("z", "Nearer: twice, four times, and back"),
+    ("z Z", "Nearer, or farther: twice, four times, and back"),
     ("g", "With the GPS, or without it"),
     ("q", "Leave"),
 )
@@ -1282,7 +1287,7 @@ def _draw_head(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: Vi
         canvas.put_right(x, y, mark, ink)
         x -= len(mark) + 2
     many = [counted(len(plan.blocks), "block")]
-    many += [] if view.zoom == 1 else [f"{view.zoom}x"]
+    many += [] if view.zoom == 1 else [f"{view.zoom:g}x"]
     many += ["this walk left out"] if tape.itself else []
     canvas.put(box.x + 5, y, ", ".join(many), MUTED, width=x - box.x - 5)
 

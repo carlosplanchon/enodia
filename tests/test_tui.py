@@ -54,6 +54,7 @@ from enodia.tui import (
     SPEEDS,
     SURE,
     TRAIL,
+    ZOOMS,
     Dots,
     Live,
     Plan,
@@ -332,6 +333,9 @@ def test_the_other_keys_change_how_it_is_seen(tape):
     assert pressing(tape, "tab").table and pressing(tape, "t").table
     assert not pressing(tape, "tab", "t").table
     assert [pressing(tape, *["z"] * times).zoom for times in range(4)] == [1, 2, 4, 1]
+    assert [pressing(tape, *["Z"] * times).zoom for times in range(4)] == [1, 0.5, 0.25, 1]
+    # Each goes back from where the other went, a step at a time.
+    assert pressing(tape, "z", "z", "Z").zoom == 2 and pressing(tape, "Z", "Z", "z").zoom == 0.5
     assert pressing(tape, "+").speed == pressing(tape, "=").speed == 2.0
     assert pressing(tape, "-").speed == 0.5
     assert pressing(tape, *["-"] * 9).speed == SPEEDS[0]
@@ -638,6 +642,46 @@ def test_nearer_the_window_goes_after_whoever_it_follows_without_going_with_ever
             assert arrow is None and 14 <= x <= 45
 
 
+def test_farther_out_the_map_stays_in_the_middle_with_more_around_it(tape):
+    plan = Plan(tape.rerun.blocks)
+    whole = plan.window(60, 21, 1)
+    # Half as far again from the middle as there is room for with the whole map in view.
+    out = (0.0, -1.5 * 2 * whole.height / whole.scale)
+    assert whole.cell(out) == ((30, 20), "↓")
+    for zoom, line in ((0.5, 18), (0.25, 14)):
+        # A GPS four kilometres away does not take the view with it, or the map would be out of it.
+        window = plan.window(60, 21, zoom, spot(4000))
+        assert window == Window(60, 21, zoom * whole.scale, (0.0, 0.0))
+        assert window.cell(out) == ((30, line), None)
+
+
+@pytest.mark.parametrize("east", [480, 1200])
+def test_a_gps_that_left_the_map_is_seen_from_farther_out(log, tmp_path, east):
+    # By the south, where the scale is, or who the streets are from. The arrow is over them.
+    away = gps(tmp_path, route([(-10, spot(-20)), (400, spot(east, 1500))]))
+    tape = worked_out(rerun_of(log, away))
+    streets = StreetMap(streets=(Street("Norte", (spot(0, -90), spot(900, -90))),))
+    marks = {}
+    for zoom in (1, 0.5):
+        canvas = canvas_of(tape, 30, streets=streets, zoom=zoom)
+        ((x, y),) = cells(canvas, DARK_GPS) & {(x, y) for y in range(2, 24) for x in range(62)}
+        marks[zoom] = canvas.text()[y][x], y == 22
+    assert marks == {1: ("↓", True), 0.5: ("◆", False)}
+    assert shown(tape, 30, zoom=0.5)[1].startswith(" MAP  15 blocks, 0.5x  ")
+
+
+@pytest.mark.parametrize("times", [1, 30])
+def test_the_bar_is_as_long_as_it_says(log, times):
+    # On a map of a kilometre and a half, and on one of forty-five that somebody drove.
+    street = fingerprints(where=lambda metres: spot(times * metres))
+    tape = worked_out(rerun_of(log, fingerprints=street))
+    plan = Plan(tape.rerun.blocks)
+    for zoom in ZOOMS:
+        bar, metres, unit = shown(tape, 8, zoom=zoom)[22][:62].split()
+        across = int(metres) * plan.window(62, 21, zoom).scale / 2
+        assert unit == "m" and 3 <= len(bar) == pytest.approx(across, abs=0.5)
+
+
 def test_what_is_further_out_is_an_arrow_at_the_edge():
     window = Window(10, 6, 2.0, (0.0, 0.0))  # ten metres by twelve
     found = {
@@ -689,7 +733,7 @@ def test_a_walk_the_map_has_is_said_to_be_left_out(log):
     tape = worked_out(rerun_of(log, fingerprints=[*known(), *mine]))
     assert shown(tape, 8)[1].startswith(" MAP  15 blocks, this walk left out   ")
     # Where there is room to say it, beside what the marks are.
-    assert shown(tape, 8, zoom=2, width=66)[1].startswith(" MAP  15 blocks, 2x, thi…  ● Enodia ")
+    assert shown(tape, 8, zoom=2.0, width=66)[1].startswith(" MAP  15 blocks, 2x, thi…  ● Enodia ")
 
 
 # --- the table --------------------------------------------------------------------
@@ -806,7 +850,8 @@ def test_the_keys_that_matter_least_go_first_where_there_is_no_room(tape):
     for key in ("Space play", "← → scan", "n p mistakes", "Tab scans", "? help", "q quit"):
         assert all(key in line for line in (wide, middle, narrow))
     assert "g no GPS" in wide and "g no GPS" not in middle and "- + speed" in middle
-    assert "- + speed" not in narrow
+    assert "- + speed" not in narrow and "zoom" not in narrow
+    assert "z Z zoom" in wide and "z Z zoom" in middle
     assert "Tab map" in shown(tape, 8, table=True)[-1]
 
 
@@ -817,6 +862,7 @@ def test_the_help_says_the_keys_and_the_marks(tape, alone):
     said = "\n".join(shown(tape, 8, help=True))
     for one in ("THE KEYS, AND THE MARKS", "Play, or stop", "With the GPS, or without it"):
         assert one in said
+    assert "Nearer, or farther: twice, four times, and back" in said
     assert "Where the GPS was. It has no part in the answers" in said
     assert "Wrong by the GPS, as the report counts it" in said
     without = "\n".join(shown(alone, 8, help=True))
@@ -840,7 +886,7 @@ def test_a_terminal_too_small_for_a_map_says_what_it_can(tape):
 def test_it_is_drawn_in_whatever_there_is(tape):
     for width, height in (LEAST, (67, 21), (80, 24), (120, 27), (120, 28), (133, 34), (250, 70)):
         for cycle in (1, 5, 12, 13, 26):
-            for how in ({}, {"zoom": 4}, {"table": True}, {"help": True}):
+            for how in ({}, {"zoom": 4}, {"zoom": 0.25}, {"table": True}, {"help": True}):
                 lines = shown(tape, cycle, width, height, **how)
                 assert len(lines) == height and {len(line) for line in lines} == {width}
                 assert "Space" in lines[-1] and lines[-1].rstrip().endswith("q quit")

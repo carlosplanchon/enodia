@@ -939,6 +939,11 @@ the broken line where the run was uncertain, the diamond that is no dot. What go
 is which of two trails is whose and the shade on the streets an answer may be on, and how far those
 go is in the panel as a figure.
 
+**There is more to see than the map.** What is off it is an arrow at the edge, which says which
+way and not how far. With the whole map in view that was all there was of the GPS for some twenty
+seconds of the third outing, and from twice as far out it is never lost sight of. So `Z` goes
+farther out than the map, which stays in the middle: twice as far, and four times.
+
 **The screen is text before it is a screen.** It is worked out whole, as lines, and only the ones
 that changed are sent to the terminal, which is what lets it be played over ssh. A test reads those
 lines, so what is on the screen at each scan is checked without a terminal. `curses`, which comes
