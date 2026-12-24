@@ -877,6 +877,9 @@ def test_iwd_is_put_in_developer_mode_only_where_its_program_is_known(monkeypatc
     step = preflight.check_channels().step
     assert step.do.startswith("Optional") and "SSH" in step.do
     assert "iwctl debug wlan0 autoconnect on" in step.then
+    # Until the laptop restarts, or it would start without Wi-Fi from then on.
+    assert "/run/systemd/system/iwd.service.d" in step.run[0]
+    assert not any("/etc" in command for command in step.run)
     # What the shell makes of the line is the file systemd has to read.
     wrote = step.run[1].split(" | ")[0]
     made = subprocess.run(["sh", "-c", wrote], capture_output=True, text=True, check=True).stdout

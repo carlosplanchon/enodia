@@ -232,14 +232,20 @@ def check_channels(interfaces: Sequence[str] | None = None) -> Check:
 
 
 def _developer_mode(card: str) -> Step | None:
-    """How to have iwd start in developer mode, where its program is in a place known here."""
+    """How to have iwd start in developer mode, where its program is in a place known here.
+
+    Until the laptop restarts, as with the lid: iwd in that mode joins no network
+    by itself, and a laptop that starts with no Wi-Fi every day is not what
+    somebody getting ready for a walk asked for.
+    """
     program = next((path for path in IWD if path.exists()), None)
     if program is None:
         return None
-    directory = "/etc/systemd/system/iwd.service.d"
+    directory = "/run/systemd/system/iwd.service.d"
     return Step(
-        "Optional, for more readings a block: start iwd in developer mode. This drops the "
-        "connection you are on and does not bring it back, so not over SSH:",
+        "Optional, for more readings a block: start iwd in developer mode, until the laptop "
+        "restarts. This drops the connection you are on and does not bring it back, so not over "
+        "SSH:",
         (
             f"sudo mkdir -p {directory}",
             (
@@ -249,8 +255,9 @@ def _developer_mode(card: str) -> Step | None:
             "sudo systemctl daemon-reload",
             "sudo systemctl restart iwd",
         ),
-        "It stays that way, and iwd then joins no network by itself. To have it join one: "
-        f"iwctl debug {card} autoconnect on",
+        "Meanwhile iwd joins no network by itself. To have it join one: "
+        f"iwctl debug {card} autoconnect on. With /etc in place of /run it is for good, and the "
+        "laptop then starts without Wi-Fi every time.",
     )
 
 

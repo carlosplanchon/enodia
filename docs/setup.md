@@ -97,8 +97,8 @@ clears the line that starts iwd, and the next one is that line with the flag add
 `systemctl cat iwd` shows it, and on Arch it is `/usr/lib/iwd/iwd`.
 
 ```bash
-sudo mkdir -p /etc/systemd/system/iwd.service.d
-sudo tee /etc/systemd/system/iwd.service.d/developer.conf <<'EOF'
+sudo mkdir -p /run/systemd/system/iwd.service.d
+sudo tee /run/systemd/system/iwd.service.d/developer.conf <<'EOF'
 [Service]
 ExecStart=
 ExecStart=/usr/lib/iwd/iwd -E
@@ -106,6 +106,10 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl restart iwd     # drops the connection you are on
 ```
+
+In `/run` it lasts until the laptop restarts, which is what the preflight proposes too. The same file
+in `/etc/systemd/system/iwd.service.d` is for good, and then the laptop starts without Wi-Fi every
+time, for the reason below.
 
 Do not do that over SSH on the same connection: iwd does not join a network by itself afterwards, and
 there is no way back in but the laptop's own keyboard.
@@ -116,8 +120,8 @@ asked for.
 Developer mode also has iwd join no network by itself, every time it starts and every time the
 card is switched back on. For the walk that is just as well, since a scan asked for while iwd is
 connecting is refused. At home, `iwctl debug wlan0 autoconnect on` turns joining back on until
-the next of those, and deleting `developer.conf`, then the same two `systemctl` commands, puts
-iwd back as it was.
+the next of those. Restarting the laptop puts iwd back as it was, and so does deleting
+`developer.conf`, then the same two `systemctl` commands. From `/etc`, only deleting it does.
 
 ## The voice
 
