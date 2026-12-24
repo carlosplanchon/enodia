@@ -175,27 +175,47 @@ def check_channels(interfaces: Sequence[str] | None = None) -> Check:
     )
 
 
-def check_voice(voice: VoiceController | None, langs: Sequence[str] = ("en-US",)) -> Check:
-    """Actually say something, in every language the walk speaks.
+def check_voice(
+    voice: VoiceController | None, langs: Sequence[str] = ("en-US",), aloud: bool = False
+) -> Check:
+    """Try the engine in every language the walk speaks, without a sound unless `aloud`.
 
-    Finding the binary is not the same as hearing it. The engine is asked
+    Finding the binary is not the same as its speaking, so it is run either way.
+    What only `aloud` can tell is whether the sound comes out where somebody
+    hears it, and the line says so when nobody was given the chance.
+
+    `voice` is None when no voice was wanted, and a controller with no engine in
+    it when one was and there is none. An engine of somebody else's that has no
+    `try_silently` is not tried in silence, and the line says that too. The engine is asked
     directly and not through `VoiceController.say`, which keeps a walk going
     past a phrase the engine could not say: right on the walk, and exactly the
     failure this check is for. Through it, an espeak-ng that ran and exited with
     an error, as it does for a language it does not have, was reported as having
     spoken.
     """
-    if voice is None or voice.selected_voice is None:
+    if voice is None:
+        return Check("voice", WARN, "off, as asked: Enodia will print instead of speaking")
+    if voice.selected_voice is None:
         return Check("voice", WARN, "no speech engine: Enodia will print instead of speaking")
+    engine = voice.selected_voice
+    name = type(engine).__name__
+    if not aloud and not hasattr(engine, "try_silently"):
+        return Check("voice", WARN, f"{name} not tried: it cannot be without a sound. See --aloud")
     spoken = list(dict.fromkeys(langs))
     for lang in spoken:
         try:
-            voice.selected_voice.say(text="Preflight", lang=lang)
+            if aloud:
+                engine.say(text="Preflight", lang=lang)
+            else:
+                engine.try_silently(lang=lang)
         except VoiceUnavailable as exc:
             return Check("voice", FAIL, str(exc))
         except VoiceError as exc:
             return Check("voice", FAIL, f"could not speak {lang}: {exc}")
-    return Check("voice", OK, f"{type(voice.selected_voice).__name__} spoke {', '.join(spoken)}")
+    said = ", ".join(spoken)
+    if aloud:
+        return Check("voice", OK, f"{name} spoke {said}")
+    return Check("voice", OK, f"{name} can speak {said}. To hear it: --preflight --aloud")
 
 
 def check_lid(conf: Path | None = None, dropins: Sequence[Path] | None = None) -> Check:
@@ -426,8 +446,9 @@ def run_preflight(
     interfaces: Sequence[str] | None = None,
     langs: Sequence[str] = ("en-US",),
     sweep: str = "all",
+    aloud: bool = False,
 ) -> list[Check]:
-    """Every check, in the order they matter.
+    """Every check, in the order they matter. The voice is heard only when `aloud`.
 
     The channels only for a walk with `sweep="busy"`: one that sweeps every channel
     needs nothing of the daemon that the scan has not tried already.
@@ -435,7 +456,7 @@ def run_preflight(
     return [
         check_interfaces(interfaces),
         check_scan(interfaces),
-        check_voice(voice, langs),
+        check_voice(voice, langs, aloud),
         check_lid(lid_conf, lid_dropins),
         check_scan_mac(),
         *([check_channels(interfaces)] if sweep == "busy" else []),

@@ -122,14 +122,21 @@ enodia --voice espeak              # and treat a missing engine as a failure, no
 enodia --voice none                # print instead of speaking
 ```
 
-The preflight's `voice` line **actually says something** rather than looking for a binary: it
-says "preflight" in each language the walk speaks, the one of `--lang` and the one of
-`--ssid-lang`, and hearing it in the headphones is the check. `WARN` means there is no engine
-and Enodia will print. `FAIL` means the engine asked for with `--voice espeak` is not
+The preflight's `voice` line **actually runs the engine** rather than looking for a binary: it
+works out a word in each language the walk speaks, the one of `--lang` and the one of
+`--ssid-lang`, without a sound. That says the engine works, and not that you will hear it. For
+that, put the headphones on and ask for it aloud, at least before the first walk on a machine
+and whenever the headphones change:
+
+```bash
+enodia --preflight --aloud         # says "preflight" in each language
+```
+
+`WARN` means there is no engine, or that `--voice none` turned it off, and Enodia will print. `FAIL` means the engine asked for with `--voice espeak` is not
 installed, or that it ran and failed in one of those languages. The reason is the message, and
 an espeak-ng that ran and failed explains itself above the report.
 
-If it says `FAIL`, or passes and nothing is heard, the engine is the place to start, outside
+If it says `FAIL`, or passes and nothing is heard with `--aloud`, the engine is the place to start, outside
 Enodia:
 
 ```bash

@@ -58,6 +58,12 @@ def test_espeak_say_uses_stdin_and_arg_list(run, engines):
     assert "shell" not in kwargs
 
 
+def test_espeak_is_tried_without_a_sound(run, engines):
+    ESpeak().try_silently("es-ES")
+    argv, _ = run.calls[0]
+    assert "-q" in argv and argv[argv.index("-v") + 1] == "es"
+
+
 def test_espeak_generate_file(run, engines, tmp_path):
     ESpeak(pitch=50, amplitude=100, extra_args=["-s", "150"]).generate_file(
         tmp_path / "x.wav", "hi"

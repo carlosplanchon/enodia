@@ -193,17 +193,19 @@ class EngineWithoutXx:
 
 def test_voice_actually_speaks(capsys):
     Engine.said.clear()
-    assert check_voice(VoiceController(Engine())) == Check("voice", OK, "Engine spoke en-US")
+    assert check_voice(VoiceController(Engine()), aloud=True) == Check(
+        "voice", OK, "Engine spoke en-US"
+    )
     assert Engine.said == [("Preflight", "en-US")]
     assert check_voice(None).status == WARN
     assert check_voice(VoiceController()).status == WARN
-    failed = check_voice(VoiceController(MissingEngine()))
+    failed = check_voice(VoiceController(MissingEngine()), aloud=True)
     assert failed.status == FAIL and "not installed" in failed.detail
 
 
 def test_voice_is_tried_in_every_language_the_walk_speaks():
     Engine.said.clear()
-    found = check_voice(VoiceController(Engine()), ["en-US", "es-ES", "en-US"])
+    found = check_voice(VoiceController(Engine()), ["en-US", "es-ES", "en-US"], aloud=True)
     assert found == Check("voice", OK, "Engine spoke en-US, es-ES")
     assert Engine.said == [("Preflight", "en-US"), ("Preflight", "es-ES")]
 
@@ -213,11 +215,43 @@ def test_an_engine_that_runs_and_fails_fails_the_check(capsys):
     # say, and the check used to go through it: an espeak-ng asked for a
     # language it does not have exited with an error and was reported as having
     # spoken.
-    found = check_voice(VoiceController(EngineWithoutXx()), ["en-US", "xx-XX"])
+    found = check_voice(VoiceController(EngineWithoutXx()), ["en-US", "xx-XX"], aloud=True)
     assert found == Check(
         "voice", FAIL, "could not speak xx-XX: /usr/bin/espeak-ng exited with status 1"
     )
     assert capsys.readouterr().out == ""
+
+
+def test_the_voice_is_tried_without_a_sound_unless_asked_aloud():
+    class Quiet(Engine):
+        tried: ClassVar[list[str]] = []
+
+        def try_silently(self, lang="en-US"):
+            self.tried.append(lang)
+            if lang == "xx-XX":
+                raise VoiceError("/usr/bin/espeak-ng exited with status 1")
+
+    Engine.said.clear()
+    voice = VoiceController(Quiet())
+    found = check_voice(voice, ["en-US", "es-ES", "en-US"])
+    assert found == Check(
+        "voice", OK, "Quiet can speak en-US, es-ES. To hear it: --preflight --aloud"
+    )
+    assert Quiet.tried == ["en-US", "es-ES"] and Engine.said == []
+    failed = check_voice(voice, ["xx-XX"])
+    assert failed.status == FAIL and "could not speak xx-XX" in failed.detail
+
+
+def test_an_engine_that_cannot_be_tried_in_silence_is_not_made_to_speak():
+    Engine.said.clear()
+    found = check_voice(VoiceController(Engine()))
+    assert found.status == WARN and "Engine not tried" in found.detail
+    assert Engine.said == []
+
+
+def test_a_voice_turned_off_is_not_a_missing_engine():
+    assert check_voice(None).detail == "off, as asked: Enodia will print instead of speaking"
+    assert "no speech engine" in check_voice(VoiceController()).detail
 
 
 def test_lid(tmp_path):
@@ -344,6 +378,7 @@ def test_run_and_format(tmp_path, monkeypatch):
         lid_conf=conf,
         lid_dropins=(),
         battery_root=supply(tmp_path / "power", 90),
+        aloud=True,
     )
     assert [c.name for c in checks] == [
         "interfaces",

@@ -271,7 +271,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--preflight",
         action="store_true",
         help="check everything an outing needs -- interfaces, a scan, the voice, the lid, "
-        "the button, the battery, the log -- say one line each, and exit 1 if any fails",
+        "the button, the battery, the log -- print one line each, and exit 1 if any fails",
+    )
+    parser.add_argument(
+        "--aloud",
+        action="store_true",
+        help="with --preflight: say a word in each language of the walk, to hear that the sound "
+        "comes out of the headphones. Without it the voice is tried in silence",
     )
     parser.add_argument(
         "--open-networks",
@@ -1402,7 +1408,7 @@ def run_map(args: argparse.Namespace, map_file: Path) -> int:
 def run_preflight_command(args: argparse.Namespace) -> int:
     """Every check an outing needs, and whether to go.
 
-    The voice is built here only to be spoken through by `check_voice`, and it is
+    The voice is built here only to be tried by `check_voice`, and it is
     closed again on the way out: it queues its speech on a thread of its own, and
     leaving that thread behind is invisible in a command that exits straight
     afterwards and is not in one that comes back to a menu.
@@ -1419,6 +1425,7 @@ def run_preflight_command(args: argparse.Namespace) -> int:
             interfaces=args.interface,
             langs=(args.lang, args.ssid_lang),
             sweep=sweep_of(args),
+            aloud=args.aloud,
         )
     finally:
         if speaking is not None:
@@ -1701,6 +1708,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(
             "--watch: only meaningful together with --locate and a live scan, not --locate LOG"
         )
+    if args.aloud and not (args.preflight or args.assistant):
+        parser.error("--aloud: only meaningful together with --preflight or --assistant")
     if args.card_offset and not args.check_map:
         parser.error("--card-offset: only meaningful together with --check-map")
     if args.watch and args.dir is not None:

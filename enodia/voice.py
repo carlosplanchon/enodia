@@ -147,6 +147,11 @@ class ESpeak:
         """Speak `text` through the engine's audio output."""
         _run([*self._argv(lang), "--stdin"], input=_terminated(text), text=True, encoding="utf-8")
 
+    def try_silently(self, lang: str = "en-US") -> None:
+        """Have the engine work a word out in `lang` without a sound, or raise as `say` would."""
+        argv = [*self._argv(lang), "-q", "--stdin"]
+        _run(argv, input=_terminated("Preflight"), text=True, encoding="utf-8")
+
     def generate_file(
         self,
         destiny_path: str | Path,

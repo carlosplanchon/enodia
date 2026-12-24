@@ -38,6 +38,7 @@ enodia --cycles 3                         # stop after 3 scans instead of runnin
 
 ```bash
 enodia --preflight                        # check everything an outing needs and exit, the channels included
+enodia --preflight --aloud                # ...and hear the voice, in each language of the walk
 ```
 
 ## Reading a log back
@@ -613,6 +614,7 @@ says which flag is the odd one.
 | `--surroundings` | `--geocode` and `--streets` |
 | `--live-map`, `--no-walking-pace` | `--locate --watch` |
 | `--card-offset` | `--check-map` |
+| `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--svg`, `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
 | `--svg-names` | `--svg` |
 | `--pace` | `--reconcile` or `--map-add` |

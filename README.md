@@ -96,7 +96,7 @@ Enodia locating a real street corner from Wi-Fi alone.
 **1. Check the machine, then walk.**
 
 ```bash
-enodia --preflight --log walk.jsonl
+enodia --preflight --aloud --log walk.jsonl
 enodia --log walk.jsonl
 ```
 

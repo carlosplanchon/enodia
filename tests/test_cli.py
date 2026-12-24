@@ -3017,6 +3017,16 @@ def test_the_preflight_tries_the_voice_in_both_languages_of_the_walk(monkeypatch
     argv = ["--preflight", "--voice", "none", "--button", "off"]
     assert cli.main([*argv, "--lang", "en-GB", "--ssid-lang", "de-DE"]) == 0
     assert seen["langs"] == ("en-GB", "de-DE")
+    assert seen["aloud"] is False
+    assert cli.main([*argv, "--aloud"]) == 0
+    assert seen["aloud"] is True
+
+
+def test_aloud_without_a_preflight_is_an_error(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--aloud"])
+    assert stopped.value.code == 2
+    assert "--aloud: only meaningful together with --preflight" in capsys.readouterr().err
 
 
 def test_the_preflight_checks_the_channels_of_a_walk_that_chooses_them(monkeypatch):
