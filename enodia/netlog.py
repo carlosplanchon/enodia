@@ -539,6 +539,26 @@ def seen_network(ap: Any) -> SeenNetwork:
     )
 
 
+def record_now(
+    event: str, interface: str | None = None, ago: float = 0.0, **fields: Any
+) -> LogRecord:
+    """A record of something that happened `ago` seconds back, by both clocks, written nowhere.
+
+    The clock goes through `parse_timestamp` on its way in, which looks like
+    a detour and is the point: the timestamp of a live capture enters by the
+    same door as the timestamp of a line read back off the disk, so there is
+    one moment in the program and not a string in one half and a datetime in
+    the other.
+    """
+    return LogRecord(
+        event=event,
+        time=parse_timestamp(now_iso(ago)),
+        boottime=boottime(ago),
+        interface=interface or None,
+        **fields,
+    )
+
+
 class NetworkLog:
     """Append-only JSON Lines log of scans and connection changes."""
 
@@ -560,22 +580,9 @@ class NetworkLog:
     def _append(
         self, event: str, interface: str | None = None, ago: float = 0.0, **fields: Any
     ) -> LogRecord:
-        """Build the record this walk is writing, hand it to the serializer, and return it.
-
-        The clock goes through `parse_timestamp` on its way in, which looks like
-        a detour and is the point: the timestamp of a live capture enters by the
-        same door as the timestamp of a line read back off the disk, so there is
-        one moment in the program and not a string in one half and a datetime in
-        the other.
-        """
-        record = LogRecord(
-            event=event,
-            time=parse_timestamp(now_iso(ago)),
-            boottime=boottime(ago),
-            boot_id=self._boot_id,
-            outing=self.outing,
-            interface=interface or None,
-            **fields,
+        """Build the record this walk is writing, hand it to the serializer, and return it."""
+        record = record_now(
+            event, interface, ago, boot_id=self._boot_id, outing=self.outing, **fields
         )
         self.write(record)
         return record

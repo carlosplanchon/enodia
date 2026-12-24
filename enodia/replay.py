@@ -1,10 +1,11 @@
-"""A run of `--locate --watch` gone through again, and set against a GPS that went along.
+"""A run of `--locate --watch` set against a GPS that went along, as it goes or gone through again.
 
 `--check-map` says how well a map finds the walks it was made of, against where the
 map itself has them, and what it has is as good as its notebooks. A GPS that was
-logging beside a walk says where somebody was whatever the map thinks. So every scan
-of the walk's log is located again, by what locates them as they happen (`LiveRun`),
-and each place it names is set against where the GPS was as the scan was taken.
+logging beside a walk says where somebody was whatever the map thinks. So each place
+a run names is set against where the GPS was as the scan was taken: while the run
+goes (`LiveCheck`), or afterwards, every scan of its log located again by what
+locates them as they happen (`check_run`).
 
 The GPS measures, and that is all it does. No answer has anything of it, or it would
 be the GPS set against itself. And a walk that is in the map already is left out of it
@@ -19,7 +20,7 @@ from __future__ import annotations
 import textwrap
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from math import cos, hypot, inf, radians, sqrt
 from statistics import mean, median
@@ -37,6 +38,7 @@ from enodia.fingerprint import (
     without_walk,
 )
 from enodia.geocode import MAX_WALKING_SPEED_MS
+from enodia.geotag import Fix, LiveGps
 from enodia.netlog import SCAN_FAILED_EVENT, LogRecord, counted
 from enodia.reconcile import filled_in, merged_scans
 from enodia.streets import (
@@ -60,6 +62,12 @@ GOING_MS = 0.5
 # How far behind the run was changes from one minute to the next by more than it comes to
 # in all, so it takes some minutes to say, and it is said with what they leave in doubt.
 MINUTES_TO_TELL = 10
+# How long a GPS may go without a new position before a run says it is saying nothing. A
+# phone sent one a second, and through 86 minutes of it none was three seconds coming.
+QUIET_S = 5.0
+# How many positions a scan just taken is timed and placed by, five minutes of a phone. All
+# of them would be gone through again at every scan, more of them each time.
+LATELY = 300
 
 
 class RunCheckError(ValueError):
@@ -199,63 +207,107 @@ def _drawn(places: Sequence[Place]) -> Line | None:
     return known[0][1], *middles, known[-1][1]
 
 
-def _beyond(
-    blocks: Mapping[tuple[str, str], tuple[Line, float]], here: tuple[float, float]
-) -> float:
-    """How far a place is from the nearest block of the map, in metres."""
-    nearest = inf
-    for line, length in blocks.values():
-        # No point of a block is nearer than its first one less the whole of its length.
-        if distance_metres(*here, *line[0]) - length < nearest:
-            nearest = min(nearest, nearest_point(line, here)[2])
-    return nearest
-
-
 def _apart(here: tuple[float, float], there: tuple[float, float]) -> tuple[float, float]:
     """How far east of `here` `there` is, and how far north, in metres."""
     east = EARTH_RADIUS_M * radians(there[1] - here[1]) * cos(radians(here[0]))
     return east, EARTH_RADIUS_M * radians(there[0] - here[0])
 
 
-def _compare(
-    beside: Beside,
-    blocks: Mapping[tuple[str, str], tuple[Line, float]],
-    scan: LogRecord,
-    shown: Location | None,
-) -> Compared | str:
-    """One scan set against the GPS, or why it cannot be."""
-    when = beside.moment(scan)
-    if when is None:
-        return DOUBTFUL
-    fix, why = beside.position(when)
-    if fix is None:
-        return why
-    here = fix.lat, fix.lon
-    beyond = _beyond(blocks, here)
-    there = None if shown is None else shown.place.coordinates
-    if shown is None or there is None:
-        return Compared(shown, when, beyond, fix.eph)
-    going = behind = None
-    before, _ = beside.position(when - timedelta(seconds=GOING_S))
-    after, _ = beside.position(when + timedelta(seconds=GOING_S))
-    if before is not None and after is not None:
-        east, north = _apart((before.lat, before.lon), (after.lat, after.lon))
-        speed = hypot(east, north) / (2 * GOING_S)
-        if speed >= GOING_MS:
-            to_east, to_north = _apart(there, here)
-            going = speed
-            behind = (to_east * east + to_north * north) / hypot(east, north)
-    line, _ = blocks[shown.place.key]
-    return Compared(
-        shown,
-        when,
-        beyond,
-        fix.eph,
-        distance_metres(*here, *there),
-        nearest_point(line, here)[2] <= ON_THE_MAP_M,
-        going,
-        behind,
-    )
+class Blocks:
+    """The blocks of a map as lines, to set where a run had somebody against where a GPS did."""
+
+    def __init__(self, fingerprints: Sequence[Fingerprint]) -> None:
+        if not fingerprints:
+            raise RunCheckError("there is nothing in the map")
+        places: dict[tuple[str, str], list[Place]] = {}
+        for one in fingerprints:
+            places.setdefault(one.place.key, []).append(one.place)
+        drawn = {key: _drawn(on_it) for key, on_it in places.items()}
+        # Each with its length, which says without measuring that a place is nowhere near it.
+        self.lines = {
+            key: (line, line_length_m(line)) for key, line in drawn.items() if line is not None
+        }
+        if not self.lines:
+            raise RunCheckError("the map has no coordinates to set against a GPS")
+        self.unplaced = len(drawn) - len(self.lines)
+        self.summary = map_summary(fingerprints)
+
+    def beyond(self, here: tuple[float, float]) -> float:
+        """How far a place is from the nearest of them, in metres."""
+        nearest = inf
+        for line, length in self.lines.values():
+            # No point of a block is nearer than its first one less the whole of its length.
+            if distance_metres(*here, *line[0]) - length < nearest:
+                nearest = min(nearest, nearest_point(line, here)[2])
+        return nearest
+
+    def compare(self, beside: Beside, scan: LogRecord, shown: Location | None) -> Compared | str:
+        """One scan set against the GPS, or why it cannot be."""
+        when = beside.moment(scan)
+        if when is None:
+            return DOUBTFUL
+        fix, why = beside.position(when)
+        if fix is None:
+            return why
+        here = fix.lat, fix.lon
+        beyond = self.beyond(here)
+        there = None if shown is None else shown.place.coordinates
+        if shown is None or there is None:
+            return Compared(shown, when, beyond, fix.eph)
+        going = behind = None
+        before, _ = beside.position(when - timedelta(seconds=GOING_S))
+        after, _ = beside.position(when + timedelta(seconds=GOING_S))
+        if before is not None and after is not None:
+            east, north = _apart((before.lat, before.lon), (after.lat, after.lon))
+            speed = hypot(east, north) / (2 * GOING_S)
+            if speed >= GOING_MS:
+                to_east, to_north = _apart(there, here)
+                going = speed
+                behind = (to_east * east + to_north * north) / hypot(east, north)
+        line, _ = self.lines[shown.place.key]
+        return Compared(
+            shown,
+            when,
+            beyond,
+            fix.eph,
+            distance_metres(*here, *there),
+            nearest_point(line, here)[2] <= ON_THE_MAP_M,
+            going,
+            behind,
+        )
+
+    def check(
+        self,
+        said: Sequence[tuple[LogRecord, Location | None]],
+        beside: Beside,
+        itself: Sequence[str] = (),
+        banded: bool = True,
+    ) -> RunCheck:
+        """Every scan of a run set against the GPS, each with where the run said it was."""
+        if not said:
+            raise RunCheckError("no timestamped scans found in the log")
+        found = [self.compare(beside, scan, shown) for scan, shown in said]
+        compared = [one for one in found if isinstance(one, Compared)]
+        left = dict(Counter(one for one in found if isinstance(one, str)).most_common())
+        if not compared:
+            reasons = "; ".join(f"{many}, {why}" for why, many in left.items())
+            raise RunCheckError(
+                f"none of the {counted(len(found), 'scan')} can be set against the GPS: {reasons}"
+            )
+        first, last = said[0][0].time, said[-1][0].time
+        assert first is not None and last is not None  # only scans with a time are taken
+        return RunCheck(
+            first,
+            last,
+            len(said),
+            compared,
+            left,
+            beside.said,
+            self.summary,
+            itself,
+            self.unplaced,
+            banded,
+        )
 
 
 def check_run(
@@ -275,47 +327,92 @@ def check_run(
     it comes (`--no-walking-pace`). The rest are the run's own ways of matching.
     """
     rest, itself = without_walk(fingerprints, records)
-    if not rest:
+    if itself and not rest:
         raise RunCheckError(
             "the map holds nothing but this walk, and each scan would find itself. It takes "
             "another outing to see how well it is placed"
-            if itself
-            else "there is nothing in the map"
         )
-    places: dict[tuple[str, str], list[Place]] = {}
-    for one in rest:
-        places.setdefault(one.place.key, []).append(one.place)
-    lines = {key: _drawn(on_it) for key, on_it in places.items()}
-    blocks = {key: (line, line_length_m(line)) for key, line in lines.items() if line is not None}
-    if not blocks:
-        raise RunCheckError("the map has no coordinates to set against a GPS")
+    blocks = Blocks(rest)
     pace = None if max_speed_ms is None else Pace.of(rest, max_speed_ms)
     said = replay(LiveRun(rest, pace, sequence, by_signal, by_rarity, along), records)
-    if not said:
-        raise RunCheckError("no timestamped scans found in the log")
-    beside = Beside(track, records)
-    found = [_compare(beside, blocks, scan, shown) for scan, shown in said]
-    compared = [one for one in found if isinstance(one, Compared)]
-    left = dict(Counter(one for one in found if isinstance(one, str)).most_common())
-    if not compared:
-        reasons = "; ".join(f"{many}, {why}" for why, many in left.items())
-        raise RunCheckError(
-            f"none of the {counted(len(found), 'scan')} can be set against the GPS: {reasons}"
-        )
-    first, last = said[0][0].time, said[-1][0].time
-    assert first is not None and last is not None  # `replay` took only those with a time
-    return RunCheck(
-        first,
-        last,
-        len(said),
-        compared,
-        left,
-        beside.said,
-        map_summary(rest),
-        itself,
-        len(lines) - len(blocks),
-        banded=by_rarity and not by_signal,
-    )
+    beside = Beside(track.fixes, records, track.trust_clock)
+    return blocks.check(said, beside, itself, banded=by_rarity and not by_signal)
+
+
+class LiveCheck:
+    """A run set against a GPS while it goes: what its page says of it, and the report after it.
+
+    An answer is set against where the GPS was as its scan was taken, and that is known
+    once a position from after the scan has arrived, which takes a second or two and the
+    answer does not wait for. The last one there is comes from about a second before, and
+    against that the run would be charged with the ground covered since.
+
+    Nothing here goes back to the run. It is told what the run said, and not asked.
+    """
+
+    def __init__(
+        self,
+        blocks: Blocks,
+        gps: LiveGps,
+        now: float,
+        trust_clock: bool = False,
+        banded: bool = True,
+    ) -> None:
+        self.blocks = blocks
+        self.gps = gps
+        self.trust_clock = trust_clock
+        self.banded = banded
+        # Every scan, without its networks, which are no longer needed and are most of it.
+        self.said: list[tuple[LogRecord, Location | None]] = []
+        # The last one a position has arrived from after, and how it came out.
+        self.last: tuple[LogRecord, Compared | str] | None = None
+        self.off_m: list[float] = []  # how far off each answer given on the map was
+        self.quiet_s = 0.0  # since a new position arrived
+        self._arrived = now
+        self._next = 0  # the first scan that waits for one
+
+    def add(self, scan: LogRecord, shown: Location | None, now: float) -> None:
+        """Take in a scan of the run, and where it said somebody was after it."""
+        self.said.append((replace(scan, networks=[]), shown))
+        self.look(now)
+
+    def look(self, now: float) -> None:
+        """Read what the GPS has said since, and set against it the scans that waited for it."""
+        if self.gps.read():
+            self._arrived = now
+        self.quiet_s = now - self._arrived
+        fixes = self.gps.fixes[-LATELY:]
+        if not fixes or self._next == len(self.said):
+            return
+        beside = Beside(fixes, (), self.trust_clock)
+        for scan, shown in self.said[self._next :]:
+            when = beside.moment(scan)
+            if when is not None and when > fixes[-1].time:
+                break
+            self._next += 1
+            one = self.blocks.compare(beside, scan, shown)
+            self.last = scan, one
+            if isinstance(one, Compared) and one.on_map and one.off_m is not None:
+                self.off_m.append(one.off_m)
+
+    @property
+    def here(self) -> Fix | None:
+        """The last position the GPS had, or None when it has been too long since."""
+        return self.gps.fixes[-1] if self.gps.fixes and self.quiet_s <= QUIET_S else None
+
+    def report(self) -> str:
+        """The whole run set against the GPS, as `--locate LOG --gps` would set its log.
+
+        Without the last scan or two while the GPS is going, whose position has yet to
+        arrive: it would be said to have had none.
+        """
+        said = self.said if self.here is None else self.said[: self._next] or self.said
+        beside = Beside(self.gps.fixes, [scan for scan, _ in said], self.trust_clock)
+        try:
+            return format_run_check(self.blocks.check(said, beside, banded=self.banded))
+        except RunCheckError as exc:
+            why = str(exc)
+            return f"{why[0].upper()}{why[1:]}."
 
 
 def _column(zone: Sequence[Compared], on_map: bool = False) -> list[str]:

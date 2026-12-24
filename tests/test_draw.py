@@ -469,6 +469,33 @@ NEIGHBOURHOOD = StreetMap(
 )
 
 
+def test_a_gps_is_a_diamond_in_a_ring_of_its_own_error_over_everything_else():
+    there = (-34.9060, -56.1896)  # 18.2 m from the dot
+    page = live_map(fingerprints(), found(), [HERE_NOW], "x", gps=(there, 9.1))
+    (corners,) = re.findall(r'<path class="gps" d="M ([^"]*) Z"', page)
+    points = [tuple(map(float, one.split(","))) for one in corners.split(" L ")]
+    (ring,) = re.findall(
+        r'<circle class="gps-error" cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"', page
+    )
+    x, y, error = map(float, ring)
+    for middle, axis in ((x, 0), (y, 1)):
+        assert sum(point[axis] for point in points) / 4 == pytest.approx(middle, abs=0.1)
+    (dot_x,) = re.findall(r'<circle class="you [a-z]+" cx="([\d.]+)"', page)
+    # Half as far across as the two are apart, so the ring is to the scale of the map.
+    assert error == pytest.approx(abs(float(dot_x) - x) / 2, rel=0.02)
+    assert page.index('class="gps"') > page.index('class="you ')
+
+
+def test_a_gps_says_only_what_it_has_and_nothing_from_outside_the_map():
+    def marks(gps):
+        page = live_map(fingerprints(), found(), [HERE_NOW], "x", gps=gps)
+        return [name for name in ("gps", "gps-error") if f'class="{name}"' in page]
+
+    assert marks(((-34.9060, -56.1896), 5.0)) == ["gps", "gps-error"]
+    assert marks(((-34.9060, -56.1896), None)) == ["gps"]  # it gave no error of its own
+    assert marks(((-34.9560, -56.1896), 5.0)) == [] and marks(None) == []
+
+
 def ruled(selector, tag, classes):
     """Whether a rule of the dark theme picks out one element of the drawing."""
     simple = re.fullmatch(r"(\w*)((?:\.[\w-]+)+)", selector)
@@ -484,7 +511,9 @@ def test_nothing_the_live_map_draws_is_left_light_in_the_dark():
     trail = [(-34.9060, -56.1900 + step * 0.0002) for step in range(4)]
     unsure = found(alternative=Place("C1", "C2", 0.5, -34.9060, -56.1890), scattered_m=30.0)
     band = Band(30.0, (((-34.9060, -56.1900), (-34.9060, -56.1888)),))
-    page = live_map(fingerprints(), unsure, trail, "x", NEIGHBOURHOOD, band=band)
+    page = live_map(
+        fingerprints(), unsure, trail, "x", NEIGHBOURHOOD, band=band, gps=(HERE_NOW, 8.0)
+    )
     drawing = page[page.index("<svg") : page.index("</svg>")]
     painted = set()
     for tag, attributes in re.findall(r"<(\w+) ([^>]*)>", drawing):
@@ -500,6 +529,7 @@ def test_nothing_the_live_map_draws_is_left_light_in_the_dark():
     assert painted >= {"paper", "water", "river", "park", "building", "road-edge", "road"}
     assert painted >= {"street", "street-edge", "halo", "label", "scale", "fingerprint", "trail"}
     assert painted >= {"ring unsure", "you unsure", "band unsure", "alternative"}
+    assert painted >= {"gps", "gps-error"}
 
 
 def test_the_live_map_is_dark_when_the_system_is_unless_it_was_set_light():

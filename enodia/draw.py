@@ -58,6 +58,9 @@ LABEL = "#6b645b"
 HERE = "#1a6b8a"
 UNSURE = "#c98a12"
 LOST = "#9a9186"
+# Where a GPS that went along has you, which is no answer of the run's: red, as none of
+# them is, and a diamond where they are all round, for whoever cannot tell the red.
+GPS = "#b81d14"
 # The map's own fingerprints on the live map, in a colour no answer is drawn in:
 # grey was already that of an answer that lost you.
 FINGERPRINT = "#a08cd6"
@@ -94,6 +97,7 @@ DARK_FINGERPRINT = "#a597cf"
 DARK_HERE = "#4aa3df"
 DARK_UNSURE = "#e0a33a"
 DARK_LOST = "#7d8590"
+DARK_GPS = "#ff4d55"
 DARK_CROSSING = "#d6dce3"
 # How sure the last scan was of where it puts you: the class the dot, its ring
 # and the line of words above the map carry, and their colour in the light and
@@ -140,6 +144,8 @@ DARK_RULES = (
     (".trail", f"stroke: {DARK_HERE};"),
     (".you", f"stroke: {DARK_PAPER};"),
     (".alternative", f"stroke: {DARK_UNSURE};"),
+    (".gps", f"fill: {DARK_GPS}; stroke: {DARK_PAPER};"),
+    (".gps-error", f"fill: {DARK_GPS}; stroke: {DARK_GPS};"),
     *(
         rule
         for state, (_, dark) in STATES.items()
@@ -738,6 +744,7 @@ def live_map(
     notes: Sequence[str] = (),
     written: float | None = None,
     band: Band | None = None,
+    gps: tuple[Place, float | None] | None = None,
 ) -> str:
     """One moment of `--locate --watch`, as a page that reloads itself every interval.
 
@@ -767,6 +774,10 @@ def live_map(
     colour once no new page has come for three reloads or `LATE_S`. Without it
     there is no such line: the page has no clock of its own, and only the run
     that writes it knows when that was.
+
+    `gps` is where a GPS that goes along had you last, a diamond over whatever is
+    there, in a ring of the metres it put its own error at, where it gave one. The
+    answer within that ring is as near as this GPS can tell.
     """
     places = mapped_places(known)
     frame = Frame.around(places or [(0.0, 0.0)], width)
@@ -828,6 +839,22 @@ def live_map(
         out.append(
             f'<circle class="you {state}" cx="{x:.1f}" cy="{y:.1f}" r="7" fill="{colour}" '
             f'stroke="{PAPER}" stroke-width="2.5"/>'
+        )
+    if gps is not None and frame.holds(gps[0]):
+        (lat, lon), error_m = gps
+        x, y = frame.x(lon), frame.y(lat)
+        if error_m is not None:
+            out.append(
+                f'<circle class="gps-error" cx="{x:.1f}" cy="{y:.1f}" '
+                f'r="{frame.pixels(error_m):.1f}" fill="{GPS}" fill-opacity="0.08" '
+                f'stroke="{GPS}" stroke-width="1"/>'
+            )
+        corners = " L ".join(
+            f"{x + east:.1f},{y + south:.1f}" for east, south in ((0, -6), (6, 0), (0, 6), (-6, 0))
+        )
+        out.append(
+            f'<path class="gps" d="M {corners} Z" fill="{GPS}" stroke="{PAPER}" '
+            'stroke-width="1.5"/>'
         )
     out += _scale_bar(frame)
     out.append("</svg>")

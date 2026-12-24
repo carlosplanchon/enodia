@@ -856,7 +856,11 @@ and how far off a live run is, had been measured by the scripts of one sample, o
 `--locate LOG --gps GPS` measures them on anybody's walk, and how far behind you the run was too.
 
 **The GPS measures, and nothing else.** No answer has anything of it. A run that took a hint from
-the GPS would be nearer to it, and would say nothing of what the radios can do alone.
+the GPS would be nearer to it, and would say nothing of what the radios can do alone. With `--watch`
+the log of the GPS is read while the run goes, but only once each answer is worked out, and nothing
+of it goes back. The third outing was gone through again in four parts, by a made-up card and with
+the log of the GPS growing as it had then, once with `--gps` and once without: each of the 1,759
+answers was the same.
 
 **What is measured is what was on the page.** The command and the check go through one piece of code
 (`LiveRun`): the tie settled by the scans before, the levels, the pace, whether the run is on the
@@ -866,10 +870,20 @@ made-up card, with its radio off for six cycles, and the log it wrote was read b
 answers was the same, by default, with the signal, and with the path, the middle of the matches and
 no pace together.
 
-**It is done afterwards.** The last position to have arrived as a scan is taken is about a second
-old, which on the third outing was 3 m back and in a car would be 13 m, and would be counted against
-the run. In a log there is a position either side of every scan. And nothing of it can get in the
-way of the walk.
+**An answer waits for the position after its scan.** The last position to have arrived as a scan is
+taken is about a second old, which on the third outing was 3 m back and in a car would be 13 m, and
+would be counted against the run. So a scan is set against a point between the position before it
+and the one after. In a log both are there. While the run goes the second is yet to come, so what
+the page says is of an earlier answer, and it gives the time of it. On the third outing, at a scan a
+second, that was nine times in ten the one before or the one before that, and never over four back.
+The diamond is the last position there is, so what the eye sees between it and the dot has that
+second in it, and the figure in the panel does not.
+
+**The two reports are one.** What a run prints as it ends is worked out over again from the
+beginning, by what goes through its log afterwards. In those four parts the two had the same figures
+but one: how well the clocks agree, which the run judges by the positions that came while it ran and
+the other by the whole log. The scans still waiting at the end are left out, since the report would
+have them as taken with no GPS.
 
 **A walk that is in the map is left out of it.** Each of its scans would find itself, and the
 report would be of how well a map remembers. The walk is known by the token it wrote, as anywhere
@@ -1061,6 +1075,15 @@ written, and says so in amber when no new page has come for three intervals, nev
 half a minute, since a fresh scan of two cards can take ten seconds or more. A blocked radio
 writes a page of its own, greyed like a lost answer but saying why, since a scan that never
 happened is not a street the map does not know.
+
+A GPS that goes along (`--gps`) is on the page as well, and it is not an answer. So it has a shape
+and a colour no answer has, a red diamond where they are all round, and whoever cannot tell the red
+from the amber of an unsettled one has the shape. It is over the dot, small enough to leave some of
+it in sight when the two agree, in a ring of the metres the GPS puts its own error at: a dot inside
+the ring is as near as this GPS can tell. And it is there only while positions keep coming. The
+phone of the third outing sent one a second, and in the 86 minutes it was on none was three seconds
+behind the last. So after five without one the diamond goes and the panel says how long it has been,
+instead of leaving the last place on the page as the current one.
 
 ## A failure to read is not evidence of absence
 
@@ -1302,9 +1325,9 @@ case, and it says the times are simply not known.
 ## A GPS beside the walk, never in it
 
 Enodia has no GPS on purpose, and that stays true: nothing in the walk reads one, and nothing that
-finds you on a map does. What a GPS logging on its own beside the walk can give is a better map,
-afterwards, and [a measure of the answers](#a-run-set-against-a-gps). The first thing it gives is
-the ground truth the notebook already has room for, coordinates on the crossings, and `--geotag`
+finds you on a map goes by one. What a GPS logging on its own beside the walk can give is a better
+map, afterwards, and [a measure of the answers](#a-run-set-against-a-gps). The first thing it gives
+is the ground truth the notebook already has room for, coordinates on the crossings, and `--geotag`
 writes them there. Three choices in it are worth saying.
 
 The crossings are timed by the walk's own log, not by the GPS. A bare `17:45:03` is on no day

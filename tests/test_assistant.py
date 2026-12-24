@@ -10,7 +10,7 @@ from conftest import as_root
 from test_crossings import ALONG, EAST, NORTH, TOWN, WEST
 from test_geotag import at, gps, jsonl, route, walk_records
 
-from enodia import assistant, cli
+from enodia import assistant, cli, preflight
 from enodia.assistant import (
     Outing,
     count,
@@ -1382,6 +1382,67 @@ def test_following_along_draws_a_page_and_keeps_a_log_of_its_own(capsys, tmp_pat
         assert shown is assistant.open_page
     out = capsys.readouterr().out
     assert f"The scans are in {seen[0][0].log}" in out and out.count("The scans are in") == 2
+
+
+def test_a_gps_that_is_on_measures_the_run_unless_it_is_left_out(capsys, tmp_path, monkeypatch):
+    tracked(tmp_path)
+    on_the_map(tmp_path, lat=NORTH, lon=WEST)
+    now = gps(tmp_path, route(ALONG), "ahora.jsonl")
+    monkeypatch.setattr(assistant, "asterpipe_log", lambda: now)
+    seen = follows(monkeypatch)
+    # With it, then left out, which holds until it is put back. A run with it ends in a
+    # report, and the menu waits for a key before drawing itself under it.
+    with_it, without, again = ("2", "", "", ""), ("2", "g", "1", "2", "3"), ("2", "g", "2", "")
+    started(tmp_path, "5", *with_it, *without, *again, "m", "q", monkeypatch=monkeypatch)
+    assert [built.gps for built, _ in seen] == [str(now), None, None, str(now)]
+    out = capsys.readouterr().out
+    assert f"  GPS      {now}\n\n  The GPS has no part in the answers." in out
+    assert "  g      Leave the GPS out of it" in out
+    assert f"  GPS      left out: {now}\n" in out
+    assert "  g      Say how far off it is by the GPS" in out
+
+
+def test_a_gps_named_on_the_command_line_measures_a_run_only_while_it_is_written(
+    capsys, tmp_path, monkeypatch
+):
+    # `--gps` names the log of a walk as well, and last week's says nothing of a run of now.
+    tracked(tmp_path)
+    on_the_map(tmp_path, lat=NORTH, lon=WEST)
+    named = gps(tmp_path, route(ALONG), "este.jsonl")
+    seen = follows(monkeypatch)
+    extra = ("--gps", str(named))
+    os.utime(named, (1_700_000_000, 1_700_000_000))
+    started(tmp_path, "5", "2", "", "3", "m", "q", extra=extra, monkeypatch=monkeypatch)
+    assert seen[-1][0].gps is None and "  GPS  " not in capsys.readouterr().out
+    os.utime(named)
+    started(tmp_path, "5", "2", "", "3", "", "m", "q", extra=extra, monkeypatch=monkeypatch)
+    assert seen[-1][0].gps == str(named) and f"  GPS      {named}\n" in capsys.readouterr().out
+
+
+def test_a_gps_that_keeps_no_log_says_so_before_the_run_that_it_could_measure(
+    capsys, tmp_path, monkeypatch
+):
+    tracked(tmp_path)
+    on_the_map(tmp_path, lat=NORTH, lon=WEST)
+    running = {"fix": {"mode": 3, "eph": 4.0}, "positions": {"last_age_s": 0.5}, "log": None}
+    monkeypatch.setattr(preflight, "asterpipe_status", lambda: running)
+    seen = follows(monkeypatch)
+    started(tmp_path, "5", "2", "", "3", "m", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "  GPS      asterpipe is not keeping its positions: it was started without --log" in out
+    assert "Leave the GPS out" not in out and seen[0][0].gps is None
+
+
+def test_the_last_scan_of_an_outing_is_located_whatever_gps_the_menu_was_started_with(
+    tmp_path, monkeypatch
+):
+    # With a log to locate, `--gps` asks for the whole run to be set against it.
+    walked(tmp_path)
+    seen = taken(monkeypatch, "run_map")
+    extra = ("--gps", str(tmp_path / "gps.jsonl"))
+    started(tmp_path, "5", "1", "1", "m", "q", extra=extra, monkeypatch=monkeypatch)
+    (built,) = seen
+    assert built.locate and built.gps is None
 
 
 def test_following_along_never_writes_into_the_log_of_the_walk(tmp_path, monkeypatch):

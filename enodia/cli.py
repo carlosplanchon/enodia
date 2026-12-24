@@ -13,6 +13,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
+from statistics import mean
 
 from enodia import __version__
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
@@ -60,6 +61,7 @@ from enodia.geocode import (
 )
 from enodia.geotag import (
     GeotagError,
+    LiveGps,
     format_geotagging,
     geotag_notebook,
     geotagged_path,
@@ -71,13 +73,13 @@ from enodia.netlog import (
     LogRecord,
     NetworkLog,
     SeenNetwork,
+    boot_id,
     counted,
     find_open_networks,
-    now_iso,
     number,
     outings,
-    parse_timestamp,
     read_log,
+    record_now,
     records_for_outing,
     shown,
 )
@@ -96,7 +98,16 @@ from enodia.reconcile import (
     format_report,
     reconcile,
 )
-from enodia.replay import RunCheckError, check_run, format_run_check
+from enodia.replay import (
+    ON_THE_MAP_M,
+    QUIET_S,
+    Blocks,
+    Compared,
+    LiveCheck,
+    RunCheckError,
+    check_run,
+    format_run_check,
+)
 from enodia.streets import StreetMap, read_streets, write_streets
 from enodia.system import data_dir, map_path, session_log_path
 from enodia.track import GpsTrack
@@ -392,7 +403,8 @@ def build_parser() -> argparse.ArgumentParser:
         "read as --geotag reads it. Each scan goes where the GPS was, on the block the notebook "
         "has it on, and only those it cannot place are shared out as --pace says. With --locate "
         "LOG: every scan of the log is located as --locate --watch does it, and set against where "
-        "the GPS was, to see how far off each one was",
+        "the GPS was, to see how far off each one was. With --locate --watch: the same while it "
+        "goes, from the log a GPS is writing, on the live map and in a report at the end",
     )
     parser.add_argument(
         "--path-loss",
@@ -868,6 +880,11 @@ def run_watch(
     answer as the current one. A map without coordinates has nothing to draw
     on, and says so before the radio is asked anything. `shown` is handed the
     page once, when the first one has been written and there is something to open.
+
+    `--gps FILE` sets the run against the GPS that is writing that log beside it
+    (`LiveCheck`): the page has the GPS on it and how far off it was, and the
+    report `--locate LOG --gps` gives of a log comes when the run ends. It is told
+    each answer once there is one, so nothing the GPS says can reach the next.
     """
     by_signal = args.match == "signal"
     by_rarity = args.weigh == "rarity"
@@ -919,6 +936,16 @@ def run_watch(
         except OSError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
+    beside = None
+    if args.gps is not None:
+        try:
+            beside = LiveCheck(
+                Blocks(known), LiveGps(args.gps), time.monotonic(), args.trust_clock, banded
+            )
+        except (GeotagError, OSError, RunCheckError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Setting each answer against the GPS in {args.gps}", flush=True)
     log = None if args.log is None else NetworkLog(Path(args.log))
     if log is not None:
         print(f"Recording scans to {log.path}", flush=True)
@@ -945,12 +972,16 @@ def run_watch(
     ) -> None:
         """This cycle's page, written beside the target and renamed onto it.
 
+        `notes` are of the scan and its answer, and the lines of the GPS and of
+        the log, which every page has, come after them.
+
         `moved` is False for an answer held over a scan that matched nothing,
         which is not a step of the walk and is not added to the trail again.
         """
         where = None if found is None or not moved else found.place
         if where is not None and where.lat is not None and where.lon is not None:
             trail.append((where.lat, where.lon))
+        fix = None if beside is None else beside.here
         page = live_map(
             known,
             found,
@@ -958,9 +989,10 @@ def run_watch(
             said,
             drawn,
             interval(),
-            notes=notes,
+            notes=[*notes, *([] if beside is None else gps_state(beside)), *recording],
             written=time.time(),
             band=band,
+            gps=None if fix is None else ((fix.lat, fix.lon), fix.eph),
         )
         # A name nobody can guess, made with O_EXCL, for the reason the map's
         # own temporary is. A fixed name beside the page, opened for writing
@@ -986,8 +1018,13 @@ def run_watch(
             shown(target)
             shown = None
 
+    # The last scan's record, which says when it was for the GPS to be asked where, and
+    # which start of the machine that counts from where there is no log to say so.
+    scan = LogRecord(event=SCAN_EVENT)
+    boot = boot_id()
+
     def fresh() -> Iterator[InView]:
-        nonlocal blocked_since, cycle, filled
+        nonlocal blocked_since, cycle, filled, scan
         while args.cycles <= 0 or cycle < args.cycles:
             started = time.monotonic()
             cycle += 1
@@ -1002,10 +1039,12 @@ def run_watch(
                     voice.say("Radio blocked", lang=args.lang)
                     blocked_since = stamp
                 run.blocked()
+                if beside is not None:
+                    beside.look(time.monotonic())
                 if live is not None:
                     # Drawn all the same: left alone, the page would go on
                     # showing the last answer as the current one.
-                    notes = [f"Radio blocked since {blocked_since}", *recording]
+                    notes = [f"Radio blocked since {blocked_since}"]
                     draw(live, None, f"{stamp}  Cannot scan: {exc}", notes)
             else:
                 # The record the log keeps, or the one it would keep, with the
@@ -1014,12 +1053,12 @@ def run_watch(
                 if log is not None:
                     scan = log.record_scan(heard.networks, cycle=cycle, swept=heard.swept)
                 else:
-                    scan = LogRecord(
-                        event=SCAN_EVENT,
-                        time=parse_timestamp(now_iso()),
+                    scan = record_now(
+                        SCAN_EVENT,
                         cycle=cycle,
                         networks=list(heard.networks),
                         swept=heard.swept,
+                        boot_id=boot,
                     )
                 look = last_heard.fill(scan)
                 filled = None
@@ -1054,13 +1093,20 @@ def run_watch(
     first = True
     # The page's line for the last answer, which it keeps while the answer is held.
     headline = ""
+    status = 0
     try:
-        # One answer for each scan handed in, which is what keeps `cycle` and
+        # One answer for each scan handed in, which is what keeps `cycle`, `scan` and
         # `run.look` those of the scan each answer is for.
         for step in run.follow(fresh(), time.monotonic):
             if run.calibration is not None:
                 tell_of_the_card(run.calibration)
             found, here = step.found, step.shown
+            if beside is not None:
+                beside.add(scan, here, time.monotonic())
+                if len(beside.said) == 1 and not beside.gps.fixes:
+                    # The one time there is still something to be done about it, and
+                    # without a page there is nowhere else that says it.
+                    print(f"No position from the GPS yet: is it writing to {args.gps}?", flush=True)
             stamp = time.strftime("%H:%M:%S")
             if found is None:
                 said = "not on the map"
@@ -1085,7 +1131,7 @@ def run_watch(
                         filled=filled,
                         standing=run.standing,
                     )
-                    draw(live, here, headline, [*told, *recording], band, moved=False)
+                    draw(live, here, headline, told, band, moved=False)
                 continue
             if here is None:
                 found, said = None, "not on the map"
@@ -1103,7 +1149,7 @@ def run_watch(
                     filled=filled,
                     standing=run.standing,
                 )
-                draw(live, found, headline, [*told, *recording], band)
+                draw(live, found, headline, told, band)
             if first or spoken(found) != spoken(previous):
                 say_location(voice, found, args.lang, args.ssid_lang)
             elif found is not None and found.corner is None and previous is not None:
@@ -1118,8 +1164,16 @@ def run_watch(
         # The log and the live map are what touch the disk here, and a run that
         # cannot write them has stopped keeping what it was asked to keep.
         print(f"error: {exc}", file=sys.stderr)
-        return 1
-    return 0
+        status = 1
+    if beside is not None and beside.said:
+        try:
+            beside.look(time.monotonic())
+            print(f"\n{beside.report()}")
+        except KeyboardInterrupt:
+            # A second or two for each half hour of the run, and somebody who has
+            # pressed Ctrl+C once and sees nothing come presses it again.
+            print("\nStopped before the report was done.")
+    return status
 
 
 def telemetry(
@@ -1207,6 +1261,36 @@ def map_state(standing: OnTheMap) -> str | None:
             f"and it takes {standing.found_from:.0%} to say where"
         )
     return None
+
+
+def gps_state(beside: LiveCheck) -> list[str]:
+    """How far off the GPS says the run is, or why it cannot tell.
+
+    Of the last scan that a position has arrived from after, which is one or two before
+    this one, so its time is given. The average is of the answers given on the map, as
+    the report's is. And how far the GPS was from the map, where the run gives no place
+    or should not have given one: a place named off the map is a wrong one however near
+    the GPS it is, and none named where the map has a block is one missed.
+    """
+    if not beside.gps.fixes:
+        return ["No position from the GPS yet"]
+    if beside.quiet_s > QUIET_S:
+        return [f"No position from the GPS for {beside.quiet_s:.0f} s"]
+    if beside.last is None:
+        return []
+    scan, one = beside.last
+    at = "" if scan.time is None else scan.time.strftime("%H:%M:%S")
+    if not isinstance(one, Compared):
+        return [f"The scan of {at} is not set against the GPS: {one}"]
+    lines = []
+    if one.off_m is not None:
+        off = f"The answer at {at} was {one.off_m:.0f} m from the GPS, the diamond"
+        if len(beside.off_m) > 1:
+            off += f", and {mean(beside.off_m):.0f} m on average so far"
+        lines.append(off)
+    if one.shown is None or one.beyond_m > ON_THE_MAP_M:
+        lines.append(f"The GPS had you {one.beyond_m:.0f} m from the nearest block of the map")
+    return lines
 
 
 def card_reads(offset: float) -> str:
@@ -1877,17 +1961,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     chooses_a_map = mapping or args.assistant
     if args.pace is not None and not (args.reconcile or args.map_add):
         parser.error("--pace: only meaningful together with --reconcile or --map-add")
-    if args.gps is not None and args.locate == "":
+    if args.gps is not None and args.locate == "" and not args.watch:
         parser.error(
-            "--gps: with --locate it takes a LOG. Record the run with --log FILE, and set it "
-            "against the GPS afterwards with --locate FILE --gps"
+            "--gps: with --locate it takes --watch, to set the run against the GPS as it goes, "
+            "or the LOG of one, to do it afterwards"
         )
     if args.gps is not None and not (
-        args.reconcile or args.map_add or args.locate or args.assistant
+        args.reconcile or args.map_add or args.locate or args.watch or args.assistant
     ):
         parser.error(
-            "--gps: only meaningful together with --reconcile, --map-add, --locate LOG "
-            "or --assistant"
+            "--gps: only meaningful together with --reconcile, --map-add, --locate LOG, "
+            "--locate --watch or --assistant"
         )
     if args.gps is not None and args.check_pace:
         parser.error(

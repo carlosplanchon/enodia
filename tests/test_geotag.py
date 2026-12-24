@@ -11,6 +11,7 @@ from enodia import geotag
 from enodia.geotag import (
     Fix,
     GeotagError,
+    LiveGps,
     format_geotagging,
     geotag_notebook,
     geotagged_path,
@@ -171,6 +172,78 @@ def test_positions_come_back_in_the_order_they_were_taken_and_without_arrivals_t
 
 
 # --- where the GPS was ----------------------------------------------------------
+
+
+def also(path, *reports):
+    """What a GPS that is still going writes next: whole reports, or the text as it is."""
+    with path.open("a", encoding="utf-8") as log:
+        for one in reports:
+            log.write(one if isinstance(one, str) else json.dumps(one) + "\n")
+
+
+def test_a_log_still_being_written_is_read_from_where_it_was_and_only_once(tmp_path):
+    path = gps(tmp_path, route([(0, FREIRE), (5, SOLARI)]))
+    live = LiveGps(path)
+    assert not live.read() and live.fixes == []  # what it held already is of before
+    also(path, tpv(6, *SOLARI), {"class": "SKY"}, "not JSON\n", tpv(7, *KIOSK))
+    assert live.read()
+    assert [(one.time, (one.lat, one.lon)) for one in live.fixes] == [
+        (at(6), SOLARI),
+        (at(7), KIOSK),
+    ]
+    assert not live.read() and len(live.fixes) == 2
+    # And from then on it reads as the whole of it does.
+    also(path, tpv(8, *KIOSK, eph=9.0))
+    assert live.read() and live.fixes == read_gps(path)[-3:]
+
+
+def test_a_report_half_written_waits_for_the_rest_of_it(tmp_path):
+    path = gps(tmp_path, [])
+    live = LiveGps(path)  # empty, as asterpipe makes it before the phone sends anything
+    whole = json.dumps(tpv(1, *FREIRE))
+    also(path, whole[:40])
+    assert not live.read()
+    also(path, whole[40:])
+    assert not live.read()  # nothing says that it is all there until the line ends
+    also(path, "\n" + whole[:10])
+    assert live.read() and [one.time for one in live.fixes] == [at(1)]
+
+
+def test_an_epoch_told_again_while_it_is_followed_is_no_new_position(tmp_path):
+    # Ten reports to each second from some phones. The last is kept, with when the first
+    # arrived, and none after the first is news that the GPS is still going.
+    path = gps(tmp_path, [])
+    live = LiveGps(path)
+    also(path, tpv(1, *FREIRE, eph=30.0, arrived=0.2, received_boottime=101.2, boot_id="b1"))
+    assert live.read()
+    also(path, tpv(1, *SOLARI, eph=5.0, arrived=0.9, received_boottime=101.9, boot_id="b1"))
+    assert not live.read()
+    (one,) = live.fixes
+    assert (one.lat, one.lon) == SOLARI and one.eph == 5.0
+    assert (one.received - at(1)).total_seconds() == pytest.approx(0.2) and one.boottime == 101.2
+    # One the phone sends late goes where its time puts it.
+    also(path, tpv(3, *KIOSK), tpv(2, *KIOSK))
+    assert live.read() and [one.time for one in live.fixes] == [at(1), at(2), at(3)]
+
+
+def test_a_log_begun_again_or_gone_does_not_stop_who_is_reading_it(tmp_path):
+    path = gps(tmp_path, route([(0, FREIRE), (60, SOLARI)]))
+    live = LiveGps(path)
+    also(path, tpv(61, *SOLARI), '{"class": "TPV", "ti')
+    assert live.read()
+    path.unlink()
+    assert not live.read() and len(live.fixes) == 1
+    # asterpipe started again under the same name: shorter, and all of it is new. The half
+    # of a line that the other one left is not the start of this one's.
+    gps(tmp_path, [tpv(70, *KIOSK)])
+    assert live.read() and [one.time for one in live.fixes] == [at(61), at(70)]
+
+
+def test_only_the_log_of_a_gps_is_followed(tmp_path):
+    with pytest.raises(GeotagError, match=r"paseo.jsonl: not the log of a GPS. It is read as"):
+        LiveGps(walk(tmp_path))
+    with pytest.raises(FileNotFoundError):
+        LiveGps(tmp_path / "no.jsonl")
 
 
 def test_the_positions_of_a_walk_are_found_in_a_log_of_many_without_reading_it(

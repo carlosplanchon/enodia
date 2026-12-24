@@ -1,21 +1,35 @@
-"""A run of `--locate --watch` gone through again from its log, and set against a GPS."""
+"""A run of `--locate --watch` set against a GPS: gone through again from its log, or as it goes."""
+
+import re
+from dataclasses import replace
 
 import pytest
 from test_cli import heard, two_streets, watching
-from test_geotag import at, gps, jsonl, route
+from test_geotag import UP, also, arriving, at, gps, jsonl, route
 
 from enodia import cli, netlog
 from enodia.fingerprint import (
     Fingerprint,
+    InView,
     LiveRun,
     Pace,
     Place,
+    RadioBlocked,
     read_map,
     without_walk,
     write_map,
 )
-from enodia.netlog import network_from_json, read_log, records_for_outing
-from enodia.replay import RunCheckError, check_run, format_run_check, replay
+from enodia.geotag import LiveGps
+from enodia.netlog import LogRecord, network_from_json, read_log, records_for_outing
+from enodia.replay import (
+    Blocks,
+    Compared,
+    LiveCheck,
+    RunCheckError,
+    check_run,
+    format_run_check,
+    replay,
+)
 from enodia.streets import distance_metres
 from enodia.track import GpsTrack
 
@@ -395,11 +409,319 @@ def test_a_file_that_is_not_there_or_holds_nothing_is_an_error(
     assert why in err and "Map:" not in out
 
 
-@pytest.mark.parametrize("how", [["--locate"], ["--locate", "--watch"]])
-def test_a_run_is_set_against_a_gps_once_there_is_a_log_of_it(how, capsys):
+def test_one_scan_is_not_a_run_to_set_against_a_gps(capsys):
     with pytest.raises(SystemExit) as stopped:
-        cli.main([*how, "--gps", "gps.jsonl"])
+        cli.main(["--locate", "--gps", "gps.jsonl"])
     assert stopped.value.code == 2
-    assert "--gps: with --locate it takes a LOG. Record the run with --log" in (
+    assert "--gps: with --locate it takes --watch, to set the run against the GPS as it goes" in (
         capsys.readouterr().err
     )
+
+
+# --- as it goes -------------------------------------------------------------------
+
+
+@pytest.fixture
+def beside_a_gps(monkeypatch, tmp_path):
+    """`--locate --watch` down the street, a scan a second, and a GPS that goes along.
+
+    Each scan hears what there is `hearing(second)` metres down it, and before it the log of
+    the GPS is given the reports that had arrived by then, as a phone and its laptop would.
+    The radio is off in the seconds that are `blocked`, and Ctrl+C is pressed at `stops`.
+    """
+    mapa, log = tmp_path / "mapa.jsonl", tmp_path / "corrida.jsonl"
+    write_map(mapa, fingerprints())
+    track = gps(tmp_path, [{"class": "VERSION", "release": "3.28"}])
+    now = [0.0]
+
+    def told(ago=0.0):
+        return at(now[0] - ago).isoformat(timespec="milliseconds")
+
+    monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(cli.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(netlog, "now_iso", told)
+
+    def run(hearing, reports, *flags, blocked=(), stops=600):
+        now[0] = 0.25
+        waiting = sorted(reports, key=lambda one: one["received"])
+
+        def scan_now(interfaces=None, planner=None, clock=None):
+            now[0] += 1.0
+            while waiting and waiting[0]["received"] <= told():
+                also(track, waiting.pop(0))
+            if now[0] >= stops:
+                raise KeyboardInterrupt
+            if int(now[0]) in blocked:
+                raise RadioBlocked("radio soft blocked (rfkill)")
+            return InView(list(map(network_from_json, in_view(hearing(now[0])))), None)
+
+        monkeypatch.setattr(cli, "scan_now", scan_now)
+        watch = ["--locate", "--watch", "--voice", "none", "--map", str(mapa), "-t", "0"]
+        return cli.main([*watch, *flags])
+
+    run.map, run.log, run.gps = str(mapa), str(log), str(track)
+    return run
+
+
+def state_of(page):
+    """The lines of the panel that are about the GPS."""
+    said = page.read_text(encoding="utf-8").partition('class="telemetry"')[2].partition("<svg")[0]
+    return [one for one in re.findall(r"<div>([^<]*)</div>", said) if "GPS" in one]
+
+
+def test_a_run_says_how_far_off_it_is_while_it_goes_and_reports_when_it_ends(
+    beside_a_gps, tmp_path, capsys
+):
+    page = tmp_path / "vivo.html"
+    keep = ["--log", beside_a_gps.log, "--live-map", str(page), "--gps", beside_a_gps.gps]
+    # A position arrives 0.3 s after its time, so the one after a scan comes between the
+    # next scan and the one after that, and the last two are left waiting for theirs.
+    assert beside_a_gps(two_a_second, route(WALKED), *keep, "--cycles", "60") == 0
+    out = capsys.readouterr().out
+    assert f"Setting each answer against the GPS in {beside_a_gps.gps}\n" in out
+    assert out.count("No position from the GPS yet") == 0
+    drawn = page.read_text(encoding="utf-8")
+    assert '<path class="gps"' in drawn and '<circle class="gps-error"' in drawn
+    (line,) = state_of(page)
+    said = re.fullmatch(
+        r"The answer at 17:00:58 was (\d+) m from the GPS, the diamond, and (\d+) m on average "
+        r"so far",
+        line,
+    )
+    assert said is not None, line
+    assert int(said[1]) < 10 and int(said[2]) < 10
+    report = out.partition("\n\nMap: ")[2]
+    assert "58 scans from 17:00:01 to 17:00:58 on 2026-09-05" in unwrapped(report)
+    assert "  given a place            58 (100%)             -             -\n" in report
+    # The same that is said of its log afterwards, but for the two that were left out.
+    kept = tmp_path / "corrida.jsonl"
+    kept.write_text("".join(kept.read_text(encoding="utf-8").splitlines(True)[:-2]))
+    where = ["--gps", beside_a_gps.gps, "--map", beside_a_gps.map]
+    assert cli.main(["--locate", beside_a_gps.log, *where]) == 0
+    assert capsys.readouterr().out == f"Map: {report}"
+
+
+@pytest.mark.parametrize("off", [0.0, 300.0])
+def test_nothing_the_gps_says_changes_what_the_run_answers(beside_a_gps, capsys, off):
+    # One that is right, and one that has you three blocks away from where you are.
+    legs = [(second, spot(2 * second + off)) for second in (-10, 730)]
+    told = []
+    for flags in ([], ["--gps", beside_a_gps.gps]):
+        assert beside_a_gps(two_a_second, route(legs), *flags, "--cycles", "30") == 0
+        told.append(re.findall(r"^\d\d:\d\d:\d\d  (.*)$", capsys.readouterr().out, re.M))
+    assert len(told[0]) == 30 and told[0] == told[1]
+
+
+def test_without_a_log_the_run_is_reported_all_the_same_and_ctrl_c_is_how_it_ends(
+    beside_a_gps, monkeypatch, capsys
+):
+    told, real = [], LiveCheck.add
+
+    def add(self, scan, shown, now):
+        told.append(scan)
+        real(self, scan, shown, now)
+
+    monkeypatch.setattr(LiveCheck, "add", add)
+    assert beside_a_gps(two_a_second, route(WALKED), "--gps", beside_a_gps.gps, stops=40) == 0
+    out = capsys.readouterr().out
+    assert "Recording scans" not in out
+    # Its records are as those of a log, which say which start of the machine they count from.
+    assert [one.time for one in told[:2]] == [at(1.25), at(2.25)]
+    assert {one.boot_id for one in told} == {netlog.boot_id()}
+    assert "38 scans from 17:00:01 to 17:00:38 on 2026-09-05" in unwrapped(
+        out.partition("\nStopped.\n")[2]
+    )
+
+
+def test_ctrl_c_again_while_the_report_is_made_leaves_without_it(beside_a_gps, monkeypatch, capsys):
+    def again(self):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(LiveCheck, "report", again)
+    assert beside_a_gps(two_a_second, route(WALKED), "--gps", beside_a_gps.gps, stops=9) == 0
+    assert capsys.readouterr().out.endswith("\nStopped.\n\nStopped before the report was done.\n")
+
+
+def test_a_run_that_ended_before_its_first_scan_has_nothing_to_report(beside_a_gps, capsys):
+    assert beside_a_gps(two_a_second, route(WALKED), "--gps", beside_a_gps.gps, stops=1) == 0
+    assert capsys.readouterr().out.endswith("\nStopped.\n")
+
+
+def test_a_run_that_can_no_longer_draw_its_page_still_reports_and_still_fails(
+    beside_a_gps, monkeypatch, tmp_path, capsys
+):
+    pages, real = [], cli.live_map
+
+    def drawn(*args, **kwargs):
+        pages.append(None)
+        if len(pages) == 20:
+            raise OSError(28, "No space left on device")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "live_map", drawn)
+    keep = ["--live-map", str(tmp_path / "vivo.html"), "--gps", beside_a_gps.gps]
+    assert beside_a_gps(two_a_second, route(WALKED), *keep) == 1
+    out, err = capsys.readouterr()
+    assert "No space left on device" in err and "18 scans from 17:00:01" in out
+
+
+def test_a_gps_with_no_position_yet_is_said_once_and_kept_on_the_page(
+    beside_a_gps, tmp_path, capsys
+):
+    page = tmp_path / "vivo.html"
+    keep = ["--live-map", str(page), "--gps", beside_a_gps.gps]
+    late = route([(8, spot(16)), (730, spot(1460))])
+    assert beside_a_gps(two_a_second, late, *keep, "--cycles", "5") == 0
+    out = capsys.readouterr().out
+    assert out.count(f"No position from the GPS yet: is it writing to {beside_a_gps.gps}?") == 1
+    assert state_of(page) == ["No position from the GPS yet"]
+    assert '<path class="gps"' not in page.read_text(encoding="utf-8")
+    # And at the end there is nothing to have set the run against, which is said as it is.
+    assert out.endswith(
+        "\n\nNone of the 5 scans can be set against the GPS: 5, the GPS had no position then.\n"
+    )
+
+
+def test_a_gps_that_goes_quiet_is_taken_off_the_page_until_it_is_back(
+    beside_a_gps, tmp_path, monkeypatch, capsys
+):
+    # Nothing between second 9 and second 20, with the radio off for some of it.
+    page, seen, real = tmp_path / "vivo.html", {}, cli.live_map
+
+    def drawn(*args, **kwargs):
+        seen[int(cli.time.monotonic())] = (kwargs["gps"] is not None, kwargs["notes"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "live_map", drawn)
+    keep = ["--live-map", str(page), "--gps", beside_a_gps.gps, "--cycles", "26"]
+    away = route(WALKED, skip=range(10, 20))
+    assert beside_a_gps(two_a_second, away, *keep, blocked=range(17, 20)) == 0
+    assert [second for second, (there, _) in seen.items() if not there] == list(range(16, 21))
+    assert seen[15][1][-1].startswith("The answer at 17:00:08 was")
+    assert seen[16][1][-1] == "No position from the GPS for 6 s"
+    since, quiet = seen[18][1]
+    assert since.startswith("Radio blocked since") and quiet == "No position from the GPS for 8 s"
+    # Back, and what it was silent through is said to have been so, until the first scan after.
+    silent = "is not set against the GPS: the GPS had no position then"
+    assert seen[21][1][-1] == f"The scan of 17:00:16 {silent}"
+    assert seen[22][1][-1].startswith("The answer at 17:00:20 was")
+    out = unwrapped(capsys.readouterr().out)
+    assert "8 scans not in the table, with no saying where the GPS was: 8: the GPS had no" in out
+
+
+def test_off_the_map_it_says_how_far_the_map_is(beside_a_gps, tmp_path):
+    # Eighty metres off the street and hearing nothing of it, and then the same with the
+    # networks of the street, as when one carries: a place is named, and none was right.
+    page = tmp_path / "vivo.html"
+    keep = ["--live-map", str(page), "--gps", beside_a_gps.gps, "--cycles", "20"]
+    aside = route([(second, spot(2 * second, south=80)) for second in (-10, 730)])
+    assert beside_a_gps(lambda second: 9999.0, aside, *keep) == 0
+    assert state_of(page) == ["The GPS had you 80 m from the nearest block of the map"]
+    assert beside_a_gps(two_a_second, aside, *keep) == 0
+    first, second = state_of(page)
+    assert re.fullmatch(r"The answer at 17:00:18 was 8\d m from the GPS, the diamond", first)
+    assert second == "The GPS had you 80 m from the nearest block of the map"
+
+
+@pytest.mark.parametrize(
+    ("which", "holding", "why"),
+    [
+        ("gps", None, "No such file"),
+        ("gps", '{"event": "scan"}\n', "not the log of a GPS"),
+        ("map", "", "there is nothing in the map"),
+        ("map", "bare", "the map has no coordinates to set against a GPS"),
+    ],
+)
+def test_what_a_run_cannot_be_set_against_is_said_before_the_radio_is_asked(
+    beside_a_gps, tmp_path, which, holding, why, capsys
+):
+    path = tmp_path / {"gps": "gps.jsonl", "map": "mapa.jsonl"}[which]
+    if holding is None:
+        path.unlink()
+    elif holding == "bare":
+        path.unlink()  # or they would be added to the ones there
+        write_map(path, fingerprints(bare=range(15)))
+    else:
+        path.write_text(holding, encoding="utf-8")
+    flags = ["--gps", beside_a_gps.gps, "--log", beside_a_gps.log]
+    assert beside_a_gps(two_a_second, [], *flags) == 1
+    assert why in capsys.readouterr().err
+    assert not (tmp_path / "corrida.jsonl").exists()
+
+
+def scan_at(second, metres):
+    """A scan of a run, by the clock of the time of day alone."""
+    networks = list(map(network_from_json, in_view(metres)))
+    return LogRecord(event="scan", time=at(second), networks=networks)
+
+
+def test_an_answer_is_set_against_where_the_gps_was_and_not_where_it_was_last(tmp_path):
+    # At 10 m/s the last position there is when the scan is made is five metres back, and
+    # the run was right to the metre.
+    track = gps(tmp_path, [])
+    known = fingerprints()
+    live = LiveCheck(Blocks(known), LiveGps(track), now=0.0)
+    reports = route([(0, spot(0)), (60, spot(600))])
+    (answer,) = replay(LiveRun(known, None), [scan_at(10.5, 105)])
+    also(track, *reports[:11])
+    live.add(*answer, now=10.5)
+    assert live.last is None and live.off_m == [] and live.here is not None
+    assert (live.here.lat, live.here.lon) == pytest.approx(spot(100), abs=1e-9)
+    live.look(now=11.0)
+    assert live.last is None
+    also(track, reports[11])
+    live.look(now=11.5)
+    scan, one = live.last
+    assert scan.time == at(10.5) and scan.networks == []
+    assert isinstance(one, Compared) and live.off_m == [one.off_m]
+    assert one.off_m == pytest.approx(
+        distance_metres(*spot(105), *answer[1].place.coordinates), abs=0.1
+    )
+
+
+def test_the_time_of_day_set_while_it_goes_moves_no_scan(tmp_path):
+    # Ten minutes back at second 20, as NTP sets a clock that was ahead once there is a
+    # network. By the time of day, each scan after it is where the GPS was ten minutes before.
+    def moved(second):
+        return -600.0 if second >= 20 else 0.0
+
+    track = gps(tmp_path, [])
+    known = fingerprints()
+    live = LiveCheck(Blocks(known), LiveGps(track), now=0.0)
+    reports = arriving(route([(0, spot(0)), (60, spot(120))]), moved=moved)
+    for second in range(60):
+        seen = scan_at(second + 0.5 + moved(second + 0.5), 2 * second + 1)
+        seen = replace(seen, boottime=UP + second + 0.5, boot_id="b1")
+        ((_, shown),) = replay(LiveRun(known, None), [seen])
+        also(track, reports[second])  # the next is what the scan waits for
+        live.add(seen, shown, now=float(second))
+    assert len(live.off_m) == 59 and max(live.off_m) < 8
+    report = unwrapped(live.report())
+    assert "given a place 59 (100%)" in report and "not in the table" not in report
+    assert "Timed by the clock the two logs share, good to 0.0 s." in report
+
+
+def test_a_position_that_cannot_place_a_scan_says_why_on_the_page(tmp_path):
+    track = gps(tmp_path, [])
+    live = LiveCheck(Blocks(fingerprints()), LiveGps(track), now=0.0)
+    assert cli.gps_state(live) == ["No position from the GPS yet"]
+    also(track, *route([(0, spot(0)), (3, spot(6))], eph=40.0))
+    live.look(now=3.0)
+    assert cli.gps_state(live) == []  # it is there, and nothing has been set against it
+    live.add(scan_at(2.0, 4), None, now=3.0)
+    said = "The scan of 17:00:02 is not set against the GPS: the GPS put its own error over 25 m"
+    assert cli.gps_state(live) == [said]
+
+
+def test_a_clock_in_doubt_places_no_scan_unless_it_is_to_be_trusted(tmp_path):
+    # Every report ten minutes after its own time: which of the two clocks is wrong?
+    for trusted in (False, True):
+        track = gps(tmp_path, [])
+        live = LiveCheck(Blocks(fingerprints()), LiveGps(track), now=0.0, trust_clock=trusted)
+        also(track, *route([(0, spot(0)), (9, spot(18))], arrived=600.0))
+        live.add(scan_at(4.0, 8), None, now=9.0)
+        doubtful = (
+            "The scan of 17:00:04 is not set against the GPS: the clocks leave the moment in doubt"
+        )
+        near = "The GPS had you 0 m from the nearest block of the map"
+        assert cli.gps_state(live) == [near if trusted else doubtful]

@@ -131,7 +131,7 @@ The lookup is the one command that goes online. To keep it apart from your own a
 enodia --locate --watch --streets streets.jsonl --live-map live.html --log watch.jsonl
 ```
 
-Open `live.html` in a browser once and leave it open. `--log` keeps the scans, so the run can be located again later with `--locate watch.jsonl`, against another map or with other flags. `enodia --assistant` is a menu for the same steps, the lookup aside: the walk, its notebook from a GPS that went along, the reconciliation, the map, and finding yourself or following along on this page.
+Open `live.html` in a browser once and leave it open. `--log` keeps the scans, so the run can be located again later with `--locate watch.jsonl`, against another map or with other flags. With a GPS logging beside you, add `--gps gps.jsonl`: the page shows where the GPS has you too and how far off the answers are, and [a report](docs/cli.md#checking-a-run-against-a-gps) comes when the run ends. `enodia --assistant` is a menu for the same steps, the lookup aside: the walk, its notebook from a GPS that went along, the reconciliation, the map, and finding yourself or following along on this page.
 
 ![The live map in a browser: where the scan puts you on Río Negro, with the streets it may be on shaded around it, the last answers fading behind it, the map's own fingerprints as violet dots, the streets named, and in the corner a panel of what the run is doing.](https://raw.githubusercontent.com/carlosplanchon/enodia/main/assets/enodia_live.png)
 
@@ -149,7 +149,7 @@ Open `live.html` in a browser once and leave it open. `--log` keeps the scans, s
 
 **Saying what it does not know.** If nothing sounds alike enough, the answer is "not on the map" (a similarity floor), and while you walk it takes more than one scan to say so, and more than one to take it back (misses in a row, and an average over fifteen seconds). If two blocks sound about as alike, it says so, and the scans just before it decide, since nobody jumps a block in five seconds (a softmax share of the evidence, and a vote of the last three scans). While you walk, the dot moves at a walking pace (a one-dimensional Kalman filter), and the streets you may be on are shaded around it: the worse the match, the wider the shade (an error band fitted on held-out walks).
 
-**Checking itself.** Enodia can hide a marked corner and place it from the other marks, or hold out a whole walk and locate its scans from another day's map. On a map built from a single walk, it can hold out one pass down a block at a time. With the log of a GPS that went along (`--locate watch.jsonl --gps gps.jsonl`), it can say how far each answer was from where you really were.
+**Checking itself.** Enodia can hide a marked corner and place it from the other marks, or hold out a whole walk and locate its scans from another day's map. On a map built from a single walk, it can hold out one pass down a block at a time. With a GPS that goes along (`--gps gps.jsonl`), it can say how far each answer is from where you really are, on the live map as you go or afterwards from the log of the run.
 
 ## How good is it?
 

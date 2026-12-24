@@ -45,7 +45,7 @@ POOR_FIX_M = 25.0  # a position gpsd gives a larger error than this says little 
 
 SILENT = "the GPS had no position then"
 POOR = f"the GPS put its own error over {POOR_FIX_M:.0f} m"
-DOUBTFUL = "the clocks leave their moment in doubt"
+DOUBTFUL = "the clocks leave the moment in doubt"
 ELSEWHERE = f"the GPS was over {OFF_BLOCK_M:.0f} m from the block the notebook has them on"
 NOWHERE = "their crossings have no coordinates, or are one place"
 
@@ -72,7 +72,7 @@ class GpsTrack:
         positions: Sequence[Position | None],
     ) -> tuple[list[Position | None], GpsPlacing]:
         """The scans where the GPS puts them, and what it could not place, and why."""
-        beside = Beside(self, records)
+        beside = Beside(self.fixes, records, self.trust_clock)
         fractions: list[float | None] = []
         left: Counter[str] = Counter()
         off: list[float] = []
@@ -104,10 +104,13 @@ class GpsTrack:
 class Beside:
     """Where a GPS was as the scans of one walk were taken, by the clocks `--geotag` goes by."""
 
-    def __init__(self, track: GpsTrack, records: Sequence[LogRecord]) -> None:
-        self.track = track
-        self._clock = SharedClock(track.fixes, records)
-        lags = [(one.received - one.time).total_seconds() for one in track.fixes if one.received]
+    def __init__(
+        self, fixes: Sequence[Fix], records: Sequence[LogRecord], trust_clock: bool = False
+    ) -> None:
+        self.fixes = fixes
+        self.trust_clock = trust_clock
+        self._clock = SharedClock(fixes, records)
+        lags = [(one.received - one.time).total_seconds() for one in fixes if one.received]
         self._clocks = Geotagging(lag_s=min(lags) if lags else None)
 
     def moment(self, scan: LogRecord) -> datetime | None:
@@ -115,11 +118,11 @@ class Beside:
         assert scan.time is not None  # both that ask leave out the scans without one
         moment = Waypoint(scan.time, "", None, None)
         when, doubt = when_passed(self._clock, moment, {scan.time: scan}, self._clocks)
-        return None if doubt and not self.track.trust_clock else when
+        return None if doubt and not self.trust_clock else when
 
     def position(self, when: datetime) -> tuple[Fix | None, str]:
         """Where the GPS was then, and no reason; or None, and why it cannot say."""
-        fix, _ = position_at(self.track.fixes, when)
+        fix, _ = position_at(self.fixes, when)
         if fix is None:
             return None, SILENT
         if fix.eph is not None and fix.eph > POOR_FIX_M:

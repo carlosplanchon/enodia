@@ -264,9 +264,9 @@ enodia --locate watch.jsonl --map other.jsonl
 
 With `--log FILE` it also records what it scanned, one scan record per cycle in the walk's own
 format, so the run can be located again later with `--locate FILE`, against another map or with
-other flags, or [set against a GPS](#checking-a-run-against-a-gps) that went along. Without it
-nothing is written, and `--dir` is refused: a run that only locates is not an outing, and does not
-belong among them.
+other flags, or [set against a GPS](#checking-a-run-against-a-gps) that went along, which `--gps`
+also does as the run goes. Without it nothing is written, and `--dir` is refused: a run that only
+locates is not an outing, and does not belong among them.
 
 ```bash
 enodia --locate --watch --live-map live.html --streets streets.jsonl
@@ -301,11 +301,12 @@ many of the channels it swept itself when the scans before it filled in the rest
 in a row have matched nothing while an answer is held over them, how well the last seconds match
 the map when that is too little for an answer, how sure the answer is and what settled a tie, in
 the words `--locate` prints, how far off it may be, the pace once two answers have measured it,
-what the run has learned about the card under `--match signal`, and the log it is recording to. A
-page that has stopped changing looks just like a live one, so when no new page has come for three
-intervals, and never less than half a minute, the first line turns amber and asks whether Enodia is
-still running. When the radio is blocked the page is still written, with the last place greyed and
-the panel saying since when.
+what the run has learned about the card under `--match signal`, how far off it was by the GPS with
+[`--gps`](#checking-a-run-against-a-gps), and the log it is recording to. A page that has stopped
+changing looks just like a live one, so when no new page has come for three intervals, and never
+less than half a minute, the first line turns amber and asks whether Enodia is still running. When
+the radio is blocked the page is still written, with the last place greyed and the panel saying
+since when.
 
 `--sequence tie` is that, and the default. `--sequence path` is experimental. It asks the scans
 before it every time, not only on a tie: it chooses the likeliest path through all of them, staying
@@ -319,15 +320,36 @@ block two scans late once in eighteen turns and was never right where the defaul
 ## Checking a run against a GPS
 
 ```bash
-enodia --locate --watch --log watch.jsonl                       # in the street, a GPS logging beside it
-enodia --locate watch.jsonl --gps gps.jsonl                     # at home: how far off was each answer?
-enodia --locate watch.jsonl --gps gps.jsonl --no-walking-pace   # and how far would it have been without this?
+# In the street, with asterpipe up --log gps.jsonl running in another terminal:
+enodia --locate --watch --log watch.jsonl --live-map live.html --gps gps.jsonl
+
+# At home, from the log it kept. How far off was each answer, and without the walking pace?
+enodia --locate watch.jsonl --gps gps.jsonl
+enodia --locate watch.jsonl --gps gps.jsonl --no-walking-pace
 ```
 
-Every scan of the log is located again as `--locate --watch` located it, and each answer is set
-against where the GPS was as that scan was taken. The GPS is a log of gpsd's, which `asterpipe up
---log gps.jsonl` writes, and it only measures: no answer has anything of it. This is the third
-Dolores outing on a map of the other two, a little over twenty seconds of work:
+Each answer is set against where a GPS was as its scan was taken. The GPS is a log of gpsd's, which
+`asterpipe up --log gps.jsonl` writes, and it only measures: no answer has anything of it.
+
+With `--watch` it is done as the run goes, from what the GPS writes meanwhile. The live map has the
+GPS on it, a red diamond in a ring of the error it gives itself, and the panel says how far off the
+run is:
+
+```text
+The answer at 17:45:03 was 12 m from the GPS, the diamond, and 14 m on average so far
+```
+
+That answer is from a scan or two before. Where you were at a scan is known once the GPS has given
+the position after it, and the last one there is would have you about a second behind. The average
+is of the answers given on the map. Off it, the panel says how far you were from the nearest block
+the map has. When no new position has come for five seconds the diamond is taken away, and the
+panel says for how long. The run goes on whatever becomes of the GPS, and when it ends, by Ctrl+C
+or `--cycles`, it prints the report below, without the last scan or two, which were still waiting.
+Without `--live-map` there is only the report.
+
+With the log of a run it is done afterwards: every scan is located again as `--locate --watch`
+located it, and set against the whole log of the GPS. This is the third Dolores outing on a map of
+the other two, a little over twenty seconds of work:
 
 ```text
 Map: 3025 fingerprints, 76 walks over 31 stretches, 2 outings.
@@ -746,8 +768,11 @@ and not by its name.
   the corners otherwise than the streets file does.
 - **FOLLOW ALONG** is `--locate --watch`. Enter draws the live map, opens it in the browser where
   there is a desktop to open it on, and keeps a log of the scans. Both go in `watch`, a directory
-  beside the outings, and `--live-map FILE` puts the page anywhere else. To work with one of
-  those logs as with any outing, start the menu with `--dir` on that directory.
+  beside the outings, and `--live-map FILE` puts the page anywhere else. With `asterpipe up --log`
+  running, or a GPS writing the file `--gps` names, the run is [set against
+  it](#checking-a-run-against-a-gps) too, on the page and in a report when it ends, and `g` leaves
+  it out. To work with one of those logs as with any outing, start the menu with `--dir` on that
+  directory.
 
 A notebook written here is named after its walk's log, as `--notebook-from-gps` names it, and
 after the walk too when the log holds several.
@@ -782,7 +807,7 @@ says which flag is the odd one.
 | `--svg`, `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
 | `--svg-names` | `--svg` |
 | `--pace` | `--reconcile` or `--map-add` |
-| `--gps` | `--reconcile`, `--map-add`, `--locate LOG` or `--assistant`, and not with `--check-pace` |
+| `--gps` | `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch` or `--assistant`, and not with `--check-pace` |
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
 | `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |

@@ -39,6 +39,7 @@ from enodia.geocode import read_crossings
 from enodia.geotag import gps_during
 from enodia.netlog import outings, read_log, records_for_outing
 from enodia.preflight import (
+    OK,
     Check,
     check_battery,
     check_gps,
@@ -57,6 +58,7 @@ from enodia.system import (
     open_page,
     session_log_path,
     session_logs,
+    since_written,
 )
 
 # Two crossings is the least a notebook can have and still be one: a walk
@@ -68,6 +70,8 @@ LEAST_CROSSINGS = 2
 MOST_OF_IT = 0.5
 A_BLOCK_M = 80.0
 PARTS = 100  # that a walk is counted in at the most, a minute each in one of less
+# A log a GPS is still writing had something added to it this many seconds ago at the most.
+BEING_WRITTEN_S = 10.0
 
 
 def count(many: int, one: str, more: str = "") -> str:
@@ -423,6 +427,7 @@ class Session:
     streets: Path | None = None
     streets_settled: bool = False  # whether that None is an answer
     names: Path | None = None  # the notebook a new one is to call the corners as
+    measured: bool = True  # whether following along is set against a GPS that is on
     # Where asterpipe was writing, each time there was one running to ask.
     asterpipe: list[Path] = field(default_factory=list)
 
@@ -496,11 +501,26 @@ def places_near(session: Session) -> tuple[Path, ...]:
     return logs_dir(session.args), session.map_file.parent, Path.cwd()
 
 
-def ask_asterpipe(session: Session) -> None:
-    """Remember where asterpipe is writing, while it is running and can say."""
+def ask_asterpipe(session: Session) -> Path | None:
+    """Where asterpipe is writing, while it is running and can say, remembered for after."""
     log = asterpipe_log()
     if log is not None and log not in session.asterpipe:
         session.asterpipe.append(log)
+    return log
+
+
+def gps_going(session: Session) -> Path | None:
+    """The log a GPS is writing right now: a running asterpipe's, or else the one of `--gps`.
+
+    That one only while something is writing to it. It names the log of a walk as
+    well, and a run set against last week's would wait all the way for a position.
+    """
+    log = ask_asterpipe(session)
+    if log is None and session.args.gps:
+        age = since_written(Path(session.args.gps))
+        if age is not None and age < BEING_WRITTEN_S:
+            return Path(session.args.gps)
+    return log
 
 
 def gps_files(session: Session) -> list[Path]:
@@ -1201,28 +1221,43 @@ def follow_along(session: Session) -> Screen | None:
 
 
 def follow_on_a_page(session: Session) -> Screen | None:
+    """What to keep of following along, and whether a GPS that is on is to measure it."""
+    gps = gps_going(session)
     lines = [
         "",
         f"  Page     {live_page(session.args)}",
         f"  Log      in {watch_dir(session.args)}",
     ]
     lines += [f"  Streets  {session.streets}"] if session.streets is not None else []
-    lines += ["", UNTIL_CTRL_C]
-    chosen = choose(
-        session,
-        "FOLLOW ALONG",
-        lines,
-        [
-            ("", "Draw the page and keep a log of the scans"),
-            ("1", "Only the page"),
-            ("2", "Only the log"),
-            ("3", "Neither"),
-        ],
-        default="",
-    )
+    keys = [
+        ("", "Draw the page and keep a log of the scans"),
+        ("1", "Only the page"),
+        ("2", "Only the log"),
+        ("3", "Neither"),
+    ]
+    if gps is None:
+        # One that keeps no log looks right in everything else, and measures nothing.
+        check = check_gps()
+        lines += [] if check.status == OK else [f"  GPS      {check.detail}"]
+    elif session.measured:
+        lines += [
+            f"  GPS      {gps}",
+            "",
+            "  The GPS has no part in the answers. It says how far off each one is, on the",
+            "  page as it goes and in a report when it ends.",
+        ]
+        keys.append(("g", "Leave the GPS out of it"))
+    else:
+        lines.append(f"  GPS      left out: {gps}")
+        keys.append(("g", "Say how far off it is by the GPS"))
+    chosen = choose(session, "FOLLOW ALONG", [*lines, "", UNTIL_CTRL_C], keys, default="")
     if chosen == "b":
         return locate_menu
-    return followed(session, page=chosen in ("", "1"), log=chosen in ("", "2"))
+    if chosen == "g":
+        session.measured = not session.measured
+        return follow_on_a_page
+    page, log = chosen in ("", "1"), chosen in ("", "2")
+    return followed(session, page, log, gps if session.measured else None)
 
 
 def watch_dir(args: argparse.Namespace) -> Path:
@@ -1240,7 +1275,7 @@ def live_page(args: argparse.Namespace) -> Path:
     return Path(args.live_map) if args.live_map else watch_dir(args) / "live.html"
 
 
-def followed(session: Session, page: bool, log: bool) -> Screen:
+def followed(session: Session, page: bool, log: bool, gps: Path | None = None) -> Screen:
     """Follow the walk until Ctrl+C, and come back to where it was asked for."""
     from enodia.cli import run_map
 
@@ -1262,14 +1297,20 @@ def followed(session: Session, page: bool, log: bool) -> Screen:
             check_map=False,
             live_map=str(live_page(session.args)) if page else None,
             streets=as_typed(session.streets) if page else None,
-            # And never into the log of the walk, which is what `--log` names here.
+            # And never into the log of the walk, which is what `--log` names here, nor
+            # against the GPS of one, which is what `--gps` does.
             log=as_typed(kept),
+            gps=as_typed(gps),
         ),
         session.map_file,
         open_page,
     )
     if kept is not None and kept.exists():
         session.say(f"The scans are in {kept}")
+    if gps is not None:
+        # The report is longer than the menu, which would push it off the screen.
+        session.say("\n  Enter  Back to the menu")
+        session.read()
     return locate_menu
 
 
@@ -1286,6 +1327,9 @@ def locate_from_outing(session: Session) -> Screen | None:
             outing=one.token,
             map_add=None,
             check_map=False,
+            # The one `--gps` names is for placing a walk's scans, and with a log to locate
+            # it would have every one of them set against it instead of the last placed.
+            gps=None,
         ),
         session.map_file,
     )

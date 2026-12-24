@@ -540,13 +540,18 @@ def clock_synchronized() -> bool | None:
     return None if failed else timex.maxerror < MAX_ERROR_US
 
 
-def since_last_sync(path: Path = TIMESYNCD) -> float | None:
-    """Seconds since systemd-timesyncd last set the clock right, or None where it never did."""
+def since_written(path: Path) -> float | None:
+    """Seconds since a file was last written to, or None for one that is not there or says ahead."""
     try:
         age = time.time() - path.stat().st_mtime
     except OSError:
         return None
     return age if age >= 0.0 else None
+
+
+def since_last_sync(path: Path = TIMESYNCD) -> float | None:
+    """Seconds since systemd-timesyncd last set the clock right, or None where it never did."""
+    return since_written(path)
 
 
 def asterpipe_status() -> dict[str, Any] | None:

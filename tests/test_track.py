@@ -152,7 +152,7 @@ def test_a_clock_in_doubt_places_nothing_unless_told(tmp_path, late, said):
     for second, one in enumerate(reports):
         one["received"] = (at(second) + timedelta(seconds=late)).isoformat()
     result = placed(tmp_path, reports)
-    assert result.gps.left == {"the clocks leave their moment in doubt": 33}
+    assert result.gps.left == {"the clocks leave the moment in doubt": 33}
     assert said in format_report(result)
     assert placed(tmp_path, reports, trust_clock=True).gps.by_gps == 33
 

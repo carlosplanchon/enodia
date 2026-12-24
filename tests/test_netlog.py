@@ -823,6 +823,12 @@ def test_a_record_carries_the_shared_clock_and_a_press_when_it_happened(tmp_path
     assert 1.9 < (now - record.time).total_seconds() < 4.0
 
 
+def test_a_record_of_now_has_both_clocks_with_no_log_to_go_in():
+    one = netlog.record_now("scan", cycle=3, boot_id="b1")
+    assert (one.event, one.cycle, one.boot_id, one.outing) == ("scan", 3, "b1", None)
+    assert one.time is not None and one.time.tzinfo is not None and one.boottime is not None
+
+
 def test_a_machine_without_that_clock_writes_none(tmp_path, monkeypatch):
     monkeypatch.setattr(netlog, "time", object())
     monkeypatch.setattr(netlog, "BOOT_ID", tmp_path / "none")

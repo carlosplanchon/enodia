@@ -70,6 +70,7 @@ from enodia.reconcile import (
     strip_comment,
 )
 from enodia.streets import distance_metres
+from enodia.system import kind_of
 
 GPS_GAP_S = 3.0  # the most seconds between the two positions a crossing is placed between
 SAME_PLACE_M = 40.0  # passes of one place farther apart than this are not one place
@@ -128,36 +129,92 @@ def _fix_from(fields: dict[str, Any]) -> Fix | None:
     )
 
 
+def _fix_in(line: str | bytes) -> Fix | None:
+    """The position in one line of a gpsd log, or None for a line with none in it.
+
+    A line that is not JSON was never finished, as in Enodia's own log, and costs
+    only itself.
+    """
+    try:
+        fields = json.loads(line)
+    except ValueError:
+        return None
+    return _fix_from(fields) if isinstance(fields, dict) else None
+
+
+def _one_epoch(earlier: Fix, fix: Fix) -> Fix:
+    """Two reports of one GNSS time as one position: the later, arrived when the earlier did."""
+    if earlier.received is not None:
+        if fix.received is None or earlier.received < fix.received:
+            fix = replace(fix, received=earlier.received)
+    if earlier.boottime is not None:
+        if fix.boottime is None or earlier.boottime < fix.boottime:
+            fix = replace(fix, boottime=earlier.boottime, boot_id=earlier.boot_id)
+    return fix
+
+
 def read_gps(path: str | Path) -> list[Fix]:
     """Every position in a gpsd log, one per GNSS time, in the order the GPS took them.
 
     gpsd reports an epoch once for each sentence that completes it, ten times
     over from some phones, and every one of them is the same place. One is kept:
     the last, which gpsd wrote having heard the whole epoch, with the arrival of
-    the first, which is when the epoch reached the laptop. A line that is not
-    JSON was never finished, as in Enodia's own log, and costs only itself. A
-    log of several sessions is one track, since nothing in a position depends on
-    the session it came in, and sorting puts back in order whatever a phone
-    sent late.
+    the first, which is when the epoch reached the laptop. A log of several
+    sessions is one track, since nothing in a position depends on the session it
+    came in, and sorting puts back in order whatever a phone sent late.
     """
     found: dict[datetime, Fix] = {}
     for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            fields = json.loads(line)
-        except ValueError:
-            continue
-        fix = _fix_from(fields) if isinstance(fields, dict) else None
-        if fix is None:
-            continue
-        earlier = found.get(fix.time)
-        if earlier is not None and earlier.received is not None:
-            if fix.received is None or earlier.received < fix.received:
-                fix = replace(fix, received=earlier.received)
-        if earlier is not None and earlier.boottime is not None:
-            if fix.boottime is None or earlier.boottime < fix.boottime:
-                fix = replace(fix, boottime=earlier.boottime, boot_id=earlier.boot_id)
-        found[fix.time] = fix
+        fix = _fix_in(line)
+        if fix is not None:
+            earlier = found.get(fix.time)
+            found[fix.time] = fix if earlier is None else _one_epoch(earlier, fix)
     return sorted(found.values(), key=lambda one: one.time)
+
+
+class LiveGps:
+    """The log of a GPS that is still being written, read as it grows.
+
+    From where it ends when this is made. What is in it already is of before the
+    run, and an hour and a half of a phone takes three seconds and a half to read.
+
+    Nothing that becomes of it is worth stopping a run for, so once there was one
+    to read, a log that is gone or will not open only has nothing new to say.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        with self.path.open("rb") as log:
+            self._at = log.seek(0, SEEK_END)
+        # An empty one is what asterpipe has just made, before the phone sends anything.
+        if self._at and kind_of(self.path) != "gps":
+            raise GeotagError(
+                f"{path}: not the log of a GPS. It is read as gpsd's JSON, one report per "
+                "line, as asterpipe up --log or gpspipe -w writes it"
+            )
+        self.fixes: list[Fix] = []  # in the order the GPS took them, one for each GNSS time
+        self._cut = b""  # the start of a line that was still being written
+
+    def read(self) -> bool:
+        """Read what was written since the last time, and say whether a new position was."""
+        try:
+            with self.path.open("rb") as log:
+                if log.seek(0, SEEK_END) < self._at:  # begun again, under the same name
+                    self._at, self._cut = 0, b""
+                log.seek(self._at)
+                written = log.read()
+                self._at = log.tell()
+        except OSError:
+            return False
+        *lines, self._cut = (self._cut + written).split(b"\n")
+        before = len(self.fixes)
+        for fix in filter(None, map(_fix_in, lines)):
+            index = bisect_left(self.fixes, fix.time, key=lambda one: one.time)
+            if index < len(self.fixes) and self.fixes[index].time == fix.time:
+                self.fixes[index] = _one_epoch(self.fixes[index], fix)
+            else:
+                self.fixes.insert(index, fix)
+        return len(self.fixes) > before
 
 
 GPS_LOOKS = 500  # how many places of a GPS log say how much of a walk it was on for
