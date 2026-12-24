@@ -1436,6 +1436,18 @@ def test_locate_watch_draws_every_cycle_onto_a_live_map(monkeypatch, tmp_path, c
     assert left == ["calles.jsonl", "mapa.jsonl", "vivo.html"]  # nothing half-written behind
 
 
+def test_the_live_map_is_shown_once_and_only_when_there_is_a_page(monkeypatch, tmp_path):
+    # The menu opens it in the browser, and there is nothing to open until the
+    # first scan has been placed and drawn.
+    mapa, live = placed_streets(tmp_path), tmp_path / "vivo.html"
+    watching(monkeypatch, [heard("Casa", "Kiosco"), heard("Casa")])
+    flags = ["--map", str(mapa), "--cycles", "2", "--live-map", str(live)]
+    shown = []
+    args = cli.build_parser().parse_args([*WATCH, *flags])
+    assert cli.run_map(args, mapa, lambda page: shown.append((page, page.exists()))) == 0
+    assert shown == [(live, True)]
+
+
 def test_a_blocked_radio_is_drawn_on_the_live_map_instead_of_left_looking_current(
     monkeypatch, tmp_path, capsys
 ):
@@ -2855,7 +2867,7 @@ def test_streets_without_a_command_that_uses_them_is_an_error(capsys):
     err = capsys.readouterr().err
     assert (
         "--streets: only meaningful together with --geocode, --reconcile, --map-add, "
-        "--notebook-from-gps or --live-map" in err
+        "--notebook-from-gps, --live-map or --assistant" in err
     )
 
 
@@ -3366,15 +3378,20 @@ def test_two_commands_on_one_line_are_refused_and_neither_is_run(
     assert list(tmp_path.iterdir()) == []
 
 
-def test_the_assistant_may_be_told_which_map_and_which_directory(monkeypatch):
-    # It reaches the map and the logs, so naming either is meaningful with it,
-    # where naming one without a map command is still an error.
+def test_the_assistant_may_be_told_which_files_to_use(monkeypatch):
+    # It reaches the map, the logs, the GPS, the streets and the live map, so
+    # naming any is meaningful with it, where naming one without a command that
+    # uses it is still an error.
     from enodia import assistant
 
     seen = []
     monkeypatch.setattr(assistant, "run_assistant", lambda args: seen.append(args) or 0)
     assert cli.main(["--assistant", "--map", "otro.jsonl", "--dir", "~/paseos"]) == 0
     assert seen[0].map == "otro.jsonl" and seen[0].dir == "~/paseos"
+    files = ["--gps", "gps.jsonl", "--streets", "calles.jsonl", "--live-map", "vivo.html"]
+    assert cli.main(["--assistant", *files, "--trust-clock"]) == 0
+    assert (seen[1].gps, seen[1].streets, seen[1].live_map) == (files[1], files[3], files[5])
+    assert seen[1].trust_clock
 
     with pytest.raises(SystemExit) as stopped:
         cli.main(["--voice", "none", "--button", "off", "--map", "otro.jsonl"])

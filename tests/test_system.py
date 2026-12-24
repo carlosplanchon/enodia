@@ -1,13 +1,18 @@
 """Tests for what Enodia reads about the machine. Every root is a temporary directory."""
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from enodia import system
 from enodia.system import (
+    asterpipe_log,
     battery,
     data_dir,
+    kind_of,
     lid_switch_setting,
+    open_page,
     scan_mac_setting,
     session_log_path,
     session_logs,
@@ -289,6 +294,95 @@ def test_a_log_that_says_it_was_written_in_the_future_is_not_continued(tmp_path)
     os.utime(old, (ahead, ahead))
     path, continuing = session_log_path(tmp_path, datetime(2026, 9, 14, 12, tzinfo=TZ), resume=True)
     assert not continuing and path != old
+
+
+ROWS = {
+    "log": {"time": "2026-09-14T12:00:00-03:00", "event": "scan", "networks": []},
+    "gps": {"class": "VERSION", "release": "3.25"},
+    "map": {"from": "Alfa", "to": "Bravo", "fraction": 0.5, "networks": []},
+    "streets": {"road": "Rivera", "line": [[-34.9, -56.1], [-34.9, -56.2]]},
+}
+
+
+def test_a_file_is_told_by_what_is_in_it_and_not_by_its_name(tmp_path):
+    # They are all called something.jsonl, and nobody has to call any of them
+    # anything in particular.
+    file = tmp_path / "algo.jsonl"
+    for kind, row in ROWS.items():
+        file.write_text(json.dumps(row) + "\n")
+        assert kind_of(file) == kind
+    # A first line cut short says nothing, nor one that is no report, and the
+    # next one does.
+    file.write_text('{"time": "2026-09-1\n[1, 2]\n{}\n' + json.dumps(ROWS["gps"]) + "\n")
+    assert kind_of(file) == "gps"
+    for nothing in ("", "17:45 Rivera y Soca\n", '{"name": "otra cosa"}\n'):
+        file.write_text(nothing)
+        assert kind_of(file) is None
+    file.write_bytes(b"\x1f\x8b\x08\x00\xff\xfe\n")
+    assert kind_of(file) is None
+    assert kind_of(tmp_path) is None and kind_of(tmp_path / "no-esta.jsonl") is None
+
+
+def test_carrying_on_never_goes_on_inside_the_log_of_a_gps(tmp_path):
+    # A GPS logging in the directory of the outings writes every second, so its
+    # file is always the newest there. `--resume` took it for the outing under
+    # way, and the rest of the walk went into it.
+    walk, now = tmp_path / "2026-09-14T11-45-00.jsonl", datetime(2026, 9, 14, 12, tzinfo=TZ)
+    walk.write_text(json.dumps(ROWS["log"]) + "\n")
+    os.utime(walk, (now.timestamp() - 60, now.timestamp() - 60))
+    for kind in ("gps", "map", "streets"):
+        beside = tmp_path / f"{kind}.jsonl"
+        beside.write_text(json.dumps(ROWS[kind]) + "\n")
+        os.utime(beside, (now.timestamp() - 1, now.timestamp() - 1))
+    assert session_logs(tmp_path) == [walk]
+    assert session_log_path(tmp_path, now, resume=True) == (walk, True)
+
+
+def test_where_asterpipe_is_writing_is_told_from_the_directory_it_was_started_in(
+    tmp_path, monkeypatch
+):
+    def writing(status):
+        monkeypatch.setattr(system, "asterpipe_status", lambda: status)
+        return asterpipe_log()
+
+    assert writing({"pid": 1, "log": "/tmp/gps.jsonl"}) == Path("/tmp/gps.jsonl")
+    # It says the name it was given, and this process is where the test can know
+    # the directory of.
+    monkeypatch.chdir(tmp_path)
+    assert writing({"pid": os.getpid(), "log": "gps.jsonl"}) == tmp_path / "gps.jsonl"
+    # None running, one that logs nowhere, and one that is gone or not to be asked.
+    assert writing(None) is None and writing({}) is None
+    assert writing({"pid": os.getpid(), "log": None}) is None
+    assert writing({"pid": None, "log": "gps.jsonl"}) is None
+
+
+def test_a_page_is_opened_only_where_there_is_a_desktop_to_open_it_on(tmp_path, monkeypatch):
+    # Without one, `xdg-open` looks for a browser that runs in the terminal, and
+    # over ssh it would have opened it on top of the run.
+    started = []
+
+    def popen(command, **kwargs):
+        if command[0] != "/usr/bin/xdg-open":
+            raise OSError("not a program")
+        started.append((command, kwargs["start_new_session"]))
+
+    monkeypatch.setattr(system.subprocess, "Popen", popen)
+    monkeypatch.setattr(system.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.chdir(tmp_path)
+    for name in ("DISPLAY", "WAYLAND_DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+    assert not open_page(Path("vivo.html")) and started == []
+    for name in ("DISPLAY", "WAYLAND_DISPLAY"):
+        with monkeypatch.context() as here:
+            here.setenv(name, ":0")
+            assert open_page(Path("-vivo.html"))
+    # By its whole path, or one that begins with a dash is taken for an option.
+    assert started == [(["/usr/bin/xdg-open", str(tmp_path / "-vivo.html")], True)] * 2
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(system.shutil, "which", lambda name: None)
+    assert not open_page(Path("vivo.html"))
+    monkeypatch.setattr(system.shutil, "which", lambda name: f"/opt/{name}")
+    assert not open_page(Path("vivo.html")) and len(started) == 2
 
 
 def test_listing_the_logs_of_a_directory_creates_nothing(tmp_path):

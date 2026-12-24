@@ -37,9 +37,11 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_left, bisect_right
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from itertools import islice
+from os import SEEK_END
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -156,6 +158,60 @@ def read_gps(path: str | Path) -> list[Fix]:
                 fix = replace(fix, boottime=earlier.boottime, boot_id=earlier.boot_id)
         found[fix.time] = fix
     return sorted(found.values(), key=lambda one: one.time)
+
+
+GPS_LOOKS = 500  # how many places of a GPS log say how much of a walk it was on for
+LINES_A_LOOK = 5  # for a position, among the lines of satellites and clocks between two
+PAST_THE_END = datetime.max.replace(tzinfo=UTC)
+
+
+def gps_during(path: str | Path, began: datetime, ended: datetime) -> list[Fix]:
+    """Some of the positions a GPS log has between two moments, without reading all of it.
+
+    For telling which walk it was logging beside, by the laptop's clock where the
+    log says when each line reached it: a walk's own times are by that one, right
+    or wrong. asterpipe goes on adding to a file for as long as it is given its
+    name, and an hour and a half of a phone is twenty megabytes, three seconds and
+    a half to read. The lines are in the order they were written, so where the
+    walk begins and ends is found by halving, and `GPS_LOOKS` places spread between
+    the two say the rest. A log put together out of that order is not searched
+    any other way, and comes back without the walk.
+    """
+    with Path(path).open("rb") as log:
+        size = log.seek(0, SEEK_END)
+
+        def rows(at: int) -> Iterator[dict[str, Any]]:
+            """The reports in the lines that begin at a byte of the log or after it."""
+            # From the byte before, or a line that begins just here would be
+            # taken for the rest of another.
+            log.seek(max(0, at - 1))
+            if at:
+                log.readline()
+            while row := log.readline():
+                try:
+                    fields = json.loads(row)
+                except ValueError:
+                    continue
+                if isinstance(fields, dict):
+                    yield fields
+
+        def moment(at: int) -> datetime:
+            for fields in rows(at):
+                when = _timestamp(fields.get("received")) or _timestamp(fields.get("time"))
+                if when is not None:
+                    return when
+            return PAST_THE_END
+
+        at = bisect_left(range(size), began, key=moment)
+        last = bisect_right(range(size), ended, lo=at, key=moment)
+        apart = (last - at) // GPS_LOOKS
+        found = []
+        while at < last:
+            fix = next(filter(None, map(_fix_from, islice(rows(at), LINES_A_LOOK))), None)
+            if fix is not None and began <= (fix.received or fix.time) <= ended:
+                found.append(fix)
+            at = max(log.tell(), at + apart)
+    return found
 
 
 def _clock(moment: datetime, near: datetime) -> str:

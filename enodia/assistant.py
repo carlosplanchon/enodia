@@ -1,9 +1,9 @@
 """A guided menu over the commands Enodia already has.
 
-Enodia is forty-odd flags in one flat parser, and the workflow they add up to
-(walk, reconcile, add to the map, locate, check) is only obvious to somebody who
-already knows it. This makes that workflow visible: numbered menus, one decision
-per screen, and the state of your own data on the way in.
+Enodia is nearly seventy flags in one flat parser, and the workflow they add up
+to (walk, write the notebook, add to the map, locate, check) is only obvious to
+somebody who already knows it. This makes that workflow visible: numbered menus,
+one decision per screen, and the state of your own data on the way in.
 
 It is not a chat and not an assistant in the modern sense. Nothing here writes
 a sentence it was not given, nothing asks a model anything, and nothing leaves
@@ -11,10 +11,10 @@ the machine. Every suggestion is a rule over state that can be read off the
 files, and the rules are in `suggestion` where they can be argued with.
 
 Nor is it a second way of doing things. Every screen ends up calling the same
-`run_walk`, `run_reconcile` or `run_map` the flags call, with the same arguments
-object, so there is one implementation of each command and the menu is a way of
-filling it in. What the menu adds is memory: it knows which outing you picked
-two screens ago.
+`run_walk`, `run_notebook`, `run_reconcile` or `run_map` the flags call, with the
+same arguments object, so there is one implementation of each command and the menu
+is a way of filling it in. What the menu adds is memory: it knows which outing
+you picked two screens ago, and which streets.
 
 Plain prompts and no `curses`, deliberately. It works over ssh, it works on a
 console that cannot draw a box, it copies and pastes, it adds no dependency, and
@@ -24,29 +24,50 @@ it is testable by handing it a list of keystrokes.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
+from enodia.crossings import corners_of, named_corners, notebook_path
+from enodia.draw import mapped_places
 from enodia.fingerprint import Fingerprint, map_summary, outing_token, read_map
 from enodia.geocode import read_crossings
+from enodia.geotag import gps_during
 from enodia.netlog import outings, read_log, records_for_outing
 from enodia.preflight import (
     Check,
     check_battery,
+    check_gps,
     check_interfaces,
     check_lid,
     check_scan_mac,
     scanning_daemon,
 )
-from enodia.reconcile import button_marks, merged_scans
-from enodia.system import data_dir, map_path, session_logs
+from enodia.reconcile import button_marks, folded, merged_scans
+from enodia.streets import distance_metres, read_streets
+from enodia.system import (
+    asterpipe_log,
+    data_dir,
+    kind_of,
+    map_path,
+    open_page,
+    session_log_path,
+    session_logs,
+)
 
 # Two crossings is the least a notebook can have and still be one: a walk
 # between fewer than two corners has no stretch in it to place anything along.
 LEAST_CROSSINGS = 2
+# What a GPS has to have seen of a walk for its notebook to be written from it
+# without asking which: half of it, and a block's worth of ground. A trial at home
+# with the phone on the table has all of it, and no corner.
+MOST_OF_IT = 0.5
+A_BLOCK_M = 80.0
+PARTS = 100  # that a walk is counted in at the most, a minute each in one of less
 
 
 def count(many: int, one: str, more: str = "") -> str:
@@ -73,10 +94,24 @@ class Outing:
     marks: int
     on_map: bool | None
     unreadable: bool = False
+    alone: bool = True  # whether the log holds no other walk
 
     @property
     def name(self) -> str:
         return self.token or self.log.stem
+
+    @property
+    def notebook(self) -> Path:
+        """Where its notebook goes when it is written from a GPS.
+
+        Beside its log and named after it, which is what `--notebook-from-gps`
+        does, and after the walk too when the log holds several, since the name
+        the log gives is one and a notebook is one walk's.
+        """
+        if self.alone:
+            return notebook_path(self.log)
+        walk = re.sub(r"[^\w-]+", "-", self.token) or "unnamed"
+        return self.log.with_name(f"{self.log.stem}.{walk}.notebook.txt")
 
     def describe(self) -> str:
         if self.unreadable:
@@ -92,6 +127,13 @@ class Outing:
         )
 
 
+def logs_dir(args: argparse.Namespace) -> Path:
+    """The directory the outings of this session go in."""
+    if args.log:
+        return Path(args.log).parent
+    return Path(args.dir) if args.dir else data_dir()
+
+
 def known_logs(args: argparse.Namespace) -> list[Path]:
     """Every log the assistant is working over.
 
@@ -103,7 +145,107 @@ def known_logs(args: argparse.Namespace) -> list[Path]:
     """
     if args.log:
         return [Path(args.log)]
-    return session_logs(Path(args.dir) if args.dir else data_dir())
+    return session_logs(logs_dir(args))
+
+
+# --- Reading each file once ----------------------------------------------------
+#
+# A menu is drawn every time a command comes back to it, and what it says is read
+# off files: a second for the log of half an hour, and as much again for the map.
+# They are read again when they have changed and not before.
+
+
+def _state(path: Path) -> tuple[int, int]:
+    """What tells whether a file has been written to since it was last read."""
+    now = path.stat()
+    return now.st_mtime_ns, now.st_size
+
+
+@lru_cache(maxsize=1)
+def _map_as_it_was(path: Path, state: tuple[int, int]) -> list[Fingerprint]:
+    return read_map(path)
+
+
+def _the_map(path: Path) -> list[Fingerprint]:
+    """`read_map`, once. A map nobody has made yet is empty, and is not one to remember."""
+    try:
+        state = _state(path)
+    except FileNotFoundError:
+        return []
+    return _map_as_it_was(path, state)
+
+
+@dataclass(frozen=True)
+class Track:
+    """A GPS log that was on during an outing: for how much of it, and over how much ground."""
+
+    log: Path
+    share: float  # of the time the outing lasted, from 0 to 1
+    metres: float  # from one end of where it was to the other
+
+    @property
+    def tells_the_corners(self) -> bool:
+        """Whether it went along for enough of the walk to write its notebook from."""
+        return self.share >= MOST_OF_IT and self.metres >= A_BLOCK_M
+
+    def describe(self) -> str:
+        return f"{self.log}  on for {100 * self.share:.0f}% of the walk"
+
+
+@lru_cache(maxsize=1024)
+def _track_as_it_was(
+    path: Path, state: tuple[int, int], began: datetime, ended: datetime
+) -> Track | None:
+    lasted = (ended - began).total_seconds()
+    during = gps_during(path, began, ended)
+    if not during or lasted <= 0:
+        return None
+    parts = max(1, min(PARTS, round(lasted / 60)))
+    seen = {
+        min(parts - 1, int(((fix.received or fix.time) - began).total_seconds() / lasted * parts))
+        for fix in during
+    }
+    lats, lons = [fix.lat for fix in during], [fix.lon for fix in during]
+    metres = distance_metres(min(lats), min(lons), max(lats), max(lons))
+    return Track(path, len(seen) / parts, metres)
+
+
+@lru_cache(maxsize=256)
+def _crossings_as_they_were(path: Path, state: tuple[int, int]) -> int:
+    return len(read_crossings(path))
+
+
+def crossings_in(path: Path) -> int:
+    """How many crossings a file reads as, and none for one that is not there or not text."""
+    try:
+        return _crossings_as_they_were(path, _state(path))
+    except (OSError, ValueError):
+        return 0
+
+
+@lru_cache(maxsize=256)
+def _walks_as_they_were(path: Path, state: tuple[int, int]) -> tuple[Outing, ...]:
+    """Every walk in one log, with nothing said of the map."""
+    records = read_log(path)
+    tokens = outings(records)
+    found = []
+    for token in tokens:
+        own = records_for_outing(records, token)
+        scans = merged_scans([r for r in own if r.is_scan and r.time is not None])
+        stamps = [r.time for r in own if r.time is not None]
+        found.append(
+            Outing(
+                path,
+                token,
+                min(stamps, default=None),
+                max(stamps, default=None),
+                len(scans),
+                len(button_marks(own)),
+                None,
+                alone=len(tokens) == 1,
+            )
+        )
+    return tuple(found)
 
 
 def map_tokens(map_file: Path) -> set[str] | None:
@@ -121,9 +263,8 @@ def map_tokens(map_file: Path) -> set[str] | None:
     as an empty map and must not become one: every rule that asks whether an
     outing is on the map would otherwise be answered from a map nobody read.
     """
-    try:
-        known = read_map(map_file)
-    except OSError:
+    known = read_map_quietly(map_file)
+    if known is None:
         return None
     return {outing_token(one.outing) or one.outing for one in known if one.outing}
 
@@ -144,58 +285,87 @@ def outing_summaries(logs: Sequence[Path], on_map: set[str] | None) -> list[Outi
     found = []
     for path in logs:
         try:
-            records = read_log(path)
+            walks = _walks_as_they_were(path, _state(path))
         except OSError:
             found.append(Outing(path, "", None, None, 0, 0, None, unreadable=True))
             continue
-        for token in outings(records):
-            own = records_for_outing(records, token)
-            scans = merged_scans([r for r in own if r.is_scan and r.time is not None])
-            stamps = [r.time for r in own if r.time is not None]
-            found.append(
-                Outing(
-                    path,
-                    token,
-                    min(stamps, default=None),
-                    max(stamps, default=None),
-                    len(scans),
-                    len(button_marks(own)),
-                    None if on_map is None else (bool(token) and token in on_map),
-                )
-            )
+        found += [
+            one if on_map is None else replace(one, on_map=bool(one.token) and one.token in on_map)
+            for one in walks
+        ]
     # Newest first, across the files as well as inside them: which file a walk
     # landed in is an accident of how the outings were started.
     return sorted(found, key=lambda one: (one.began is not None, one.began), reverse=True)
 
 
+def _named(directory: Path, pattern: str) -> list[Path]:
+    """The files of a directory whose names match, and none where they cannot be listed."""
+    try:
+        return sorted(directory.glob(pattern))
+    # `Path.glob` swallows the errors it meets while walking, so on this
+    # Python a directory that cannot be read comes back empty rather than
+    # raising. The guard is for the one that raises instead, and a menu that
+    # was only listing files is not worth a traceback either way.
+    except OSError:  # pragma: no cover - glob does not raise here
+        return []
+
+
 def notebook_candidates(beside: Path, here: Path) -> list[tuple[Path, int]]:
     """The files near a log that read as a notebook, with how many crossings each has.
 
-    Nothing links a log to a notebook. There is no naming convention and this
-    does not invent one: it offers what looks like a notebook and lets the
-    operator say. `read_crossings` is the same reader `--geocode` uses, so a
-    file it finds two crossings in is a file the rest of Enodia would accept.
+    Nothing links a log to a notebook somebody wrote. There is no naming
+    convention and this does not invent one: it offers what looks like a notebook
+    and lets the operator say. `read_crossings` is the same reader `--geocode`
+    uses, so a file it finds two crossings in is a file the rest of Enodia would
+    accept.
     """
-    found: dict[Path, int] = {}
+    found: dict[Path, tuple[Path, int]] = {}
     for directory in (beside, here):
-        try:
-            names = sorted(directory.glob("*.txt"))
-        # `Path.glob` swallows the errors it meets while walking, so on this
-        # Python a directory that cannot be read comes back empty rather than
-        # raising. The guard is for the one that raises instead, and a menu that
-        # was only listing files is not worth a traceback either way.
-        except OSError:  # pragma: no cover - glob does not raise here
-            continue
-        for path in names:
-            if path in found:
-                continue
-            try:
-                crossings = read_crossings(path)
-            except (OSError, ValueError):
-                continue
-            if len(crossings) >= LEAST_CROSSINGS:
-                found[path] = len(crossings)
-    return sorted(found.items())
+        for path in _named(directory, "*.txt"):
+            crossings = crossings_in(path)
+            if crossings >= LEAST_CROSSINGS:
+                # The same file under two names when `--dir .` is one of the two.
+                found.setdefault(path.resolve(), (path, crossings))
+    return sorted(found.values())
+
+
+def notebooks_for(one: Outing) -> list[tuple[Path, int]]:
+    """The notebooks one outing could be read with, its own first.
+
+    One written from a GPS is the exception to nothing linking the two: it is
+    named after its walk's log. So this walk's goes first, and one that is
+    another walk's by its name is not offered for this one.
+    """
+    found = notebook_candidates(one.log.parent, Path.cwd())
+    own = [each for each in found if each[0] == one.notebook]
+    return own + [each for each in found if each not in own and not _of_another(each[0], one)]
+
+
+def _of_another(notebook: Path, one: Outing) -> bool:
+    """Whether a notebook is named after a walk that is not this one."""
+    walk, from_gps, _ = notebook.name.partition(".notebook.txt")
+    if not from_gps or walk == one.log.stem:
+        return False
+    return walk.startswith(f"{one.log.stem}.") or notebook.with_name(f"{walk}.jsonl").exists()
+
+
+def written_down(one: Outing, notebooks: Sequence[tuple[Path, int]]) -> bool:
+    """Whether an outing has its notebook already, as far as the files near it can say.
+
+    The one named after it, or one that is nobody else's beside a walk with
+    marks: the button pressed at the corners is somebody noting them down.
+    """
+    return any(path == one.notebook or one.marks > 0 for path, _ in notebooks)
+
+
+def files_of(kind: str, *directories: Path) -> list[Path]:
+    """The files of one kind in some directories, each of them once (`kind_of`)."""
+    found: dict[Path, Path] = {}
+    for directory in directories:
+        for path in _named(directory, "*.json*"):
+            if kind_of(path) == kind:
+                found.setdefault(path.resolve(), path)
+    return list(found.values())
 
 
 def machine_checks(args: argparse.Namespace) -> list[Check]:
@@ -249,6 +419,12 @@ class Session:
     map_file: Path
     outing: Outing | None = None
     notebook: Path | None = None
+    gps: Path | None = None  # what that outing's scans are to go by, or None for the clock
+    streets: Path | None = None
+    streets_settled: bool = False  # whether that None is an answer
+    names: Path | None = None  # the notebook a new one is to call the corners as
+    # Where asterpipe was writing, each time there was one running to ask.
+    asterpipe: list[Path] = field(default_factory=list)
 
     def read(self) -> str:
         """One answer, with whatever was printed actually on the screen first.
@@ -297,12 +473,65 @@ def choose(
         session.say(f"\n{typed!r} is not one of these." if typed else "\nNothing chosen.")
 
 
-def ask_path(session: Session, title: str) -> Path | None:
-    """A path typed in, or None when nothing was typed."""
+NOT_ONE = {
+    "gps": "not the log of a GPS, or not there. asterpipe up --log writes one, and gpspipe -w.",
+    "streets": "not a streets file, or not there. --geocode --streets writes one.",
+}
+
+
+def ask_path(session: Session, title: str, kind: str | None = None) -> Path | None:
+    """A path typed in, or None when nothing was typed or what is there is not of that kind."""
     session.say("")
     session.say(title)
     typed = session.read().strip()
-    return Path(typed).expanduser() if typed else None
+    path = Path(typed).expanduser() if typed else None
+    if path is not None and kind is not None and kind_of(path) != kind:
+        session.say(f"\n{path}: {NOT_ONE[kind]}")
+        return None
+    return path
+
+
+def places_near(session: Session) -> tuple[Path, ...]:
+    """Where a file is looked for before anybody is asked to type where it is."""
+    return logs_dir(session.args), session.map_file.parent, Path.cwd()
+
+
+def ask_asterpipe(session: Session) -> None:
+    """Remember where asterpipe is writing, while it is running and can say."""
+    log = asterpipe_log()
+    if log is not None and log not in session.asterpipe:
+        session.asterpipe.append(log)
+
+
+def gps_files(session: Session) -> list[Path]:
+    """The GPS logs there are to look in: asterpipe's, and the ones lying near."""
+    found = {path.resolve(): path for path in session.asterpipe}
+    for path in files_of("gps", *places_near(session)):
+        found.setdefault(path.resolve(), path)
+    return list(found.values())
+
+
+def tracks_of(session: Session, one: Outing, logs: Sequence[Path] | None = None) -> list[Track]:
+    """The GPS logs that were on during an outing, the one that was on for most of it first.
+
+    Nothing links one to a walk either, except their times, and those are enough:
+    a GPS that was logging over the same half hour was beside this walk. The one
+    `--gps` names is the only one where it was on, since it is the one asked for.
+    """
+    if one.began is None or one.ended is None:
+        return []
+    asked = [Path(session.args.gps)] if session.args.gps else []
+    found = []
+    for path in [*asked, *(gps_files(session) if logs is None else logs)]:
+        try:
+            track = _track_as_it_was(path, _state(path), one.began, one.ended)
+        except OSError:
+            continue
+        if track is not None and path in asked:
+            return [track]
+        if track is not None:
+            found.append(track)
+    return sorted(found, key=lambda each: -each.share)
 
 
 # --- What the state suggests ---------------------------------------------------
@@ -319,11 +548,12 @@ class Suggestion:
 def suggestion(session: Session) -> Suggestion | None:
     """The next step, from rules over state that can actually be read.
 
-    Every rule below is a condition over a file that exists. What is not here
-    matters as much: there is no "this outing has not been reconciled", because
-    nothing records that, and no "this notebook belongs to this log", because
-    nothing links them. The honest neighbour of the first is "this outing is not
-    on the map", and it is what the third rule says.
+    Every rule below is a condition over a file that exists, asked of the newest
+    outing first and then of the ones before it. What is not here matters as
+    much: there is no "this outing has not been reconciled", because nothing
+    records that, and no "this notebook belongs to this log", because nothing
+    links them but the name of one written from a GPS. The honest neighbour of
+    the first is "this outing is not on the map", and it is what the rules say.
     """
     known = read_map_quietly(session.map_file)
     walks = outing_summaries(known_logs(session.args), map_tokens(session.map_file))
@@ -332,21 +562,36 @@ def suggestion(session: Session) -> Suggestion | None:
         return Suggestion(
             "Walk a couple of blocks, and the rest of this has something to work on.", capture
         )
-    newest = usable[0]
-    if newest.marks and not notebook_candidates(newest.log.parent, Path.cwd()):
-        return Suggestion(
-            f"Transcribe the notebook for {newest.name}: it has "
-            f"{count(newest.marks, 'mark')} and there is no notebook next to it.",
-            outings_list,
-        )
+    logs = gps_files(session)
+    for one in usable:
+        if one.on_map:
+            continue
+        near = notebooks_for(one)
+        tracks = [each for each in tracks_of(session, one, logs) if each.tells_the_corners]
+        # One written down goes to the map, and the GPS to place it by is asked
+        # about on the way there.
+        if tracks and not written_down(one, near):
+            return Suggestion(
+                f"Write the notebook for {one.name} from {tracks[0].log.name}, the log of a GPS "
+                "that was on during that walk.",
+                over(one, from_the_gps(reconcile_menu, main_menu)),
+            )
+        if one is usable[0] and one.marks and not near:
+            return Suggestion(
+                f"Transcribe the notebook for {one.name}: it has {count(one.marks, 'mark')} "
+                "and there is no notebook next to it.",
+                outings_list,
+            )
+        if near and one.on_map is False:
+            return Suggestion(
+                f"Add {one.name} to the map. It is not on it yet.",
+                over(one, pick_notebook(map_add_run, main_menu)),
+            )
     if known is None:
         # Every rule left turns on what the map holds, and the map is there and
         # shut. Saying nothing beats working an answer out from a file nobody
         # managed to open.
         return None
-    waiting = [one for one in usable if one.on_map is False]
-    if waiting and notebook_candidates(waiting[0].log.parent, Path.cwd()):
-        return Suggestion(f"Add {waiting[0].name} to the map. It is not on it yet.", map_add)
     counted = map_summary(known)
     if len(counted.outings) == 1:
         return Suggestion(
@@ -370,7 +615,7 @@ def read_map_quietly(map_file: Path) -> list[Fingerprint] | None:
     has to settle it the same way.
     """
     try:
-        return read_map(map_file)
+        return _the_map(map_file)
     except OSError:
         return None
 
@@ -380,8 +625,7 @@ def read_map_quietly(map_file: Path) -> list[Fingerprint] | None:
 
 def main_menu(session: Session) -> Screen | None:
     lines = ["", "This machine"]
-    for check in machine_checks(session.args):
-        lines.append(f"  {'[' + check.status.lower() + ']':<7}{check.name:<11} {check.detail}")
+    lines += [_checked(check) for check in machine_checks(session.args)]
     options = [
         ("1", "Start a new outing"),
         ("2", "Carry on with the outing under way"),
@@ -411,6 +655,10 @@ def main_menu(session: Session) -> Screen | None:
         "8": preflight_screen,
         "q": None,
     }[chosen]
+
+
+def _checked(check: Check) -> str:
+    return f"  {'[' + check.status.lower() + ']':<7}{check.name:<11} {check.detail}"
 
 
 def capture(session: Session) -> Screen | None:
@@ -443,6 +691,11 @@ def walk(session: Session, resume: bool) -> Screen | None:
     # the same question as "the walk this run just made", and answering the
     # first put somebody else's outing on an OUTING COMPLETE screen.
     before = {one.token for one in outing_summaries([wrote], None)}
+    # Before going out, which is when there is still something to be done about a
+    # GPS that is not writing its positions down, or that nobody started.
+    session.say(_checked(check_gps()))
+    # And where it writes them, since it may well be stopped before the walk is.
+    ask_asterpipe(session)
     session.say("")
     session.say("Close the laptop, put it in the bag, and walk. Ctrl+C when you are home.")
     session.say("")
@@ -462,8 +715,7 @@ def walk(session: Session, resume: bool) -> Screen | None:
         else:
             session.say(f"Nothing was recorded in {wrote}.")
         return main_menu
-    session.outing = usable[0]
-    return outing_complete
+    return over(usable[0], outing_complete)
 
 
 def outing_complete(session: Session) -> Screen | None:
@@ -490,6 +742,16 @@ def outing_complete(session: Session) -> Screen | None:
     return main_menu
 
 
+def over(one: Outing, after: Screen) -> Screen:
+    """A screen with its outing already chosen, and nothing else of the one before it."""
+
+    def screen(session: Session) -> Screen | None:
+        session.outing, session.notebook, session.gps = one, None, None
+        return after
+
+    return screen
+
+
 def pick_outing(after: Screen, back: Screen) -> Screen:
     """Choose which walk to work on, then go on to `after`.
 
@@ -507,32 +769,54 @@ def pick_outing(after: Screen, back: Screen) -> Screen:
         chosen = choose(session, "WHICH OUTING", [], keys, default="1")
         if chosen == "b":
             return back
-        session.outing = walks[int(chosen) - 1]
-        session.notebook = None
-        return after
+        return over(walks[int(chosen) - 1], after)
 
     return screen
 
 
 def pick_notebook(after: Screen, back: Screen) -> Screen:
-    """Choose the notebook, from what looks like one, or from a path typed in."""
+    """Choose the notebook, from what looks like one, from a path typed in, or from a GPS.
+
+    Then the GPS to place the scans by, and the streets, where there is something
+    to choose. A notebook written here has both already.
+    """
 
     def screen(session: Session) -> Screen | None:
         one = session.outing
         if one is None:  # pragma: no cover - every caller picks an outing first
             return back
-        found = notebook_candidates(one.log.parent, Path.cwd())
-        lines = ["", "  Nothing links a log to a notebook, so these are only what look like one."]
+        ask_asterpipe(session)
+        found = notebooks_for(one)
+        own = bool(found) and found[0][0] == one.notebook
+        tracks = [each for each in tracks_of(session, one) if each.tells_the_corners]
+        if own:
+            lines = ["", "  The first was written from a GPS, for this walk."]
+        elif found:
+            lines = [
+                "",
+                "  Nothing links a log to a notebook, so these are only what look like one.",
+            ]
+        else:
+            lines = ["", "  No file near it looks like one."]
         keys = [
             (str(index + 1), f"{path}  {count(crossings, 'crossing')}")
             for index, (path, crossings) in enumerate(found)
         ]
+        if not own:
+            keys.append(("g", _write_it_from(tracks)))
         keys.append(("p", "Type a path"))
+        from_gps = bool(tracks) and not written_down(one, found)
         chosen = choose(
-            session, f"NOTEBOOK FOR {one.name}", lines, keys, default="1" if found else "p"
+            session,
+            f"NOTEBOOK FOR {one.name}",
+            lines,
+            keys,
+            default="g" if from_gps else "1" if found else "p",
         )
         if chosen == "b":
             return back
+        if chosen == "g":
+            return from_the_gps(after, screen)
         if chosen == "p":
             typed = ask_path(session, "Where is the notebook?")
             if typed is None:
@@ -540,9 +824,227 @@ def pick_notebook(after: Screen, back: Screen) -> Screen:
             session.notebook = typed
         else:
             session.notebook = found[int(chosen) - 1][0]
+        return pick_gps(pick_streets(after, screen), screen)
+
+    return screen
+
+
+def _write_it_from(tracks: Sequence[Track]) -> str:
+    """How the notebook screen offers to write one, naming the log when only one could be it."""
+    if not tracks:
+        return "Write it from the log of a GPS"
+    if len(tracks) == 1:
+        return f"Write it from {tracks[0].log.name}, which was on during this walk"
+    return f"Write it from the log of a GPS: {len(tracks)} were on during this walk"
+
+
+def pick_gps(after: Screen, back: Screen) -> Screen:
+    """Choose the GPS log its scans are to go by, where one was on during the walk."""
+
+    def screen(session: Session) -> Screen | None:
+        one = session.outing
+        if one is None:  # pragma: no cover - every caller picks an outing first
+            return back
+        tracks = tracks_of(session, one)
+        session.gps = tracks[0].log if tracks else None
+        if not tracks or (session.args.gps and Path(session.args.gps) == session.gps):
+            return after
+        lines = [
+            "",
+            "  With one, each scan goes where the GPS was, and a stop stays a stop.",
+            "  Without, each block is shared out by the clock, as a steady walk.",
+        ]
+        keys = [(str(index + 1), each.describe()) for index, each in enumerate(tracks)]
+        keys += [("n", "None: go by the clock"), ("p", "Type a path")]
+        chosen = choose(session, f"GPS FOR {one.name}", lines, keys, default="1")
+        if chosen == "b":
+            return back
+        if chosen == "p":
+            session.gps = ask_path(session, WHERE_IS_THE_GPS, "gps")
+            return screen if session.gps is None else after
+        session.gps = None if chosen == "n" else tracks[int(chosen) - 1].log
         return after
 
     return screen
+
+
+WHERE_IS_THE_GPS = "Where is the log of the GPS?"
+
+
+def pick_track(after: Screen, back: Screen) -> Screen:
+    """Choose the GPS log to write the notebook from, unless there is only one that could be."""
+
+    def screen(session: Session) -> Screen | None:
+        one = session.outing
+        if one is None:  # pragma: no cover - every caller picks an outing first
+            return back
+        tracks = tracks_of(session, one)
+        enough = [each for each in tracks if each.tells_the_corners]
+        if len(enough) == 1:
+            session.gps = enough[0].log
+            return after
+        lines = ["", "  The notebook is the corners it went past, and when."]
+        lines += [] if tracks else ["  None that was on during this walk was found."]
+        keys = [(str(index + 1), each.describe()) for index, each in enumerate(tracks)]
+        keys.append(("p", "Type a path"))
+        chosen = choose(session, f"GPS FOR {one.name}", lines, keys, default="1" if tracks else "p")
+        if chosen == "b":
+            return back
+        if chosen != "p":
+            session.gps = tracks[int(chosen) - 1].log
+            return after
+        session.gps = ask_path(session, WHERE_IS_THE_GPS, "gps")
+        # Back to where it was asked for, and not to a question with one answer.
+        return (screen if tracks else back) if session.gps is None else after
+
+    return screen
+
+
+def pick_streets(after: Screen, back: Screen, needed: bool = False) -> Screen:
+    """Choose the streets file, once for the whole session: it is of a place, not of a walk."""
+
+    def screen(session: Session) -> Screen | None:
+        if session.streets is not None or (session.streets_settled and not needed):
+            return after
+        found = files_of("streets", *places_near(session))
+        if not found and not needed:
+            return after
+        if needed:
+            lines = ["", "  The corners a GPS can go past are the ones of a streets file."]
+        else:
+            lines = [
+                "",
+                "  With one, scans go along the street as it is drawn, and a page has it on it.",
+            ]
+        if not found:
+            lines += [
+                "  None was found. --geocode --streets --surroundings writes one, from a notebook",
+                "  with two corners of the neighbourhood in it, and beside the logs or the map it",
+                "  is found from then on.",
+            ]
+        keys = [(str(index + 1), str(path)) for index, path in enumerate(found)]
+        if not needed:
+            keys.append(("n", "None"))
+        keys.append(("p", "Type a path"))
+        chosen = choose(session, "THE STREETS", lines, keys, default="1" if found else "p")
+        if chosen == "b":
+            return back
+        if chosen == "p":
+            session.streets = ask_path(session, "Where is the streets file?", "streets")
+            return screen if session.streets is None else after
+        if chosen != "n":
+            session.streets = found[int(chosen) - 1]
+        session.streets_settled = True
+        return after
+
+    return screen
+
+
+def _called_by_the_map(session: Session) -> tuple[set[str], set[str]]:
+    """What the map calls the corners of these streets, and which of those they call otherwise.
+
+    Only the corners of the part of the map these streets are of. A map can hold
+    two neighbourhoods, and the other one's are not misnamed here for not being
+    in this file.
+    """
+    if session.streets is None:  # pragma: no cover - only asked once there is one
+        return set(), set()
+    try:
+        corners = corners_of(read_streets(session.streets))
+    except OSError:
+        corners = []
+    if not corners:
+        return set(), set()  # the command itself says what is wrong with the file
+    lats, lons = [one.place[0] for one in corners], [one.place[1] for one in corners]
+
+    def here(place: tuple[float, float] | None) -> bool:
+        if place is None:
+            return True
+        return min(lats) <= place[0] <= max(lats) and min(lons) <= place[1] <= max(lons)
+
+    known = read_map_quietly(session.map_file) or []
+    called = {name for one in known if here(one.place.coordinates) for name in one.place.key}
+    return called, called - {folded(one.name) for one in corners}
+
+
+def pick_names(after: Screen, back: Screen) -> Screen:
+    """Choose what to call the corners, where the map calls some of them something else.
+
+    Two walks are on one block of the map only when their notebooks call its ends
+    the same, and somebody writes "Rivera y Soca" where the streets file has it
+    the other way round. So a walk added under the wrong names is a second copy
+    of every block, side by side with the first, and nothing says so afterwards.
+    """
+
+    def screen(session: Session) -> Screen | None:
+        one = session.outing
+        if one is None:  # pragma: no cover - every caller picks an outing first
+            return back
+        session.names = None
+        called, otherwise = _called_by_the_map(session)
+        if not otherwise:
+            return after
+        found = []
+        for path, _ in notebook_candidates(one.log.parent, Path.cwd()):
+            theirs = len(called & {folded(name) for name in named_corners(path)})
+            if theirs:
+                found.append((path, theirs))
+        found.sort(key=lambda each: -each[1])
+        some = f"{len(otherwise)} of its {count(len(called), 'corner')}"
+        lines = [
+            "",
+            f"  The map calls {some} here by other names than the streets file,",
+            "  and joins two walks on a block only when both call its ends the same.",
+        ]
+        keys = [
+            (str(index + 1), f"As {path} does, which has {theirs} of the map's")
+            for index, (path, theirs) in enumerate(found)
+        ]
+        keys += [("s", "As the streets file does"), ("p", "As another notebook: type its path")]
+        chosen = choose(
+            session, "WHAT TO CALL THE CORNERS", lines, keys, default="1" if found else "p"
+        )
+        if chosen == "b":
+            return back
+        if chosen == "p":
+            session.names = ask_path(session, "Where is that notebook?")
+            return screen if session.names is None else after
+        if chosen != "s":
+            session.names = found[int(chosen) - 1][0]
+        return after
+
+    return screen
+
+
+def from_the_gps(after: Screen, back: Screen) -> Screen:
+    """Write the notebook of the chosen outing from the GPS that was on during it."""
+
+    def write(session: Session) -> Screen | None:
+        from enodia.cli import run_notebook
+
+        one, gps, streets = session.outing, session.gps, session.streets
+        if one is None or gps is None or streets is None:  # pragma: no cover - all chosen by now
+            return back
+        session.say("")
+        refused = run_notebook(
+            with_flags(
+                session.args,
+                notebook_from_gps=[str(one.log), str(gps)],
+                streets=str(streets),
+                names_from=None if session.names is None else str(session.names),
+                outing=one.token,
+                out=str(one.notebook),
+            )
+        )
+        if refused:
+            # It has said why, and the streets may be why: another neighbourhood's
+            # have none of the corners. So they are asked for again.
+            session.streets = Path(session.args.streets) if session.args.streets else None
+            return back
+        session.notebook = one.notebook
+        return after
+
+    return pick_track(pick_streets(pick_names(write, back), back, needed=True), back)
 
 
 def reconcile_menu(session: Session) -> Screen | None:
@@ -553,6 +1055,8 @@ def reconcile_menu(session: Session) -> Screen | None:
         return main_menu
     pair = [str(one.log), str(notebook)]
     lines = ["", f"  Outing    {one.name}", f"  Notebook  {notebook}"]
+    lines += [f"  GPS       {session.gps}"] if session.gps is not None else []
+    lines += [f"  Streets   {session.streets}"] if session.streets is not None else []
     chosen = choose(
         session,
         "RECONCILE",
@@ -583,9 +1087,17 @@ def reconcile_menu(session: Session) -> Screen | None:
             scans=chosen == "1",
             check_pace=chosen == "2",
             check_passes=chosen == "3",
+            # The clock against the pace is a question about doing without one.
+            gps=None if chosen == "2" else as_typed(session.gps),
+            streets=as_typed(session.streets),
         )
     )
     return reconcile_menu
+
+
+def as_typed(path: Path | None) -> str | None:
+    """A path the way the command line gives one."""
+    return None if path is None else str(path)
 
 
 def map_add(session: Session) -> Screen | None:
@@ -605,6 +1117,8 @@ def map_add_run(session: Session) -> Screen | None:
             outing=one.token,
             locate=None,
             check_map=False,
+            gps=as_typed(session.gps),
+            streets=as_typed(session.streets),
         ),
         session.map_file,
     )
@@ -633,7 +1147,7 @@ def locate_menu(session: Session) -> Screen | None:
         [
             ("", "Scan now"),
             ("1", "From an outing's last scan"),
-            ("2", "Follow along: scan every few seconds, say where you are as it changes"),
+            ("2", "Follow along: a scan every few seconds, and a page to watch it on"),
             ("m", "Main menu"),
         ],
         default="",
@@ -646,17 +1160,116 @@ def locate_menu(session: Session) -> Screen | None:
         # file can hold several walks, and "the last scan of that log" would
         # quietly mean the last walk in it rather than the one you meant.
         return pick_outing(locate_from_outing, locate_menu)
+    if chosen == "2":
+        return follow_along
+    run_map(
+        with_flags(
+            session.args, locate="", watch=False, outing=None, map_add=None, check_map=False
+        ),
+        session.map_file,
+    )
+    return locate_menu
+
+
+UNTIL_CTRL_C = "  Either way there is a line here for each scan, until Ctrl+C."
+
+
+def follow_along(session: Session) -> Screen | None:
+    """How to follow a walk: on a page or only here, and written down or not.
+
+    A page needs a map with coordinates, and has the streets on it when there is
+    a file of them, so that is settled first.
+    """
+    known = read_map_quietly(session.map_file)
+    if not known:
+        # Nothing to choose about: the command says what is wrong with the map.
+        return followed(session, page=False, log=False)
+    if mapped_places(known):
+        return pick_streets(follow_on_a_page, locate_menu)
+    chosen = choose(
+        session,
+        "FOLLOW ALONG",
+        [
+            "",
+            "  The map has no coordinates, so there is no page to draw. --geocode gives them.",
+            UNTIL_CTRL_C,
+        ],
+        [("", "Keep a log of the scans"), ("1", "Keep none")],
+        default="",
+    )
+    return locate_menu if chosen == "b" else followed(session, page=False, log=chosen == "")
+
+
+def follow_on_a_page(session: Session) -> Screen | None:
+    lines = [
+        "",
+        f"  Page     {live_page(session.args)}",
+        f"  Log      in {watch_dir(session.args)}",
+    ]
+    lines += [f"  Streets  {session.streets}"] if session.streets is not None else []
+    lines += ["", UNTIL_CTRL_C]
+    chosen = choose(
+        session,
+        "FOLLOW ALONG",
+        lines,
+        [
+            ("", "Draw the page and keep a log of the scans"),
+            ("1", "Only the page"),
+            ("2", "Only the log"),
+            ("3", "Neither"),
+        ],
+        default="",
+    )
+    if chosen == "b":
+        return locate_menu
+    return followed(session, page=chosen in ("", "1"), log=chosen in ("", "2"))
+
+
+def watch_dir(args: argparse.Namespace) -> Path:
+    """Where the page and the logs of following along go.
+
+    In a directory of their own, for the reason the map is in one: the newest
+    log beside the outings is the one `--resume` carries on, and a walk followed
+    on the map is not the outing under way.
+    """
+    return logs_dir(args) / "watch"
+
+
+def live_page(args: argparse.Namespace) -> Path:
+    """The page to follow a walk on: the one `--live-map` names, or one kept for it."""
+    return Path(args.live_map) if args.live_map else watch_dir(args) / "live.html"
+
+
+def followed(session: Session, page: bool, log: bool) -> Screen:
+    """Follow the walk until Ctrl+C, and come back to where it was asked for."""
+    from enodia.cli import run_map
+
+    where = watch_dir(session.args)
+    try:
+        if page and not session.args.live_map:
+            where.mkdir(parents=True, exist_ok=True)
+        kept = session_log_path(where)[0] if log else None
+    except OSError as exc:
+        session.say(f"\nerror: {exc}")
+        return locate_menu
     run_map(
         with_flags(
             session.args,
             locate="",
-            watch=chosen == "2",
+            watch=True,
             outing=None,
             map_add=None,
             check_map=False,
+            live_map=str(live_page(session.args)) if page else None,
+            streets=as_typed(session.streets) if page else None,
+            # And never into the log of the walk, which is what `--log` names here.
+            log=as_typed(kept),
         ),
         session.map_file,
+        open_page,
     )
+    if kept is not None and kept.exists():
+        session.say(f"The scans are in {kept}")
     return locate_menu
 
 
@@ -776,8 +1389,9 @@ def run_assistant(
         args=args,
         ask=asking,
         say=say,
-        where=str(args.log or (args.dir or data_dir())),
+        where=str(args.log or logs_dir(args)),
         map_file=Path(args.map) if args.map else map_path(),
+        streets=Path(args.streets) if args.streets else None,
     )
     screen: Screen | None = main_menu
     while screen is not None:

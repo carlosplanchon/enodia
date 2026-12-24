@@ -629,12 +629,13 @@ enodia --assistant                                 # the whole workflow, one scr
 enodia --assistant --dir ~/walks --map other.jsonl          # over a different directory and map
 enodia --assistant --log walk.jsonl                # over one file, and every walk inside it
 enodia --assistant -i wlan0 --voice espeak         # and every walk it starts uses these
+enodia --assistant --gps gps.jsonl --streets streets.jsonl  # and it uses these without asking
 ```
 
 `--assistant` takes the configuration flags and refuses the command ones: `--preflight`,
-`--reconcile`, `--map-add`, `--locate`, `--check-map`, `--geocode`, `--open-networks`,
-`--export-public` and `--button list` are each a command of their own, and the assistant is the
-menu that runs them.
+`--reconcile`, `--map-add`, `--locate`, `--check-map`, `--geocode`, `--geotag`,
+`--notebook-from-gps`, `--open-networks`, `--export-public` and `--button list` are each a
+command of their own, and the assistant is the menu that runs them.
 Asking for both at once exits with status 2, the way any other contradiction on the command
 line does.
 
@@ -646,12 +647,37 @@ ENODIA                       the machine, the suggested step, and eight ways on
   2  Carry on            ->  the same, resuming the outing under way
   3  Reconcile           ->  WHICH OUTING -> NOTEBOOK FOR ... -> RECONCILE
   4  Add to the map      ->  WHICH OUTING -> NOTEBOOK FOR ... -> runs it
-  5  Locate              ->  LOCATE: scan now, from a log's last scan, or follow along
+  5  Locate              ->  LOCATE: scan now, from a log's last scan, or FOLLOW ALONG
   6  Measure the map     ->  --check-map, or why there is nothing to measure yet
   7  Look at the outings ->  OUTINGS
   8  Preflight           ->  every check
   q  Quit
+
+NOTEBOOK FOR ...             the one written for this walk, or the ones that could be
+  1  Use it              ->  GPS FOR ... -> THE STREETS -> on
+  g  Write it from a GPS ->  GPS FOR ... -> THE STREETS -> WHAT TO CALL THE CORNERS -> on
 ```
+
+A screen with nothing to choose is not drawn, so with no GPS log and no streets file near, the
+notebook is the only question on the way to a report. What is near is the directory of the
+outings, the one the map is in and the one you are in, and what a file is goes by what is in it
+and not by its name.
+
+- **GPS FOR** is `--gps`, and which log to write the notebook from. It lists the ones that were
+  on during that outing, which their times say, and for how much of it. The log a running
+  `asterpipe` is writing is among them wherever it is, and for as long as the menu is open after
+  asterpipe has stopped.
+- **THE STREETS** is `--streets`. It is asked once, since the streets are a neighbourhood's and
+  not a walk's.
+- **WHAT TO CALL THE CORNERS** is `--names-from`, and comes up only when the map calls some of
+  the corners otherwise than the streets file does.
+- **FOLLOW ALONG** is `--locate --watch`. Enter draws the live map, opens it in the browser where
+  there is a desktop to open it on, and keeps a log of the scans. Both go in `watch`, a directory
+  beside the outings, and `--live-map FILE` puts the page anywhere else. To work with one of
+  those logs as with any outing, start the menu with `--dir` on that directory.
+
+A notebook written here is named after its walk's log, as `--notebook-from-gps` names it, and
+after the walk too when the log holds several.
 
 Three keys mean the same thing everywhere. Enter takes the step the screen suggests, which on
 the main menu is the one the rules picked and on every other screen is the obvious one. `b`
@@ -671,18 +697,19 @@ says which flag is the odd one.
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
 | `--max-speed` | `--geocode` or `--locate --watch`, and not with `--no-walking-pace` |
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps` or `--export-public` |
-| `--trust-clock` | `--geotag`, `--notebook-from-gps` or `--gps` |
+| `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
 | `--ssid`, `--mac-shaped`, `--key-file`, `--keep-places`, `--keep-time` | `--export-public` |
-| `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps` or `--live-map` |
+| `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--live-map` or `--assistant` |
 | `--surroundings` | `--geocode` and `--streets` |
-| `--live-map`, `--no-walking-pace` | `--locate --watch` |
+| `--live-map` | `--locate --watch` or `--assistant` |
+| `--no-walking-pace` | `--locate --watch` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--svg`, `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
 | `--svg-names` | `--svg` |
 | `--pace` | `--reconcile` or `--map-add` |
-| `--gps` | `--reconcile` or `--map-add`, and not with `--check-pace` |
+| `--gps` | `--reconcile`, `--map-add` or `--assistant`, and not with `--check-pace` |
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
 | `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
@@ -705,9 +732,10 @@ started, and the button's marks count from one. The path is printed when the out
 again when it stops, since by then the first line is long gone. `--resume` carries on with the
 outing under way instead, when the newest log there was written to less than thirty minutes ago:
 a laptop that ran out of battery, a walk stopped by mistake. Older than that, it starts a new
-outing like any other run. `--log FILE` appends to one file of your choosing, whatever its age,
-and there the marks start again from one inside the same file, so restarting mid-outing with
-`--log` wants `--resume` too. The fingerprint map lives in
+outing like any other run. The log of a GPS in the same directory was written to later than any
+walk's, and is never the one carried on. `--log FILE` appends to one file of your choosing,
+whatever its age, and there the marks start again from one inside the same file, so restarting
+mid-outing with `--log` wants `--resume` too. The fingerprint map lives in
 `$XDG_DATA_HOME/enodia/map/map.jsonl`, in a directory of its own so that `--resume` never
 mistakes it for an outing's log, and `--map FILE` puts it anywhere you like.
 

@@ -7,12 +7,14 @@ from pathlib import Path
 
 import pytest
 
+from enodia import geotag
 from enodia.geotag import (
     Fix,
     GeotagError,
     format_geotagging,
     geotag_notebook,
     geotagged_path,
+    gps_during,
     moment_of,
     position_at,
     read_gps,
@@ -169,6 +171,41 @@ def test_positions_come_back_in_the_order_they_were_taken_and_without_arrivals_t
 
 
 # --- where the GPS was ----------------------------------------------------------
+
+
+def test_the_positions_of_a_walk_are_found_in_a_log_of_many_without_reading_it(
+    tmp_path, monkeypatch
+):
+    # asterpipe adds to one file for as long as it is given the same name, so a
+    # walk is a few minutes somewhere in weeks of it. Three hours here, with a
+    # line of something else and one cut short beside every position.
+    beside = [json.dumps({"class": "SKY", "satellites": []}), '{"class": "TPV", "mo']
+    log = gps(
+        tmp_path,
+        [row for second in range(0, 10_800, 2) for row in (tpv(second, *FREIRE), *beside)],
+    )
+    read = []
+    real = geotag._fix_from
+    monkeypatch.setattr(geotag, "_fix_from", lambda fields: read.append(1) or real(fields))
+    found = gps_during(log, at(3600), at(5400))
+    assert len(read) < 3 * geotag.GPS_LOOKS
+    arrived = [one.received for one in found if one.received is not None]
+    assert len(arrived) == len(found) > 400 and arrived == sorted(arrived)
+    # From one end of the half hour to the other, and nothing outside of it.
+    assert at(3600) <= arrived[0] <= at(3610) and at(5390) <= arrived[-1] <= at(5400)
+    # Before the log, after it, and between two of its lines.
+    for began, ended in ((-900, -600), (10_900, 11_500), (7200.4, 7201.9)):
+        assert gps_during(log, at(began), at(ended)) == []
+
+
+def test_a_walk_with_few_positions_beside_it_gets_every_one_of_them(tmp_path):
+    reports = [tpv(second, *FREIRE, arrived=None) for second in (0, 30, 60, 90)]
+    # By the GPS's own time where the log does not say when each one arrived,
+    # and the first and the last moment of the walk are the walk's.
+    log = gps(tmp_path, [{"class": "VERSION"}, *reports, {"class": "TPV", "mode": 1}])
+    assert [one.time for one in gps_during(log, at(30), at(90))] == [at(30), at(60), at(90)]
+    assert [one.time for one in gps_during(log, at(-5), at(0))] == [at(0)]
+    assert gps_during(gps(tmp_path, [], "vacio.jsonl"), at(0), at(90)) == []
 
 
 def fixes(*seconds_and_places, eph=(None, None)):

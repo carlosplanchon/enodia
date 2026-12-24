@@ -98,11 +98,49 @@ def map_path(environ: Mapping[str, str] | None = None, home: Path | None = None)
     """Where the fingerprint map lives: `<data dir>/map/map.jsonl`.
 
     In a directory of its own, and not beside the logs, which is not tidiness.
-    `session_log_path` resumes the newest `*.jsonl` sitting in the data
-    directory, so a map file there would sooner or later be taken for an
-    outing's log and have scan records appended to it, wrecking both.
+    `session_log_path` resumes the newest log sitting in the data directory, and
+    a map taken for one would have scan records appended to it, wrecking both.
+    `kind_of` tells them apart, by a first line that a file can always be
+    without.
     """
     return data_dir(environ, home) / "map" / MAP_FILE
+
+
+# What each JSON Lines file of a walk has in every line of it, and the others do
+# not: Enodia's log an event, gpsd's a class, the map how far along a block its
+# scan was taken, and the streets file what each line draws.
+KINDS = {
+    "log": ("event",),
+    "gps": ("class",),
+    "map": ("fraction",),
+    "streets": ("street", "road", "building", "water", "river", "park"),
+}
+LINES_TO_TELL = 20  # a first line cut short tells nothing, and the next one does
+LONGEST_LINE = 1 << 20  # bytes: far past any scan, and short of a whole file with no line in it
+
+
+def kind_of(path: Path) -> str | None:
+    """Which of the files of a walk this one is, by its first line that says.
+
+    "log", "gps", "map" or "streets", and None for one that is empty, that is
+    none of them or that cannot be read. By what is in it and not by its name:
+    they are all called something.jsonl, and nobody has to call any of them
+    anything in particular.
+    """
+    try:
+        with path.open("rb") as lines:
+            for _ in range(LINES_TO_TELL):
+                try:
+                    fields = json.loads(lines.readline(LONGEST_LINE))
+                except ValueError:
+                    continue
+                if isinstance(fields, dict):
+                    for kind, given_away_by in KINDS.items():
+                        if any(name in fields for name in given_away_by):
+                            return kind
+    except OSError:
+        pass
+    return None
 
 
 def session_logs(directory: Path) -> list[Path]:
@@ -118,6 +156,10 @@ def session_logs(directory: Path) -> list[Path]:
     that was moved away cannot be asked when it was written, and answering that
     by handing back nothing turned a directory with one broken name in it into
     an empty one, hiding every outing the operator actually has.
+
+    The log of a GPS is not one of them, nor a map or a streets file, wherever
+    it was left. A GPS logging in the same directory writes every second, so its
+    file was always the newest, and `--resume` carried the walk on inside it.
     """
     try:
         names = sorted(directory.glob("*.jsonl"))
@@ -129,7 +171,8 @@ def session_logs(directory: Path) -> list[Path]:
             written.append((path.stat().st_mtime, path))
         except OSError:
             continue
-    return [path for _, path in sorted(written, reverse=True)]
+    newest = [path for _, path in sorted(written, reverse=True)]
+    return [path for path in newest if kind_of(path) in ("log", None)]
 
 
 def session_log_path(
@@ -529,3 +572,46 @@ def asterpipe_status() -> dict[str, Any] | None:
     except ValueError:
         return {}
     return status if isinstance(status, dict) else {}
+
+
+def asterpipe_log() -> Path | None:
+    """The file a running `asterpipe up` writes its positions to, or None when there is none.
+
+    It says it the way it was typed, which is as it is from the directory it was
+    started in, and that is seldom the one Enodia was.
+    """
+    status = asterpipe_status() or {}
+    log, pid = status.get("log"), status.get("pid")
+    if not isinstance(log, str):
+        return None
+    if Path(log).is_absolute():
+        return Path(log)
+    try:
+        return Path(os.readlink(f"/proc/{pid}/cwd")) / log
+    except OSError:
+        return None
+
+
+def open_page(page: Path) -> bool:
+    """Open a page in the desktop's browser, and whether there was one to ask.
+
+    Only where there is a desktop. Without one, as over ssh, `xdg-open` looks for a
+    browser that runs in a terminal, and would open it in this one, over the run.
+    What the browser prints is not the run's either, and it is started apart, so
+    that the Ctrl+C that ends the run does not close it. By its absolute path,
+    since `xdg-open` takes one that begins with a dash for an option.
+    """
+    command = shutil.which("xdg-open")
+    if command is None or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    try:
+        subprocess.Popen(
+            [command, str(page.absolute())],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        return False
+    return True

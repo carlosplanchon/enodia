@@ -1,11 +1,14 @@
 """Tests for the guided menu: the screens, the keys, and what it refuses to claim."""
 
 import json
+import os
 from datetime import timedelta, timezone
 from pathlib import Path
 
 import pytest
 from conftest import as_root
+from test_crossings import ALONG, EAST, NORTH, TOWN, WEST
+from test_geotag import at, gps, jsonl, route, walk_records
 
 from enodia import assistant, cli
 from enodia.assistant import (
@@ -13,11 +16,13 @@ from enodia.assistant import (
     count,
     map_tokens,
     notebook_candidates,
+    notebooks_for,
     outing_summaries,
     run_assistant,
     with_flags,
 )
-from enodia.preflight import Check
+from enodia.preflight import NO_GPS, Check
+from enodia.streets import Street, StreetMap, write_streets
 
 TZ = timezone(timedelta(hours=-3))
 READY = [Check("interfaces", "OK", "wlan0 (radio on)"), Check("battery", "OK", "84%, discharging")]
@@ -676,6 +681,15 @@ def test_a_map_that_cannot_be_read_is_not_a_map_with_nothing_in_it(tmp_path):
     finally:
         shut.chmod(0o600)
     assert assistant.read_map_quietly(tmp_path / "no-esta.jsonl") == []
+    # Nor one in a directory that cannot be looked into, which is not there as
+    # far as asking whether it exists can tell.
+    (tmp_path / "cerrada").mkdir()
+    (tmp_path / "cerrada" / "mapa.jsonl").write_text("{}\n")
+    (tmp_path / "cerrada").chmod(0o000)
+    try:
+        assert assistant.read_map_quietly(tmp_path / "cerrada" / "mapa.jsonl") is None
+    finally:
+        (tmp_path / "cerrada").chmod(0o700)
 
 
 def test_a_notebook_in_both_places_looked_in_is_offered_once(tmp_path):
@@ -940,3 +954,493 @@ def test_carrying_an_outing_on_offers_the_one_it_carried_on(capsys, tmp_path, mo
     run_assistant(args, ask=scripted("2", "m", "q"), isatty=lambda: True)
     out = capsys.readouterr().out
     assert "OUTING COMPLETE" in out and "old11111" in out
+
+
+# --- a GPS beside the walk -----------------------------------------------------
+
+
+def tracked(tmp_path, legs=ALONG, marks=(), streets=True):
+    """A walk of five minutes in the logs, the log of the GPS that went along, and the streets.
+
+    The outing is "o1", in paseo.jsonl, and the GPS went past three corners.
+    """
+    logs = tmp_path / "logs"
+    logs.mkdir(exist_ok=True)
+    jsonl(logs / "paseo.jsonl", walk_records(marks))
+    gps(logs, route(legs))
+    if streets:
+        write_streets(logs / "calles.jsonl", TOWN)
+    return logs
+
+
+CROSSINGS = ["17:00:10 Agraciada y Freire", "17:01:10 Agraciada y Solari"]
+CROSSINGS += ["17:02:10 Agraciada, Treinta y Tres"]
+
+
+def crossed(notebook):
+    """The lines of a notebook as somebody would have written them, without the coordinates."""
+    return [line.split(" @ ")[0] for line in notebook.read_text().splitlines()[1:]]
+
+
+def on_the_map(tmp_path, outing="o1", corners=("Agraciada y Freire", "Agraciada y Solari"), **row):
+    """A map with one outing on it, between two corners."""
+    row = {"from": corners[0], "to": corners[1], "fraction": 0.5, "networks": [], **row}
+    jsonl(tmp_path / "mapa.jsonl", [{**row, "outing": f"2026-09-05T17:00:00-03:00/{outing}"}])
+
+
+def test_a_walk_with_a_gps_beside_it_is_suggested_for_its_notebook_and_gets_it(
+    capsys, tmp_path, monkeypatch
+):
+    # Three Enters from the menu to the report: the suggestion, the one streets
+    # file there is, and the report. Which GPS log is not asked, since the
+    # suggestion named it, and what the map calls the corners neither, since
+    # there is no map.
+    logs = tracked(tmp_path)
+    seen = taken(monkeypatch, "run_reconcile")
+    started(tmp_path, "", "", "", "m", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "Write the notebook for o1 from gps.jsonl, the log of a GPS that was on during" in out
+    assert "GPS FOR" not in out and "WHAT TO CALL" not in out
+    written = logs / "paseo.notebook.txt"
+    assert crossed(written) == CROSSINGS
+    # And from there on the walk is read with all three.
+    (built,) = seen
+    assert built.reconcile == [str(logs / "paseo.jsonl"), str(written)]
+    assert built.gps == str(logs / "gps.jsonl") and built.streets == str(logs / "calles.jsonl")
+    assert f"  GPS       {logs / 'gps.jsonl'}" in out
+    # The menu it came back to has something else to suggest.
+    assert "Add o1 to the map. It is not on it yet." in out
+
+
+@pytest.mark.parametrize(
+    ("legs", "why"),
+    [
+        ([(0, (NORTH, WEST)), (100, (NORTH, EAST))], "on for less than half of the walk"),
+        ([(0, (NORTH, WEST)), (300, (NORTH, WEST + 0.0002))], "lying on a table all along"),
+        ([(4000, (NORTH, WEST)), (4300, (NORTH, EAST))], "on for somebody else's walk"),
+    ],
+)
+def test_a_gps_that_did_not_go_along_suggests_no_notebook(legs, why, capsys, tmp_path, monkeypatch):
+    tracked(tmp_path, legs)
+    started(tmp_path, "q", monkeypatch=monkeypatch)
+    assert "Suggested next step" not in capsys.readouterr().out, why
+
+
+def test_the_notebook_of_a_walk_somebody_wrote_down_is_not_suggested_again(
+    capsys, tmp_path, monkeypatch
+):
+    # The button was pressed and there is a notebook beside the log that is
+    # nobody else's. That is a walk written down by hand, and the GPS is asked
+    # about on the way to the map.
+    logs = tracked(tmp_path, marks=[(1, 10), (2, 70)])
+    (logs / "libreta.txt").write_text("\n".join(CROSSINGS))
+    seen = taken(monkeypatch, "run_map")
+    started(tmp_path, "", "", "", "", "m", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "Add o1 to the map" in out and "Write the notebook" not in out
+    assert "  g      Write it from gps.jsonl, which was on during this walk" in out
+    (built,) = seen
+    assert built.map_add == [str(logs / "paseo.jsonl"), str(logs / "libreta.txt")]
+    assert built.gps == str(logs / "gps.jsonl") and built.streets == str(logs / "calles.jsonl")
+
+
+def test_marks_with_a_gps_and_no_notebook_need_nobody_to_transcribe_them(
+    capsys, tmp_path, monkeypatch
+):
+    tracked(tmp_path, marks=[(1, 10), (2, 70)])
+    started(tmp_path, "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "Write the notebook for o1 from gps.jsonl" in out and "Transcribe" not in out
+
+
+def test_only_the_outings_are_outings(capsys, tmp_path, monkeypatch):
+    # The log of the GPS, a map and the streets are all called something.jsonl,
+    # and each was one more walk of no scans on this list.
+    logs = tracked(tmp_path)
+    on_the_map(tmp_path)
+    (logs / "mapa.jsonl").write_text((tmp_path / "mapa.jsonl").read_text())
+    started(tmp_path, "7", "m", "q", monkeypatch=monkeypatch)
+    listed = capsys.readouterr().out.partition("OUTINGS")[2].partition("Whether")[0]
+    assert "2026-09-05 17:00  o1  60 scans  0 marks  5 min  on the map" in listed
+    assert listed.count("scans") == 1
+
+
+def test_a_walk_offers_its_own_notebook_first_and_no_other_walks(tmp_path):
+    # Named after its log, which is the one link between the two there is. A
+    # notebook somebody wrote has no such name, and could be any walk's.
+    logs = tracked(tmp_path)
+    for name in ("a.txt", "paseo.notebook.txt", "otro.notebook.txt", "de-nadie.notebook.txt"):
+        (logs / name).write_text("\n".join(CROSSINGS))
+    jsonl(logs / "otro.jsonl", walk_records(outing="o2"))
+    walks = {one.token: one for one in outing_summaries([logs / "paseo.jsonl"], None)}
+    assert [path.name for path, _ in notebooks_for(walks["o1"])] == [
+        "paseo.notebook.txt",
+        "a.txt",
+        "de-nadie.notebook.txt",
+    ]
+
+
+def test_each_walk_of_one_log_gets_a_notebook_of_its_own(capsys, tmp_path, monkeypatch):
+    # The name `--notebook-from-gps` gives goes by the log, and two walks of one
+    # log cannot both have it.
+    logs = tracked(tmp_path)
+    second = walk_records(outing="otra vez/2", start=4000)
+    jsonl(logs / "paseo.jsonl", [*walk_records(), *second])
+    later = [(second + 4000, place) for second, place in ALONG]
+    gps(logs, [*route(ALONG), *route(later)])
+    taken(monkeypatch, "run_reconcile")
+    started(tmp_path, "", "", "m", "3", "2", "", "m", "q", monkeypatch=monkeypatch)
+    assert crossed(logs / "paseo.otra-vez-2.notebook.txt")[0] == "18:06:50 Agraciada y Freire"
+    assert crossed(logs / "paseo.o1.notebook.txt") == CROSSINGS
+    walks = outing_summaries([logs / "paseo.jsonl"], None)
+    offered = {one.token: [path.name for path, _ in notebooks_for(one)] for one in walks}
+    assert offered == {
+        "otra vez/2": ["paseo.otra-vez-2.notebook.txt"],
+        "o1": ["paseo.o1.notebook.txt"],
+    }
+    nameless = Outing(logs / "paseo.jsonl", "", None, None, 0, 0, None, alone=False)
+    assert nameless.notebook.name == "paseo.unnamed.notebook.txt"
+
+
+def test_the_gps_can_be_chosen_typed_in_or_left_out(capsys, tmp_path, monkeypatch):
+    logs = tracked(tmp_path, streets=False)
+    (logs / "paseo.notebook.txt").write_text("\n".join(CROSSINGS))
+    elsewhere = gps(tmp_path, route(ALONG), "otro.jsonl")
+    seen = taken(monkeypatch, "run_reconcile")
+
+    def reconciled(*keys):
+        started(tmp_path, "3", "1", "1", *keys, "m", "q", monkeypatch=monkeypatch)
+        return seen[-1].gps, capsys.readouterr().out
+
+    used, out = reconciled("", "")
+    assert used == str(logs / "gps.jsonl")
+    assert f"  Enter  {logs / 'gps.jsonl'}  on for 100% of the walk" in out
+    assert reconciled("n", "")[0] is None
+    # Typed in: nothing, something that is not one, and then one that is.
+    used, out = reconciled("p", "", "p", str(logs / "paseo.jsonl"), "p", str(elsewhere), "")
+    assert used == str(elsewhere) and f"{logs / 'paseo.jsonl'}: not the log of a GPS" in out
+    # Back is back to the notebook, and the pace is a question about the clock.
+    assert reconciled("b", "1", "", "2")[0] is None and seen[-1].check_pace
+
+
+def test_a_gps_named_on_the_command_line_is_the_one_and_is_not_asked_about(
+    capsys, tmp_path, monkeypatch
+):
+    logs = tracked(tmp_path, streets=False)
+    (logs / "paseo.notebook.txt").write_text("\n".join(CROSSINGS))
+    # Further from the walk than the other, and still the one that was asked for.
+    named = gps(tmp_path, route(ALONG[:3]), "este.jsonl")
+    seen = taken(monkeypatch, "run_reconcile")
+    keys = ("3", "1", "1", "", "m", "q")
+    started(tmp_path, *keys, extra=("--gps", str(named)), monkeypatch=monkeypatch)
+    assert seen[0].gps == str(named) and "GPS FOR" not in capsys.readouterr().out
+    # One that was not on during this walk is not used for having been named,
+    # and one that is not there is not either.
+    for other in (gps(tmp_path, route([(9000, (NORTH, WEST))]), "tarde.jsonl"), tmp_path / "no"):
+        flags = ("--gps", str(other))
+        started(tmp_path, *keys[:3], "", *keys[3:], extra=flags, monkeypatch=monkeypatch)
+        assert seen[-1].gps == str(logs / "gps.jsonl")
+
+
+def test_a_notebook_can_be_asked_for_where_no_gps_is_known_of(capsys, tmp_path, monkeypatch):
+    # The log of the GPS is somewhere the menu does not look, and is typed in.
+    logs = tracked(tmp_path)
+    elsewhere = tmp_path / "aparte"
+    elsewhere.mkdir()
+    (logs / "gps.jsonl").rename(elsewhere / "gps.jsonl")
+    taken(monkeypatch, "run_reconcile")
+    keys = ("3", "1", "g", "p", "", "g", "b", "g", "", str(elsewhere / "gps.jsonl"), "")
+    started(tmp_path, *keys, "m", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "No file near it looks like one." in out and "None that was on during this walk" in out
+    assert "  g      Write it from the log of a GPS" in out
+    assert crossed(logs / "paseo.notebook.txt") == CROSSINGS
+
+
+def test_two_gps_logs_are_a_question_and_the_one_on_for_longer_comes_first(
+    capsys, tmp_path, monkeypatch
+):
+    logs = tracked(tmp_path)
+    gps(logs, route([(60, (NORTH, WEST)), (299, (NORTH, EAST))]), "a.jsonl")
+    seen = taken(monkeypatch, "run_reconcile")
+    keys = ("3", "1", "", "p", "", "b", "", "2", "", "", "m", "q")
+    started(tmp_path, *keys, monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "  Enter  Write it from the log of a GPS: 2 were on during this walk" in out
+    assert f"  Enter  {logs / 'gps.jsonl'}  on for 100% of the walk" in out
+    assert f"  2      {logs / 'a.jsonl'}  on for 80% of the walk" in out
+    assert seen[0].gps == str(logs / "a.jsonl")
+
+
+def test_the_log_asterpipe_was_writing_is_found_wherever_it_is(capsys, tmp_path, monkeypatch):
+    # It says where while it runs, which is on the way out, and may well have
+    # been stopped by the time the walk is.
+    logs, elsewhere = tmp_path / "logs", tmp_path / "aparte"
+    elsewhere.mkdir()
+    track = gps(elsewhere, route(ALONG))
+    running = [track]
+    monkeypatch.setattr(assistant, "asterpipe_log", lambda: running.pop() if running else None)
+
+    def walks(args, log=None):
+        jsonl(log, walk_records())
+        print("(walked)")
+        return 0
+
+    monkeypatch.setattr(cli, "run_walk", walks)
+    started(tmp_path, "1", "", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    # What the GPS is doing is said on the way out, when there is still
+    # something to be done about it.
+    before, _, after = out.partition("(walked)")
+    assert before.index(f"  [ok]   gps         {NO_GPS}") < before.index("Close the laptop")
+    assert "  Enter  Write it from gps.jsonl, which was on during this walk" in after
+    # And gone since is not an error, but one log less.
+    assert not list(logs.glob("*.notebook.txt"))
+    session = session_of(tmp_path)
+    session.asterpipe += [track, tmp_path / "se-fue.jsonl"]
+    (walk,) = outing_summaries(list(logs.glob("*.jsonl")), None)
+    assert [one.log for one in assistant.tracks_of(session, walk)] == [track]
+
+
+def session_of(tmp_path, *flags):
+    """The assistant's memory, for asking one of its functions by itself."""
+    args = cli.build_parser().parse_args(["--assistant", "--dir", str(tmp_path / "logs"), *flags])
+    return assistant.Session(args, scripted(), print, "aquí", tmp_path / "mapa.jsonl")
+
+
+def test_a_walk_of_one_instant_or_of_no_time_has_no_gps_beside_it(tmp_path):
+    tracked(tmp_path)
+    session, log = session_of(tmp_path), tmp_path / "logs" / "paseo.jsonl"
+    for began, ended in ((None, None), (at(10), at(10))):
+        assert not assistant.tracks_of(session, Outing(log, "o1", began, ended, 1, 0, None))
+
+
+# --- the streets, and what to call the corners ---------------------------------
+
+
+def test_the_streets_are_asked_for_once(capsys, tmp_path, monkeypatch):
+    # They are of a place and not of a walk, so one answer does for every outing
+    # of the session, and none is an answer too.
+    logs = tracked(tmp_path)
+    (logs / "gps.jsonl").unlink()
+    (logs / "libreta.txt").write_text("\n".join(CROSSINGS))
+    seen = taken(monkeypatch, "run_reconcile")
+    again = ("m", "3", "1", "1", "", "m", "q")
+    for answer, used in (("", str(logs / "calles.jsonl")), ("n", None)):
+        started(tmp_path, "3", "1", "1", answer, "", *again, monkeypatch=monkeypatch)
+        assert capsys.readouterr().out.count("THE STREETS") == 1
+        assert [one.streets for one in seen] == [used, used]
+        seen.clear()
+
+
+def test_the_streets_can_be_typed_in_or_named_on_the_command_line(capsys, tmp_path, monkeypatch):
+    logs = tracked(tmp_path)
+    (logs / "gps.jsonl").unlink()
+    (logs / "libreta.txt").write_text("\n".join(CROSSINGS))
+    mine = tmp_path / "aparte"
+    mine.mkdir()
+    write_streets(mine / "barrio.jsonl", TOWN)
+    seen = taken(monkeypatch, "run_reconcile")
+    typed = ("p", "", "p", str(logs / "libreta.txt"), "b", "1", "p", str(mine / "barrio.jsonl"))
+    started(tmp_path, "3", "1", "1", *typed, "", "m", "q", monkeypatch=monkeypatch)
+    assert f"{logs / 'libreta.txt'}: not a streets file" in capsys.readouterr().out
+    named = ("--streets", str(mine / "barrio.jsonl"))
+    started(tmp_path, "3", "1", "1", "", "m", "q", extra=named, monkeypatch=monkeypatch)
+    assert "THE STREETS" not in capsys.readouterr().out
+    assert [one.streets for one in seen] == [named[1], named[1]]
+
+
+def test_without_a_streets_file_the_notebook_says_where_one_comes_from(
+    capsys, tmp_path, monkeypatch
+):
+    # The corners are the streets', so there is no going on without them, and the
+    # menu does not go online for anybody.
+    logs = tracked(tmp_path, streets=False)
+    (tmp_path / "aparte").mkdir()
+    write_streets(tmp_path / "aparte" / "calles.jsonl", TOWN)
+    taken(monkeypatch, "run_reconcile")
+    # Back out of it, in again, nothing typed, and then where it is.
+    keys = ("", "b", "", "", "", "", str(tmp_path / "aparte" / "calles.jsonl"), "m", "q")
+    started(tmp_path, *keys, monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "None was found. --geocode --streets --surroundings writes one" in out
+    assert crossed(logs / "paseo.notebook.txt") == CROSSINGS
+
+
+def test_a_notebook_that_cannot_be_written_asks_for_the_streets_again(
+    capsys, tmp_path, monkeypatch
+):
+    # Another neighbourhood's have none of the corners the GPS went past, and
+    # keeping them for the session would have refused every notebook in it.
+    logs = tracked(tmp_path, streets=False)
+    crossing = (Street("Lejos", ((-31.0, -55.0), (-31.0, -55.1))),)
+    crossing += (Street("Allá", ((-31.0, -55.0), (-31.1, -55.0))),)
+    write_streets(logs / "ajenas.jsonl", StreetMap(roads=crossing))
+    write_streets(logs / "calles.jsonl", TOWN)
+    taken(monkeypatch, "run_reconcile")
+    started(tmp_path, "", "1", "", "2", "m", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "went past 0 corners of the streets file" in out and out.count("THE STREETS") == 2
+    assert crossed(logs / "paseo.notebook.txt") == CROSSINGS
+
+
+def test_the_corners_are_called_what_the_map_calls_them(capsys, tmp_path, monkeypatch):
+    # A walk is on a block of the map only when both call its ends the same, and
+    # a map made from a notebook written by hand has them in whatever order they
+    # were written.
+    logs = tracked(tmp_path)
+    corners = ("Freire y Agraciada", "Agraciada y Solari")
+    on_the_map(tmp_path, "otra", corners, lat=NORTH, lon=WEST + 0.0005)
+    mine = "10:00 Freire y Agraciada @ -34.9, -56.2\n10:01 Agraciada y Solari @ -34.9, -56.199\n"
+    (logs / "septiembre.txt").write_text(mine)
+    taken(monkeypatch, "run_reconcile")
+    notebook = logs / "paseo.notebook.txt"
+
+    def called(*keys):
+        notebook.unlink(missing_ok=True)
+        started(tmp_path, "", "", *keys, "m", "q", monkeypatch=monkeypatch)
+        return crossed(notebook)[0], capsys.readouterr().out
+
+    first, out = called("")
+    assert first == "17:00:10 Freire y Agraciada"
+    assert "The map calls 1 of its 2 corners here by other names than the streets file" in out
+    assert f"  Enter  As {logs / 'septiembre.txt'} does, which has 2 of the map's" in out
+    assert called("s")[0] == "17:00:10 Agraciada y Freire"
+    typed = ("p", "", "p", str(logs / "septiembre.txt"))
+    assert called(*typed)[0] == "17:00:10 Freire y Agraciada"
+    # Back out of it, to the menu the suggestion was taken from, and in again.
+    assert called("b", "", "s")[0] == "17:00:10 Agraciada y Freire"
+
+
+def test_the_corners_of_another_neighbourhood_are_not_misnamed_here(capsys, tmp_path, monkeypatch):
+    logs = tracked(tmp_path)
+    on_the_map(tmp_path, "otra", ("Sarandí y Rincón", "Sarandí y Misiones"), lat=-31.0, lon=-55.0)
+    taken(monkeypatch, "run_reconcile")
+    started(tmp_path, "", "", "m", "q", monkeypatch=monkeypatch)
+    assert "WHAT TO CALL" not in capsys.readouterr().out
+    # Without coordinates there is no telling which are here, so they are asked
+    # about, and with no notebook that has them there is only its path to type.
+    (logs / "paseo.notebook.txt").unlink()
+    on_the_map(tmp_path, "otra", ("Sarandí y Rincón", "Sarandí y Misiones"))
+    started(tmp_path, "", "", "", "", "s", "m", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "  Enter  As another notebook: type its path" in out
+    assert crossed(logs / "paseo.notebook.txt") == CROSSINGS
+
+
+@as_root
+def test_streets_that_cannot_be_read_are_the_commands_to_complain_about(
+    capsys, tmp_path, monkeypatch
+):
+    logs = tracked(tmp_path)
+    on_the_map(tmp_path, "otra", ("Freire y Agraciada", "Agraciada y Solari"))
+    shut = logs / "calles.jsonl"
+    named = ("--streets", str(shut))
+    shut.chmod(0o000)
+    try:
+        started(tmp_path, "", "q", extra=named, monkeypatch=monkeypatch)
+    finally:
+        shut.chmod(0o600)
+    told = capsys.readouterr()
+    assert "Permission denied" in told.err and "WHAT TO CALL" not in told.out
+    assert not (logs / "paseo.notebook.txt").exists()
+
+
+# --- following along -----------------------------------------------------------
+
+
+def follows(monkeypatch):
+    """Stand `run_map` in, and record the arguments it was given and what was to open the page."""
+    seen = []
+
+    def fake(args, map_file, shown=None):
+        seen.append((args, shown))
+        if args.log:
+            Path(args.log).write_text(records())
+        return 0
+
+    monkeypatch.setattr(cli, "run_map", fake)
+    return seen
+
+
+def test_following_along_draws_a_page_and_keeps_a_log_of_its_own(capsys, tmp_path, monkeypatch):
+    logs = tracked(tmp_path)
+    on_the_map(tmp_path, lat=NORTH, lon=WEST)
+    seen = follows(monkeypatch)
+    every = [("", True, True), ("1", True, False), ("2", False, True), ("3", False, False)]
+    keys = [key for answer, *_ in every for key in ("2", answer)]
+    # The streets are asked for the first time only.
+    keys.insert(1, "")
+    started(tmp_path, "5", *keys, "2", "b", "m", "q", monkeypatch=monkeypatch)
+    assert len(seen) == len(every)
+    for (_, page, log), (built, shown) in zip(every, seen, strict=True):
+        assert built.watch and built.locate == "" and built.map_add is None
+        assert built.live_map == (str(logs / "watch" / "live.html") if page else None)
+        assert built.streets == (str(logs / "calles.jsonl") if page else None)
+        # Apart from the outings, or the next one to be carried on would be this.
+        assert (Path(built.log).parent if built.log else None) == (logs / "watch" if log else None)
+        assert shown is assistant.open_page
+    out = capsys.readouterr().out
+    assert f"The scans are in {seen[0][0].log}" in out and out.count("The scans are in") == 2
+
+
+def test_following_along_never_writes_into_the_log_of_the_walk(tmp_path, monkeypatch):
+    # `--log` names the file the walk goes in, and it was handed on as it was to
+    # the run on the map, which wrote its scans at the end of the walk.
+    logs = tracked(tmp_path)
+    on_the_map(tmp_path, lat=NORTH, lon=WEST)
+    seen = follows(monkeypatch)
+    before = (logs / "paseo.jsonl").read_text()
+    monkeypatch.setattr(assistant, "machine_checks", lambda args: READY)
+    flags = [
+        "--assistant",
+        "--log",
+        str(logs / "paseo.jsonl"),
+        "--map",
+        str(tmp_path / "mapa.jsonl"),
+    ]
+    args = cli.build_parser().parse_args([*flags, "--live-map", str(tmp_path / "vivo.html")])
+    keys = scripted("5", "2", "n", "", "2", "3", "m", "q")
+    assert run_assistant(args, ask=keys, isatty=lambda: True) == 0
+    first, second = (built for built, _ in seen)
+    assert first.live_map == str(tmp_path / "vivo.html") and first.streets is None
+    assert Path(first.log).parent == logs / "watch" and second.log is None
+    assert (logs / "paseo.jsonl").read_text() == before
+
+
+def test_a_map_without_coordinates_is_followed_without_a_page(capsys, tmp_path, monkeypatch):
+    logs = tracked(tmp_path)
+    on_the_map(tmp_path)
+    seen = follows(monkeypatch)
+    started(tmp_path, "5", "2", "b", "2", "", "2", "1", "m", "q", monkeypatch=monkeypatch)
+    assert "so there is no page to draw" in capsys.readouterr().out
+    assert [built.live_map for built, _ in seen] == [None, None]
+    assert Path(seen[0][0].log).parent == logs / "watch" and seen[1][0].log is None
+
+
+def test_a_page_with_nowhere_to_go_is_said_and_nothing_is_run(capsys, tmp_path, monkeypatch):
+    logs = tracked(tmp_path)
+    on_the_map(tmp_path, lat=NORTH, lon=WEST)
+    (logs / "watch").write_text("no es una carpeta\n")
+    seen = follows(monkeypatch)
+    started(tmp_path, "5", "2", "n", "", "m", "q", monkeypatch=monkeypatch)
+    assert "error: " in capsys.readouterr().out and seen == []
+
+
+# --- reading each file once ----------------------------------------------------
+
+
+def test_a_log_is_read_again_only_when_it_has_been_written_to(tmp_path, monkeypatch):
+    # Every screen that comes back to the menu draws it from the files, and the
+    # log of half an hour is most of a second.
+    logs = tracked(tmp_path)
+    log, read = logs / "paseo.jsonl", []
+    real = assistant.read_log
+    monkeypatch.setattr(assistant, "read_log", lambda path: read.append(path) or real(path))
+    for _ in range(3):
+        (walk,) = outing_summaries([log], None)
+    assert read == [log] and walk.scans == 60
+    jsonl(log, walk_records()[:-1])
+    os.utime(log, (1_800_000_000, 1_800_000_000))
+    (walk,) = outing_summaries([log], None)
+    assert read == [log, log] and walk.scans == 59

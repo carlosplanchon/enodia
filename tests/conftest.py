@@ -60,6 +60,7 @@ def no_radio(monkeypatch):
 def no_gps(monkeypatch):
     """No asterpipe running, whatever this machine has, unless a test says how one is doing."""
     monkeypatch.setattr(preflight, "asterpipe_status", lambda: None)
+    monkeypatch.setattr(assistant, "asterpipe_log", lambda: None)
 
 
 _real_now_iso, _real_boottime = netlog.now_iso, netlog.boottime
@@ -153,6 +154,20 @@ def _only_scripted_answers(prompt=""):
 def no_keyboard(monkeypatch):
     """Refuse to read the real keyboard unless a test scripts the answers."""
     monkeypatch.setattr(assistant, "input", _only_scripted_answers, raising=False)
+
+
+def _open_no_page(page):
+    """`open_page`, refusing the browser of whoever is running the suite."""
+    raise RealRadioCall(
+        f"{page} was opened for real. Stand in enodia.assistant.open_page: a suite that opens "
+        "windows on the screen of whoever runs it is not one to run twice."
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_browser(monkeypatch):
+    """Refuse to open a page unless a test stands the browser in."""
+    monkeypatch.setattr(assistant, "open_page", _open_no_page)
 
 
 # Several tests make a file unreadable to check that Enodia says so instead of

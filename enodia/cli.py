@@ -8,7 +8,7 @@ import secrets
 import sys
 import time
 from collections import deque
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from functools import partial
@@ -536,8 +536,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--assistant",
         action="store_true",
         help="a guided menu over these same commands: it walks you through capturing, "
-        "reconciling, adding to the map and locating, one decision per screen, and runs "
-        "exactly what the flags run. Needs a terminal to ask on",
+        "writing the notebook from a GPS, reconciling, adding to the map and locating, one "
+        "decision per screen, and runs exactly what the flags run. --gps, --streets and "
+        "--live-map name the files it is to use. Needs a terminal to ask on",
     )
     parser.add_argument(
         "--outing",
@@ -774,7 +775,11 @@ def spoken(found: Location | None) -> tuple[str, object] | None:
 
 
 def run_watch(
-    args: argparse.Namespace, map_file: Path, known: Sequence[Fingerprint], voice: BackgroundVoice
+    args: argparse.Namespace,
+    map_file: Path,
+    known: Sequence[Fingerprint],
+    voice: BackgroundVoice,
+    shown: Callable[[Path], object] | None = None,
 ) -> int:
     """`--locate --watch`: a fresh scan every interval, and where each one puts you.
 
@@ -849,7 +854,8 @@ def run_watch(
     A cycle whose radio was blocked is drawn too, the last place
     greyed and the panel saying since when, rather than left showing the last
     answer as the current one. A map without coordinates has nothing to draw
-    on, and says so before the radio is asked anything.
+    on, and says so before the radio is asked anything. `shown` is handed the
+    page once, when the first one has been written and there is something to open.
     """
     by_signal = args.match == "signal"
     by_rarity = args.weigh == "rarity"
@@ -962,6 +968,10 @@ def run_watch(
             # Gone already after a move that worked, and not left lying beside
             # the page after one that did not.
             part.unlink(missing_ok=True)
+        nonlocal shown
+        if shown is not None:
+            shown(target)
+            shown = None
 
     def fresh() -> Iterator[InView]:
         nonlocal blocked_since, cycle, filled
@@ -1398,8 +1408,13 @@ def gps_track(args: argparse.Namespace) -> GpsTrack | None:
     return GpsTrack(args.gps, trust_clock=args.trust_clock) if args.gps is not None else None
 
 
-def run_map(args: argparse.Namespace, map_file: Path) -> int:
-    """The map commands: add an outing to it, look yourself up in it, or measure it."""
+def run_map(
+    args: argparse.Namespace, map_file: Path, shown: Callable[[Path], object] | None = None
+) -> int:
+    """The map commands: add an outing to it, look yourself up in it, or measure it.
+
+    `shown` is what `run_watch` does with the live map's page once there is one.
+    """
     by_signal = args.match == "signal"
     by_rarity = args.weigh == "rarity"
     if args.map_add:
@@ -1481,7 +1496,7 @@ def run_map(args: argparse.Namespace, map_file: Path) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         if args.watch:
-            return run_watch(args, map_file, known, voice)
+            return run_watch(args, map_file, known, voice, shown)
         try:
             # A fresh scan stands alone, unless `--watch` keeps the run. A log
             # has the scans before its last one, and they are what settles a
@@ -1754,9 +1769,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--out: only meaningful together with --geocode, --geotag, --notebook-from-gps "
             "or --export-public"
         )
-    if args.trust_clock and not (args.geotag or from_gps or args.gps is not None):
+    if args.trust_clock and not (args.geotag or from_gps or args.gps is not None or args.assistant):
         parser.error(
-            "--trust-clock: only meaningful together with --geotag, --notebook-from-gps or --gps"
+            "--trust-clock: only meaningful together with --geotag, --notebook-from-gps, --gps "
+            "or --assistant"
         )
     if args.names_from is not None and not from_gps:
         parser.error("--names-from: only meaningful together with --notebook-from-gps")
@@ -1776,11 +1792,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if export_only and not args.export_public:
         parser.error(f"{', '.join(export_only)}: only meaningful together with --export-public")
     if args.streets is not None and not (
-        args.geocode or args.reconcile or args.map_add or args.live_map or from_gps
+        args.geocode
+        or args.reconcile
+        or args.map_add
+        or args.live_map
+        or from_gps
+        or args.assistant
     ):
         parser.error(
             "--streets: only meaningful together with --geocode, --reconcile, --map-add, "
-            "--notebook-from-gps or --live-map"
+            "--notebook-from-gps, --live-map or --assistant"
         )
     if args.max_speed != MAX_WALKING_SPEED_MS and not (args.geocode or args.watch):
         parser.error("--max-speed: only meaningful together with --geocode or --locate --watch")
@@ -1788,8 +1809,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--max-speed and --no-walking-pace contradict each other")
     if not args.walking_pace and not args.watch:
         parser.error("--no-walking-pace: only meaningful together with --locate --watch")
-    if args.live_map is not None and not args.watch:
-        parser.error("--live-map: only meaningful together with --locate --watch")
+    if args.live_map is not None and not (args.watch or args.assistant):
+        parser.error("--live-map: only meaningful together with --locate --watch or --assistant")
     if args.surroundings and not (args.geocode and args.streets):
         parser.error("--surroundings: only meaningful together with --geocode and --streets")
     reads_a_log = bool(
@@ -1828,8 +1849,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     chooses_a_map = mapping or args.assistant
     if args.pace is not None and not (args.reconcile or args.map_add):
         parser.error("--pace: only meaningful together with --reconcile or --map-add")
-    if args.gps is not None and not (args.reconcile or args.map_add):
-        parser.error("--gps: only meaningful together with --reconcile or --map-add")
+    if args.gps is not None and not (args.reconcile or args.map_add or args.assistant):
+        parser.error("--gps: only meaningful together with --reconcile, --map-add or --assistant")
     if args.gps is not None and args.check_pace:
         parser.error(
             "--gps: not meaningful with --check-pace, which compares the two ways of doing "

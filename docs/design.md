@@ -1373,11 +1373,19 @@ them is one this program can actually support.
 | The state | What it suggests |
 |---|---|
 | No usable log anywhere | Walk a couple of blocks |
-| The newest outing has button marks and no notebook beside it | Transcribe the notebook |
+| An outing is not on the map, and a GPS went along for most of it | Write its notebook from the GPS |
+| The newest outing is not on the map, and has button marks and no notebook beside it | Transcribe the notebook |
 | An outing is not on the map, and something beside it reads as a notebook | Add it to the map |
 | The map holds exactly one outing | Walk the same blocks again on another day |
 | The map holds two or more | Measure it |
 | None of the above | Nothing. The menu is drawn with no suggestion on it |
+
+The rows about an outing are asked of the newest one that is not on the map, and then of the ones
+before it. Most of it is half of its minutes or more, and a block or more of ground: a trial at
+home with the phone on the table has every minute of a walk that went past no corner. And the
+GPS row steps aside for a walk somebody wrote down, one whose notebook is already there or that
+has the button's marks and a notebook beside it. That one goes to the map, and which GPS to place
+it by is asked on the way.
 
 The last row is the one that matters. A menu that always has something to suggest will
 eventually suggest something it made up, and this one is allowed to say nothing.
@@ -1391,15 +1399,30 @@ what they would need:
   `<when it began>/<token>`, so the token after the slash answers it without reconciling
   anything. That is the question the rules actually ask, and the outings screen says in so many
   words that the other one is not shown because it is not written down.
-- **"Is this notebook the one for this log?"** Nothing links them. There is no naming
-  convention, and the assistant does not invent one: it offers the files that read as notebooks,
-  says they are only what look like one, and a path can always be typed instead.
+- **"Is this notebook the one for this log?"** Nothing links a log to a notebook somebody wrote.
+  There is no naming convention, and the assistant does not invent one: it offers the files that
+  read as notebooks, says they are only what look like one, and a path can always be typed
+  instead. One written from a GPS is the exception, since Enodia names it after its walk's log:
+  it comes first for that walk, and is not offered for another.
 - **"Is the map any good?"** Only `--check-map` says anything, and only with two walks in it.
   With one, the screen says there is nothing to hold out and nothing to measure, and suggests
   the walk that would change that. And a map that is there and will not open is not a map
   with nothing in it: every rule below the notebook one turns on what the map holds, so when
   it cannot be read they are all suspended and the menu is drawn with no suggestion on it.
   A count worked out from a file nobody opened would be a number invented to fill a line.
+
+One it does answer is **"was this GPS on during this walk?"**, because the times of both say so,
+by the laptop's clock where the GPS log has when each line arrived. It has to be cheap, since the
+menu asks it of every outing not on the map each time it is drawn, and asterpipe adds to one file
+for as long as it is given the same name: the half hour of the third outing is somewhere in 22 MB,
+which take three seconds and a half to read. The lines are in the order they were written, so the
+walk is found by halving, and five hundred places inside it say for how much of it the GPS had a
+position. That is three hundredths of a second, whatever the size of the log.
+
+A GPS log used to be worse than unanswered for. It was one more outing on the list, of no scans,
+and being written every second it was the newest log in the directory, so `--resume` carried the
+walk on inside it. Now a file is what its first line says it is, an outing's log, a GPS's, a map
+or the streets, and not what it is called or where it was left.
 
 ## The map is added to whole or not at all
 
