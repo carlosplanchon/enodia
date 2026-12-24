@@ -4,13 +4,14 @@ import ctypes
 import os
 import subprocess
 import time
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
 from conftest import as_root
 
 from enodia import preflight, system
-from enodia.button import ButtonMarker
+from enodia.button import ButtonMarker, InputDevice
 from enodia.preflight import (
     FAIL,
     OK,
@@ -270,7 +271,7 @@ def test_lid(tmp_path):
     assert check_lid(conf, ()).status == FAIL
     conf.write_text("[Login]\n")
     unset = check_lid(conf, ())
-    assert unset.status == FAIL and "HandleLidSwitch=ignore" in unset.detail
+    assert unset.status == FAIL and "closing the lid suspends" in unset.detail
     assert "desktop environment" in unset.detail
 
 
@@ -291,7 +292,7 @@ def test_button_off_none_ok_and_denied(tmp_path, monkeypatch):
         button_module.os, "open", lambda p, f: (_ for _ in ()).throw(PermissionError(13, "denied"))
     )
     denied = check_button(ButtonMarker([fifo]), "auto")
-    assert denied.status == WARN and "'input' group" in denied.detail
+    assert denied.status == WARN and str(fifo) in denied.detail
     assert denied.detail.endswith("Without it, crossings go in the notebook by the spoken time")
     with_gps = check_button(ButtonMarker([fifo]), "auto", gps=True)
     assert with_gps.status == WARN and "--notebook-from-gps" in with_gps.detail
@@ -317,7 +318,7 @@ def test_gps_logged_unlogged_late_and_absent(monkeypatch):
     assert check_gps() == Check("gps", OK, "a position, logged to gps.jsonl")
     receiving(monkeypatch, log=None)
     unlogged = check_gps()
-    assert unlogged.status == WARN and "start it with --log gps.jsonl" in unlogged.detail
+    assert unlogged.status == WARN and "without --log" in unlogged.detail
     receiving(monkeypatch, mode=1)
     assert check_gps() == Check("gps", WARN, "asterpipe has no position yet")
     receiving(monkeypatch, age=None, log=None)
@@ -749,3 +750,119 @@ class TestScanMacFalseGreens:
         assert found.status == WARN
         assert "90-private.conf (no permission to read it)" in found.detail
         assert "actually in force is not established" in found.detail
+
+
+# --- what to do about it ---------------------------------------------------------
+
+
+def device(path, name, *keys):
+    return InputDevice(path, name, frozenset({164, *keys}))
+
+
+KEYBOARD = (16, 30, 44)
+
+
+@pytest.fixture
+def denied(monkeypatch):
+    from enodia import button as button_module
+
+    def refuse(path, flags):
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(button_module.os, "open", refuse)
+
+
+def test_the_headset_is_named_and_the_keyboard_is_never_to_be_opened(denied):
+    typed = device(Path("/dev/input/event3"), "AT Translated Set 2 keyboard", *KEYBOARD)
+    headset = device(Path("/dev/input/event13"), "JBL TUNE760NC (AVRCP)")
+    both = check_button(ButtonMarker([typed, headset]), "auto")
+    assert "/dev/input/event13 (JBL TUNE760NC (AVRCP))" in both.detail
+    assert both.step.run == ('sudo setfacl -m "u:$USER:r" /dev/input/event13',)
+    # With no headset connected the keyboard is all there is, and is left alone.
+    alone = check_button(ButtonMarker([typed]), "auto")
+    assert "leave it as it is" in alone.step.do
+    assert alone.step.run == ("enodia --button list",)
+    hotkeys = device(Path("/dev/input/event6"), "Intel HID events")
+    several = check_button(ButtonMarker([typed, hotkeys, headset]), "auto").step
+    assert "the one that is the headset" in several.do and len(several.run) == 2
+    # One asked for by its path came with no description, and was chosen.
+    assert "event3" in check_button(ButtonMarker(["/dev/input/event3"]), "x").step.run[0]
+
+
+def test_a_device_cannot_write_on_the_terminal_by_its_name(denied):
+    rude = device(Path("/dev/input/event9"), "\x1b[2Jbuds")
+    assert "\x1b" not in check_button(ButtonMarker([rude]), "auto").detail
+
+
+def test_a_radio_switched_off_says_how_to_switch_it_on(monkeypatch):
+    Radio(("wlan0",), ("soft",)).install(monkeypatch)
+    assert check_interfaces().step.run == ("rfkill unblock wifi",)
+    Radio(("wlan0",), ("hard",)).install(monkeypatch)
+    assert "own switch" in check_interfaces().step.do and not check_interfaces().step.run
+    Radio(()).install(monkeypatch)
+    assert check_interfaces().step is None
+
+
+def test_a_scan_refused_and_one_nobody_answered_are_put_right_differently(monkeypatch):
+    for refused in (PermissionError("no"), RuntimeError("org.freedesktop.DBus: Access denied")):
+        Radio(error=refused).install(monkeypatch)
+        assert "usermod" in check_scan().step.run[0]
+    Radio(error=RuntimeError("no Wi-Fi daemon on D-Bus")).install(monkeypatch)
+    assert check_scan().step.run[0].startswith("systemctl status")
+
+
+def test_the_scan_says_nothing_to_do_when_its_radio_is_off(monkeypatch, tmp_path):
+    Radio(("wlan0",), ("soft",), error=RuntimeError("radio off")).install(monkeypatch)
+    checks = run_preflight(None, None, "off", tmp_path / "l.jsonl")
+    assert [one.step is None for one in checks[:2]] == [False, True]
+
+
+def test_iwd_is_put_in_developer_mode_only_where_its_program_is_known(monkeypatch, tmp_path):
+    Radio().install(monkeypatch)
+    daemons(monkeypatch, wlan0=preflight.ifpeek.WifiDaemon("iwd", "wlan0", False))
+    monkeypatch.setattr(preflight, "IWD", (tmp_path / "iwd",))
+    assert preflight.check_channels().step is None
+    (tmp_path / "iwd").touch()
+    step = preflight.check_channels().step
+    assert step.do.startswith("Optional") and "SSH" in step.do
+    assert "iwctl debug wlan0 autoconnect on" in step.then
+    # What the shell makes of the line is the file systemd has to read.
+    wrote = step.run[1].split(" | ")[0]
+    made = subprocess.run(["sh", "-c", wrote], capture_output=True, text=True, check=True).stdout
+    assert made == f"[Service]\nExecStart=\nExecStart={tmp_path / 'iwd'} -E\n"
+
+
+def test_what_the_lid_step_writes_is_what_the_lid_check_reads(tmp_path):
+    main = tmp_path / "logind.conf"
+    main.write_text("[Login]\n")
+    step = check_lid(main, ()).step
+    wrote = step.run[1].split(" | ")[0]
+    made = subprocess.run(["sh", "-c", wrote], capture_output=True, text=True, check=True).stdout
+    dropin = tmp_path / "conf.d"
+    dropin.mkdir()
+    (dropin / "zz-enodia.conf").write_text(made)
+    assert check_lid(main, (dropin,)).status == OK
+    assert Path("/run/systemd/logind.conf.d") in system.LOGIND_DROPINS
+
+
+def test_the_steps_come_once_each_and_first_what_keeps_the_walk_at_home():
+    charge, wait = preflight.CHARGE, preflight.Step("Wait.", ("a", "b"), "Then go.")
+    checks = [
+        Check("gps", WARN, "x", wait),
+        Check("clock", OK, "x", preflight.Step("Never said.")),
+        Check("battery", FAIL, "x", charge),
+        Check("other", WARN, "x", wait),
+        Check("voice", WARN, "x"),
+    ]
+    report = format_preflight(checks)
+    assert report.split("\n\n")[1] == (
+        "Next steps:\n"
+        "  1. Charge the battery before leaving.\n"
+        "  2. Wait.\n"
+        "       a\n"
+        "       b\n"
+        "     Then go."
+    )
+    assert report.endswith("Do not go: battery.")
+    assert "\033[1ma\033[0m" in format_preflight(checks, color=True)
+    assert "Next steps" not in format_preflight(checks[-1:])

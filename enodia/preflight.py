@@ -6,13 +6,15 @@ a Wi-Fi daemon that refuses to scan, a voice engine that is not installed, a
 lid that suspends the laptop, a headset button nobody may read, a GPS whose
 positions nobody is writing down, a clock that is off, a battery that will not
 last. Each check answers in one line, and the exit status says whether
-to go.
+to go. What can be put right from a terminal comes after them, as the commands
+to do it with: shown and never run, since most of them change the machine and
+that is for whoever owns it to decide.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,7 @@ import ifpeek
 
 from enodia.button import ButtonMarker
 from enodia.monitor import describe_duration
-from enodia.netlog import counted, number, text
+from enodia.netlog import counted, number, shown, text
 from enodia.system import (
     OFF,
     ON,
@@ -49,6 +51,20 @@ POSITION_IS_OLD_S = 15.0
 NO_GPS = "not in use: asterpipe is not running"
 
 
+# Where distributions put iwd: Arch, and then Debian and Fedora.
+IWD = (Path("/usr/lib/iwd/iwd"), Path("/usr/libexec/iwd"))
+SETUP_GUIDE = "https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md"
+
+
+@dataclass(frozen=True)
+class Step:
+    """What to do about a check that found something wrong."""
+
+    do: str
+    run: tuple[str, ...] = ()  # commands, each to be pasted as it is
+    then: str = ""  # what they leave behind, or what else has to happen
+
+
 @dataclass(frozen=True)
 class Check:
     """One thing that has to be true before an outing, and whether it is."""
@@ -56,6 +72,7 @@ class Check:
     name: str
     status: str
     detail: str
+    step: Step | None = field(default=None, compare=False)
 
     @property
     def failed(self) -> bool:
@@ -78,7 +95,7 @@ def check_interfaces(interfaces: Sequence[str] | None = None) -> Check:
         return Check("interfaces", FAIL, "no Wi-Fi interface found")
     states: list[str] = []
     on: list[str] = []
-    blocked: list[str] = []
+    blocked: dict[str, str] = {}
     unreadable: list[str] = []
     for interface in interfaces:
         try:
@@ -90,8 +107,12 @@ def check_interfaces(interfaces: Sequence[str] | None = None) -> Check:
             unreadable.append(interface)
             continue
         states.append(f"{interface} ({block + ' blocked' if block else 'radio on'})")
-        (blocked if block else on).append(interface)
+        if block:
+            blocked[interface] = block
+        else:
+            on.append(interface)
     detail = ", ".join(states)
+    step = _switch_on(blocked)
     if not on:
         # Every card answered that it was blocked, which is the one answer worth
         # staying home for. A card whose switch could not be read answered
@@ -99,9 +120,18 @@ def check_interfaces(interfaces: Sequence[str] | None = None) -> Check:
         # its mouth: the honest verdict is that this does not know, and the scan
         # check right after it asks the radio itself.
         if not unreadable:
-            return Check("interfaces", FAIL, detail + ": no radio on")
-        return Check("interfaces", WARN, detail + ": no radio known to be on")
-    return Check("interfaces", WARN if blocked or unreadable else OK, detail)
+            return Check("interfaces", FAIL, detail + ": no radio on", step)
+        return Check("interfaces", WARN, detail + ": no radio known to be on", step)
+    return Check("interfaces", WARN if blocked or unreadable else OK, detail, step)
+
+
+def _switch_on(blocked: dict[str, str]) -> Step | None:
+    """How to switch on the radios that are off: from here, or with the laptop's own switch."""
+    if not blocked:
+        return None
+    if "hard" in blocked.values():
+        return Step("Switch the Wi-Fi on with the laptop's own switch or key: software cannot.")
+    return Step("Switch the Wi-Fi radio on:", ("rfkill unblock wifi",))
 
 
 def check_scan(interfaces: Sequence[str] | None = None) -> Check:
@@ -121,7 +151,7 @@ def check_scan(interfaces: Sequence[str] | None = None) -> Check:
         # street, or a warning worth one line, and not a radio that cannot scan.
         (broke if found.status == FAIL else answered).append(found)
     if not answered:
-        return Check("scan", FAIL, ", ".join(one.detail for one in broke))
+        return Check("scan", FAIL, ", ".join(one.detail for one in broke), broke[0].step)
     detail = ", ".join(one.detail for one in answered + broke)
     worst = WARN if broke or any(one.status == WARN for one in answered) else OK
     return Check("scan", worst, detail)
@@ -132,10 +162,25 @@ def _one_scan(interface: str) -> Check:
         seen = ifpeek.scan_access_points(interface=interface, fresh=True)
     # Anything at all is a failed preflight, and the reason is the message.
     except Exception as exc:  # noqa: BLE001
-        return Check("scan", FAIL, f"{interface}: {exc}")
+        return Check("scan", FAIL, f"{interface}: {exc}", _let_scan(exc))
     if not seen:
         return Check("scan", WARN, f"{interface}: the daemon scanned, but found no networks")
     return Check("scan", OK, f"{interface}: {counted(len(seen), 'network')} found by a fresh scan")
+
+
+def _let_scan(error: Exception) -> Step:
+    """What to do about a scan the daemon refused, or that found no daemon to ask."""
+    said = str(error).lower()
+    if isinstance(error, PermissionError) or "denied" in said or "not authorized" in said:
+        return Step(
+            "Join the group the Wi-Fi daemon answers to, `network` or `wheel` by distribution:",
+            ('sudo usermod -aG network "$USER"',),
+            "It counts from the next session: log out and back in.",
+        )
+    return Step(
+        "See which Wi-Fi daemon is running, and what it says. One of them has to be:",
+        ("systemctl status iwd NetworkManager wpa_supplicant",),
+    )
 
 
 def check_channels(interfaces: Sequence[str] | None = None) -> Check:
@@ -152,6 +197,7 @@ def check_channels(interfaces: Sequence[str] | None = None) -> Check:
     if not cards:
         return Check("channels", WARN, "nothing to scan with")
     told, untold = [], []
+    step = None
     for card in cards:
         try:
             daemon = ifpeek.wifi_daemon(card)
@@ -169,6 +215,7 @@ def check_channels(interfaces: Sequence[str] | None = None) -> Check:
                 f"{card}: iwd sweeps every channel whatever it is asked, unless it is started "
                 "in developer mode (iwd -E)"
             )
+            step = _developer_mode(card)
         else:
             untold.append(f"{card}: {daemon.name} sweeps every channel whatever it is asked")
     detail = ", ".join(told + untold)
@@ -178,11 +225,39 @@ def check_channels(interfaces: Sequence[str] | None = None) -> Check:
         "channels",
         WARN,
         detail + ". Where it cannot be told, the walk sweeps every channel, as --sweep all does",
+        step,
+    )
+
+
+def _developer_mode(card: str) -> Step | None:
+    """How to have iwd start in developer mode, where its program is in a place known here."""
+    program = next((path for path in IWD if path.exists()), None)
+    if program is None:
+        return None
+    directory = "/etc/systemd/system/iwd.service.d"
+    return Step(
+        "Optional, for more readings a block: start iwd in developer mode. This drops the "
+        "connection you are on and does not bring it back, so not over SSH:",
+        (
+            f"sudo mkdir -p {directory}",
+            (
+                f"printf '[Service]\\nExecStart=\\nExecStart={program} -E\\n' | "
+                f"sudo tee {directory}/developer.conf"
+            ),
+            "sudo systemctl daemon-reload",
+            "sudo systemctl restart iwd",
+        ),
+        "It stays that way, and iwd then joins no network by itself. To have it join one: "
+        f"iwctl debug {card} autoconnect on",
     )
 
 
 # What `--preflight --aloud` says, so that two voices one after the other are heard
 # to be two and not one word said twice. A language not here says "Preflight".
+INSTALL_VOICE = Step(
+    "Install the speech engine, with the first on Arch and the second on Debian or Ubuntu:",
+    ("sudo pacman -S espeak-ng", "sudo apt install espeak-ng"),
+)
 VOICE_TESTS = {"en": "Testing English voice", "es": "Testeando voz en español"}
 
 
@@ -207,7 +282,9 @@ def check_voice(
     if voice is None:
         return Check("voice", WARN, "off, as asked: Enodia will print instead of speaking")
     if voice.selected_voice is None:
-        return Check("voice", WARN, "no speech engine: Enodia will print instead of speaking")
+        return Check(
+            "voice", WARN, "no speech engine: Enodia will print instead of speaking", INSTALL_VOICE
+        )
     engine = voice.selected_voice
     name = type(engine).__name__
     if not aloud and not hasattr(engine, "try_silently"):
@@ -221,13 +298,34 @@ def check_voice(
             else:
                 engine.try_silently(lang=lang)
         except VoiceUnavailable as exc:
-            return Check("voice", FAIL, str(exc))
+            return Check("voice", FAIL, str(exc), INSTALL_VOICE)
         except VoiceError as exc:
-            return Check("voice", FAIL, f"could not speak {lang}: {exc}")
+            step = Step(
+                "See which languages the engine has, and choose with --lang and --ssid-lang:",
+                ("espeak-ng --voices",),
+            )
+            return Check("voice", FAIL, f"could not speak {lang}: {exc}", step)
     langs_said = ", ".join(spoken)
     if aloud:
         return Check("voice", OK, f"{name} spoke {langs_said}")
     return Check("voice", OK, f"{name} can speak {langs_said}. To hear it: --preflight --aloud")
+
+
+# In /run, which is emptied when the laptop restarts: a laptop that never sleeps
+# with its lid shut is wanted for a walk, and not in every bag from then on. The
+# name sorts last, since that is the drop-in logind goes by.
+KEEP_AWAKE = Step(
+    "Keep the laptop awake with the lid shut, until it restarts:",
+    (
+        "sudo mkdir -p /run/systemd/logind.conf.d",
+        (
+            "printf '[Login]\\nHandleLidSwitch=ignore\\n' | "
+            "sudo tee /run/systemd/logind.conf.d/zz-enodia.conf"
+        ),
+        "sudo systemctl kill -s HUP systemd-logind",
+    ),
+    "With /etc in place of /run it is for good, in any bag and not only on a walk.",
+)
 
 
 def check_lid(conf: Path | None = None, dropins: Sequence[Path] | None = None) -> Check:
@@ -255,12 +353,17 @@ def check_lid(conf: Path | None = None, dropins: Sequence[Path] | None = None) -
         return Check(
             "lid",
             FAIL,
-            "HandleLidSwitch is not set, so closing the lid suspends "
-            "the laptop: set HandleLidSwitch=ignore in logind.conf" + caveat,
+            "HandleLidSwitch is not set, so closing the lid suspends the laptop" + caveat,
+            KEEP_AWAKE,
         )
     if setting in ("ignore", "lock"):
         return Check("lid", OK, f"HandleLidSwitch={setting}" + caveat)
-    return Check("lid", FAIL, f"HandleLidSwitch={setting}: closing the lid ends the walk" + caveat)
+    return Check(
+        "lid",
+        FAIL,
+        f"HandleLidSwitch={setting}: closing the lid ends the walk" + caveat,
+        KEEP_AWAKE,
+    )
 
 
 def check_scan_mac(**where: Any) -> Check:
@@ -385,7 +488,11 @@ def check_gps() -> Check:
     if not isinstance(fix, dict) or not isinstance(positions, dict):
         return Check("gps", WARN, "asterpipe is running and what it says cannot be read")
     log = text(status.get("log"))
-    unlogged = "asterpipe is not keeping its positions: start it with --log gps.jsonl"
+    unlogged = "asterpipe is not keeping its positions: it was started without --log"
+    keep = Step(
+        "Stop asterpipe with Ctrl+C and start it again, writing its positions down:",
+        ("asterpipe up --log gps.jsonl",),
+    )
     mode, age = number(fix.get("mode")), number(positions.get("last_age_s"))
     if mode is None or mode < 2 or age is None:
         trouble = "asterpipe has no position yet"
@@ -393,11 +500,18 @@ def check_gps() -> Check:
         trouble = f"the last position came {describe_duration(age)} ago"
     else:
         if log is None:
-            return Check("gps", WARN, unlogged)
+            return Check("gps", WARN, unlogged, keep)
         error = number(fix.get("eph"), 0.0)
         within = "" if error is None else f" within {error:.0f} m"
         return Check("gps", OK, f"a position{within}, logged to {log}")
-    return Check("gps", WARN, trouble if log is not None else f"{trouble}, and {unlogged}")
+    if log is None:
+        return Check("gps", WARN, f"{trouble}, and {unlogged}", keep)
+    look = Step(
+        "Take the phone near a window or outside, and see whether a position comes. If none "
+        "does, the second says why:",
+        ("asterpipe status", "asterpipe doctor"),
+    )
+    return Check("gps", WARN, trouble, look)
 
 
 def check_button(button: ButtonMarker | None, choice: str, gps: bool = False) -> Check:
@@ -420,18 +534,63 @@ def check_button(button: ButtonMarker | None, choice: str, gps: bool = False) ->
             "button",
             WARN,
             f"no input device with media keys: {instead}",
+            CONNECT_HEADSET,
         )
     try:
         opened = button.open()
-    except PermissionError as exc:
-        return Check("button", trouble, f"{exc}. Without it, {instead}")
+    except PermissionError:
+        denied = ", ".join(_device(button, path) for path in button.paths)
+        return Check(
+            "button",
+            trouble,
+            f"no permission to read {denied}. Without it, {instead}",
+            _let_read(button),
+        )
     finally:
         button.close()
     if not opened:
         return Check(
             "button", trouble, f"none of the devices could be opened. Without it, {instead}"
         )
-    return Check("button", OK, ", ".join(str(path) for path in opened))
+    return Check("button", OK, ", ".join(_device(button, path) for path in opened))
+
+
+CONNECT_HEADSET = Step(
+    "Connect the headset, if it has a button, and run this again. What there is to read:",
+    ("enodia --button list",),
+)
+
+
+def _device(button: ButtonMarker, path: Path) -> str:
+    """A device by its path and by what it calls itself, which is how to tell which it is."""
+    described = button.described.get(path)
+    return str(path) if described is None else f"{path} ({shown(described.name)})"
+
+
+def _let_read(button: ButtonMarker) -> Step:
+    """How to be let read the headset, and never the keyboard.
+
+    A laptop's keyboard has a play key, so it is among the devices a button is
+    looked for in, and with no headset connected it is the only one. Being let
+    read it is no use to a walk, and lets whatever runs as this user read all
+    that is typed. For the same reason not the `input` group, which is every
+    device there is, but one at a time.
+    """
+    known = button.described
+    paths = [one for one in button.paths if one not in known or not known[one].is_keyboard]
+    if not paths:
+        return replace(
+            CONNECT_HEADSET,
+            do="Connect the headset, if it has a button, and run this again. What was found is "
+            "the keyboard, which a walk does not need: leave it as it is. What there is to read:",
+        )
+    return Step(
+        "Let your user read the headset's button"
+        + (", with the line of the one that is the headset:" if len(paths) > 1 else ":"),
+        tuple(f'sudo setfacl -m "u:$USER:r" {path}' for path in paths),
+        "It lasts until the headset is connected again. To make it last, see "
+        f"{SETUP_GUIDE}#reading-the-headset-button",
+    )
 
 
 def check_clock() -> Check:
@@ -448,13 +607,19 @@ def check_clock() -> Check:
         return Check(
             "clock",
             WARN,
-            "not synchronized, so it may jump mid-walk or be off against a GPS: connect to a "
-            "network before leaving, with NTP on (sudo timedatectl set-ntp true)",
+            "not synchronized, so it may jump mid-walk or be off against a GPS",
+            Step(
+                "Connect to a network before leaving, and have the clock set from it:",
+                ("sudo timedatectl set-ntp true",),
+            ),
         )
     age = since_last_sync()
     if age is None or age > SYNC_IS_OLD_S:
         return Check("clock", OK, "synchronized")
     return Check("clock", OK, f"synchronized, {describe_duration(age)} ago")
+
+
+CHARGE = Step("Charge the battery before leaving.")
 
 
 def check_battery(root: Path | None = None) -> Check:
@@ -464,10 +629,15 @@ def check_battery(root: Path | None = None) -> Check:
     percent, status = reading
     detail = f"{percent}%, {status.lower()}"
     if percent < BATTERY_FAIL_BELOW:
-        return Check("battery", FAIL, detail + ": not enough for an outing")
+        return Check("battery", FAIL, detail + ": not enough for an outing", CHARGE)
     if percent < BATTERY_WARN_BELOW:
-        return Check("battery", WARN, detail)
+        return Check("battery", WARN, detail, CHARGE)
     return Check("battery", OK, detail)
+
+
+WRITABLE = Step(
+    "Name a file you can write to with --log, or a directory with --dir, here and on the walk."
+)
 
 
 def check_log(log: Path | None, log_dir: Path | None = None, resume: bool = False) -> Check:
@@ -479,13 +649,13 @@ def check_log(log: Path | None, log_dir: Path | None = None, resume: bool = Fals
             with log.open("a", encoding="utf-8"):
                 pass
         except OSError as exc:
-            return Check("log", FAIL, f"{log} cannot be written to: {exc}")
+            return Check("log", FAIL, f"{log} cannot be written to: {exc}", WRITABLE)
         return Check("log", OK, str(log))
     directory = log_dir if log_dir is not None else data_dir()
     try:
         path, continuing = session_log_path(directory, resume=resume)
     except OSError as exc:
-        return Check("log", FAIL, f"cannot use {directory}: {exc}")
+        return Check("log", FAIL, f"cannot use {directory}: {exc}", WRITABLE)
     return Check("log", OK, ("continuing " if continuing else "new outing: ") + str(path))
 
 
@@ -511,9 +681,12 @@ def run_preflight(
     """
     gps = check_gps()
     logged = gps.status == OK and gps.detail != NO_GPS
+    radios, scan = check_interfaces(interfaces), check_scan(interfaces)
+    if radios.failed:
+        scan = replace(scan, step=None)  # nothing scans with its radio off, and that is said
     return [
-        check_interfaces(interfaces),
-        check_scan(interfaces),
+        radios,
+        scan,
         check_voice(voice, langs, aloud),
         check_lid(lid_conf, lid_dropins),
         check_scan_mac(),
@@ -526,13 +699,30 @@ def run_preflight(
     ]
 
 
+def next_steps(checks: Sequence[Check]) -> list[Step]:
+    """What to do, each once: first what keeps the walk at home, then what it can do without."""
+    steps: list[Step] = []
+    for one in sorted(checks, key=lambda check: not check.failed):
+        if one.step is not None and one.status != OK and one.step not in steps:
+            steps.append(one.step)
+    return steps
+
+
 def format_preflight(checks: Sequence[Check], color: bool = False) -> str:
-    """One line per check, and the verdict. With `color`, green, yellow and red."""
+    """One line per check, what to do, and the verdict. With `color`, green, yellow and red."""
 
     def paint(status: str, text: str) -> str:
         return f"{COLORS[status]}{text}{RESET}" if color else text
 
     lines = [f"{paint(c.status, f'{c.status:<5}')} {c.name:<11} {c.detail}" for c in checks]
+    steps = next_steps(checks)
+    if steps:
+        lines += ["", "Next steps:"]
+    for place, step in enumerate(steps, 1):
+        lines.append(f"  {place}. {step.do}")
+        lines += [f"       {BOLD}{line}{RESET}" if color else f"       {line}" for line in step.run]
+        if step.then:
+            lines.append(f"     {step.then}")
     failed = [check.name for check in checks if check.failed]
     verdict = f"Do not go: {', '.join(failed)}." if failed else "Ready to go."
     if color:

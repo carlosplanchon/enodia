@@ -71,6 +71,9 @@ MEDIA_KEYS = frozenset(
     }
 )
 
+# Q, A and Z, which a keyboard has and no headset does.
+LETTER_KEYS = frozenset({16, 30, 44})
+
 SYSFS_INPUT = Path("/sys/class/input")
 DEV_INPUT = Path("/dev/input")
 DEBOUNCE_SECONDS = 1.0
@@ -99,6 +102,11 @@ class InputDevice:
     @property
     def has_media_keys(self) -> bool:
         return bool(self.keys & MEDIA_KEYS)
+
+    @property
+    def is_keyboard(self) -> bool:
+        """Whether somebody types on it: what reads this device reads passwords."""
+        return self.keys >= LETTER_KEYS
 
 
 def list_input_devices(sysfs: Path = SYSFS_INPUT, devices: Path = DEV_INPUT) -> list[InputDevice]:
@@ -159,7 +167,10 @@ class ButtonMarker:
         clock: Callable[[], float] = time.monotonic,
         age_of: Callable[[float], float | None] = event_age,
     ) -> None:
+        devices = list(devices)
         self.paths = [Path(d.path if isinstance(d, InputDevice) else d) for d in devices]
+        # What each one is, for those that came with a description.
+        self.described = {d.path: d for d in devices if isinstance(d, InputDevice)}
         self.on_press = on_press
         self.on_lost = on_lost
         self.on_lost_events = on_lost_events

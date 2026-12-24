@@ -1,7 +1,8 @@
 # Setting up the machine
 
 Five things about the laptop have to be settled before an outing, and `enodia --preflight`
-tells you whether they are. Everything here is shown for Arch Linux with systemd. The radio and
+tells you whether they are, and under `Next steps` the commands to put right what it can. It shows
+them and runs none, and this page is what is behind them. Everything here is shown for Arch Linux with systemd. The radio and
 the voice usually work already. The lid and the button usually do not. The clock needs a network
 once, before you leave it behind.
 
@@ -19,6 +20,9 @@ systemd-inhibit --what=handle-lid-switch --why="Enodia is walking" enodia --say-
 **The preflight will still say `FAIL` on its `lid` line while you do this, and the walk is safe
 anyway.** It reads the configuration, which has not changed, and not the inhibitor locks held
 right now. Worth knowing before it sends you looking for a problem that is not there.
+
+What the preflight proposes is in between: the drop-in below, in `/run/systemd/logind.conf.d`, which
+is emptied when the laptop restarts. The preflight reads it there, so its line turns to `OK`.
 
 The permanent answer is a drop-in for logind, which survives package updates where editing
 `/etc/systemd/logind.conf` might not:
@@ -101,6 +105,9 @@ sudo systemctl daemon-reload
 sudo systemctl restart iwd     # drops the connection you are on
 ```
 
+Do not do that over SSH on the same connection: iwd does not join a network by itself afterwards, and
+there is no way back in but the laptop's own keyboard.
+
 The preflight's `channels` line then says that iwd in developer mode sweeps the channels it is
 asked for.
 
@@ -147,7 +154,18 @@ espeak-ng -v es "preflight"        # in Spanish? Enodia asks it for es when told
 ## Reading the headset button
 
 Reading `/dev/input` is what the button needs, and the devices there belong to `root` and the
-`input` group, mode `crw-rw----`. The simple fix is to join the group:
+`input` group, mode `crw-rw----`. The preflight names the devices it could not read, and proposes to
+let you read the headset's alone, at once and until it is connected again:
+
+```bash
+sudo setfacl -m "u:$USER:r" /dev/input/event13     # the number the preflight gives
+```
+
+It never proposes the keyboard. A laptop's keyboard has a play key, so with no headset connected it is
+the one device found, and being let read it lets whatever you run read all that you type. If that is
+all it found, connect the headset first.
+
+To make it last there are two ways. One is to join the group:
 
 ```bash
 sudo usermod -aG input "$USER"
