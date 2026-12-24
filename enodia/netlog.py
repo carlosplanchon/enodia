@@ -664,14 +664,14 @@ class NetworkLog:
         """Record a disconnection."""
         self._append(DISCONNECTED_EVENT, interface)
 
-    def record_scan_failed(self, interface: str | None, reason: str) -> None:
-        """Record a cycle whose scan the Wi-Fi daemon refused or could not do.
+    def record_scan_failed(self, interface: str | None, reason: str) -> LogRecord:
+        """Record a cycle whose scan the Wi-Fi daemon refused or could not do, and return it.
 
         Without it, a cycle that produced no scan looks like a cycle that never
         happened, and the reconciliation reads the hole as a street with nothing
         on it.
         """
-        self._append(SCAN_FAILED_EVENT, interface, reason=reason)
+        return self._append(SCAN_FAILED_EVENT, interface, reason=reason)
 
     def record_suspended(self, seconds: float) -> None:
         """Record, on waking, that the machine was asleep for `seconds`."""

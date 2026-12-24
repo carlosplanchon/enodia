@@ -1,0 +1,1414 @@
+"""A run on the whole terminal, scan by scan: from its log, with `--locate LOG --tui`, or while
+it goes on, with `--locate --watch --tui`.
+
+The page of `--locate --watch` shows an answer for as long as the next one takes, and the
+report of `--locate LOG --gps` is of the whole run at once. Neither lets anybody go back to
+where a run went wrong and look at what it had to go by. Here it stands still: where it said
+you were, where a GPS was, how well the scans matched, and the next one when it is asked for.
+
+Nothing in here works out an answer. The run is the one the report is made of (`Rerun`), or the
+one that is going on, and what is shown of a scan is what the run knew as of that scan
+(`Moment`). From a log it is worked out as it is looked at, a few scans between one look at the
+keyboard and the next, so nobody waits for the end of a walk to see how it began. A run that is
+going on is looked at while the radio is waited for (`Watching`), and is not held up by it.
+
+It has the colours of the page at night, and its words. What a colour says of an answer is
+said by a word or by the shape of a mark as well, for whoever cannot tell them apart or has
+asked for none.
+"""
+
+from __future__ import annotations
+
+import os
+import textwrap
+import threading
+import time
+from bisect import bisect_left
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from itertools import pairwise
+from math import ceil, floor, hypot, inf
+from statistics import mean
+from typing import NamedTuple, Protocol, TypeVar
+
+from enodia.draw import (
+    DARK_BLOCK,
+    DARK_CROSSING,
+    DARK_FINGERPRINT,
+    DARK_GPS,
+    DARK_HERE,
+    DARK_LABEL,
+    DARK_LOST,
+    DARK_PAPER,
+    DARK_ROAD_EDGE,
+    DARK_STREET_EDGE,
+    DARK_UNSURE,
+    LATE_S,
+)
+from enodia.fingerprint import LiveRun, Location, band_m, band_of, otherwise, stretch_lines
+from enodia.netlog import LogRecord, counted
+from enodia.reconcile import corner_streets, folded, is_stop
+from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun
+from enodia.streets import Line, StreetMap, east_north
+from enodia.terminal import Canvas, blend
+
+T = TypeVar("T")
+Place = tuple[float, float]
+
+# How long is spent working the run out between one look at the keyboard and the next, how
+# often what comes of it is drawn, and how long to wait for a key while nothing moves, which
+# is also how long it takes to see that the terminal has changed size.
+WORK_S = 0.04
+DRAWN_S = 0.1
+IDLE_S = 0.25
+# Played, two scans are never further apart than this, however long the radio was off.
+GAP_S = 5.0
+# A run that fell behind by more than this, by being worked out or by a slow terminal, goes
+# on from where it is, and does not make up for it in a burst.
+BEHIND_S = 0.5
+# What a run that goes on has to say of itself, or answers to a key, stays for so long.
+SAID_S = 10.0
+SPEEDS = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
+ZOOMS = (1, 2, 4)
+PAGE = 30  # scans, with Page Up and Page Down
+STEPS = {
+    **dict.fromkeys(("left", "up", "h", "k"), -1),
+    **dict.fromkeys(("right", "down", "l", "j"), 1),
+    "page up": -PAGE,
+    "page down": PAGE,
+}
+REDRAW = "\x0c"  # Ctrl+L, for a screen that something else has written on
+# What comes of `q` while a run goes on, since there is no going back to one that was ended.
+SURE = "q again ends the run. Any other key goes on with it."
+
+# How far back the trails go, how much of the run's own is of just now, and how fast is no
+# way of going but a jump from one place to another, which leaves none.
+TRAIL_S = 90.0
+FRESH_S = 15.0
+JUMP_MS = 25.0
+JUMP_M = 50.0
+# What there is around the blocks at the farthest zoom, for a GPS that left the map a little.
+AROUND_M = 40.0
+LEAST_M = 100.0  # and the least there is across it, on a map of one block
+SCALES = (1000, 500, 200, 100, 50, 20, 10, 5)
+# What fills the graph under the map: the distance from the GPS, or how well a scan matched.
+# On the third Dolores outing nineteen answers in twenty were nearer than that, and some nine
+# matches in ten were no better.
+FAR_M = 50.0
+ALIKE = 0.6
+
+# The least it takes to draw a map with something beside it. In less there is a line or two.
+LEAST = (66, 20)
+
+WHITE = "#ffffff"
+TEXT, MUTED, RULE = DARK_CROSSING, DARK_LABEL, DARK_ROAD_EDGE
+PAPER, PANEL = DARK_PAPER, DARK_BLOCK
+KEY = DARK_HERE
+SELECTED = blend(DARK_HERE, DARK_PAPER, 0.25)
+
+# What is drawn in dots, each over the ones before it.
+ROAD, BLOCK, GPS_TRAIL, TRAIL, FRESH = range(5)
+INKS = {
+    ROAD: DARK_STREET_EDGE,
+    BLOCK: DARK_FINGERPRINT,
+    GPS_TRAIL: blend(DARK_GPS, DARK_PAPER, 0.6),
+    TRAIL: blend(DARK_HERE, DARK_PAPER, 0.55),
+    FRESH: DARK_HERE,
+}
+BARS = "▁▂▃▄▅▆▇█"
+# At the edge, for what is further out: which way, by how many cells right and down.
+ARROWS = {
+    (0, -1): "↑",
+    (1, -1): "↗",
+    (1, 0): "→",
+    (1, 1): "↘",
+    (0, 1): "↓",
+    (-1, 1): "↙",
+    (-1, 0): "←",
+    (-1, -1): "↖",
+}
+
+
+class State(NamedTuple):
+    """What a run had to say at a scan: in a word, in a colour, and by a mark on a line."""
+
+    word: str
+    ink: str
+    mark: str
+
+
+PLACED = State("placed", DARK_HERE, "━")
+HELD = State("held", blend(DARK_HERE, DARK_PAPER, 0.7), "━")
+UNSURE = State("uncertain", DARK_UNSURE, "╍")
+WEAK = State("too weak", DARK_LOST, "─")
+NOWHERE = State("not on the map", DARK_LOST, "─")
+BLOCKED = State("radio blocked", DARK_LOST, "·")
+WRONG = State("wrong", DARK_GPS, "x")
+TO_COME = State("to come", DARK_ROAD_EDGE, "┈")
+FIRST = State("first scan", DARK_LABEL, "·")
+
+# What there is of a run while its first scan is waited for.
+NOT_YET = Moment(LogRecord(event=""))
+
+
+def state_of(moment: Moment) -> State:
+    """What the run had to say at a scan."""
+    if moment is NOT_YET:
+        return FIRST
+    if moment.blocked:
+        return BLOCKED
+    if moment.shown is None:
+        return NOWHERE if moment.found is None else WEAK
+    if moment.found is None:
+        return HELD
+    return UNSURE if moment.shown.uncertain else PLACED
+
+
+def trouble(moment: Moment, gps: bool) -> str | None:
+    """What there is to go and look at in a scan, or None.
+
+    By the GPS, what the report counts as wrong. Without one nothing says that an answer
+    is wrong, and what there is to look at is where the run itself had doubts.
+    """
+    if moment is NOT_YET:
+        return None
+    if moment.blocked:
+        return BLOCKED.word
+    if gps:
+        return moment.wrong
+    if moment.shown is None:
+        return NOWHERE.word
+    return UNSURE.word if moment.shown.uncertain else None
+
+
+def named(name_from: str, name_to: str) -> tuple[str, str, str]:
+    """A stretch as its street and the two that cross it at its ends, as they are written.
+
+    Without a street where the names of its marks do not say which one it is, and then
+    the two marks are the ends.
+    """
+    if is_stop(name_from, name_to):
+        return name_from, "", ""
+    start, end = corner_streets(name_from), corner_streets(name_to)
+    if start is not None and end is not None:
+        for street, crossing in (start, start[::-1]):
+            for other, last in (end, end[::-1]):
+                if folded(street) == folded(other):
+                    return street, crossing, last
+    return "", name_from, name_to
+
+
+def _seen(moment: Moment, gps: bool) -> State:
+    """What a scan is where there is a mark or a bar for it, and what is wrong comes first."""
+    return WRONG if gps and moment.wrong else state_of(moment)
+
+
+def _looked_at(moments: Sequence[Moment], gps: bool) -> tuple[State, float | None]:
+    """What a few scans in a row come to: what most of them were, and how far off.
+
+    By the GPS, how far from it their answers were, as a share of `FAR_M`. Without one, how
+    well they matched, as a share of `ALIKE`.
+    """
+    states = Counter(_seen(one, gps) for one in moments)
+    if gps:
+        off = [
+            one.compared.off_m
+            for one in moments
+            if isinstance(one.compared, Compared) and one.compared.off_m is not None
+        ]
+        height = mean(off) / FAR_M if off else None
+    else:
+        scores = [one.found.score for one in moments if one.found is not None]
+        height = mean(scores) / ALIKE if scores else None
+    return states.most_common(1)[0][0], height
+
+
+class Tape:
+    """A run, one scan after another, as far as there is of it.
+
+    From its log (`Recorded`), or going on (`Live`). What is drawn of either is drawn of this.
+    """
+
+    live = False
+    itself = False  # whether the walk is in the map too, and was left out of it
+
+    def __init__(self, run: LiveRun, title: str, gps: bool, banded: bool) -> None:
+        self.run = run
+        self.title = title
+        self.gps = gps  # whether there is one that went along
+        self.banded = banded  # whether it matches the way the band was measured in
+        # The lines of the blocks that a band is laid along. The pace has them already.
+        self.lines = stretch_lines(run.fingerprints) if run.pace is None else run.pace.lines
+        self.moments: list[Moment] = []
+        # When each scan was, in seconds, the ones to come among them where those are known.
+        self.at: list[float] = []
+        # How far off the answers given on the map had been on average, as of each scan that
+        # the GPS has said something of.
+        self.averages: list[float | None] = []
+        self._off, self._given = 0.0, 0
+        self._looks: dict[tuple[int, int, bool], tuple[State, float | None]] = {}
+
+    @property
+    def total(self) -> int:
+        """How many scans there are, the ones to come among them where those are known."""
+        return len(self.at)
+
+    @property
+    def done(self) -> bool:
+        """Whether all of what there is has been worked out."""
+        return len(self.moments) == self.total
+
+    @property
+    def notice(self) -> str:
+        """What there is to say of the run and not of a scan of it."""
+        return ""
+
+    def _average(self, against: Compared | str | None) -> None:
+        """Take one more answer into how far off they are."""
+        if isinstance(against, Compared) and against.on_map and against.off_m is not None:
+            self._off += against.off_m
+            self._given += 1
+        self.averages.append(self._off / self._given if self._given else None)
+
+    def average(self, index: int) -> float | None:
+        """How far off the answers given on the map had been on average, as of a scan."""
+        return self.averages[min(index, len(self.averages) - 1)] if self.averages else None
+
+    def settled(self, gps: bool) -> int:
+        """How many scans there is nothing more to come of, by the GPS or without it."""
+        return len(self.moments)
+
+    def look(self, first: int, last: int, gps: bool) -> tuple[State, float | None]:
+        """What the scans from one to another come to, the ones there are of them (`_looked_at`).
+
+        Kept once it is not going to change, since every drawing of the whole run asks again.
+        """
+        some = self.moments[first:last]
+        if not some:
+            return TO_COME, None
+        if last > self.settled(gps):
+            return _looked_at(some, gps)
+        asked = first, last, gps
+        if asked not in self._looks:
+            self._looks[asked] = _looked_at(some, gps)
+        return self._looks[asked]
+
+    def spread(self, width: int) -> int:
+        """How many scans a line of so many cells is for."""
+        return self.total
+
+    def next_trouble(self, index: int, gps: bool) -> int | None:
+        """The first scan after one where something goes wrong, or goes wrong otherwise."""
+        before = trouble(self.moments[index], gps)
+        for at in range(index + 1, len(self.moments)):
+            now = trouble(self.moments[at], gps)
+            if now is not None and now != before:
+                return at
+            before = now
+        return None
+
+    def last_trouble(self, index: int, gps: bool) -> int | None:
+        """The last scan before one where something went wrong, or went wrong otherwise."""
+        for at in range(index - 1, -1, -1):
+            now = trouble(self.moments[at], gps)
+            if now is not None and (at == 0 or now != trouble(self.moments[at - 1], gps)):
+                return at
+        return None
+
+    def lately(self, index: int) -> range:
+        """The scans of the last while before one, and that one."""
+        return range(bisect_left(self.at, self.at[index] - TRAIL_S), index + 1)
+
+    def by_gps(self, index: int, now: bool) -> list[tuple[float, Place | None]]:
+        """Where the GPS was in the last while before a scan, and when, and at the end where it
+        was at the scan. Or where it is `now`, of a run that goes on."""
+        return [(self.at[at], _where_the_gps_was(self.moments[at])) for at in self.lately(index)]
+
+    def told_of(self, index: int, now: bool) -> int:
+        """Which scan it is that the GPS has something to say of, at one of them."""
+        return index
+
+
+class Recorded(Tape):
+    """A run from its log, as far as it has been worked out, and the rest of it to come."""
+
+    def __init__(self, rerun: Rerun, title: str) -> None:
+        super().__init__(rerun.run, title, rerun.beside is not None, rerun.banded)
+        self.rerun = rerun
+        self.itself = bool(rerun.itself)
+        self._coming = rerun.moments()
+        # When they were is known of all of them from the start.
+        for one in rerun.cycles:
+            before = self.at[-1] if self.at else 0.0
+            self.at.append(before if one.time is None else one.time.timestamp())
+
+    def work(self, until: float, clock: Callable[[], float]) -> None:
+        """Work out what comes next until a time, and one scan at the least."""
+        for moment in self._coming:
+            self.moments.append(moment)
+            self._average(moment.compared)
+            if clock() >= until:
+                return
+
+
+class Live(Tape):
+    """A run that is going on: each cycle as it ends, and what the GPS says of it once it can.
+
+    Where the GPS was at a scan is known when a position from after it has arrived, a second or
+    two later (`LiveCheck`). Until then what is said of the last scan is of the one before it,
+    with its time, since a figure that came and went at every scan could not be read.
+
+    `told` is what the run has printed since the terminal was taken from it, which grows, and
+    `late_s` how long it may go without a scan before it is said that none comes.
+    """
+
+    live = True
+
+    def __init__(
+        self,
+        run: LiveRun,
+        title: str,
+        beside: LiveCheck | None = None,
+        banded: bool = True,
+        *,
+        now: float = 0.0,
+        told: Sequence[str] = (),
+        late_s: Callable[[], float] = lambda: LATE_S,
+    ) -> None:
+        super().__init__(run, title, beside is not None, banded)
+        self.beside = beside
+        self.began = self.now = now
+        self.moments, self.at = [NOT_YET], [now]
+        self._told, self._read, self._stays = told, 0, now
+        self._late_s = late_s
+
+    def add(self, moment: Moment, now: float) -> None:
+        """Take in a cycle of the run, as it ends."""
+        if self.moments[0] is NOT_YET:
+            self.moments, self.at = [], []
+            self._looks.clear()
+        self.moments.append(moment)
+        self.at.append(now)
+
+    def catch_up(self, now: float) -> None:
+        """Bring it up to a time: what the GPS has said by then, and what was printed."""
+        self.now = now
+        # Each of them in its turn: two that come together would be one that nobody saw.
+        if now >= self._stays and len(self._told) > self._read:
+            self._read, self._stays = self._read + 1, now + SAID_S
+        if self.beside is None:
+            return
+        self.beside.look(now)
+        for at in range(len(self.averages), len(self.beside.compared)):
+            against = self.beside.compared[at]
+            self.moments[at] = replace(self.moments[at], compared=against)
+            self._average(against)
+
+    @property
+    def news(self) -> tuple[object, ...]:
+        """What is on the screen of it. There is something new to draw when this is another."""
+        fix = None if self.beside is None else self.beside.here
+        return (
+            None if self.moments[0] is NOT_YET else self.total,
+            len(self.averages),
+            None if fix is None else fix.time,
+            self.silence,
+            int(self.ago_s),
+            self.notice,
+        )
+
+    @property
+    def notice(self) -> str:
+        """What the run printed, a line at a time, for a while each."""
+        return self._told[self._read - 1] if self._read and self.now < self._stays else ""
+
+    @property
+    def ago_s(self) -> float:
+        """How long ago the last cycle ended, or since the run began while none has."""
+        return max(self.now - self.at[-1], 0.0)
+
+    @property
+    def late(self) -> bool:
+        """Whether that is longer than a cycle takes."""
+        return self.ago_s >= self._late_s()
+
+    @property
+    def silence(self) -> str | None:
+        """What there is instead of where the GPS is now, or None when it says where."""
+        if self.beside is None or self.beside.here is not None:
+            return None
+        if not self.beside.gps.fixes:
+            return "no position yet"
+        return f"quiet for {self.beside.quiet_s:.0f} s"
+
+    def settled(self, gps: bool) -> int:
+        """How many scans there is nothing more to come of, by the GPS or without it."""
+        return len(self.averages) if gps else len(self.moments)
+
+    def spread(self, width: int) -> int:
+        """How many scans a line of so many cells is for: one to a cell for as long as they fit,
+        and then two, so that what is on it stays where it is from one scan to the next."""
+        return width * ceil(self.total / width)
+
+    def by_gps(self, index: int, now: bool) -> list[tuple[float, Place | None]]:
+        """Where the GPS was in the last while before a scan, and when, and at the end where it
+        was at the scan. Or where it is `now`, of a run that goes on."""
+        went = super().by_gps(index, now)
+        if not now or self.beside is None:
+            return went
+        # What waits to be said of the last scans is no hole in where it went.
+        said = went[: max(len(self.averages) - self.lately(index).start, 0)]
+        fix = self.beside.here
+        return [*said, (self.now, None if fix is None else (fix.lat, fix.lon))]
+
+    def told_of(self, index: int, now: bool) -> int:
+        """Which scan it is that the GPS has something to say of, at one of them.
+
+        While it goes on, that is the last one that it has said something of, unless nothing
+        more is coming from it.
+        """
+        said = len(self.averages)
+        waits = now and index >= said > 0 and self.silence is None
+        return said - 1 if waits else index
+
+
+@dataclass
+class View:
+    """What somebody has asked to see of a run: which scan, how, and what comes next."""
+
+    index: int = 0
+    # Where they asked to go, while the run is not worked out that far, and whether they
+    # are waiting for the next thing to go wrong in it.
+    goal: int | None = None
+    seeking: bool = False
+    # Whether the next scan comes by itself. In a run that goes on that is at the last one
+    # there is, where whoever gets there goes on with it.
+    playing: bool = False
+    speed: float = 1.0
+    due: float = field(default=0.0, compare=False)  # when the next scan is, played
+    zoom: int = 1
+    table: bool = False
+    gps: bool = False  # only where there is one
+    help: bool = False
+    # An answer to the last key, until the next one, or until so long in a run that goes on.
+    said: str = ""
+    until: float = field(default=0.0, compare=False)
+
+    def go(self, to: int, tape: Tape) -> None:
+        """Go to a scan, or as near it as there is yet, and on from there."""
+        self.seeking = False
+        self.goal = min(max(to, 0), tape.total - 1)
+        self.settle(tape)
+
+    def settle(self, tape: Tape) -> None:
+        """Get on with where somebody asked to go, now that there is more of the run."""
+        if self.goal is not None:
+            self.index = min(self.goal, len(tape.moments) - 1)
+            if self.index == self.goal:
+                self.goal = None
+            self.playing = tape.live and self.index == tape.total - 1
+        if self.seeking:
+            found = tape.next_trouble(self.index, self.gps)
+            if found is not None:
+                self.index = found
+                self.playing = tape.live and found == tape.total - 1
+            if found is not None or tape.done:
+                self.seeking = False
+                self.said = "" if found is not None else "Nothing else goes wrong after this scan."
+
+    def start(self, tape: Tape, now: float) -> None:
+        """Have the next scan be as long after this one as it was, by the speed."""
+        self.due = now + _gap(tape, self.index) / self.speed
+
+    def play(self, tape: Tape, now: float) -> None:
+        """Go on to the scan that is due by now, when it is playing."""
+        if tape.live:
+            self.index = tape.total - 1 if self.playing else self.index
+            self.said = self.said if now < self.until else ""
+            return
+        while self.playing and now >= self.due:
+            if self.index + 1 >= tape.total:
+                self.playing = False
+            elif self.index + 1 >= len(tape.moments):
+                self.due = now  # it waits for the run
+                return
+            else:
+                self.index += 1
+                since = self.due if now - self.due < BEHIND_S else now
+                self.due = since + _gap(tape, self.index) / self.speed
+
+
+def _gap(tape: Tape, index: int) -> float:
+    """How long it was from one scan to the next, or as long of it as is waited for."""
+    if index + 1 >= tape.total:
+        return 0.0
+    return min(max(tape.at[index + 1] - tape.at[index], 0.0), GAP_S)
+
+
+def press(key: str, view: View, tape: Tape, now: float) -> bool:
+    """Do what a key asks for, and say whether to go on."""
+    if key == "q" and (not tape.live or view.said == SURE):
+        return False
+    view.said, view.until = "", now + SAID_S
+    if key == "q":
+        view.said, view.help = SURE, False
+        return True
+    if view.help:
+        view.help = key not in ("?", "escape", "space", "enter")
+        return True
+    if key in STEPS:
+        # From where it is going, so that a key held down gets somewhere.
+        view.go((view.index if view.goal is None else view.goal) + STEPS[key], tape)
+    elif key == "home":
+        view.go(0, tape)
+    elif key == "end":
+        view.go(tape.total - 1, tape)
+    elif key == "n":
+        view.go(view.index, tape)
+        view.seeking = True
+        view.settle(tape)
+    elif key == "p":
+        found = tape.last_trouble(view.index, view.gps)
+        view.go(view.index if found is None else found, tape)
+        view.said = "Nothing goes wrong before this scan." if found is None else ""
+    elif key == "space":
+        playing, last = not view.playing, tape.total - 1
+        # From the last scan it is played from the first again, and a run that is going on is
+        # gone back to where it is by now.
+        again = last if tape.live else 0 if view.index == last else view.index
+        view.go(again if playing else view.index, tape)
+        view.playing = playing
+    elif key in ("+", "=", "-") and not tape.live:
+        at = SPEEDS.index(view.speed) + (-1 if key == "-" else 1)
+        view.speed = SPEEDS[min(max(at, 0), len(SPEEDS) - 1)]
+    elif key in ("tab", "t"):
+        view.table = not view.table
+    elif key == "z":
+        view.zoom = ZOOMS[(ZOOMS.index(view.zoom) + 1) % len(ZOOMS)]
+    elif key == "g" and tape.gps:
+        view.gps = not view.gps
+    elif key == "?":
+        # What is played waits, and a run that is going on does not.
+        view.help, view.playing = True, view.playing and tape.live
+    view.start(tape, now)
+    return True
+
+
+# --- The map, in dots -----------------------------------------------------------
+
+
+class Box(NamedTuple):
+    """A part of the screen, in cells."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+Dot = tuple[int, int]
+# A cell of it: what is drawn in it, and which of its eight dots are.
+Drawn = dict[Dot, tuple[int, int]]
+
+
+class Dots:
+    """Lines in the dots of braille, two across a cell and four down it.
+
+    A cell has one colour, so where two lines are in one it has the dots of the one that
+    goes over the other.
+    """
+
+    MASKS = ((0x01, 0x02, 0x04, 0x40), (0x08, 0x10, 0x20, 0x80))
+
+    def __init__(self, width: int, height: int, drawn: Mapping[Dot, tuple[int, int]]) -> None:
+        self.width, self.height = 2 * width, 4 * height
+        self.cells: Drawn = dict(drawn)
+
+    def line(self, start: Dot, end: Dot, layer: int) -> None:
+        """Draw a line from one dot to another, as much of it as there is room for."""
+        (x, y), (across, down) = start, (end[0] - start[0], end[1] - start[1])
+        steps = max(abs(across), abs(down), 1)
+        first, last = 0, steps
+        # Only where it is in view, before it is gone along: a street can be kilometres long.
+        for begin, change, size in ((x, across, self.width), (y, down, self.height)):
+            if change:
+                ends = sorted(((-1 - begin) * steps / change, (size - begin) * steps / change))
+                first, last = max(first, floor(ends[0])), min(last, ceil(ends[1]))
+        for step in range(first, last + 1):
+            self._dot(x + round(step * across / steps), y + round(step * down / steps), layer)
+
+    def _dot(self, x: int, y: int, layer: int) -> None:
+        if not (0 <= x < self.width and 0 <= y < self.height):
+            return
+        cell = x // 2, y // 4
+        over, mask = self.cells.get(cell, (layer, 0))
+        if layer >= over:
+            self.cells[cell] = layer, (mask if layer == over else 0) | self.MASKS[x % 2][y % 4]
+
+
+@dataclass(frozen=True)
+class Window:
+    """The part of the plan that is in view, and how it falls on the cells."""
+
+    width: int
+    height: int
+    scale: float  # in dots to a metre
+    middle: tuple[float, float]  # in metres from the middle of the plan
+
+    def dot(self, place: tuple[float, float]) -> Dot:
+        """The dot a place of the plan falls on, in view or not."""
+        x = (place[0] - self.middle[0]) * self.scale + self.width
+        y = (self.middle[1] - place[1]) * self.scale + 2 * self.height
+        return floor(x), floor(y)
+
+    def cell(self, place: tuple[float, float]) -> tuple[Dot, str | None]:
+        """The cell a place falls on, or the nearest there is and an arrow to where it is."""
+        dot = self.dot(place)
+        x, y = dot[0] // 2, dot[1] // 4
+        nearest = min(max(x, 0), self.width - 1), min(max(y, 0), self.height - 1)
+        right, down = x - nearest[0], y - nearest[1]
+        return nearest, ARROWS.get(((right > 0) - (right < 0), (down > 0) - (down < 0)))
+
+
+class Plan:
+    """The map as it is drawn: its blocks and the streets around them, in metres."""
+
+    def __init__(self, blocks: Blocks, streets: StreetMap | None = None) -> None:
+        lines = [line for line, _ in blocks.lines.values()]
+        lats = [lat for line in lines for lat, _ in line]
+        lons = [lon for line in lines for _, lon in line]
+        self.middle = (min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2
+        west, south = self.metres((min(lats), min(lons)))
+        # From side to side, with what there is around the blocks.
+        self.across = max(-2 * west + 2 * AROUND_M, LEAST_M)
+        self.tall = max(-2 * south + 2 * AROUND_M, LEAST_M)
+        roads = [] if streets is None else [one.line for one in (*streets.roads, *streets.streets)]
+        self.roads = [self._flat(line) for line in roads]
+        self.blocks = [self._flat(line) for line in lines]
+        self._last: tuple[Window, Drawn] | None = None
+
+    def metres(self, place: tuple[float, float]) -> tuple[float, float]:
+        """Where a place is, east and north of the middle."""
+        return east_north(self.middle, place)
+
+    def _flat(self, line: Line) -> list[tuple[float, float]]:
+        return [self.metres(place) for place in line]
+
+    def window(
+        self, width: int, height: int, zoom: int, at: tuple[float, float] | None = None
+    ) -> Window:
+        """All of the plan in so many cells, or the part of it a place is in, nearer.
+
+        The place is not kept in the middle, or the streets would go by under a dot that
+        stands still. The window moves by halves of itself, when what it follows has come
+        within a quarter of its edge.
+        """
+        scale = zoom * min((2 * width - 1) / self.across, (4 * height - 1) / self.tall)
+        if zoom == 1 or at is None:
+            return Window(width, height, scale, (0.0, 0.0))
+        east, north = self.metres(at)
+        half_across, half_tall = width / scale, 2 * height / scale
+        middle = round(east / half_across) * half_across, round(north / half_tall) * half_tall
+        return Window(width, height, scale, middle)
+
+    def drawn(self, window: Window) -> Drawn:
+        """The streets and the blocks in a window, kept until it is another one."""
+        if self._last is None or self._last[0] != window:
+            dots = Dots(window.width, window.height, {})
+            for layer, lines in ((ROAD, self.roads), (BLOCK, self.blocks)):
+                for line in lines:
+                    ends = [window.dot(place) for place in line]
+                    for start, end in pairwise(ends):
+                        dots.line(start, end, layer)
+            self._last = window, dots.cells
+        return self._last[1]
+
+
+def _placed(moment: Moment) -> Place | None:
+    """Where the run had somebody at a scan, or None when it had them nowhere there is to draw."""
+    return None if moment.shown is None else moment.shown.place.coordinates
+
+
+def _where_the_gps_was(moment: Moment) -> Place | None:
+    return moment.compared.where if isinstance(moment.compared, Compared) else None
+
+
+def _trail(went: Sequence[tuple[float, Place | None]]) -> Iterator[tuple[Place, Place, bool]]:
+    """The steps from one place to the next, and whether each is of just now."""
+    for (before, start), (at, end) in pairwise(went):
+        if start is None or end is None:
+            continue
+        if hypot(*east_north(start, end)) <= max(JUMP_M, JUMP_MS * (at - before)):
+            yield start, end, went[-1][0] - at < FRESH_S
+
+
+def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> None:
+    """Where the run had somebody, on the blocks of the map, and where the GPS was."""
+    moment = tape.moments[view.index]
+    state, shown, here = state_of(moment), moment.shown, _placed(moment)
+    by_gps = tape.by_gps(view.index, view.playing) if view.gps else []
+    gps = by_gps[-1][1] if by_gps else None
+    # Lost, it is drawn where it last was, greyed.
+    past = (_placed(tape.moments[at]) for at in range(view.index, -1, -1))
+    last = next((one for one in past if one is not None), None)
+    window = plan.window(box.width, box.height, view.zoom, gps or last)
+
+    def dot(place: Place) -> Dot:
+        return window.dot(plan.metres(place))
+
+    dots = Dots(box.width, box.height, plan.drawn(window))
+    for start, end, _ in _trail(by_gps):
+        dots.line(dot(start), dot(end), GPS_TRAIL)
+    went = [(tape.at[at], _placed(tape.moments[at])) for at in tape.lately(view.index)]
+    for start, end, fresh in _trail(went):
+        dots.line(dot(start), dot(end), FRESH if fresh else TRAIL)
+    for (x, y), (layer, mask) in dots.cells.items():
+        canvas.mark(box.x + x, box.y + y, chr(0x2800 + mask), INKS[layer])
+
+    band = band_of(shown, tape.lines) if shown is not None and tape.banded else None
+    if band is not None:
+        # The streets it may be on, with the light of the answer behind them.
+        shade = Dots(box.width, box.height, {})
+        for start, end in band.pieces:
+            shade.line(dot(start), dot(end), ROAD)
+        for x, y in shade.cells:
+            canvas.tint(box.x + x, box.y + y, blend(state.ink, PAPER, 0.3))
+
+    def mark(place: Place, one: str, ink: str) -> Dot:
+        cell, arrow = window.cell(plan.metres(place))
+        canvas.mark(box.x + cell[0], box.y + cell[1], arrow or one, ink, bold=True)
+        return cell
+
+    other = shown.alternative if shown is not None and shown.uncertain else None
+    if other is not None and other.coordinates is not None:
+        mark(other.coordinates, "○", DARK_UNSURE)
+    under = None if gps is None else mark(gps, "◆", DARK_GPS)
+    if last is not None:
+        cell = mark(last, "●", DARK_LOST if here is None else state.ink)
+        if cell == under:
+            # One cell for the two of them: the red is behind.
+            canvas.tint(box.x + cell[0], box.y + cell[1], blend(DARK_GPS, PAPER, 0.6))
+    _draw_scale(canvas, box, window.scale / 2)
+    if plan.roads:
+        credit = " © OpenStreetMap contributors "
+        canvas.put_right(box.x + box.width, box.y + box.height - 1, credit, MUTED, paper=PAPER)
+
+
+def _draw_scale(canvas: Canvas, box: Box, scale: float) -> None:
+    """How long some metres are, over a quarter of the width at the most, by cells to a metre."""
+    metres = next((one for one in SCALES if one * scale <= box.width / 4), SCALES[-1])
+    line = f"├{'─' * max(round(metres * scale) - 2, 0)}┤"
+    canvas.put(box.x, box.y + box.height - 1, f" {line} {metres} m ", MUTED, paper=PAPER)
+
+
+# --- What is beside it, and under it ----------------------------------------------
+
+
+@dataclass(frozen=True)
+class Row:
+    """A line of the panel: what it is on the left of it, and how much on the right."""
+
+    left: str = ""
+    right: str = ""
+    ink: str = MUTED
+    figure: str = TEXT
+    bold: bool = False
+    spare: int = 0  # the more it is, the sooner it goes where there is no room for all
+    bars: Sequence[Moment] = ()  # or a bar for each of some scans, in its colour
+
+
+RULED = Row("─", ink=RULE, spare=6)
+
+
+def _metres(value: float | None) -> str:
+    return "—" if value is None else f"{value:.0f} m"
+
+
+def _verdict(moment: Moment) -> tuple[str, str]:
+    """What the GPS says of an answer, in a few words, and their colour.
+
+    What is wrong has its mark before it, or a place given off the map, which is wrong,
+    would read as none given there, which is right.
+    """
+    against = moment.compared
+    if not isinstance(against, Compared) or moment.blocked:
+        return "no saying", MUTED
+    if against.wrong is not None:
+        return f"{WRONG.mark} {against.wrong}", WRONG.ink
+    if against.on_map:
+        return "right block" if against.on_block else "no saying", TEXT
+    return "off the map" if against.off_map else "beside the map", TEXT
+
+
+def _bar(moment: Moment) -> str:
+    """How well a scan matched, as a bar in one cell, and a space where nothing did."""
+    return " " if moment.found is None else BARS[min(int(8 * moment.found.score / ALIKE), 7)]
+
+
+def _panel(tape: Tape, view: View, width: int) -> list[Row]:
+    """What is said of a scan, a line for each thing, and the same lines for every scan.
+
+    The answer, then the GPS, then what the answer was given on. A figure is always on the
+    line it was on, so that going from one scan to the next shows which of them changed.
+    """
+    moment = tape.moments[view.index]
+    state, shown, found = state_of(moment), moment.shown, moment.found
+    rows = [Row(state.word.upper(), ink=state.ink, bold=True)]
+    if shown is None:
+        rows += [Row(), Row(), Row(), Row()]
+    else:
+        place = shown.place
+        street, start, end = named(place.name_from, place.name_to)
+        room = max(width - 6, 1)
+        far = min(round(place.fraction * (room - 1)), room - 1)
+        along = "━" * far + "●" + "─" * (room - 1 - far)
+        ways = (f"from {start}", f"to {end}") if street else (start, f"and {end}")
+        rows += [
+            Row(street or "between", ink=WHITE if street else TEXT, bold=bool(street)),
+            *(Row(way if end else "", ink=TEXT) for way in ways),
+            Row(along, f"{place.fraction:.0%}", ink=state.ink) if end else Row(),
+        ]
+    if view.gps:
+        rows += [RULED, *_by_the_gps(tape, view)]
+    swept = None if moment.scan.swept is None else len(moment.scan.swept)
+    rows += [
+        RULED,
+        Row("BY THE WI-FI", bold=True, spare=2 if view.gps else 0),
+        Row("Similarity", "—" if found is None else f"{found.score:.0%}"),
+        Row(f"Over {tape.run.standing.seconds:.0f} seconds", _over_a_while(tape, moment)),
+        Row("Walks that agree", "—" if shown is None else str(shown.matches), spare=3),
+        Row("2 times in 3 within", _within(tape, shown), spare=4),
+        Row("Networks it knows", "—" if moment.blocked else f"{moment.known} of {moment.heard}"),
+        Row(
+            "Channels swept",
+            "—" if swept is None or moment.covered is None else f"{swept} of {moment.covered}",
+            spare=8,
+        ),
+        Row("Going", "—" if moment.speed_ms is None else f"{moment.speed_ms:.1f} m/s", spare=7),
+        replace(RULED, spare=9),
+        Row("SIMILARITY", f"last {counted(width, 'scan')}", figure=MUTED, spare=9),
+        Row(spare=9, bars=tape.moments[max(view.index + 1 - width, 0) : view.index + 1]),
+    ]
+    return rows
+
+
+def _by_the_gps(tape: Tape, view: View) -> list[Row]:
+    """What the GPS says of a scan, and which one that is when it is another."""
+    of = tape.told_of(view.index, view.playing)
+    moment = tape.moments[of]
+    against = moment.compared if isinstance(moment.compared, Compared) else None
+    said, ink = _verdict(moment)
+    if isinstance(tape, Live):
+        if view.playing and tape.silence is not None:
+            said, ink = tape.silence, UNSURE.ink
+        elif of >= len(tape.averages):
+            said, ink = TO_COME.word, MUTED
+    which = "Distance" if of == view.index else f"Distance at {_time_of(moment)}"
+    off = _metres(against.off_m if against else None)
+    return [
+        Row("BY THE GPS", said, figure=ink, bold=True),
+        Row(which, off, figure=WRONG.ink if moment.wrong else WHITE, bold=True),
+        Row("Average so far", _metres(tape.average(of))),
+        Row("GPS to the map", _metres(against.beyond_m if against else None)),
+        Row("GPS's own error", _metres(against.eph if against else None), spare=5),
+    ]
+
+
+def _over_a_while(tape: Tape, moment: Moment) -> str:
+    """How well the last scans match, and what it takes to be given a place, where that is
+    what is missing.
+
+    Rounded down, as on the page: just short of it is not it.
+    """
+    if moment.blocked:
+        return "—"
+    match, needed = f"{int(100 * moment.average)}%", tape.run.standing.found_from
+    short = moment.shown is None and moment.average < needed
+    return f"{match} < {needed:.0%}" if short else match
+
+
+def _within(tape: Tape, shown: Location | None) -> str:
+    """How far off an answer may be, as the page has it, where that was measured."""
+    if shown is None or not tape.banded or shown.place.coordinates is None:
+        return "—"
+    return f"{5 * round(band_m(shown.score) / 5)} m"
+
+
+def _fitted(rows: Sequence[Row], height: int) -> list[Row]:
+    """The lines there is room for, without the ones that can best be spared.
+
+    The ones that are as spare as each other go together, or a title would be left with
+    nothing under it.
+    """
+    kept = list(rows)
+    while len(kept) > height and (most := max(row.spare for row in kept)):
+        kept = [row for row in kept if row.spare != most]
+    return kept
+
+
+def _draw_panel(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
+    canvas.fill(*box, PANEL)
+    x, width = box.x + 1, box.width - 2
+    for y, row in enumerate(_fitted(_panel(tape, view, width), box.height)[: box.height], box.y):
+        if row.left == RULED.left:
+            canvas.put(x, y, "─" * width, row.ink)
+            continue
+        for at, one in enumerate(row.bars, x + width - len(row.bars)):
+            canvas.mark(at, y, _bar(one), _seen(one, view.gps).ink)
+        room = width - len(row.right) - 1 if row.right else width
+        canvas.put(x, y, row.left, row.ink, bold=row.bold, width=room)
+        canvas.put_right(x + width, y, row.right, row.figure, bold=row.bold)
+
+
+def _draw_table(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
+    """The scans around this one, a line each."""
+    head = f"  {'TIME':<8}  {'SCAN':>5}  {'':<14}  {'MATCH':>5}{'GPS' if view.gps else '':>8}"
+    canvas.put(box.x, box.y, head, MUTED, bold=True, width=box.width)
+    rows = box.height - 1
+    first = max(min(view.index - rows // 2, len(tape.moments) - rows), 0)
+    for y, at in enumerate(range(first, min(first + rows, len(tape.moments))), box.y + 1):
+        moment, chosen = tape.moments[at], at == view.index
+        if chosen:
+            canvas.fill(box.x, y, box.width, 1, SELECTED)
+        state = state_of(moment)
+        ink = WHITE if chosen else TEXT
+        match = "" if moment.found is None else f"{moment.found.score:.0%}"
+        x = box.x + 2
+        canvas.put(box.x, y, ">" if chosen else "", KEY, bold=True)
+        canvas.put(x, y, _time_of(moment), ink, bold=chosen)
+        canvas.put_right(x + 15, y, _number_of(moment), MUTED)
+        canvas.put(x + 17, y, state.word, state.ink, bold=chosen)
+        canvas.put_right(x + 38, y, match, ink)
+        x += 38
+        if view.gps:
+            against = moment.compared
+            off = _metres(against.off_m if isinstance(against, Compared) else None)
+            wrong = moment.wrong is not None
+            canvas.put_right(x + 8, y, off, WRONG.ink if wrong else ink)
+            canvas.put(x + 1, y, WRONG.mark if wrong else "", WRONG.ink, bold=True)
+            x += 8
+        room = box.x + box.width - x - 8  # with how far along at the end of it
+        if moment.shown is not None and room > 0:
+            place = moment.shown.place
+            street, start, end = named(place.name_from, place.name_to)
+            canvas.put(x + 2, y, street or f"{start} → {end}", MUTED, width=room)
+            canvas.put_right(box.x + box.width, y, f"{place.fraction:.0%}" if end else "", MUTED)
+
+
+def _time_of(moment: Moment) -> str:
+    return "" if moment.scan.time is None else moment.scan.time.strftime("%H:%M:%S")
+
+
+def _number_of(moment: Moment) -> str:
+    return "" if moment.scan.cycle is None else str(moment.scan.cycle)
+
+
+def _draw_run(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
+    """The whole run on one line, and over it how far off it was, or how well it matched.
+
+    Each cell is as many scans as there are for it. What is to come is dotted.
+    """
+    graph = box.height - 1
+    names = (f"{ALIKE:.0%}", "match", "")
+    if view.gps:
+        names = (f"{FAR_M:.0f} m", *(("from", "GPS") if graph > 2 else ("off",)))
+    for y, name in enumerate(names[:graph], box.y):
+        canvas.put(box.x, y, name, MUTED, width=6)
+    x, width = box.x + 6, box.width - 6
+    many = tape.spread(width)
+    for column in range(width):
+        first = column * many // width
+        last = max((column + 1) * many // width, first + 1)
+        state, height = tape.look(first, last, view.gps)
+        canvas.mark(x + column, box.y + graph, state.mark, state.ink)
+        if height is None:
+            continue
+        eighths = min(max(round(height * 8 * graph), 1), 8 * graph)
+        for up in range(ceil(eighths / 8)):
+            full = min(eighths - 8 * up, 8)
+            canvas.mark(x + column, box.y + graph - 1 - up, BARS[full - 1], state.ink)
+    at = round(view.index * (width - 1) / max(many - 1, 1))
+    canvas.mark(x + at, box.y + graph, "●", WHITE, bold=True)
+
+
+def _span(seconds: float) -> str:
+    minutes, left = divmod(int(seconds), 60)
+    return f"{minutes}:{left:02d}"
+
+
+def _gone_through(tape: Tape, view: View) -> tuple[str, list[str], str]:
+    """Whether a walk is playing, how far into it this is, in one way or a shorter one, and
+    which scan."""
+    if view.seeking:
+        doing = f"» looking for the next {'mistake' if view.gps else 'doubt'}"
+    elif view.goal is not None:
+        doing = f"» on the way to scan {view.goal + 1}"
+    else:
+        doing = f"{'▶ playing' if view.playing else 'Ⅱ paused'} {view.speed:g}x"
+    place, cycle = f"scan {view.index + 1} of {tape.total}", tape.moments[view.index].scan.cycle
+    if cycle not in (None, view.index + 1):
+        place += f", {cycle} in the log"
+    into = [f"{_span(tape.at[view.index] - tape.at[0])} of {_span(tape.at[-1] - tape.at[0])}"]
+    if not tape.done:
+        done = f"{len(tape.moments) / tape.total:.0%} worked out"
+        into = [f"{into[0]}, {done}", done]
+    return doing, into, place
+
+
+def _going_on(tape: Live, view: View) -> tuple[str, list[str], str]:
+    """Whether a run is being followed, for how long it has been going and how long ago its last
+    scan was, or how far back this one is, and which."""
+    ago, going = f"{tape.ago_s:.0f} s", _span(tape.now - tape.began)
+    if tape.moments[0] is NOT_YET:
+        doing = "▶ live" if view.playing else "Ⅱ held"
+        return doing, [f"waiting for the first scan, {ago}", ago], ""
+    if not view.playing:
+        behind = tape.total - 1 - view.index
+        doing = f"Ⅱ held, {counted(behind, 'scan')} behind" if behind else "Ⅱ held"
+        into = [f"{_span(tape.at[view.index] - tape.began)} of {going}"]
+        return doing, into, f"scan {view.index + 1} of {tape.total}"
+    if tape.late:
+        into = [f"no scan for {ago}"]
+    else:
+        last = f"{'tried' if tape.moments[-1].blocked else 'the last scan'} {ago} ago"
+        into = [f"{going} so far, {last}", last, ago]
+    return "▶ live", into, f"scan {tape.total}"
+
+
+def _state_of(tape: Tape, view: View) -> tuple[str, list[str], str]:
+    """What the run is doing, how far into it this is, and which scan of it."""
+    return _going_on(tape, view) if isinstance(tape, Live) else _gone_through(tape, view)
+
+
+def _draw_state(canvas: Canvas, y: int, width: int, tape: Tape, view: View) -> None:
+    """Whether it goes on by itself, how far into the run this is, and which scan of it."""
+    late = isinstance(tape, Live) and tape.late and view.playing
+    doing, into, place = _state_of(tape, view)
+    canvas.put(1, y, doing, KEY, bold=True)
+    canvas.put_right(width - 1, y, place, TEXT)
+    # In the middle, or as near it as there is room for between those two, if there is.
+    left, right = len(doing) + 3, width - len(place) - 3
+    said = next((one for one in into if len(one) <= right - left), "")
+    x = min(max((width - len(said)) // 2, left), right - len(said))
+    canvas.put(x, y, said, UNSURE.ink if late else MUTED, bold=late)
+
+
+def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
+    """The keys there are, what each does, and how soon it goes where there is no room."""
+    plays = ("live", "hold") if tape.live else ("play", "pause")
+    keys = [
+        ("Space", plays[view.playing], 0),
+        ("← →", "scan", 0),
+        ("n p", "mistakes" if view.gps else "doubts", 0),
+        ("- +", "speed", 2),
+        ("Tab", "map" if view.table else "scans", 0),
+        ("z", "zoom", 1),
+        ("g", "no GPS" if view.gps else "GPS", 3),
+        ("?", "help", 0),
+        ("q", "end" if tape.live else "quit", 0),
+    ]
+    return [one for one in keys if _there_is(one[0], tape)]
+
+
+def _there_is(key: str, tape: Tape) -> bool:
+    """Whether a key does anything: without a GPS, or to a run that goes at its own pace."""
+    return (key != "g" or tape.gps) and (key != "- +" or not tape.live)
+
+
+def _draw_keys(canvas: Canvas, y: int, width: int, tape: Tape, view: View) -> None:
+    canvas.fill(0, y, width, 1, PANEL)
+    keys = _keys(tape, view)
+
+    def room() -> int:
+        return sum(len(key) + len(does) + 3 for key, does, _ in keys)
+
+    while room() > width and (most := max(spare for _, _, spare in keys)):
+        keys.remove(next(one for one in keys if one[2] == most))
+    x = 1
+    for key, does, _ in keys:
+        canvas.put(x, y, key, KEY, bold=True)
+        canvas.put(x + len(key) + 1, y, does, TEXT)
+        x += len(key) + len(does) + 3
+
+
+HELP = (
+    ("Space", "Play, or stop"),
+    ("← →", "A scan back, or on"),
+    ("PgUp PgDn", f"{PAGE} scans back, or on"),
+    ("Home End", "The first scan, or the last"),
+    ("n p", "The next place something goes wrong, or the one before"),
+    ("- +", "Slower, or faster"),
+    ("Tab", "The map, or a table of the scans"),
+    ("z", "Nearer: twice, four times, and back"),
+    ("g", "With the GPS, or without it"),
+    ("q", "Leave"),
+)
+# What some of them do to a run that is going on.
+LIVE_HELP = {
+    "Space": "Stay at this scan, or go back to the run as it goes",
+    "n p": "The next place something went wrong, or the one before",
+    "q": "End the run. It asks before it does",
+}
+
+
+def _meanings(tape: Tape) -> list[tuple[str, str, str]]:
+    """The marks there are, their colour, and what they mean."""
+    marks = [
+        ("●", DARK_HERE, "Where the run had you, and grey where it last did"),
+        ("○", DARK_UNSURE, "Where it could as easily have had you"),
+    ]
+    if tape.gps:
+        marks += [
+            ("◆", DARK_GPS, "Where the GPS was. It has no part in the answers"),
+            (WRONG.mark, WRONG.ink, "Wrong by the GPS, as the report counts it"),
+        ]
+    return [*marks, (ARROWS[1, -1], TEXT, "At the edge: further out, that way")]
+
+
+def _draw_help(canvas: Canvas, tape: Tape) -> None:
+    others = LIVE_HELP if tape.live else {}
+    keys = [(key, others.get(key, does)) for key, does in HELP if _there_is(key, tape)]
+    marks = _meanings(tape)
+    width, height = min(70, canvas.width - 2), len(keys) + len(marks) + 3
+    x, y = (canvas.width - width) // 2, max((canvas.height - height) // 2, 0)
+    canvas.fill(x, y, width, height, PAPER)
+    for at in range(y + 1, y + height - 1):
+        canvas.put(x, at, "│", RULE)
+        canvas.put(x + width - 1, at, "│", RULE)
+    canvas.put(x, y, f"┌{'─' * (width - 2)}┐", RULE)
+    canvas.put(x, y + height - 1, f"└{'─' * (width - 2)}┘", RULE)
+    canvas.put(x + 2, y, " THE KEYS, AND THE MARKS ", WHITE, bold=True)
+    for at, (key, does) in enumerate(keys, y + 1):
+        canvas.put(x + 2, at, key, KEY, bold=True)
+        canvas.put(x + 13, at, does, TEXT, width=width - 15)
+    for at, (mark, ink, means) in enumerate(marks, y + len(keys) + 2):
+        canvas.put(x + 2, at, mark, ink, bold=True)
+        canvas.put(x + 13, at, means, TEXT, width=width - 15)
+
+
+def _said_of(tape: Tape, view: View) -> str:
+    """What there is to say of a scan in a sentence, the words of the page where it has them."""
+    moment = tape.moments[view.index]
+    if view.said or tape.notice:
+        return view.said or tape.notice
+    if moment is NOT_YET:
+        return "The first scan is of every channel, which takes a card about five seconds"
+    if moment.blocked:
+        return f"No card could scan: {moment.scan.reason or 'the log does not say why'}"
+    if moment.why is not None:
+        return moment.why
+    other = None if moment.shown is None else otherwise(moment.shown)
+    if other is not None:
+        return other
+    told = tape.moments[tape.told_of(view.index, view.playing)]
+    if view.gps and isinstance(told.compared, str):
+        which = "Not" if told is moment else f"The scan of {_time_of(told)} is not"
+        return f"{which} set against the GPS: {told.compared}"
+    if moment.shown is not None and moment.shown.place.coordinates is None:
+        return "The map has no coordinates for this block, so there is nowhere to draw it"
+    return ""
+
+
+def _draw_little(canvas: Canvas, tape: Tape, view: View) -> None:
+    """What there is to say of a scan where there is no room to draw anything."""
+    moment = tape.moments[view.index]
+    state = state_of(moment)
+    canvas.put(0, 0, f"{_time_of(moment)}  {state.word}".strip(), state.ink, bold=True)
+    if moment.shown is not None:
+        canvas.put(0, 1, moment.shown.describe(), WHITE)
+    against = moment.compared
+    if view.gps and isinstance(against, Compared) and against.off_m is not None:
+        canvas.put(0, 2, f"{against.off_m:.0f} m from the GPS", TEXT)
+    doing, _, place = _state_of(tape, view)
+    canvas.put(0, 3, "  ".join(one for one in (doing, place) if one), MUTED)
+    leaves = "q ends the run" if tape.live else "q leaves"
+    canvas.put(0, 4, view.said or f"The map takes {LEAST[0]} by {LEAST[1]}. {leaves}", MUTED)
+
+
+def draw(tape: Tape, plan: Plan | None, view: View, width: int, height: int) -> Canvas:
+    """The whole screen, as it is for one scan of a run."""
+    canvas = Canvas(width, height, TEXT, PAPER)
+    if width < LEAST[0] or height < LEAST[1]:
+        _draw_little(canvas, tape, view)
+        return canvas
+    moment = tape.moments[view.index]
+    canvas.fill(0, 0, width, 1, PANEL)
+    canvas.put(1, 0, "ENODIA", KEY, bold=True)
+    when = moment.scan.time
+    canvas.put(9, 0, tape.title, TEXT, width=width - 32)
+    canvas.put_right(width - 1, 0, _time_of(moment), WHITE, bold=True)
+    canvas.put_right(width - 11, 0, "" if when is None else when.strftime("%Y-%m-%d"), MUTED)
+
+    side = min(max(round(width * 0.36), 30), 48)
+    more = 1 + (height >= 28) + (height >= 34)  # lines for the graph
+    notes = 1 + (height >= 28)
+    below = height - 3 - more - notes  # where what is under the map starts
+    box = Box(1, 2, width - side - 2, below - 2)
+    _draw_head(canvas, box, tape, plan, view)
+    if view.table:
+        _draw_table(canvas, box, tape, view)
+    elif plan is not None:
+        _draw_map(canvas, box, tape, plan, view)
+    else:
+        canvas.put(box.x, box.y + 1, "The map has no coordinates to draw. --geocode gives them.")
+    _draw_panel(canvas, Box(width - side, 1, side, below - 1), tape, view)
+    said = textwrap.wrap(_said_of(tape, view), width - 2, max_lines=notes, placeholder=" …")
+    for y, line in enumerate(said, below):
+        canvas.put(1, y, line, TEXT)
+    _draw_run(canvas, Box(1, below + notes, width - 2, more + 1), tape, view)
+    _draw_state(canvas, height - 2, width, tape, view)
+    _draw_keys(canvas, height - 1, width, tape, view)
+    if view.help:
+        _draw_help(canvas, tape)
+    return canvas
+
+
+def _draw_head(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: View) -> None:
+    """What is on the left, and what its marks are."""
+    y = box.y - 1
+    canvas.put(box.x, y, "SCANS" if view.table else "MAP", WHITE, bold=True)
+    if view.table or plan is None:
+        return
+    x = box.x + box.width
+    marks = [("◆ GPS", DARK_GPS)] if view.gps else []
+    for mark, ink in [*marks, ("● Enodia", DARK_HERE)]:
+        canvas.put_right(x, y, mark, ink)
+        x -= len(mark) + 2
+    many = [counted(len(plan.blocks), "block")]
+    many += [] if view.zoom == 1 else [f"{view.zoom}x"]
+    many += ["this walk left out"] if tape.itself else []
+    canvas.put(box.x + 5, y, ", ".join(many), MUTED, width=x - box.x - 5)
+
+
+# --- Going through it ---------------------------------------------------------------
+
+
+class Terminal(Protocol):
+    """What it takes to be looked at: `enodia.terminal.Screen`."""
+
+    @property
+    def size(self) -> tuple[int, int]: ...
+    @property
+    def ready(self) -> bool: ...
+    def show(self, canvas: Canvas) -> None: ...
+    def forget(self) -> None: ...
+    def keys(self, wait_s: float, until: int | None = None) -> list[str]: ...
+
+
+def go_through_it(
+    tape: Recorded,
+    plan: Plan | None,
+    screen: Terminal,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """Show a run, a scan at a time, until somebody has seen enough.
+
+    It is one thing after another and no threads: some of the run is worked out, what there
+    is of it is drawn, and the keyboard is looked at, some twenty times a second until the
+    run is done, and after that only as often as there is something to see.
+    """
+    view = View(table=plan is None, gps=tape.gps)
+    shown: tuple[tuple[int, int], View] | None = None  # what was asked for the last time
+    many, last = 0, 0.0  # and how much of the run there was, and when that was
+    while True:
+        if not tape.done:
+            tape.work(clock() + WORK_S, clock)
+        view.settle(tape)
+        now = clock()
+        view.play(tape, now)
+        asked = screen.size, replace(view)
+        # What somebody asks for is drawn at once, and more of the run when there is some.
+        more = len(tape.moments) > many and (tape.done or now - last >= DRAWN_S)
+        if (asked != shown or more) and screen.ready:
+            screen.show(draw(tape, plan, view, *asked[0]))
+            shown, many, last = asked, len(tape.moments), now
+        wait = IDLE_S
+        if not tape.done:
+            wait = 0.0
+        elif view.playing:
+            wait = min(max(view.due - clock(), 0.0), IDLE_S)
+        for key in screen.keys(wait):
+            if key == REDRAW:
+                screen.forget()
+                shown = None
+            elif not press(key, view, tape, clock()):
+                return
+
+
+class Watching:
+    """Somebody looking at a run while it goes on.
+
+    A scan takes seconds, and nobody waits that long for a key to do something. So the radio is
+    asked from a thread of its own (`during`), and that is all there is in it: the answers, the
+    voice, the log and the GPS are seen to in this one, in the order they are without a screen,
+    and the screen is seen to between them, in the time the run spends waiting. A terminal that
+    does not take what it is sent is not waited for, so the run goes on as it would alone.
+    """
+
+    def __init__(
+        self,
+        tape: Live,
+        plan: Plan | None,
+        screen: Terminal,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.tape, self.plan, self.screen, self.clock = tape, plan, screen, clock
+        self.view = View(playing=True, table=plan is None, gps=tape.gps)
+        self._shown: tuple[object, ...] | None = None  # what the screen was drawn of
+
+    def during(self, work: Callable[[], T]) -> T:
+        """Have something done that takes its time, and see to the screen until it is.
+
+        What comes of it is what would have come of calling it, an error included. Whoever
+        leaves meanwhile does not wait for it, and then nothing comes of it.
+        """
+        over, tell = os.pipe()
+        came: list[T] = []
+        failed: list[BaseException] = []
+
+        def does() -> None:
+            try:
+                came.append(work())
+            except BaseException as exc:  # noqa: BLE001
+                failed.append(exc)
+            finally:
+                os.close(tell)  # which wakes whoever waits at the other end of it
+
+        threading.Thread(target=does, name="enodia-scan", daemon=True).start()
+        try:
+            while True:
+                self._see_to_it(inf, over)
+                if failed:
+                    raise failed[0]
+                if came:
+                    return came[0]
+        finally:
+            os.close(over)
+
+    def rest(self, seconds: float) -> None:
+        """See to the screen for so long, which is what there is to do until the next scan."""
+        until = self.clock() + seconds
+        while self.clock() < until:
+            self._see_to_it(until)
+
+    def _see_to_it(self, until: float, over: int | None = None) -> None:
+        """Draw what has changed, if anything has, and do what the keys ask for.
+
+        It takes as long as there is to wait for a key, and no longer than until a time or until
+        there is something to read from a file. Whoever leaves does it as Ctrl+C does.
+        """
+        now = self.clock()
+        self.tape.catch_up(now)
+        self.view.play(self.tape, now)
+        size = self.screen.size
+        asked = size, replace(self.view), self.tape.news
+        if asked != self._shown and self.screen.ready:
+            self.screen.show(draw(self.tape, self.plan, self.view, *size))
+            self._shown = asked
+        for key in self.screen.keys(min(max(until - self.clock(), 0.0), IDLE_S), over):
+            if key == REDRAW:
+                self.screen.forget()
+                self._shown = None
+            elif not press(key, self.view, self.tape, self.clock()):
+                raise KeyboardInterrupt

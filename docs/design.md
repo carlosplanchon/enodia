@@ -28,7 +28,9 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | how another card is calibrated against the map on the run | *Two cards hear one street differently* |
 | what `--along levels` does | *Where along the block, from the levels* |
 | why `--along levels` is the default | *The third outing, against a GPS* |
-| how a run is measured against a GPS, and why only afterwards | *A run set against a GPS* |
+| how a run is measured against a GPS, and why nothing of it goes into an answer | *A run set against a GPS* |
+| what going through a run again shows of each scan, and where `n` stops | *A run gone through again* |
+| why a stalled terminal does not stop a run, and why `q` asks | *A run looked at while it goes on* |
 | why the clock says how far along a block each scan was, and not the networks | *The clock shares out a block* |
 | what `--sequence path` does, and what it costs | *The path or the point, and why it is a flag* |
 | what `--check-map` holds out, and what a scan placed across a mark is | *A scan at a mark is on two stretches* |
@@ -908,6 +910,79 @@ and 3 m behind, give or take 4. More than 50 m from any mapped block it still ga
 a hundred. The band held all but 5 of 1,430 answers and promises two in three, so with a scan a
 second it is far wider than it need be, as [the busy channels](#the-busy-channels-more-often) had
 it already. The GPS put its own error at 8 m, and no figure here is better than that.
+
+## A run gone through again
+
+The live page has an answer on it for as long as the next one takes, and the report is of a whole
+run at once. Neither lets anybody go back to where a run went wrong and see what it had to go by. On
+the map of the other two, 164 answers of the third outing are wrong by the GPS, in 74 places, and it
+took a script to look at any one of them. `--locate LOG --tui` stands still at any scan, and goes to
+the next of those places at the press of a key.
+
+**The screen works out nothing.** The report and the screen are given the same answers, by the same
+code (`Rerun`), and each scan comes with what the run knew as of that scan and forgets by the next
+one. The 1,783 scans of the third outing were set against its GPS both ways, on two maps, and each
+came out the same.
+
+**Nobody waits for the end to see the beginning.** Half an hour of scans is some twenty seconds of
+work. It is done four hundredths of a second at a time, between one look at the keyboard and the
+next, with no threads, and whoever asks for the last scan is taken there as it comes.
+
+**What goes wrong is a place and not a scan.** Scans a second apart are wrong together, so `n` goes
+to where an answer starts to be wrong, or starts to be wrong in another way, and not through each of
+the ones that follow. With no GPS nothing says that an answer is wrong. Then it goes to where the
+run itself had doubts, and the key is not said to do the same.
+
+**No answer is told from another by a colour alone.** Whoever cannot tell the red from the blue, or
+has asked for no colours, has it in a word or in the shape of a mark: the `x` before what is wrong,
+the broken line where the run was uncertain, the diamond that is no dot. What goes with the colours
+is which of two trails is whose and the shade on the streets an answer may be on, and how far those
+go is in the panel as a figure.
+
+**The screen is text before it is a screen.** It is worked out whole, as lines, and only the ones
+that changed are sent to the terminal, which is what lets it be played over ssh. A test reads those
+lines, so what is on the screen at each scan is checked without a terminal. `curses`, which comes
+with Python, wants one there before anything is drawn, and has its colours be the ones that the
+terminal numbers.
+
+**The terminal is given back.** A program that draws on all of it turns off the echo of the keys,
+and one that ends without turning it on again leaves a prompt that shows nothing of what is typed.
+So it is put back on the way out whatever the way: `q`, Ctrl+C, an error, `kill`, or a window that
+was closed. Ctrl+Z, which would stop it halfway, is a key like any other while it is there.
+
+## A run looked at while it goes on
+
+`--locate --watch --tui` is that screen of a run that is not over. It is drawn by the same code from
+the same `Moment` of each scan, so what somebody saw in the street is what `--locate LOG --tui` has
+at home. What is new is that the run and whoever looks at it go on at once, and neither can be kept
+waiting by the other.
+
+**Only the radio is given a thread.** A sweep of every channel takes a card some five seconds, and a
+key pressed in the middle of it has to do something. So the radio is asked from a thread of its own,
+as the voice has always spoken from one, and the screen is seen to until it has answered. There is
+nothing else in that thread. What is made of a scan, what there is to say of it, the log, the page
+and the GPS are seen to in the main one, in the order they are without a screen, so there is nothing
+that both could be changing.
+
+**The screen does not hold the run.** A terminal that nobody reads, as when the connection under an
+ssh has stopped, takes some 19,000 bytes, and whoever writes to it then waits. A run that did would
+stop scanning in the middle of a walk. So it sends what there is room for, keeps the rest until
+there is more, and draws nothing new before that has gone. In front of a terminal that was not read
+for twelve seconds, the log went on at its own pace.
+
+**The diamond is now, and the figures are of a scan.** How far off an answer was is known a second
+or two after it, when the GPS has given the next position. On the page that is a sentence with a
+time in it. In a panel the figures would go at each scan and be back just before the next one, and
+nobody could read them. So they stay until there are others, with the time of the scan they are of,
+and what moves with every position is the diamond.
+
+**`q` asks.** Leaving a log costs nothing, and leaving a run ends a walk that cannot be taken again,
+with a key that is beside Tab. So it is pressed twice. Nobody presses Ctrl+C by mistake, and it ends
+the run at once.
+
+**Nothing else writes on the map.** The program that speaks hands on to the terminal what the sound
+system complains of, and that can be several lines at every street. While the screen is there it
+goes to a file, and it comes out afterwards, each line of it once.
 
 ## The clock shares out a block
 

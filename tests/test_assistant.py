@@ -1368,20 +1368,25 @@ def test_following_along_draws_a_page_and_keeps_a_log_of_its_own(capsys, tmp_pat
     on_the_map(tmp_path, lat=NORTH, lon=WEST)
     seen = follows(monkeypatch)
     every = [("", True, True), ("1", True, False), ("2", False, True), ("3", False, False)]
+    every += [("4", False, True)]
     keys = [key for answer, *_ in every for key in ("2", answer)]
     # The streets are asked for the first time only.
     keys.insert(1, "")
     started(tmp_path, "5", *keys, "2", "b", "m", "q", monkeypatch=monkeypatch)
     assert len(seen) == len(every)
-    for (_, page, log), (built, shown) in zip(every, seen, strict=True):
+    for (key, page, log), (built, shown) in zip(every, seen, strict=True):
         assert built.watch and built.locate == "" and built.map_add is None
         assert built.live_map == (str(logs / "watch" / "live.html") if page else None)
-        assert built.streets == (str(logs / "calles.jsonl") if page else None)
+        assert built.tui == (key == "4")
+        assert built.streets == (str(logs / "calles.jsonl") if page or built.tui else None)
         # Apart from the outings, or the next one to be carried on would be this.
         assert (Path(built.log).parent if built.log else None) == (logs / "watch" if log else None)
         assert shown is assistant.open_page
     out = capsys.readouterr().out
-    assert f"The scans are in {seen[0][0].log}" in out and out.count("The scans are in") == 2
+    assert f"The scans are in {seen[0][0].log}" in out and out.count("The scans are in") == 3
+    said = "There is a line here for each scan, until Ctrl+C, or with 4 the map, until q."
+    assert out.count(said) == len(every) + 1
+    assert "  4      On the whole terminal, scan by scan, and keep a log of them\n" in out
 
 
 def test_a_gps_that_is_on_measures_the_run_unless_it_is_left_out(capsys, tmp_path, monkeypatch):
@@ -1393,8 +1398,11 @@ def test_a_gps_that_is_on_measures_the_run_unless_it_is_left_out(capsys, tmp_pat
     # With it, then left out, which holds until it is put back. A run with it ends in a
     # report, and the menu waits for a key before drawing itself under it.
     with_it, without, again = ("2", "", "", ""), ("2", "g", "1", "2", "3"), ("2", "g", "2", "")
-    started(tmp_path, "5", *with_it, *without, *again, "m", "q", monkeypatch=monkeypatch)
-    assert [built.gps for built, _ in seen] == [str(now), None, None, str(now)]
+    drawn = ("2", "4", "")
+    keys = (*with_it, *without, *again, *drawn)
+    started(tmp_path, "5", *keys, "m", "q", monkeypatch=monkeypatch)
+    assert [built.gps for built, _ in seen] == [str(now), None, None, str(now), str(now)]
+    assert [built.tui for built, _ in seen] == [False] * 4 + [True]
     out = capsys.readouterr().out
     assert f"  GPS      {now}\n\n  The GPS has no part in the answers." in out
     assert "  g      Leave the GPS out of it" in out
@@ -1445,6 +1453,87 @@ def test_the_last_scan_of_an_outing_is_located_whatever_gps_the_menu_was_started
     assert built.locate and built.gps is None
 
 
+def test_a_run_measured_by_a_gps_can_be_gone_through_right_after_its_report(
+    capsys, tmp_path, monkeypatch
+):
+    logs = tracked(tmp_path)
+    on_the_map(tmp_path, lat=NORTH, lon=WEST)
+    now = gps(tmp_path, route(ALONG), "ahora.jsonl")
+    monkeypatch.setattr(assistant, "asterpipe_log", lambda: now)
+    seen = follows(monkeypatch)
+    # And a run that kept no log has nothing to go through.
+    started(tmp_path, "5", "2", "", "", "1", "2", "3", "", "m", "q", monkeypatch=monkeypatch)
+    (lived, _), (again, _), (unkept, _) = seen
+    assert lived.watch and not lived.tui and Path(lived.log).parent == logs / "watch"
+    assert again.tui and again.locate == lived.log and again.outing == "new22222"
+    assert not again.watch and again.map_add is None and again.check_map is False
+    assert again.gps == lived.gps == str(now)
+    assert again.streets == lived.streets == str(logs / "calles.jsonl")
+    assert unkept.watch and unkept.log is None
+    out = capsys.readouterr().out
+    assert out.count("RUN COMPLETE\n\n  Enter  Back to the menu\n") == 2
+    assert out.count("  1      Go through it again, scan by scan") == 1
+
+
+# --- going through a walk again ------------------------------------------------
+
+
+def test_a_walk_is_gone_through_again_with_the_gps_and_the_streets_there_are(
+    capsys, tmp_path, monkeypatch
+):
+    logs = tracked(tmp_path)
+    seen = taken(monkeypatch, "run_map")
+    started(tmp_path, "5", "3", "", "", "", "3", "1", "n", "m", "q", monkeypatch=monkeypatch)
+    with_it, without = seen
+    for built in seen:
+        assert built.tui and built.locate == str(logs / "paseo.jsonl") and built.outing == "o1"
+        assert not built.watch and built.map_add is None and built.check_map is False
+        # The streets are asked for once.
+        assert built.streets == str(logs / "calles.jsonl")
+    assert with_it.gps == str(logs / "gps.jsonl") and without.gps is None
+    out = capsys.readouterr().out
+    assert "  3      Go through a walk again, scan by scan" in out
+    # What the GPS is for is not what it is for in a notebook.
+    assert out.count("  With one, each answer is set against where the GPS was.") == 2
+    assert "  n      None\n" in out and "go by the clock" not in out
+    # And it comes back to where it was asked for.
+    assert out.rindex("(run_map ran)") < out.rindex("LOCATE")
+
+
+def test_the_runs_followed_on_the_map_can_be_gone_through_as_well(capsys, tmp_path, monkeypatch):
+    logs = walked(tmp_path)
+    (logs / "watch").mkdir()
+    kept = logs / "watch" / "2026-09-18T11-00-00.jsonl"
+    kept.write_text(records())
+    seen = taken(monkeypatch, "run_map")
+    started(tmp_path, "5", "3", "1", "m", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    # The newest first, wherever it is, and said to be what it is.
+    (first, second) = (line for line in out.splitlines() if " scans  " in line)
+    assert "new22222" in first and first.endswith("  followed")
+    assert "8d91f3ac" in second and "followed" not in second
+    (built,) = seen
+    assert built.locate == str(kept) and built.outing == "new22222" and built.gps is None
+    # They are no outings to any other screen, and `--log` names the one log there is.
+    started(tmp_path, "3", "b", "q", monkeypatch=monkeypatch)
+    assert "new22222" not in capsys.readouterr().out
+    (named,) = logs.glob("*.jsonl")
+    args = cli.build_parser().parse_args(["--assistant", "--log", str(named)])
+    assert assistant.walks_kept(args) == [named]
+
+
+def test_back_from_going_through_a_walk_is_back_to_where_it_was_asked_for(
+    capsys, tmp_path, monkeypatch
+):
+    tracked(tmp_path)
+    seen = taken(monkeypatch, "run_map")
+    # From the streets and from the GPS to the walks, and from the walks to the screen.
+    keys = ("5", "3", "1", "1", "b", "1", "b", "b", "m", "q")
+    started(tmp_path, *keys, monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert seen == [] and out.count("WHICH OUTING") == 3 and out.count("LOCATE") == 2
+
+
 def test_following_along_never_writes_into_the_log_of_the_walk(tmp_path, monkeypatch):
     # `--log` names the file the walk goes in, and it was handed on as it was to
     # the run on the map, which wrote its scans at the end of the walk.
@@ -1473,10 +1562,14 @@ def test_a_map_without_coordinates_is_followed_without_a_page(capsys, tmp_path, 
     logs = tracked(tmp_path)
     on_the_map(tmp_path)
     seen = follows(monkeypatch)
-    started(tmp_path, "5", "2", "b", "2", "", "2", "1", "m", "q", monkeypatch=monkeypatch)
-    assert "so there is no page to draw" in capsys.readouterr().out
-    assert [built.live_map for built, _ in seen] == [None, None]
-    assert Path(seen[0][0].log).parent == logs / "watch" and seen[1][0].log is None
+    keys = ("2", "b", "2", "", "2", "1", "2", "2")
+    started(tmp_path, "5", *keys, "m", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "so there is no page to draw" in out and "or with 2 a table of them, until q." in out
+    assert [(built.live_map, built.streets) for built, _ in seen] == [(None, None)] * 3
+    kept, none, drawn = (built for built, _ in seen)
+    assert Path(kept.log).parent == Path(drawn.log).parent == logs / "watch" and none.log is None
+    assert [kept.tui, none.tui, drawn.tui] == [False, False, True]
 
 
 def test_a_page_with_nowhere_to_go_is_said_and_nothing_is_run(capsys, tmp_path, monkeypatch):

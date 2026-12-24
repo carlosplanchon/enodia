@@ -772,7 +772,9 @@ def over(one: Outing, after: Screen) -> Screen:
     return screen
 
 
-def pick_outing(after: Screen, back: Screen) -> Screen:
+def pick_outing(
+    after: Screen, back: Screen, logs: Callable[[argparse.Namespace], list[Path]] = known_logs
+) -> Screen:
     """Choose which walk to work on, then go on to `after`.
 
     Every walk of every log the assistant is working over, and not only the
@@ -781,11 +783,15 @@ def pick_outing(after: Screen, back: Screen) -> Screen:
     """
 
     def screen(session: Session) -> Screen | None:
-        walks = outing_summaries(known_logs(session.args), map_tokens(session.map_file))
+        walks = outing_summaries(logs(session.args), map_tokens(session.map_file))
         if not walks:
             choose(session, "NO OUTINGS", [f"  Nothing in {session.where}."], [], back=True)
             return back
-        keys = [(str(index + 1), one.describe()) for index, one in enumerate(walks)]
+        followed = watch_dir(session.args)
+        keys = [
+            (str(index + 1), one.describe() + ("  followed" if one.log.parent == followed else ""))
+            for index, one in enumerate(walks)
+        ]
         chosen = choose(session, "WHICH OUTING", [], keys, default="1")
         if chosen == "b":
             return back
@@ -858,8 +864,9 @@ def _write_it_from(tracks: Sequence[Track]) -> str:
     return f"Write it from the log of a GPS: {len(tracks)} were on during this walk"
 
 
-def pick_gps(after: Screen, back: Screen) -> Screen:
-    """Choose the GPS log its scans are to go by, where one was on during the walk."""
+def pick_gps(after: Screen, back: Screen, measuring: bool = False) -> Screen:
+    """Choose the GPS log its scans are to go by, where one was on during the walk, or the
+    one its answers are to be measured against."""
 
     def screen(session: Session) -> Screen | None:
         one = session.outing
@@ -869,13 +876,16 @@ def pick_gps(after: Screen, back: Screen) -> Screen:
         session.gps = tracks[0].log if tracks else None
         if not tracks or (session.args.gps and Path(session.args.gps) == session.gps):
             return after
-        lines = [
-            "",
-            "  With one, each scan goes where the GPS was, and a stop stays a stop.",
-            "  Without, each block is shared out by the clock, as a steady walk.",
-        ]
+        if measuring:
+            lines = ["", "  With one, each answer is set against where the GPS was."]
+        else:
+            lines = [
+                "",
+                "  With one, each scan goes where the GPS was, and a stop stays a stop.",
+                "  Without, each block is shared out by the clock, as a steady walk.",
+            ]
         keys = [(str(index + 1), each.describe()) for index, each in enumerate(tracks)]
-        keys += [("n", "None: go by the clock"), ("p", "Type a path")]
+        keys += [("n", "None" if measuring else "None: go by the clock"), ("p", "Type a path")]
         chosen = choose(session, f"GPS FOR {one.name}", lines, keys, default="1")
         if chosen == "b":
             return back
@@ -1167,7 +1177,8 @@ def locate_menu(session: Session) -> Screen | None:
         [
             ("", "Scan now"),
             ("1", "From an outing's last scan"),
-            ("2", "Follow along: a scan every few seconds, and a page to watch it on"),
+            ("2", "Follow along: a scan every few seconds, on a page or on the terminal"),
+            ("3", "Go through a walk again, scan by scan"),
             ("m", "Main menu"),
         ],
         default="",
@@ -1182,6 +1193,8 @@ def locate_menu(session: Session) -> Screen | None:
         return pick_outing(locate_from_outing, locate_menu)
     if chosen == "2":
         return follow_along
+    if chosen == "3":
+        return pick_walk
     run_map(
         with_flags(
             session.args, locate="", watch=False, outing=None, map_add=None, check_map=False
@@ -1191,13 +1204,20 @@ def locate_menu(session: Session) -> Screen | None:
     return locate_menu
 
 
-UNTIL_CTRL_C = "  Either way there is a line here for each scan, until Ctrl+C."
+ON_THE_TERMINAL = "On the whole terminal, scan by scan, and keep a log of them"
+
+
+def meanwhile(key: str, drawn: str) -> str:
+    """What there is on the terminal while a run goes on, and what ends it, with a key for the
+    whole of it taken and what is drawn there."""
+    return f"  There is a line here for each scan, until Ctrl+C, or with {key} {drawn}, until q."
 
 
 def follow_along(session: Session) -> Screen | None:
-    """How to follow a walk: on a page or only here, and written down or not.
+    """How to follow a walk: on a page, on the terminal or by a line for each scan, and
+    written down or not.
 
-    A page needs a map with coordinates, and has the streets on it when there is
+    What draws it needs a map with coordinates, and has the streets on it when there is
     a file of them, so that is settled first.
     """
     known = read_map_quietly(session.map_file)
@@ -1212,12 +1232,14 @@ def follow_along(session: Session) -> Screen | None:
         [
             "",
             "  The map has no coordinates, so there is no page to draw. --geocode gives them.",
-            UNTIL_CTRL_C,
+            meanwhile("2", "a table of them"),
         ],
-        [("", "Keep a log of the scans"), ("1", "Keep none")],
+        [("", "Keep a log of the scans"), ("1", "Keep none"), ("2", ON_THE_TERMINAL)],
         default="",
     )
-    return locate_menu if chosen == "b" else followed(session, page=False, log=chosen == "")
+    if chosen == "b":
+        return locate_menu
+    return followed(session, page=False, log=chosen != "1", terminal=chosen == "2")
 
 
 def follow_on_a_page(session: Session) -> Screen | None:
@@ -1234,6 +1256,7 @@ def follow_on_a_page(session: Session) -> Screen | None:
         ("1", "Only the page"),
         ("2", "Only the log"),
         ("3", "Neither"),
+        ("4", ON_THE_TERMINAL),
     ]
     if gps is None:
         # One that keeps no log looks right in everything else, and measures nothing.
@@ -1244,20 +1267,21 @@ def follow_on_a_page(session: Session) -> Screen | None:
             f"  GPS      {gps}",
             "",
             "  The GPS has no part in the answers. It says how far off each one is, on the",
-            "  page as it goes and in a report when it ends.",
+            "  page or the terminal as it goes and in a report when it ends.",
         ]
         keys.append(("g", "Leave the GPS out of it"))
     else:
         lines.append(f"  GPS      left out: {gps}")
         keys.append(("g", "Say how far off it is by the GPS"))
-    chosen = choose(session, "FOLLOW ALONG", [*lines, "", UNTIL_CTRL_C], keys, default="")
+    lines += ["", meanwhile("4", "the map")]
+    chosen = choose(session, "FOLLOW ALONG", lines, keys, default="")
     if chosen == "b":
         return locate_menu
     if chosen == "g":
         session.measured = not session.measured
         return follow_on_a_page
-    page, log = chosen in ("", "1"), chosen in ("", "2")
-    return followed(session, page, log, gps if session.measured else None)
+    page, log = chosen in ("", "1"), chosen in ("", "2", "4")
+    return followed(session, page, log, gps if session.measured else None, chosen == "4")
 
 
 def watch_dir(args: argparse.Namespace) -> Path:
@@ -1275,8 +1299,10 @@ def live_page(args: argparse.Namespace) -> Path:
     return Path(args.live_map) if args.live_map else watch_dir(args) / "live.html"
 
 
-def followed(session: Session, page: bool, log: bool, gps: Path | None = None) -> Screen:
-    """Follow the walk until Ctrl+C, and come back to where it was asked for."""
+def followed(
+    session: Session, page: bool, log: bool, gps: Path | None = None, terminal: bool = False
+) -> Screen:
+    """Follow the walk until it is ended, and come back to where it was asked for."""
     from enodia.cli import run_map
 
     where = watch_dir(session.args)
@@ -1296,7 +1322,8 @@ def followed(session: Session, page: bool, log: bool, gps: Path | None = None) -
             map_add=None,
             check_map=False,
             live_map=str(live_page(session.args)) if page else None,
-            streets=as_typed(session.streets) if page else None,
+            tui=terminal,
+            streets=as_typed(session.streets) if page or terminal else None,
             # And never into the log of the walk, which is what `--log` names here, nor
             # against the GPS of one, which is what `--gps` does.
             log=as_typed(kept),
@@ -1305,12 +1332,55 @@ def followed(session: Session, page: bool, log: bool, gps: Path | None = None) -
         session.map_file,
         open_page,
     )
+    walks = []
     if kept is not None and kept.exists():
         session.say(f"The scans are in {kept}")
-    if gps is not None:
-        # The report is longer than the menu, which would push it off the screen.
-        session.say("\n  Enter  Back to the menu")
-        session.read()
+        walks = [one for one in outing_summaries([kept], None) if one.scans]
+    if gps is None:
+        return locate_menu
+    # The report is longer than the menu, which would push it off the screen. And what it
+    # says went wrong is there to be looked at.
+    keys = [("", "Back to the menu")]
+    keys += [("1", "Go through it again, scan by scan")] if walks else []
+    if choose(session, "RUN COMPLETE", [], keys, default="", back=False) == "":
+        return locate_menu
+    session.outing, session.notebook, session.gps = walks[0], None, gps
+    return go_through
+
+
+def walks_kept(args: argparse.Namespace) -> list[Path]:
+    """The logs there are to go through again: the outings', and those of following along."""
+    return known_logs(args) if args.log else [*known_logs(args), *session_logs(watch_dir(args))]
+
+
+def pick_walk(session: Session) -> Screen | None:
+    """Choose a walk to go through again, a GPS to set it against, and the streets behind it."""
+    ask_asterpipe(session)
+    against = pick_gps(pick_streets(go_through, pick_walk), pick_walk, measuring=True)
+    return pick_outing(against, locate_menu, walks_kept)
+
+
+def go_through(session: Session) -> Screen | None:
+    """A walk on the whole terminal, scan by scan, and then back to where it was asked for."""
+    from enodia.cli import run_map
+
+    one = session.outing
+    if one is None:  # pragma: no cover - the picker sets it on the way here
+        return locate_menu
+    run_map(
+        with_flags(
+            session.args,
+            locate=str(one.log),
+            outing=one.token,
+            watch=False,
+            tui=True,
+            map_add=None,
+            check_map=False,
+            gps=as_typed(session.gps),
+            streets=as_typed(session.streets),
+        ),
+        session.map_file,
+    )
     return locate_menu
 
 

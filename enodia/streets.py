@@ -53,6 +53,12 @@ def distance_metres(lat1: float, lon1: float, lat2: float, lon2: float) -> float
     return EARTH_RADIUS_M * hypot(radians(lon2 - lon1) * cos(mean_lat), radians(lat2 - lat1))
 
 
+def east_north(here: Place, there: Place) -> tuple[float, float]:
+    """How far east of one place another is, and how far north, in metres."""
+    east = EARTH_RADIUS_M * radians(there[1] - here[1]) * cos(radians(here[0]))
+    return east, EARTH_RADIUS_M * radians(there[0] - here[0])
+
+
 def line_length_m(line: Sequence[Place]) -> float:
     """How far it is along a drawn line, corner to corner, the bends included."""
     return sum(distance_metres(*line[i], *line[i + 1]) for i in range(len(line) - 1))

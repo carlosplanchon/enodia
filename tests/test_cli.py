@@ -34,7 +34,7 @@ from enodia.fingerprint import (
 )
 from enodia.netlog import SeenNetwork, read_log
 from enodia.reconcile import check_passes, reconcile
-from enodia.replay import check_run
+from enodia.replay import Rerun, check_run
 from enodia.voice import ESpeak
 
 
@@ -582,19 +582,19 @@ def test_the_library_does_by_default_what_the_command_does():
     asked = cli.build_parser().parse_args([])
     for functions, name, default in (
         ((reconcile, add_to_map, check_passes), "by_movement", asked.pace == "movement"),
-        ((check_map, format_map_check, LiveRun, check_run), "along", asked.along),
+        ((check_map, format_map_check, LiveRun, Rerun, check_run), "along", asked.along),
         (
-            (check_map, format_map_check, locate_sequence, follow, LiveRun, check_run),
+            (check_map, format_map_check, locate_sequence, follow, LiveRun, Rerun, check_run),
             "by_rarity",
             asked.weigh != "alike",
         ),
         (
-            (check_map, locate_sequence, follow, LiveRun, check_run),
+            (check_map, locate_sequence, follow, LiveRun, Rerun, check_run),
             "by_signal",
             asked.match == "signal",
         ),
-        ((locate_sequence, follow, LiveRun, check_run), "sequence", asked.sequence),
-        ((check_run,), "max_speed_ms", asked.max_speed),
+        ((locate_sequence, follow, LiveRun, Rerun, check_run), "sequence", asked.sequence),
+        ((Rerun, check_run), "max_speed_ms", asked.max_speed),
     ):
         for function in functions:
             assert inspect.signature(function).parameters[name].default == default, function
@@ -1846,7 +1846,7 @@ def test_the_speed_the_answers_are_kept_to_is_the_one_asked_for(monkeypatch, tmp
     [
         (
             ["--max-speed", "7"],
-            "--max-speed: only meaningful together with --geocode, --locate --watch or --locate",
+            "together with --geocode, --locate --watch, or --locate LOG with --gps or --tui",
         ),
         (["--locate", "--max-speed", "7"], "--max-speed: only meaningful together with --geocode"),
         (
@@ -1866,9 +1866,10 @@ def test_walking_pace_is_only_meaningful_with_watch(capsys):
     with pytest.raises(SystemExit) as stopped:
         cli.main(["--voice", "none", "--button", "off", "--locate", "--no-walking-pace"])
     assert stopped.value.code == 2
-    assert "--no-walking-pace: only meaningful together with --locate --watch" in (
-        capsys.readouterr().err
-    )
+    assert (
+        "--no-walking-pace: only meaningful together with --locate --watch, or --locate LOG "
+        "with --gps or --tui"
+    ) in capsys.readouterr().err
 
 
 def ten_strong(tmp_path):
@@ -2876,7 +2877,7 @@ def test_streets_without_a_command_that_uses_them_is_an_error(capsys):
     err = capsys.readouterr().err
     assert (
         "--streets: only meaningful together with --geocode, --reconcile, --map-add, "
-        "--notebook-from-gps, --live-map or --assistant" in err
+        "--notebook-from-gps, --live-map, --tui or --assistant" in err
     )
 
 

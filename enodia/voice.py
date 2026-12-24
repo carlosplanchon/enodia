@@ -264,11 +264,15 @@ class BackgroundVoice:
     behind would be heard late, and the time is the one thing that must not
     be: the notebook is written from it. The next cycle brings a current one.
     Events are never gated this way.
+
+    What is said is printed too, unless `prints` is False: a run that draws on
+    the whole terminal shows it there.
     """
 
     def __init__(self, controller: VoiceController, maxsize: int = 8) -> None:
         self.controller = controller
         self.maxsize = maxsize
+        self.prints = True
         self.dropped = 0
         self.skipped = 0
         self._speaking = False
@@ -304,7 +308,8 @@ class BackgroundVoice:
         **kwargs: Any,
     ) -> None:
         """Queue `text` to be spoken. Prints immediately, returns at once."""
-        say_print(text, silent, silent_text)
+        if self.prints:
+            say_print(text, silent, silent_text)
         if silent or not text or not self.controller.available:
             return
         with self._cv:

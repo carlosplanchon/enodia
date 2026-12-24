@@ -380,9 +380,10 @@ def test_scan_failed_and_suspended_round_trip(tmp_path, monkeypatch):
     monkeypatch.setattr(netlog, "now_iso", lambda ago=0.0: "2026-09-05T00:00:00-03:00")
     path = tmp_path / "networks.jsonl"
     log = NetworkLog(path)
-    log.record_scan_failed("wlan0", "org.freedesktop.DBus.Error.AccessDenied")
+    written = log.record_scan_failed("wlan0", "org.freedesktop.DBus.Error.AccessDenied")
     log.record_suspended(612.34)
     failed, slept = read_log(path)
+    assert written == failed
     assert (failed.event, failed.interface, failed.reason) == (
         "scan_failed",
         "wlan0",

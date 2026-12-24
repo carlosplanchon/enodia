@@ -13,6 +13,10 @@ first, since each of its scans would find itself there.
 
 A log that `--locate --watch` wrote (`--log`) gives what the run showed. The log of any
 other walk gives what it would have shown.
+
+Gone through again, a run gives its answers one at a time and as they are asked for
+(`Rerun`), so that somebody can be looking at the first of them while the last are still
+to be worked out (`enodia.tui`). The report is of those same answers.
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from math import cos, hypot, inf, radians, sqrt
+from math import hypot, inf, sqrt
 from statistics import mean, median
 
 from enodia.fingerprint import (
@@ -33,21 +37,17 @@ from enodia.fingerprint import (
     MapSummary,
     Pace,
     Place,
+    Step,
     band_m,
+    map_state,
     map_summary,
     without_walk,
 )
 from enodia.geocode import MAX_WALKING_SPEED_MS
 from enodia.geotag import Fix, LiveGps
 from enodia.netlog import SCAN_FAILED_EVENT, LogRecord, counted
-from enodia.reconcile import filled_in, merged_scans
-from enodia.streets import (
-    EARTH_RADIUS_M,
-    Line,
-    distance_metres,
-    line_length_m,
-    nearest_point,
-)
+from enodia.reconcile import LastHeard, merged_scans
+from enodia.streets import Line, distance_metres, east_north, line_length_m, nearest_point
 from enodia.track import DOUBTFUL, Beside, GpsTrack
 
 # How near a block of the map the GPS has to be for a scan to count as taken on it, and
@@ -74,41 +74,71 @@ class RunCheckError(ValueError):
     """There is no scan, no map or no GPS left to set the others against."""
 
 
-def replay(run: LiveRun, records: Sequence[LogRecord]) -> list[tuple[LogRecord, Location | None]]:
-    """Every scan of a walk, and where the run says you are after it, or None for nowhere.
+def cycles_of(records: Sequence[LogRecord]) -> list[LogRecord]:
+    """The cycles of a walk in order: the scan of each, or what says that no card could scan.
 
-    By the times in the log, where the run went by when each answer was worked out,
-    a few hundredths of a second later. A cycle no card could scan in starts the run
-    again, as it did: only `--locate --watch` logs one that names no card, since a walk
-    writes down each card that failed, and another may have heard.
+    Only `--locate --watch` logs one that names no card. A walk writes down each card that
+    failed, and another may have heard.
     """
-    scans = filled_in(
-        merged_scans([one for one in records if one.is_scan and one.time is not None])
-    )
-    # The scans that came next after one of those, by the order the log was written in: with
-    # times to the second, as an exported log has them, both can be in the same one.
-    restarted = set()
-    blocked = False
+    taken = [one for one in records if one.is_scan and one.time is not None]
+    # What came before each scan, by the order the log was written in: with times to the
+    # second, as an exported log has them, both can be in the same one.
+    before: dict[object, list[LogRecord]] = {}
+    blocked: list[LogRecord] = []
     for one in records:
-        if one.is_scan:
+        if one.is_scan and one.time is not None:
             if blocked:
-                restarted.add((one.cycle, one.time))
-            blocked = False
+                before[_cycle(one)] = blocked
+                blocked = []
         elif one.event == SCAN_FAILED_EVENT and one.interface is None:
-            blocked = True
+            blocked.append(one)
+    cycles = []
+    for scan in merged_scans(taken):
+        cycles += [*before.get(_cycle(scan), ()), scan]
+    return cycles + blocked
+
+
+def _cycle(scan: LogRecord) -> object:
+    """What puts the scans of two cards in one cycle, as `merged_scans` has it."""
+    return scan.time if scan.cycle is None else scan.cycle
+
+
+def go_through(run: LiveRun, cycles: Sequence[LogRecord]) -> Iterator[Step | None]:
+    """What a run makes of each cycle, as it is asked for, and None of one with no scan.
+
+    By the times in the log, where the run went by when each answer was worked out, a few
+    hundredths of a second later. Each scan is filled in from the ones before it, as the run
+    filled it in. A cycle no card could scan in starts the run again, as it did.
+    """
+    last_heard = LastHeard()
     now = 0.0
 
     def looks() -> Iterator[InView]:
         nonlocal now
-        for scan in scans:
-            assert scan.time is not None  # only those were taken
-            if (scan.cycle, scan.time) in restarted:
-                run.blocked()
-            now = scan.time.timestamp()
-            yield InView(scan.networks, scan.swept)
+        for one in cycles:
+            if one.is_scan:
+                assert one.time is not None  # `cycles_of` takes no other
+                now = one.time.timestamp()
+                look = last_heard.fill(one)
+                yield InView(look.networks, look.swept)
 
     steps = run.follow(looks(), lambda: now)
-    return [(scan, step.shown) for scan, step in zip(scans, steps, strict=True)]
+    for one in cycles:
+        if one.is_scan:
+            yield next(steps)
+        else:
+            run.blocked()
+            yield None
+
+
+def replay(run: LiveRun, records: Sequence[LogRecord]) -> list[tuple[LogRecord, Location | None]]:
+    """Every scan of a walk, and where the run says you are after it, or None for nowhere."""
+    cycles = cycles_of(records)
+    return [
+        (scan, step.shown)
+        for scan, step in zip(cycles, go_through(run, cycles), strict=True)
+        if step is not None
+    ]
 
 
 @dataclass(frozen=True)
@@ -117,7 +147,8 @@ class Compared:
 
     shown: Location | None  # where the run said you were after it
     when: datetime  # by GNSS time
-    beyond_m: float  # from the GPS to the nearest block of the map
+    where: tuple[float, float]  # that the GPS was then
+    beyond_m: float  # from there to the nearest block of the map
     eph: float | None = None  # what the GPS put its own error at
     off_m: float | None = None  # from the GPS to where the run said, if that has coordinates
     on_block: bool = False  # whether the GPS was on the block the run named
@@ -131,6 +162,21 @@ class Compared:
     @property
     def off_map(self) -> bool:
         return self.beyond_m > OFF_THE_MAP_M
+
+    @property
+    def wrong(self) -> str | None:
+        """What is wrong with the answer, by where the GPS was, or None.
+
+        The ways the report has of counting one. Between the map and off it there is no
+        saying which it should have been, and an answer without coordinates is on no block
+        there is to look for the GPS on.
+        """
+        if self.shown is None:
+            return "no place given" if self.on_map else None
+        if self.off_map:
+            return "off the map"
+        missed = self.on_map and self.off_m is not None and not self.on_block
+        return "wrong block" if missed else None
 
 
 @dataclass(frozen=True)
@@ -207,12 +253,6 @@ def _drawn(places: Sequence[Place]) -> Line | None:
     return known[0][1], *middles, known[-1][1]
 
 
-def _apart(here: tuple[float, float], there: tuple[float, float]) -> tuple[float, float]:
-    """How far east of `here` `there` is, and how far north, in metres."""
-    east = EARTH_RADIUS_M * radians(there[1] - here[1]) * cos(radians(here[0]))
-    return east, EARTH_RADIUS_M * radians(there[0] - here[0])
-
-
 class Blocks:
     """The blocks of a map as lines, to set where a run had somebody against where a GPS did."""
 
@@ -253,21 +293,22 @@ class Blocks:
         beyond = self.beyond(here)
         there = None if shown is None else shown.place.coordinates
         if shown is None or there is None:
-            return Compared(shown, when, beyond, fix.eph)
+            return Compared(shown, when, here, beyond, fix.eph)
         going = behind = None
         before, _ = beside.position(when - timedelta(seconds=GOING_S))
         after, _ = beside.position(when + timedelta(seconds=GOING_S))
         if before is not None and after is not None:
-            east, north = _apart((before.lat, before.lon), (after.lat, after.lon))
+            east, north = east_north((before.lat, before.lon), (after.lat, after.lon))
             speed = hypot(east, north) / (2 * GOING_S)
             if speed >= GOING_MS:
-                to_east, to_north = _apart(there, here)
+                to_east, to_north = east_north(there, here)
                 going = speed
                 behind = (to_east * east + to_north * north) / hypot(east, north)
         line, _ = self.lines[shown.place.key]
         return Compared(
             shown,
             when,
+            here,
             beyond,
             fix.eph,
             distance_metres(*here, *there),
@@ -284,8 +325,6 @@ class Blocks:
         banded: bool = True,
     ) -> RunCheck:
         """Every scan of a run set against the GPS, each with where the run said it was."""
-        if not said:
-            raise RunCheckError("no timestamped scans found in the log")
         found = [self.compare(beside, scan, shown) for scan, shown in said]
         compared = [one for one in found if isinstance(one, Compared)]
         left = dict(Counter(one for one in found if isinstance(one, str)).most_common())
@@ -310,6 +349,125 @@ class Blocks:
         )
 
 
+@dataclass(frozen=True)
+class Moment:
+    """One cycle of a run: its scan, what the run made of it, and where a GPS was.
+
+    Everything there is to show of it, taken down as the run comes to it. The run goes by
+    its last scans, and cannot be asked afterwards what it knew some scans ago.
+    """
+
+    scan: LogRecord  # without its networks, which are most of it and no longer needed
+    found: Location | None = None  # what it matched, kept to the pace
+    shown: Location | None = None  # where the run says somebody is after it
+    heard: int = 0  # the networks there were to go by
+    known: int = 0  # how many of them the map has
+    covered: int | None = None  # the channels they are from, or None where nothing says
+    average: float = 0.0  # how well the scans of the last seconds match
+    speed_ms: float | None = None  # how fast the pace has somebody going, once it knows
+    why: str | None = None  # an answer is held, or there is none (`map_state`)
+    compared: Compared | str | None = None  # with the GPS, or why not, or None without one
+
+    @property
+    def blocked(self) -> bool:
+        """Whether no card could scan."""
+        return not self.scan.is_scan
+
+    @property
+    def wrong(self) -> str | None:
+        """What is wrong with the answer, by the GPS, where there is a scan to have answered."""
+        against = self.compared
+        return against.wrong if isinstance(against, Compared) and not self.blocked else None
+
+
+def moment_of(
+    run: LiveRun, cycle: LogRecord, step: Step | None, compared: Compared | str | None = None
+) -> Moment:
+    """A cycle as there is to show it, taken down before the run goes on to the next one.
+
+    `step` is what the run made of it, and None of one that no card could scan in. By this one
+    piece of code whether the run is from a log or going on, so that what is seen of it as it
+    happens is what is seen of its log afterwards.
+    """
+    scan = replace(cycle, networks=[])
+    if step is None:
+        return Moment(scan, compared=compared)
+    keys = {network.key for network in run.look if network.identified}
+    pace = run.pace.walking if run.pace is not None and run.pace.carried else None
+    return Moment(
+        scan,
+        step.found,
+        step.shown,
+        len(keys),
+        len(keys & run.mapped),
+        None if run.look.swept is None else len(run.look.swept),
+        run.standing.average,
+        None if pace is None else abs(pace.speed),
+        map_state(run.standing),
+        compared,
+    )
+
+
+class Rerun:
+    """A walk gone through again as `--locate --watch` goes through its scans, one at a time.
+
+    On the map as if that walk had never been added to it, since each of its scans would
+    find itself there, and set against a GPS where there is a `track` of one. The answers
+    are worked out as they are asked for: those of half an hour are twenty seconds of work,
+    and whoever is going through them starts with the first. It is gone through once, by
+    `moments` or by `check`, since a run goes by what it has heard and does not unlearn it.
+
+    `max_speed_ms` is the most the run takes the speed for, and None takes each scan as
+    it comes (`--no-walking-pace`). The rest are the run's own ways of matching.
+    """
+
+    def __init__(
+        self,
+        fingerprints: Sequence[Fingerprint],
+        records: Sequence[LogRecord],
+        track: GpsTrack | None = None,
+        *,
+        max_speed_ms: float | None = MAX_WALKING_SPEED_MS,
+        sequence: str = "tie",
+        by_signal: bool = False,
+        by_rarity: bool = True,
+        along: str = "levels",
+    ) -> None:
+        rest, self.itself = without_walk(fingerprints, records)
+        if self.itself and not rest:
+            raise RunCheckError(
+                "the map holds nothing but this walk, and each scan would find itself. It takes "
+                "another outing to see how well it is placed"
+            )
+        # A map that places nothing still names the blocks. It has only nothing to draw,
+        # and nothing to set against a GPS.
+        placed = any(one.place.coordinates is not None for one in rest)
+        self.blocks = Blocks(rest) if placed or track is not None or not rest else None
+        pace = None if max_speed_ms is None else Pace.of(rest, max_speed_ms)
+        self.run = LiveRun(rest, pace, sequence, by_signal, by_rarity, along)
+        self.banded = by_rarity and not by_signal  # the way of matching the band was measured in
+        self.beside = None if track is None else Beside(track.fixes, records, track.trust_clock)
+        self.cycles = cycles_of(records)
+        if not any(one.is_scan for one in self.cycles):
+            raise RunCheckError("no timestamped scans found in the log")
+
+    def moments(self) -> Iterator[Moment]:
+        """Each cycle of the walk in turn, worked out as it is asked for."""
+        for one, step in zip(self.cycles, go_through(self.run, self.cycles), strict=True):
+            compared = None
+            if self.beside is not None and self.blocks is not None and one.time is not None:
+                shown = None if step is None else step.shown
+                compared = self.blocks.compare(self.beside, one, shown)
+            yield moment_of(self.run, one, step, compared)
+
+    def check(self) -> RunCheck:
+        """Every scan of it set against the GPS, which there has to be."""
+        assert self.beside is not None and self.blocks is not None  # as there is with a track
+        steps = zip(self.cycles, go_through(self.run, self.cycles), strict=True)
+        said = [(scan, step.shown) for scan, step in steps if step is not None]
+        return self.blocks.check(said, self.beside, self.itself, self.banded)
+
+
 def check_run(
     fingerprints: Sequence[Fingerprint],
     records: Sequence[LogRecord],
@@ -321,22 +479,17 @@ def check_run(
     by_rarity: bool = True,
     along: str = "levels",
 ) -> RunCheck:
-    """Locate every scan of a walk as a live run does, and set each against the GPS.
-
-    `max_speed_ms` is the most the run takes the speed for, and None takes each scan as
-    it comes (`--no-walking-pace`). The rest are the run's own ways of matching.
-    """
-    rest, itself = without_walk(fingerprints, records)
-    if itself and not rest:
-        raise RunCheckError(
-            "the map holds nothing but this walk, and each scan would find itself. It takes "
-            "another outing to see how well it is placed"
-        )
-    blocks = Blocks(rest)
-    pace = None if max_speed_ms is None else Pace.of(rest, max_speed_ms)
-    said = replay(LiveRun(rest, pace, sequence, by_signal, by_rarity, along), records)
-    beside = Beside(track.fixes, records, track.trust_clock)
-    return blocks.check(said, beside, itself, banded=by_rarity and not by_signal)
+    """Locate every scan of a walk as a live run does (`Rerun`), and set each against the GPS."""
+    return Rerun(
+        fingerprints,
+        records,
+        track,
+        max_speed_ms=max_speed_ms,
+        sequence=sequence,
+        by_signal=by_signal,
+        by_rarity=by_rarity,
+        along=along,
+    ).check()
 
 
 class LiveCheck:
@@ -362,36 +515,44 @@ class LiveCheck:
         self.gps = gps
         self.trust_clock = trust_clock
         self.banded = banded
-        # Every scan, without its networks, which are no longer needed and are most of it.
+        # Every cycle, without its networks, which are no longer needed and are most of it, and
+        # how each came out, as far as the last one a position has arrived from after.
         self.said: list[tuple[LogRecord, Location | None]] = []
-        # The last one a position has arrived from after, and how it came out.
+        self.compared: list[Compared | str] = []
+        self.scans = 0  # how many of the cycles there was a scan in
+        # The last scan that came out, and how.
         self.last: tuple[LogRecord, Compared | str] | None = None
         self.off_m: list[float] = []  # how far off each answer given on the map was
         self.quiet_s = 0.0  # since a new position arrived
         self._arrived = now
-        self._next = 0  # the first scan that waits for one
 
-    def add(self, scan: LogRecord, shown: Location | None, now: float) -> None:
-        """Take in a scan of the run, and where it said somebody was after it."""
-        self.said.append((replace(scan, networks=[]), shown))
+    def add(self, cycle: LogRecord, shown: Location | None, now: float) -> None:
+        """Take in a cycle of the run, and where it said somebody was after it.
+
+        One that no card could scan in says nothing, and is no part of the report. It is taken
+        in for where the GPS was meanwhile.
+        """
+        self.said.append((replace(cycle, networks=[]), shown))
+        self.scans += cycle.is_scan
         self.look(now)
 
     def look(self, now: float) -> None:
-        """Read what the GPS has said since, and set against it the scans that waited for it."""
+        """Read what the GPS has said since, and set against it the cycles that waited for it."""
         if self.gps.read():
             self._arrived = now
         self.quiet_s = now - self._arrived
         fixes = self.gps.fixes[-LATELY:]
-        if not fixes or self._next == len(self.said):
+        if not fixes or len(self.compared) == len(self.said):
             return
         beside = Beside(fixes, (), self.trust_clock)
-        for scan, shown in self.said[self._next :]:
-            when = beside.moment(scan)
+        for cycle, shown in self.said[len(self.compared) :]:
+            when = beside.moment(cycle)
             if when is not None and when > fixes[-1].time:
                 break
-            self._next += 1
-            one = self.blocks.compare(beside, scan, shown)
-            self.last = scan, one
+            one = self.blocks.compare(beside, cycle, shown)
+            self.compared.append(one)
+            if cycle.is_scan:
+                self.last = cycle, one
             if isinstance(one, Compared) and one.on_map and one.off_m is not None:
                 self.off_m.append(one.off_m)
 
@@ -406,7 +567,9 @@ class LiveCheck:
         Without the last scan or two while the GPS is going, whose position has yet to
         arrive: it would be said to have had none.
         """
-        said = self.said if self.here is None else self.said[: self._next] or self.said
+        scans = [one for one in self.said if one[0].is_scan]
+        ready = [one for one in self.said[: len(self.compared)] if one[0].is_scan]
+        said = scans if self.here is None else ready or scans
         beside = Beside(self.gps.fixes, [scan for scan, _ in said], self.trust_clock)
         try:
             return format_run_check(self.blocks.check(said, beside, banded=self.banded))

@@ -111,6 +111,7 @@ enodia --check-map --match signal                              # the same, score
 enodia --check-map --weigh alike                               # the same, every network counted alike
 enodia --check-map --card-offset -6                            # heard as a card reading 6 dB lower would
 enodia --locate LOG --gps gps.jsonl                            # a run against where a GPS was, scan by scan
+enodia --locate LOG --gps gps.jsonl --tui                      # the same, gone through on the terminal
 ```
 
 `--check-pace` needs coordinates on the crossings, since it measures in metres along the walk.
@@ -144,6 +145,7 @@ enodia --locate LOG                                            # or a log's last
 enodia --locate LOG --sequence path                            # experimental: let the scans before it choose the path
 enodia --locate --watch                                        # keep scanning: where am I, as it changes
 enodia --locate --watch --sweep all                            # every channel each scan, every 5 s
+enodia --locate --watch --tui                                  # on a map that takes the whole terminal
 enodia --locate --match signal                                 # experimental: score on signal strength too
 enodia --locate --weigh alike                                  # legacy: count every network the same
 enodia --locate --along matches                                # legacy: the middle of what matched, not the levels
@@ -308,6 +310,14 @@ less than half a minute, the first line turns amber and asks whether Enodia is s
 the radio is blocked the page is still written, with the last place greyed and the panel saying
 since when.
 
+```bash
+enodia --locate --watch --tui --streets streets.jsonl
+```
+
+`--tui` needs no browser. It has the map on the whole terminal instead of a line for each scan, with
+the panel beside it and every scan before this one to go back to: [following a run on the
+terminal](#following-a-run-on-the-terminal). The two can be on at once.
+
 `--sequence tie` is that, and the default. `--sequence path` is experimental. It asks the scans
 before it every time, not only on a tie: it chooses the likeliest path through all of them, staying
 on a stretch for nothing, stepping onto one that shares a mark for a little, jumping anywhere else
@@ -345,7 +355,8 @@ is of the answers given on the map. Off it, the panel says how far you were from
 the map has. When no new position has come for five seconds the diamond is taken away, and the
 panel says for how long. The run goes on whatever becomes of the GPS, and when it ends, by Ctrl+C
 or `--cycles`, it prints the report below, without the last scan or two, which were still waiting.
-Without `--live-map` there is only the report.
+[On the terminal](#following-a-run-on-the-terminal), with `--tui`, it is all there too. Without
+either there is only the report.
 
 With the log of a run it is done afterwards: every scan is located again as `--locate --watch`
 located it, and set against the whole log of the GPS. This is the third Dolores outing on a map of
@@ -404,6 +415,113 @@ off.
 `--match`, `--weigh`, `--along`, `--sequence`, `--no-walking-pace` and `--max-speed` do what they do
 with `--watch`, so one log can be set against the GPS each way. The logs that the menu's FOLLOW
 ALONG keeps are in `watch`, a directory beside the outings.
+
+## Going through a run on the terminal
+
+```bash
+enodia --locate watch.jsonl --tui                                          # scan by scan, back and forth
+enodia --locate watch.jsonl --gps gps.jsonl --tui                          # with where a GPS was
+enodia --locate watch.jsonl --gps gps.jsonl --streets streets.jsonl --tui  # on the streets
+```
+
+The report says how many answers were wrong. `--tui` takes you to each of them, to see what the run
+had to go by. It locates every scan of the log as `--locate --watch` did, or would have, and shows
+them on the whole terminal, one at a time: the map with the answer on it, what the answer was given
+on beside it, and the whole run on the last lines.
+
+You look at the first scan while the rest are worked out, which takes some twenty seconds for half
+an hour of them. The files are read before that: a second or two, and three more for the log of a
+GPS that was on for an hour and a half.
+
+| key | what it does |
+|---|---|
+| Space | play it, at the pace of the walk, or stop. No scan waits for the next for over 5 seconds |
+| `←` `→` | a scan back, or on. `↑` `↓` and `h` `j` `k` `l` do the same |
+| PgUp, PgDn | 30 scans back, or on |
+| Home, End | the first scan, or the last |
+| `n`, `p` | the next place something goes wrong, or the one before |
+| `-`, `+` | slower, or faster: from half the pace of the walk to 32 times it |
+| Tab, or `t` | the map, or a table of the scans |
+| `z` | nearer: twice, four times, and back. The view goes after the GPS, or after the answer |
+| `g` | with the GPS, or without it |
+| `?` | the keys, and what the marks are |
+| `q`, or Ctrl+C | leave |
+
+- **On the map** the blocks are violet and the streets around them grey, with `--streets`. The dot
+  is where the run had you, blue, or amber when it was uncertain, with the last minute and a half
+  behind it and the streets it may be on shaded, as on the live map. An amber ring is the other
+  place it could as easily have been. The dot turns grey, where it last was, when the run no longer
+  says where you are. The red diamond is where the GPS was at that scan. An arrow at the edge is one
+  of them further out, that way.
+- **The panel** has the answer, what the GPS says of it, and what it was given on: how well the scan
+  matched and the last fifteen seconds of them, how many of the networks it heard the map knows, how
+  many channels it swept itself, and the pace. Every line is where it was at the scan before, so
+  going from one to the next shows what changed.
+- **Under the map** is what there is to say of that scan, in the words of the live map: the other
+  place, an answer held over scans that match nothing, how far short the match is, a radio that was
+  blocked.
+- **The whole run** is on one line, several scans to a cell and each cell what most of them are:
+  blue for a place, amber for an uncertain one, grey for none, and a red `x` for a wrong one. Over
+  it is how far they were from the GPS, up to 50 m. Without a GPS it is how well they matched.
+
+What is wrong is what the report counts as wrong: another block, a place given off the map, or none
+given on it. The figures are the report's own. Without a GPS nothing says that an answer is wrong,
+and `n` goes to where the run was uncertain or had no answer.
+
+It takes a terminal of 66 columns by 20 lines, is better in 100 by 30, and in a smaller one says
+only the answer. The map is drawn in braille dots, which any terminal in a window has and the text
+console of Linux may not: there Tab has the table. A map without coordinates has nothing to draw, so
+it opens on the table. `NO_COLOR` draws it all without colours. What each answer was and whether it
+was wrong are in words and marks too. Which trail is whose, and the shaded streets, are not.
+
+A walk that is in the map is left out of it first, as in the report, and what the report takes this
+takes too: `--outing`, `--trust-clock` and the ways of matching.
+
+## Following a run on the terminal
+
+```bash
+enodia --locate --watch --log watch.jsonl --tui                                          # as you walk
+enodia --locate --watch --log watch.jsonl --gps gps.jsonl --streets streets.jsonl --tui  # on the streets, with a GPS
+```
+
+With `--watch`, `--tui` is the same screen of a run that is going on. It moves to each scan as it
+comes, and the line over the keys says how long ago that was:
+
+```text
+▶ live                       12:41 so far, the last scan 1 s ago                       scan 745
+```
+
+What is said, what is logged, the live map and the report at the end are as they are without it.
+Only the line printed for each scan is gone, since the screen has what it said.
+
+You can go back to any scan while the run goes on, and see it as it was then. These keys do
+something else here:
+
+| key | what it does |
+|---|---|
+| Space | stay at this scan, or go back to the run as it goes |
+| `←` `→`, PgUp, PgDn, Home, `n`, `p` | go to another scan and stay there. At the last one, which is where End goes, it follows the run again |
+| `-`, `+` | nothing, since a run goes at its own pace |
+| `q` | end the run, when it is pressed again within ten seconds |
+| Ctrl+C | end it at once |
+
+- **With `--gps`** the diamond is where the GPS is now, and it moves between one scan and the next.
+  How far off an answer was is known a second or two after it, when the position after it has come.
+  Until then the panel keeps what it said of the scan before, and the time it was at. After five
+  seconds with no new position the diamond is taken away, and the panel says how long the GPS has
+  been quiet.
+- **What the run has to say of itself**, that the card was calibrated or that no position has come
+  from the GPS yet, is under the map for ten seconds, and is printed when the screen closes. What
+  other programs write on the terminal meanwhile, as the sound system may each time the voice
+  speaks, is kept off the map and comes out then too, each line once.
+- **When the scans stop coming**, that line over the keys turns amber: after three intervals, and
+  never less than half a minute. A radio that is blocked is said under the map.
+- **A terminal that has stalled**, as when the connection under an ssh does, does not hold the run.
+  It goes on scanning, speaking and writing its log, and the screen catches up. One that is gone
+  ends the run, as it does without `--tui`, and the log has every scan up to then.
+
+`--cycles N` closes the screen by itself after N scans. However the run ends, the terminal is as it
+was before, with the report under it if there was a GPS.
 
 ## Legacy and experimental options
 
@@ -742,7 +860,8 @@ ENODIA                       the machine, the suggested step, and eight ways on
   2  Carry on            ->  the same, resuming the outing under way
   3  Reconcile           ->  WHICH OUTING -> NOTEBOOK FOR ... -> RECONCILE
   4  Add to the map      ->  WHICH OUTING -> NOTEBOOK FOR ... -> runs it
-  5  Locate              ->  LOCATE: scan now, from a log's last scan, or FOLLOW ALONG
+  5  Locate              ->  LOCATE: scan now, from a log's last scan, FOLLOW ALONG,
+                             or go through a walk again, scan by scan
   6  Measure the map     ->  --check-map, or why there is nothing to measure yet
   7  Look at the outings ->  OUTINGS
   8  Preflight           ->  every check
@@ -768,11 +887,16 @@ and not by its name.
   the corners otherwise than the streets file does.
 - **FOLLOW ALONG** is `--locate --watch`. Enter draws the live map, opens it in the browser where
   there is a desktop to open it on, and keeps a log of the scans. Both go in `watch`, a directory
-  beside the outings, and `--live-map FILE` puts the page anywhere else. With `asterpipe up --log`
-  running, or a GPS writing the file `--gps` names, the run is [set against
-  it](#checking-a-run-against-a-gps) too, on the page and in a report when it ends, and `g` leaves
-  it out. To work with one of those logs as with any outing, start the menu with `--dir` on that
-  directory.
+  beside the outings, and `--live-map FILE` puts the page anywhere else. `4` keeps the log too, and
+  has the map [on the whole terminal](#following-a-run-on-the-terminal) instead of a page. With
+  `asterpipe up --log` running, or a GPS writing the file `--gps` names, the run is [set against
+  it](#checking-a-run-against-a-gps) as well, on the page or the terminal and in a report when it
+  ends, and `g` leaves it out. To work with one of those logs as with any outing, start the menu
+  with `--dir` on that directory.
+- **Going through a walk again** is `--locate LOG --tui`, [on the whole
+  terminal](#going-through-a-run-on-the-terminal). It asks which walk, the outings and the runs that
+  FOLLOW ALONG kept alike, and which GPS to set it against when one was on. A run that a GPS
+  measured can be gone through as soon as its report is on the screen.
 
 A notebook written here is named after its walk's log, as `--notebook-from-gps` names it, and
 after the walk too when the log holds several.
@@ -793,15 +917,16 @@ says which flag is the odd one.
 | flag | needs |
 |---|---|
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
-| `--max-speed` | `--geocode`, `--locate --watch` or `--locate LOG --gps`, and not with `--no-walking-pace` |
+| `--max-speed` | `--geocode`, `--locate --watch`, or `--locate LOG` with `--gps` or `--tui`, and not with `--no-walking-pace` |
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps` or `--export-public` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
 | `--ssid`, `--mac-shaped`, `--key-file`, `--keep-places`, `--keep-time` | `--export-public` |
-| `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--live-map` or `--assistant` |
+| `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--live-map`, `--tui` or `--assistant` |
 | `--surroundings` | `--geocode` and `--streets` |
 | `--live-map` | `--locate --watch` or `--assistant` |
-| `--no-walking-pace` | `--locate --watch` or `--locate LOG --gps` |
+| `--tui` | `--locate LOG` or `--locate --watch` |
+| `--no-walking-pace` | `--locate --watch`, or `--locate LOG` with `--gps` or `--tui` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--svg`, `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |

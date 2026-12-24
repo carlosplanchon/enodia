@@ -2082,6 +2082,29 @@ def otherwise(location: Location) -> str | None:
     return None
 
 
+def map_state(standing: OnTheMap) -> str | None:
+    """Why an answer is held over the last scans, or, with none held, why there is none.
+
+    The average is rounded down, so that one just short of what it takes does not
+    read as having reached it. With nothing matched there is none to give, and one
+    that is enough is waiting for a scan that says where.
+    """
+    if standing.here and standing.missed:
+        scans = "this scan" if standing.missed == 1 else f"the last {standing.missed} scans"
+        over = f", over {standing.lost_after:.0f} seconds," if standing.lost_after else ""
+        return (
+            f"Nothing on the map looks like {scans}: the answer before stays "
+            f"until {standing.misses} in a row{over} match nothing"
+        )
+    if not standing.here and 0.0 < standing.average < standing.found_from:
+        return (
+            f"The last {standing.seconds:.0f} seconds match the map by "
+            f"{int(100 * standing.average)}% on average, "
+            f"and it takes {standing.found_from:.0%} to say where"
+        )
+    return None
+
+
 def format_location(location: Location | None, map_path: str | Path) -> str:
     """Human-readable answer to "where am I"."""
     if location is None:
@@ -2289,6 +2312,11 @@ class LiveRun:
         self.standing = OnTheMap(found_from=0.0, lost_after=0.0) if by_signal else OnTheMap()
         self.look = InView([])  # the last scan, as it was set against the map
         self._last: Location | None = None
+
+    @cached_property
+    def mapped(self) -> frozenset[str]:
+        """Every network the map has."""
+        return frozenset(key for one in self.fingerprints for key in one.keys)
 
     def _heard(self, scan: InView) -> InView:
         """A scan at the levels the map's card would have read, once the run knows them."""

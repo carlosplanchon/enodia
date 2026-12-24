@@ -10,17 +10,19 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
+from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from statistics import mean
+from typing import TYPE_CHECKING
 
 from enodia import __version__
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
 from enodia.channels import INTERVAL, ChannelPlanner
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
-from enodia.draw import live_map, mapped_places, svg_map
+from enodia.draw import LATE_S, live_map, mapped_places, svg_map
 from enodia.fingerprint import (
     CALIBRATION_PAIRS,
     Band,
@@ -42,6 +44,7 @@ from enodia.fingerprint import (
     format_map_check,
     how_sure,
     locate_sequence,
+    map_state,
     otherwise,
     read_map,
     scan_now,
@@ -70,6 +73,7 @@ from enodia.geotag import (
 from enodia.monitor import WifiMonitor
 from enodia.netlog import (
     SCAN_EVENT,
+    SCAN_FAILED_EVENT,
     LogRecord,
     NetworkLog,
     SeenNetwork,
@@ -104,14 +108,18 @@ from enodia.replay import (
     Blocks,
     Compared,
     LiveCheck,
+    Rerun,
     RunCheckError,
-    check_run,
     format_run_check,
+    moment_of,
 )
 from enodia.streets import StreetMap, read_streets, write_streets
 from enodia.system import data_dir, map_path, session_log_path
 from enodia.track import GpsTrack
 from enodia.voice import BackgroundVoice, ESpeak, VoiceController, default_voice
+
+if TYPE_CHECKING:
+    from enodia.tui import Watching
 
 # How many answers the live map keeps behind the current one: under a minute
 # of walk at the default interval, enough to show which way you were going.
@@ -183,8 +191,8 @@ RELEGATED = (
 
 
 def replays(args: argparse.Namespace) -> bool:
-    """Whether a log is to be located scan by scan and set against a GPS."""
-    return bool(args.locate) and args.gps is not None
+    """Whether every scan of a log is to be located, and not only the last."""
+    return bool(args.locate) and (args.gps is not None or args.tui)
 
 
 def notes_on(args: argparse.Namespace, walking: bool) -> list[str]:
@@ -195,7 +203,8 @@ def notes_on(args: argparse.Namespace, walking: bool) -> list[str]:
     or the machine checked for one.
     """
     notes = []
-    checks = args.check_pace or args.check_passes or args.check_map or replays(args)
+    compared = bool(args.locate) and args.gps is not None
+    checks = args.check_pace or args.check_passes or args.check_map or compared
     if not checks:
         notes += [
             f"{one.flag} {one.value} is {one.kind}: {one.why}"
@@ -404,7 +413,8 @@ def build_parser() -> argparse.ArgumentParser:
         "has it on, and only those it cannot place are shared out as --pace says. With --locate "
         "LOG: every scan of the log is located as --locate --watch does it, and set against where "
         "the GPS was, to see how far off each one was. With --locate --watch: the same while it "
-        "goes, from the log a GPS is writing, on the live map and in a report at the end",
+        "goes, from the log a GPS is writing, on the live map or with --tui, and in a report at "
+        "the end",
     )
     parser.add_argument(
         "--path-loss",
@@ -635,14 +645,24 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="LOG",
         help="scan now and say where on the map you are, or, given a log, locate its last "
-        "scan, or with --gps every one of them; says so instead of guessing when nothing in view "
-        "matches the map",
+        "scan, or with --gps or --tui every one of them; says so instead of guessing when nothing "
+        "in view matches the map",
     )
     parser.add_argument(
         "--watch",
         action="store_true",
         help="with --locate and no LOG: keep scanning every --interval seconds and say where "
-        "you are as it changes; --cycles bounds it, Ctrl+C stops it, --log FILE records it",
+        "you are as it changes; --cycles bounds it, Ctrl+C stops it, --log FILE records it, "
+        "and --live-map FILE draws it on a page, or --tui on the terminal",
+    )
+    parser.add_argument(
+        "--tui",
+        action="store_true",
+        help="with --locate LOG: go through the log on the terminal, scan by scan, back and forth, "
+        "on a map and with what each answer was given on. Every scan is located as --locate "
+        "--watch does it, while you look at the first ones. With --locate --watch: the same of "
+        "the run as it goes, instead of a line for each scan. With --gps, against where the GPS "
+        "was, and with --streets, on the streets around the map",
     )
     parser.add_argument(
         "--no-walking-pace",
@@ -885,6 +905,12 @@ def run_watch(
     (`LiveCheck`): the page has the GPS on it and how far off it was, and the
     report `--locate LOG --gps` gives of a log comes when the run ends. It is told
     each answer once there is one, so nothing the GPS says can reach the next.
+
+    `--tui` is the run on the whole terminal instead of a line for each scan
+    (`on_the_terminal`): the map, the panel and the GPS, with every scan before to
+    go back to. The screen is seen to while the run waits, for the radio or for the
+    next cycle, and the rest of it is as it is without one: what is said, what is
+    logged and what the page shows.
     """
     by_signal = args.match == "signal"
     by_rarity = args.weigh == "rarity"
@@ -914,25 +940,12 @@ def run_watch(
     live = None if args.live_map is None else Path(args.live_map)
     drawn = None
     trail: deque[tuple[float, float]] = deque(maxlen=TRAIL)
-    if live is not None:
-        if not mapped_places(known):
-            print(f"error: {map_file}: no coordinates to draw", file=sys.stderr)
-            return 1
-        # A streets file that is not there is an error here, and not an empty
-        # drawing. `read_streets` calls a missing file no geometry, because
-        # `--geocode --streets` names it before writing it, but a live map
-        # asked to draw the streets and drawing none said nothing: a path with
-        # a typo in it, or a file never copied to this machine, gave a page of
-        # dots on nothing and no reason why.
-        if args.streets is not None and not Path(args.streets).exists():
-            print(
-                f"error: {args.streets}: no such streets file. --geocode --streets writes one, "
-                "and without --streets the live map is drawn with no streets at all.",
-                file=sys.stderr,
-            )
-            return 1
+    if live is not None and not mapped_places(known):
+        print(f"error: {map_file}: no coordinates to draw", file=sys.stderr)
+        return 1
+    if live is not None or args.tui:
         try:
-            drawn = walked_streets(args.streets)
+            drawn = streets_behind(args.streets)
         except OSError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -951,10 +964,10 @@ def run_watch(
         print(f"Recording scans to {log.path}", flush=True)
     if live is not None:
         print(f"Live map at {live}: open it in a browser", flush=True)
-    # What the panel counts the networks heard against, and its line for the
-    # log, which is the same every cycle.
-    mapped = frozenset(key for one in known for key in one.keys)
+    # The panel's line for the log, which is the same every cycle.
     recording = [] if log is None else [f"Recording scans to {log.path}"]
+    # What is said is on the screen where there is one.
+    voice.prints = not args.tui
     # The stretches' lines, for the band to be drawn on: the pace's own when it
     # keeps the answers to them, and only where the band was measured.
     lines = None
@@ -1023,24 +1036,33 @@ def run_watch(
     scan = LogRecord(event=SCAN_EVENT)
     boot = boot_id()
 
-    def fresh() -> Iterator[InView]:
+    def fresh(watching: Watching | None) -> Iterator[InView]:
         nonlocal blocked_since, cycle, filled, scan
+        ask: Callable[[], InView] = partial(scan_now, args.interface, planner)
+        wait: Callable[[float], object] = time.sleep
+        if watching is not None:
+            ask, wait = partial(watching.during, ask), watching.rest
         while args.cycles <= 0 or cycle < args.cycles:
             started = time.monotonic()
             cycle += 1
             try:
-                heard = scan_now(args.interface, planner)
+                heard = ask()
             except RadioBlocked as exc:
                 stamp = time.strftime("%H:%M:%S")
-                print(f"Cannot scan: {exc}", flush=True)
+                if watching is None:
+                    print(f"Cannot scan: {exc}", flush=True)
                 if log is not None:
-                    log.record_scan_failed(None, str(exc))
+                    failed = log.record_scan_failed(None, str(exc))
+                else:
+                    failed = record_now(SCAN_FAILED_EVENT, reason=str(exc), boot_id=boot)
                 if blocked_since is None:
                     voice.say("Radio blocked", lang=args.lang)
                     blocked_since = stamp
                 run.blocked()
                 if beside is not None:
-                    beside.look(time.monotonic())
+                    beside.add(failed, None, time.monotonic())
+                if watching is not None:
+                    watching.tape.add(moment_of(run, failed, None), time.monotonic())
                 if live is not None:
                     # Drawn all the same: left alone, the page would go on
                     # showing the last answer as the current one.
@@ -1071,7 +1093,7 @@ def run_watch(
             if args.cycles <= 0 or cycle < args.cycles:
                 remaining = interval() - (time.monotonic() - started)
                 if remaining > 0:
-                    time.sleep(remaining)
+                    wait(remaining)
 
     announced: float | None = None
     refused = False
@@ -1094,70 +1116,90 @@ def run_watch(
     # The page's line for the last answer, which it keeps while the answer is held.
     headline = ""
     status = 0
+    looked_at = nullcontext()
+    if args.tui:
+        title = f"live on {map_file.name}"
+        looked_at = on_the_terminal(
+            run,
+            title if log is None else f"{title}, into {log.path.name}",
+            drawn,
+            beside,
+            banded,
+            lambda: max(3 * interval(), LATE_S),
+        )
     try:
-        # One answer for each scan handed in, which is what keeps `cycle`, `scan` and
-        # `run.look` those of the scan each answer is for.
-        for step in run.follow(fresh(), time.monotonic):
-            if run.calibration is not None:
-                tell_of_the_card(run.calibration)
-            found, here = step.found, step.shown
-            if beside is not None:
-                beside.add(scan, here, time.monotonic())
-                if len(beside.said) == 1 and not beside.gps.fixes:
-                    # The one time there is still something to be done about it, and
-                    # without a page there is nowhere else that says it.
-                    print(f"No position from the GPS yet: is it writing to {args.gps}?", flush=True)
-            stamp = time.strftime("%H:%M:%S")
-            if found is None:
-                said = "not on the map"
-            else:
-                said = found.describe() + (", uncertain" if found.uncertain else "")
-            weak = ", not enough to go by" if found is not None and here is None else ""
-            print(f"{stamp}  {said}{weak}", flush=True)
-            if found is None and here is not None:
-                # Held: nothing is said, and the page goes on showing the last
-                # answer and says why, until a scan matches again or the run
-                # is no longer on the map.
+        with looked_at as watching:
+            # One answer for each scan handed in, which is what keeps `cycle`, `scan` and
+            # `run.look` those of the scan each answer is for.
+            for step in run.follow(fresh(watching), time.monotonic):
+                if run.calibration is not None:
+                    tell_of_the_card(run.calibration)
+                found, here = step.found, step.shown
+                if beside is not None:
+                    beside.add(scan, here, time.monotonic())
+                    if beside.scans == 1 and not beside.gps.fixes:
+                        # The one time there is still something to be done about it, and
+                        # without a page there is nowhere else that says it.
+                        print(
+                            f"No position from the GPS yet: is it writing to {args.gps}?",
+                            flush=True,
+                        )
+                if watching is not None:
+                    watching.tape.add(moment_of(run, scan, step), time.monotonic())
+                stamp = time.strftime("%H:%M:%S")
+                if found is None:
+                    said = "not on the map"
+                else:
+                    said = found.describe() + (", uncertain" if found.uncertain else "")
+                if watching is None:
+                    weak = ", not enough to go by" if found is not None and here is None else ""
+                    print(f"{stamp}  {said}{weak}", flush=True)
+                if found is None and here is not None:
+                    # Held: nothing is said, and the page goes on showing the last
+                    # answer and says why, until a scan matches again or the run
+                    # is no longer on the map.
+                    if live is not None:
+                        band = None if lines is None else band_of(here, lines)
+                        told = telemetry(
+                            cycle,
+                            run.look.networks,
+                            run.mapped,
+                            here,
+                            pace,
+                            run.calibration,
+                            banded=banded,
+                            filled=filled,
+                            standing=run.standing,
+                        )
+                        draw(live, here, headline, told, band, moved=False)
+                    continue
+                if here is None:
+                    found, said = None, "not on the map"
+                headline = f"{stamp}  {said}"
                 if live is not None:
-                    band = None if lines is None else band_of(here, lines)
+                    band = None if lines is None or found is None else band_of(found, lines)
                     told = telemetry(
                         cycle,
                         run.look.networks,
-                        mapped,
-                        here,
+                        run.mapped,
+                        found,
                         pace,
                         run.calibration,
                         banded=banded,
                         filled=filled,
                         standing=run.standing,
                     )
-                    draw(live, here, headline, told, band, moved=False)
-                continue
-            if here is None:
-                found, said = None, "not on the map"
-            headline = f"{stamp}  {said}"
-            if live is not None:
-                band = None if lines is None or found is None else band_of(found, lines)
-                told = telemetry(
-                    cycle,
-                    run.look.networks,
-                    mapped,
-                    found,
-                    pace,
-                    run.calibration,
-                    banded=banded,
-                    filled=filled,
-                    standing=run.standing,
-                )
-                draw(live, found, headline, told, band)
-            if first or spoken(found) != spoken(previous):
-                say_location(voice, found, args.lang, args.ssid_lang)
-            elif found is not None and found.corner is None and previous is not None:
-                if int(found.place.fraction * 10) != int(previous.place.fraction * 10):
-                    voice.say(
-                        f"{round(found.place.fraction * 100)} percent", lang=args.lang, status=True
-                    )
-            previous, first = found, False
+                    draw(live, found, headline, told, band)
+                if first or spoken(found) != spoken(previous):
+                    say_location(voice, found, args.lang, args.ssid_lang)
+                elif found is not None and found.corner is None and previous is not None:
+                    if int(found.place.fraction * 10) != int(previous.place.fraction * 10):
+                        voice.say(
+                            f"{round(found.place.fraction * 100)} percent",
+                            lang=args.lang,
+                            status=True,
+                        )
+                previous, first = found, False
     except KeyboardInterrupt:
         print("\nStopped.")
     except OSError as exc:
@@ -1165,7 +1207,10 @@ def run_watch(
         # cannot write them has stopped keeping what it was asked to keep.
         print(f"error: {exc}", file=sys.stderr)
         status = 1
-    if beside is not None and beside.said:
+    except EOFError:
+        # The terminal is gone, and so is whoever would read what is left to say.
+        return 1
+    if beside is not None and beside.scans:
         try:
             beside.look(time.monotonic())
             print(f"\n{beside.report()}")
@@ -1174,6 +1219,46 @@ def run_watch(
             # pressed Ctrl+C once and sees nothing come presses it again.
             print("\nStopped before the report was done.")
     return status
+
+
+@contextmanager
+def on_the_terminal(
+    run: LiveRun,
+    title: str,
+    streets: StreetMap | None,
+    beside: LiveCheck | None,
+    banded: bool,
+    late_s: Callable[[], float],
+) -> Iterator[Watching]:
+    """A run on the whole terminal while it goes on, which is given back at the end of it.
+
+    Nothing else can be written there meanwhile. What the run prints is said on the screen for
+    a while, and printed once there is no screen, each line of it once. And what other programs
+    complain of, as the one that speaks does of the sound card, is only left for then: it would
+    be written over the map at every street that is said.
+    """
+    # Imported here, as nothing else draws on a terminal.
+    from enodia.terminal import Told, aside, colours_of, full_screen
+    from enodia.tui import Live, Plan, Watching
+
+    # A map that places nothing still names the blocks, and has only nothing to draw.
+    placed = bool(mapped_places(run.fingerprints))
+    blocks = Blocks(run.fingerprints) if beside is None and placed else None
+    if beside is not None:
+        blocks = beside.blocks
+    plan = None if blocks is None else Plan(blocks, streets)
+    told = Told()
+    keys, screen, colours = sys.stdin.fileno(), sys.stdout.fileno(), colours_of(os.environ)
+    try:
+        # Two is what a program started from here writes its errors to, whatever `sys.stderr` is.
+        with aside(2), full_screen(keys, screen, colours) as drawn_on, redirect_stdout(told):
+            now = time.monotonic()
+            tape = Live(run, title, beside, banded, now=now, told=told.lines, late_s=late_s)
+            yield Watching(tape, plan, drawn_on, time.monotonic)
+    finally:
+        with suppress(OSError):  # of a terminal that is gone
+            for line in told.lines:
+                print(line, flush=True)
 
 
 def telemetry(
@@ -1238,29 +1323,6 @@ def telemetry(
     if calibration is not None:
         lines.append(card_state(calibration))
     return lines
-
-
-def map_state(standing: OnTheMap) -> str | None:
-    """Why an answer is held over the last scans, or, with none held, why there is none.
-
-    The average is rounded down, so that one just short of what it takes does not
-    read as having reached it. With nothing matched there is none to give, and one
-    that is enough is waiting for a scan that says where.
-    """
-    if standing.here and standing.missed:
-        scans = "this scan" if standing.missed == 1 else f"the last {standing.missed} scans"
-        over = f", over {standing.lost_after:.0f} seconds," if standing.lost_after else ""
-        return (
-            f"Nothing on the map looks like {scans}: the answer before stays "
-            f"until {standing.misses} in a row{over} match nothing"
-        )
-    if not standing.here and 0.0 < standing.average < standing.found_from:
-        return (
-            f"The last {standing.seconds:.0f} seconds match the map by "
-            f"{int(100 * standing.average)}% on average, "
-            f"and it takes {standing.found_from:.0%} to say where"
-        )
-    return None
 
 
 def gps_state(beside: LiveCheck) -> list[str]:
@@ -1350,6 +1412,23 @@ def say_which_walk(log_path: str | None, wanted: str | None) -> str | None:
 def walked_streets(path: str | None) -> StreetMap | None:
     """The drawn blocks to place scans along, or None to use the straight line."""
     return None if path is None else read_streets(path)
+
+
+def streets_behind(path: str | None) -> StreetMap | None:
+    """The streets to draw a map on, or None to draw it on none.
+
+    A file that is not there is an error here, and not an empty drawing. `read_streets`
+    calls a missing file no geometry, because `--geocode --streets` names it before writing
+    it, but a map asked to have the streets on it and having none said nothing: a path with
+    a typo in it, or a file never copied to this machine, gave a page of dots on nothing and
+    no reason why.
+    """
+    if path is not None and not Path(path).exists():
+        raise FileNotFoundError(
+            f"{path}: no such streets file. --geocode --streets writes one, and without "
+            "--streets the map is drawn with no streets at all."
+        )
+    return walked_streets(path)
 
 
 def run_export(args: argparse.Namespace) -> int:
@@ -1489,25 +1568,55 @@ def gps_track(args: argparse.Namespace) -> GpsTrack | None:
     return GpsTrack(args.gps, trust_clock=args.trust_clock) if args.gps is not None else None
 
 
-def run_against_gps(args: argparse.Namespace, map_file: Path) -> int:
-    """`--locate LOG --gps GPS`: every scan of a log located as a live run does it, and how far
-    from where the GPS was."""
+def run_again(args: argparse.Namespace, map_file: Path) -> int:
+    """`--locate LOG` with `--gps GPS`, `--tui` or both: every scan of a log located as a live
+    run does it, to be gone through on the terminal, or how far they all were from the GPS."""
+    if args.tui:
+        # The log of a GPS takes some seconds, and nothing is drawn before them.
+        read = [args.locate, *([] if args.gps is None else [args.gps])]
+        print(f"Reading {' and '.join(read)}", flush=True)
     try:
-        check = check_run(
+        rerun = Rerun(
             read_map(map_file),
             records_for_outing(read_log(args.locate), say_which_walk(args.locate, args.outing)),
-            GpsTrack(args.gps, trust_clock=args.trust_clock),
+            gps_track(args),
             max_speed_ms=args.max_speed if args.walking_pace else None,
             sequence=args.sequence,
             by_signal=args.match == "signal",
             by_rarity=args.weigh == "rarity",
             along=args.along,
         )
+        if not args.tui:
+            print(format_run_check(rerun.check()))
+            return 0
+        streets = streets_behind(args.streets)
     except (GeotagError, NotebookError, OSError, RunCheckError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(format_run_check(check))
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        return 130
+    show_run(rerun, streets, Path(args.locate).name)
     return 0
+
+
+def on_a_terminal() -> bool:
+    """Whether there is a terminal to draw on, and somebody at it to press its keys."""
+    drawn_on = sys.stdin.isatty() and sys.stdout.isatty()
+    return drawn_on and os.environ.get("TERM", "dumb") != "dumb"
+
+
+def show_run(rerun: Rerun, streets: StreetMap | None, title: str) -> None:
+    """A run on the whole terminal, until whoever is looking at it leaves."""
+    # Imported here, as nothing else draws on a terminal.
+    from enodia.terminal import colours_of, full_screen
+    from enodia.tui import Plan, Recorded, go_through_it
+
+    plan = None if rerun.blocks is None else Plan(rerun.blocks, streets)
+    # Ctrl+C leaves, and so does a terminal that is gone.
+    with suppress(KeyboardInterrupt, EOFError):
+        with full_screen(sys.stdin.fileno(), sys.stdout.fileno(), colours_of(os.environ)) as screen:
+            go_through_it(Recorded(rerun, title), plan, screen)
 
 
 def run_map(
@@ -1590,8 +1699,11 @@ def run_map(
             file=sys.stderr,
         )
         return 1
+    if args.tui and not on_a_terminal():
+        print("error: --tui draws on the whole terminal, and there is none here", file=sys.stderr)
+        return 1
     if replays(args):
-        return run_against_gps(args, map_file)
+        return run_again(args, map_file)
     voice = make_voice(args.voice)
     try:
         try:
@@ -1900,26 +2012,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.reconcile
         or args.map_add
         or args.live_map
+        or args.tui
         or from_gps
         or args.assistant
     ):
         parser.error(
             "--streets: only meaningful together with --geocode, --reconcile, --map-add, "
-            "--notebook-from-gps, --live-map or --assistant"
+            "--notebook-from-gps, --live-map, --tui or --assistant"
+        )
+    if args.tui and not (args.locate or args.watch):
+        parser.error(
+            "--tui: only meaningful together with --locate LOG, to go through it, or with "
+            "--locate --watch, to follow the run"
         )
     # The runs that keep their answers to a pace, one as it happens and one from its log.
     paced = args.watch or replays(args)
     if args.max_speed != MAX_WALKING_SPEED_MS and not (args.geocode or paced):
         parser.error(
-            "--max-speed: only meaningful together with --geocode, --locate --watch "
-            "or --locate LOG --gps"
+            "--max-speed: only meaningful together with --geocode, --locate --watch, "
+            "or --locate LOG with --gps or --tui"
         )
     if args.max_speed != MAX_WALKING_SPEED_MS and paced and not args.walking_pace:
         parser.error("--max-speed and --no-walking-pace contradict each other")
     if not args.walking_pace and not paced:
         parser.error(
-            "--no-walking-pace: only meaningful together with --locate --watch "
-            "or --locate LOG --gps"
+            "--no-walking-pace: only meaningful together with --locate --watch, "
+            "or --locate LOG with --gps or --tui"
         )
     if args.live_map is not None and not (args.watch or args.assistant):
         parser.error("--live-map: only meaningful together with --locate --watch or --assistant")

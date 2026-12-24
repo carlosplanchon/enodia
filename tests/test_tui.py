@@ -1,0 +1,1783 @@
+"""A run on the terminal, from its log or as it goes, by somebody who presses keys and looks."""
+
+import os
+import re
+import select
+import termios
+import threading
+from collections import deque
+from dataclasses import replace
+from itertools import count, pairwise
+from math import inf
+from statistics import mean
+
+import pytest
+from test_geotag import START, also, at, gps, jsonl, route
+from test_replay import BEFORE, fingerprints, in_view, spot
+
+from enodia import cli, netlog, tui
+from enodia.draw import DARK_GPS, DARK_HERE, DARK_LOST, DARK_PAPER, DARK_UNSURE
+from enodia.fingerprint import (
+    Fingerprint,
+    InView,
+    LiveRun,
+    Pace,
+    Place,
+    RadioBlocked,
+    read_map,
+    write_map,
+)
+from enodia.geotag import LiveGps
+from enodia.netlog import NetworkLog, network_from_json, read_log, records_for_outing
+from enodia.replay import (
+    Blocks,
+    Compared,
+    LiveCheck,
+    Rerun,
+    RunCheckError,
+    check_run,
+    cycles_of,
+    go_through,
+    moment_of,
+)
+from enodia.streets import Street, StreetMap, write_streets
+from enodia.terminal import Canvas, blend
+from enodia.track import GpsTrack
+from enodia.tui import (
+    BLOCK,
+    FRESH,
+    GAP_S,
+    INKS,
+    LEAST,
+    PAGE,
+    ROAD,
+    SPEEDS,
+    SURE,
+    TRAIL,
+    Dots,
+    Live,
+    Plan,
+    Recorded,
+    View,
+    Watching,
+    Window,
+    draw,
+    go_through_it,
+    named,
+    press,
+    state_of,
+)
+
+# A walk down Calle Real at 2 m/s, a scan every ten seconds, that has each thing there is to
+# see in it: what the run had to say after each scan, and what was wrong with that by a GPS
+# that left the street in the end, and had no position for a while.
+WENT = [
+    ("not on the map", "no place given"),
+    ("too weak", "no place given"),
+    *[("uncertain", None)] * 3,
+    *[("placed", None)] * 6,
+    ("held", "wrong block"),
+    *[("radio blocked", None)] * 2,
+    *[("placed", None)] * 10,
+    ("held", None),
+    ("held", "off the map"),
+    *[("not on the map", None)] * 4,
+]
+STRANGERS = [
+    {
+        "ssid": f"X{number}",
+        "bssid": f"02:00:00:00:01:{number:02x}",
+        "frequency": 2412,
+        "signal_dbm": -60,
+    }
+    for number in range(12)
+]
+LEGS = [
+    (-10, spot(-20)),
+    (235, spot(470)),
+    (240, spot(480, 30)),
+    (250, spot(480, 80)),
+    (400, spot(480, 400)),
+]
+
+
+def heard(cycle):
+    """What each scan hears: the street, but for the ones that hear another or none of it."""
+    if cycle in (1, 12) or cycle > 24:
+        return STRANGERS
+    if cycle == 2:
+        return STRANGERS[:4] + in_view(20)
+    if cycle in (22, 23):  # it is back where it was a minute and a half before
+        return in_view(200)
+    return in_view(20.0 * (cycle - 1))
+
+
+def cycle_of(cycle):
+    record = {
+        "time": at(10 * (cycle - 1) + 0.25).isoformat(timespec="milliseconds"),
+        "outing": "o1",
+        "cycle": cycle,
+    }
+    if cycle in (13, 14):
+        return {**record, "event": "scan_failed", "reason": "radio soft blocked (rfkill)"}
+    swept = {"swept": [2412, 2437, 2462]} if cycle in (5, 6) else {}
+    return {**record, **swept, "event": "scan", "networks": heard(cycle)}
+
+
+def known():
+    """The street, with a block of it that has no coordinates, and one of another street, three
+    hundred metres south, that hears what its first one does."""
+    twin = [
+        Fingerprint(
+            Place("Otra y 00", "Otra y 01", along / 100, *spot(along, 300.0), 100.0),
+            tuple(map(network_from_json, in_view(along))),
+            BEFORE,
+            f"{BEFORE}#otra",
+            at(along - 5 * 86400),
+        )
+        for along in range(0, 100, 5)
+    ]
+    return [*fingerprints(bare=(4,)), *twin]
+
+
+@pytest.fixture
+def log(tmp_path):
+    return jsonl(tmp_path / "paseo.jsonl", [cycle_of(one) for one in range(1, len(WENT) + 1)])
+
+
+@pytest.fixture
+def track(tmp_path):
+    return gps(tmp_path, route(LEGS, skip=range(170, 190)))
+
+
+def rerun_of(log, track=None, fingerprints=None, **options):
+    records = records_for_outing(read_log(log))
+    beside = None if track is None else GpsTrack(track)
+    return Rerun(known() if fingerprints is None else fingerprints, records, beside, **options)
+
+
+def worked_out(rerun):
+    tape = Recorded(rerun, "paseo.jsonl")
+    tape.work(1.0, lambda: 0.0)
+    assert tape.done
+    return tape
+
+
+@pytest.fixture
+def tape(log, track):
+    """The whole of the walk, set against its GPS."""
+    return worked_out(rerun_of(log, track))
+
+
+@pytest.fixture
+def alone(log):
+    """And with no GPS beside it."""
+    return worked_out(rerun_of(log))
+
+
+def canvas_of(tape, cycle, width=100, height=30, streets=None, **view):
+    blocks = tape.rerun.blocks
+    plan = None if blocks is None else Plan(blocks, streets)
+    return draw(tape, plan, View(cycle - 1, **{"gps": tape.gps, **view}), width, height)
+
+
+def shown(tape, cycle, width=100, height=30, **view):
+    """What is on the screen at a cycle, a line each."""
+    return canvas_of(tape, cycle, width, height, **view).text()
+
+
+def panel(lines):
+    """The lines of the panel, and what each one says."""
+    side = min(line.index("BY THE GPS") for line in lines if "BY THE GPS" in line)
+    rows = [re.split(r" {2,}", line[side:].strip()) for line in lines[1:-7]]
+    return {row[0]: row[-1] for row in rows if len(row) > 1}
+
+
+def cells(canvas, ink):
+    """The cells where there is something in a colour, by column and line."""
+    return {
+        (x, y)
+        for y, row in enumerate(canvas.rows)
+        for x, cell in enumerate(row)
+        if cell[1] == ink and cell[0] != " "
+    }
+
+
+def dotted(canvas, layer):
+    """The columns of the map where there is some of what is drawn in dots."""
+    return {
+        x - 1
+        for row in canvas.rows
+        for x, (one, ink, _, _) in enumerate(row)
+        if "\u2801" <= one <= "\u28ff" and ink == INKS[layer]
+    }
+
+
+# --- what a scan comes to ---------------------------------------------------------
+
+
+def test_what_the_run_had_to_say_after_each_scan_is_in_a_word(tape):
+    assert [state_of(one).word for one in tape.moments] == [word for word, _ in WENT]
+    assert [one.wrong for one in tape.moments] == [wrong for _, wrong in WENT]
+
+
+def test_what_is_shown_is_what_the_report_is_made_of(tape, log, track):
+    report = check_run(known(), records_for_outing(read_log(log)), GpsTrack(track))
+    beside = [one.compared for one in tape.moments if not one.blocked]
+    assert [one for one in beside if not isinstance(one, str)] == list(report.compared)
+    off = [one.off_m for one in report.compared if one.on_map and one.off_m is not None]
+    assert tape.averages[-1] == pytest.approx(mean(off))
+    assert tape.averages[:2] == [None, None]
+
+
+def test_the_run_is_worked_out_a_little_at_a_time(log, track):
+    tape, now = Recorded(rerun_of(log, track), "paseo.jsonl"), [0.0]
+
+    def clock():
+        now[0] += 1.0
+        return now[0]
+
+    assert tape.total == len(WENT) and not tape.moments
+    tape.work(3.0, clock)
+    assert len(tape.moments) == 3 and not tape.done
+    # One at the least, however late it is, or it would never end.
+    tape.work(0.0, clock)
+    assert len(tape.moments) == 4
+    tape.work(1e9, clock)
+    assert tape.done and len(tape.moments) == len(tape.averages) == tape.total
+
+
+@pytest.mark.parametrize(
+    ("ends", "what"),
+    [
+        (("Real y Freire", "Real y Solari"), ("Real", "Freire", "Solari")),
+        (("Freire y Real", "Real y Solari"), ("Real", "Freire", "Solari")),
+        (("Freire, Real", "Solari & Real"), ("Real", "Freire", "Solari")),
+        (("REAL y Freire", "Real y Solari"), ("REAL", "Freire", "Solari")),
+        # No street in common, or no two streets: the marks are what there is to say.
+        (("Real y Freire", "Otra y Solari"), ("", "Real y Freire", "Otra y Solari")),
+        (("Kiosco", "Real y Solari"), ("", "Kiosco", "Real y Solari")),
+        # A stop is on no block, and has no two ends.
+        (("Kiosco", "Kiosco"), ("Kiosco", "", "")),
+    ],
+)
+def test_a_block_is_its_street_and_the_two_that_cross_it(ends, what):
+    assert named(*ends) == what
+
+
+# --- the keys ---------------------------------------------------------------------
+
+
+def pressing(tape, *keys, **view):
+    """Where somebody is after pressing some keys, one after another."""
+    seen = View(**{"gps": tape.gps, **view})
+    for key in keys:
+        assert press(key, seen, tape, 0.0)
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("keys", "cycle"),
+    [
+        (["right"], 2),
+        (["l", "j", "down"], 4),
+        (["right", "right", "left"], 2),
+        (["left"], 1),
+        (["end"], 30),
+        (["end", "right"], 30),
+        (["end", "up", "h", "k"], 27),
+        (["page down"], 30),
+        (["page down", "page up"], 1),
+        (["end", "home"], 1),
+        (["x", "enter", "escape", "\x03"], 1),
+    ],
+)
+def test_the_keys_go_from_one_scan_to_another(tape, keys, cycle):
+    assert PAGE == len(WENT)
+    assert pressing(tape, *keys).index == cycle - 1
+
+
+def test_n_and_p_go_where_something_went_wrong(tape):
+    # Each place it does, and not each scan of it.
+    seen, stops = pressing(tape), []
+    for key in "nnnnpppp":
+        assert press(key, seen, tape, 0.0)
+        stops.append((seen.index + 1, seen.said))
+    last, first = "Nothing else goes wrong after this scan.", "Nothing goes wrong before this scan."
+    assert stops[:4] == [(12, ""), (13, ""), (26, ""), (26, last)]
+    assert stops[4:] == [(13, ""), (12, ""), (1, ""), (1, first)]
+
+
+def test_without_a_gps_they_go_where_the_run_was_not_sure(tape, alone):
+    # With one there are both, as `g` has it.
+    for seen in (pressing(alone), pressing(tape, "g")):
+        assert not seen.gps
+        stops = []
+        for _ in range(4):
+            press("n", seen, tape, 0.0)
+            stops.append(seen.index + 1)
+        assert stops == [3, 13, 27, 27]
+    assert pressing(alone, "g").gps is False and pressing(tape, "g", "g").gps is True
+
+
+def test_what_was_said_of_a_key_lasts_until_the_next(tape):
+    seen = pressing(tape, "p")
+    assert (
+        seen.said and "Nothing goes wrong before this scan." in shown(tape, 1, said=seen.said)[23]
+    )
+    assert not pressing(tape, "p", "right").said
+
+
+def test_the_other_keys_change_how_it_is_seen(tape):
+    assert pressing(tape, "tab").table and pressing(tape, "t").table
+    assert not pressing(tape, "tab", "t").table
+    assert [pressing(tape, *["z"] * times).zoom for times in range(4)] == [1, 2, 4, 1]
+    assert pressing(tape, "+").speed == pressing(tape, "=").speed == 2.0
+    assert pressing(tape, "-").speed == 0.5
+    assert pressing(tape, *["-"] * 9).speed == SPEEDS[0]
+    assert pressing(tape, *["+"] * 9).speed == SPEEDS[-1]
+    assert not press("q", View(), tape, 0.0)
+
+
+@pytest.mark.parametrize("closes", ["?", "escape", "space", "enter"])
+def test_the_help_stays_until_it_is_closed_and_the_other_keys_wait(tape, closes):
+    seen = pressing(tape, "space", "?")
+    assert seen.help and not seen.playing
+    assert press("right", seen, tape, 0.0) and seen.help and seen.index == 0
+    assert press(closes, seen, tape, 0.0) and not seen.help and not seen.playing
+    assert not press("q", pressing(tape, "?"), tape, 0.0)
+
+
+# --- a run that is still being worked out -------------------------------------------
+
+
+@pytest.fixture
+def begun(log, track):
+    """The first four scans of it."""
+    tape, now = Recorded(rerun_of(log, track), "paseo.jsonl"), iter(range(1, 9))
+    tape.work(4, lambda: next(now))
+    assert len(tape.moments) == 4
+    return tape
+
+
+def finish(tape):
+    tape.work(1.0, lambda: 0.0)
+
+
+def test_somebody_who_asks_for_the_end_is_taken_there_as_it_comes(begun):
+    seen = pressing(begun, "end")
+    assert (seen.index, seen.goal) == (3, 29)
+    lines = shown(begun, 4, goal=29)
+    assert lines[-2].startswith(" » on the way to scan 30 ") and "13% worked out" in lines[-2]
+    # A page back from there is a page back from the end, and not from what there is.
+    assert press("page up", seen, begun, 0.0) and seen.index == 0 and seen.goal is None
+    seen = pressing(begun, "end", "left")
+    finish(begun)
+    seen.settle(begun)
+    assert (seen.index, seen.goal) == (28, None)
+    assert "worked out" not in shown(begun, 29)[-2]
+
+
+def test_what_goes_wrong_next_is_waited_for(begun):
+    seen = pressing(begun, "n")
+    assert seen.seeking and seen.index == 0
+    for against, what in ((True, "mistake"), (False, "doubt")):
+        looking = shown(begun, 1, seeking=True, gps=against)[-2]
+        assert looking.startswith(f" » looking for the next {what} ")
+    # Another key, and nobody is taken anywhere they no longer want to go.
+    given_up = pressing(begun, "n", "right")
+    finish(begun)
+    for one in (seen, given_up):
+        one.settle(begun)
+    assert (seen.index, seen.seeking) == (11, False)
+    assert (given_up.index, given_up.seeking) == (1, False)
+
+
+def test_what_is_to_come_is_dotted(begun):
+    # Ninety-two cells for thirty scans, of which there are four.
+    assert shown(begun, 1)[-3][7:] == "●xxxxxx╍╍╍╍╍╍" + "┈" * 79 + " "
+    finish(begun)
+    assert "┈" not in shown(begun, 1)[-3]
+
+
+# --- playing it -------------------------------------------------------------------
+
+
+def test_played_it_goes_at_the_pace_of_the_walk_but_waits_for_nobody(tape):
+    # Its scans are ten seconds apart, and no two of them are waited for that long.
+    seen = pressing(tape, "space")
+    assert seen.playing and seen.due == GAP_S
+    for now, index in ((GAP_S - 0.1, 0), (GAP_S, 1), (2 * GAP_S - 0.1, 1), (2 * GAP_S, 2)):
+        seen.play(tape, now)
+        assert seen.index == index
+    assert press("+", seen, tape, 2 * GAP_S) and seen.playing
+    seen.play(tape, 2.5 * GAP_S)
+    assert seen.index == 3
+
+
+def test_late_by_a_little_it_keeps_time_and_late_by_a_lot_it_does_not_run_after_it(tape):
+    seen = pressing(tape, "space")
+    seen.play(tape, GAP_S + 0.25)
+    assert (seen.index, seen.due) == (1, 2 * GAP_S)
+    seen.play(tape, 100.0)
+    assert (seen.index, seen.due) == (2, 100.0 + GAP_S)
+
+
+def test_it_stops_at_the_end_and_goes_from_the_start_when_played_again(tape):
+    seen = pressing(tape, "end", "left", "space")
+    assert seen.playing
+    seen.play(tape, GAP_S)
+    assert (seen.index, seen.playing) == (29, False)
+    assert press("space", seen, tape, 50.0) and (seen.index, seen.playing) == (0, True)
+    assert press("space", seen, tape, 51.0) and (seen.index, seen.playing) == (0, False)
+    # Any going by hand stops it.
+    assert not pressing(tape, "space", "right").playing
+
+
+def test_played_faster_than_it_is_worked_out_it_waits_for_the_run(begun):
+    seen = pressing(begun, "end", "home", "space")
+    for step in range(1, 9):
+        seen.play(begun, step * GAP_S)
+    assert (seen.index, seen.playing, seen.due) == (3, True, 8 * GAP_S)
+    finish(begun)
+    seen.play(begun, 8 * GAP_S)
+    assert seen.index == 4
+
+
+# --- the panel --------------------------------------------------------------------
+
+
+def test_what_is_known_of_a_scan_is_beside_the_map(tape):
+    lines = shown(tape, 5)
+    assert lines[0].split() == ["ENODIA", "paseo.jsonl", "2026-09-05", "17:00:40"]
+    said = [line[65:].strip() for line in lines]
+    assert said[1:4] == ["UNCERTAIN", "Real", "from 00"] and said[4] == "to 01"
+    assert said[5].startswith("━━━") and said[5].endswith("──   80%") and said[5].count("●") == 1
+    assert panel(lines) == {
+        said[5].split("  ")[0]: "80%",
+        "BY THE GPS": "right block",
+        "Distance": "0 m",
+        "Average so far": "1 m",
+        "GPS to the map": "0 m",
+        "GPS's own error": "4 m",
+        "Similarity": "100%",
+        "Over 15 seconds": "100%",
+        "Walks that agree": "1",
+        "2 times in 3 within": "20 m",
+        "Networks it knows": "4 of 4",
+        "Channels swept": "3 of 3",
+        "Going": "1.7 m/s",
+    }
+
+
+@pytest.mark.parametrize(
+    ("cycle", "says"),
+    [
+        # What is wrong has a mark before it that is not only a colour.
+        (1, {"BY THE GPS": "x no place given", "Similarity": "—", "Over 15 seconds": "0% < 18%"}),
+        (2, {"Similarity": "25%", "Over 15 seconds": "12% < 18%", "Networks it knows": "3 of 7"}),
+        (12, {"BY THE GPS": "x wrong block", "Distance": "20 m", "Over 15 seconds": "50%"}),
+        (13, {"BY THE GPS": "no saying", "Networks it knows": "—", "Over 15 seconds": "—"}),
+        (18, {"BY THE GPS": "no saying", "Distance": "—", "GPS to the map": "—"}),
+        (21, {"BY THE GPS": "no saying", "GPS to the map": "5 m", "Distance": "—"}),
+        (22, {"BY THE GPS": "beside the map", "GPS to the map": "25 m", "Going": "—"}),
+        (26, {"BY THE GPS": "x off the map", "GPS to the map": "83 m"}),
+        (30, {"BY THE GPS": "off the map", "Distance": "—", "Average so far": "3 m"}),
+    ],
+)
+def test_the_gps_says_what_is_wrong_and_when_there_is_no_saying(tape, cycle, says):
+    known = panel(shown(tape, cycle))
+    assert {name: known[name] for name in says} == says
+
+
+def test_a_figure_is_on_the_same_line_at_every_scan(tape):
+    for height in (22, 30, 36, 50):
+        where = set()
+        for cycle in range(1, len(WENT) + 1):
+            lines = [line[65:] for line in shown(tape, cycle, height=height)]
+            names = ("BY THE GPS", "Distance", "BY THE WI-FI", "Similarity", "Going", "SIMILARITY")
+            found = tuple(
+                next((y for y, line in enumerate(lines) if f" {name}" in f" {line}"), None)
+                for name in names
+            )
+            where.add(found)
+        assert len(where) == 1
+
+
+def test_what_there_is_no_room_for_is_left_out_whole(tape):
+    # The bars with their title, and the last things to go are the answer and how far off it is.
+    tall, middle, low = (shown(tape, 5, height=height) for height in (36, 30, 20))
+    assert any("SIMILARITY" in line for line in tall)
+    assert "▇" in "".join(line[65:] for line in tall[20:30]) or "█" in "".join(tall[20:30])
+    assert not any("SIMILARITY" in line for line in middle)
+    assert {"Distance", "Average so far", "Similarity"} <= set(panel(low))
+    assert "Going" not in panel(low) and "Channels swept" not in panel(low)
+
+
+def test_each_bar_is_as_tall_as_its_scan_matched_and_of_its_own_colour(tape):
+    # At the last scan, of the thirty there are, in the forty-one cells there is room for.
+    canvas = canvas_of(tape, 30, width=120, height=36)
+    (row,) = [canvas.rows[y + 1] for y, line in enumerate(canvas.text()) if "SIMILARITY" in line]
+    bars = row[119 - 30 : 119]
+    tall = {None: " ", 0.25: "▄", 1.0: "█"}
+    scores = [None if one.found is None else round(one.found.score, 2) for one in tape.moments]
+    assert [bar[0] for bar in bars] == [tall[score] for score in scores]
+    assert (bars[1][1], bars[4][1], bars[7][1]) == (DARK_GPS, DARK_UNSURE, DARK_HERE)
+    # Without the GPS none is wrong, and each has the colour of its answer.
+    canvas = canvas_of(tape, 30, width=120, height=36, gps=False)
+    (row,) = [canvas.rows[y + 1] for y, line in enumerate(canvas.text()) if "SIMILARITY" in line]
+    assert [row[119 - 30 + at][1] for at in (1, 4, 7)] == [DARK_LOST, DARK_UNSURE, DARK_HERE]
+
+
+def test_without_a_gps_there_is_nothing_of_it(alone, tape):
+    for lines in (shown(alone, 5), shown(tape, 5, gps=False)):
+        assert not any("BY THE GPS" in line or "Distance" in line for line in lines)
+        assert "◆" not in "".join(lines) and "● Enodia" in lines[1]
+        assert "match" in lines[-4] and "60%" in lines[-5]
+        assert "n p doubts" in lines[-1]
+    assert "g GPS" not in shown(alone, 5)[-1] and "g GPS" in shown(tape, 5, gps=False)[-1]
+
+
+def test_the_band_is_only_said_the_way_it_was_measured(log, track):
+    by_signal = worked_out(rerun_of(log, track, by_signal=True, max_speed_ms=None))
+    known = panel(shown(by_signal, 8))
+    assert known["2 times in 3 within"] == "—" and known["Going"] == "—"
+    # By the signal any match finds you, so there is nothing for the average to be short of.
+    assert "<" not in panel(shown(by_signal, 1))["Over 15 seconds"]
+    band = blend(DARK_HERE, DARK_PAPER, 0.3)
+    assert not any(cell[2] == band for row in canvas_of(by_signal, 8).rows for cell in row)
+
+
+# --- the map ----------------------------------------------------------------------
+
+
+def test_the_answer_is_on_its_block_and_the_gps_where_it_was(tape):
+    canvas = canvas_of(tape, 26)
+    lines = canvas.text()
+    assert lines[1].startswith(" MAP  15 blocks ") and "● Enodia  ◆ GPS" in lines[1]
+    # Off the street by eighty metres, and the answer greyed where it last was: its own block
+    # has no coordinates.
+    (gps_at,) = cells(canvas, DARK_GPS) & {(x, y) for y in range(2, 24) for x in range(62)}
+    assert lines[gps_at[1]][gps_at[0]] == "◆"
+    ((x, y),) = cells(canvas, DARK_LOST) & {(x, y) for y in range(2, 24) for x in range(62)}
+    assert lines[y][x] == "●" and x < gps_at[0] and y < gps_at[1]
+    assert "The map has no coordinates for this block" in shown(tape, 24)[23]
+
+
+def test_the_other_place_it_may_be_is_drawn_too(tape):
+    canvas = canvas_of(tape, 4)
+    lines = canvas.text()
+    ((x, y),) = {(x, y) for x, y in cells(canvas, DARK_UNSURE) if lines[y][x] == "○"}
+    # Three hundred metres south, as far along, and in the colour of the answer.
+    ((there, up),) = {
+        (x, y) for x, y in cells(canvas, DARK_UNSURE) if lines[y][x] == "●" and x < 60
+    }
+    assert abs(x - there) <= 1 and y > up
+    assert "it could as easily be between" in lines[23]
+
+
+def test_the_two_of_them_in_one_cell_are_both_seen(tape):
+    canvas = canvas_of(tape, 8)
+    row = next(row for row in canvas.rows[2:24] if any(cell[0] == "●" for cell in row[:60]))
+    ((_, ink, paper, _),) = [cell for cell in row[:60] if cell[0] == "●"]
+    assert ink == DARK_HERE and paper == blend(DARK_GPS, DARK_PAPER, 0.6)
+    assert "◆" not in "".join(cell[0] for cell in row)
+
+
+def test_the_band_is_behind_the_streets_it_may_be_on(tape):
+    canvas = canvas_of(tape, 8, zoom=4)
+    lit = {
+        x
+        for row in canvas.rows[2:24]
+        for x, cell in enumerate(row[:62])
+        if cell[2] == blend(DARK_HERE, DARK_PAPER, 0.3)
+    }
+    # Twenty metres to each side, of some six hundred there are across it.
+    assert 2 <= len(lit) <= 10
+
+
+def test_the_trail_is_of_what_was_walked_and_not_of_a_jump(tape):
+    # At 210 seconds it goes back from 400 metres down the street to 200. In the minute and a
+    # half before that the radio was off, and it was on again from 280 metres on. What is left
+    # is as far as the block with no coordinates.
+    plan = Plan(tape.rerun.blocks)
+    for zoom in (1, 2, 4):
+        canvas = canvas_of(tape, 22, zoom=zoom)
+        window = plan.window(62, 21, zoom, tape.moments[21].compared.where)
+        here, begins, ends = (
+            window.cell(plan.metres(tape.moments[cycle - 1].shown.place.coordinates))[0][0]
+            for cycle in (22, 15, 20)
+        )
+        walked = dotted(canvas, TRAIL) | dotted(canvas, FRESH)
+        assert here < begins < ends and walked == set(range(begins, ends + 1))
+
+
+def test_a_map_is_drawn_on_the_streets_around_it(tape):
+    blocks = tape.rerun.blocks
+    line = (spot(-50, 100), spot(1600, 100))
+    streets = StreetMap(
+        streets=(Street("Sur", line),), roads=(Street("Norte", (spot(0, -90), spot(9, -90))),)
+    )
+    with_them, without = Plan(blocks, streets), Plan(blocks)
+    canvas = canvas_of(tape, 5, streets=streets)
+    assert len(cells(canvas, INKS[ROAD])) > 40 and len(with_them.roads) == 2
+    assert "© OpenStreetMap contributors" in canvas.text()[22]
+    # Nobody else is given credit for a map of nothing but the walks.
+    assert not without.roads and "OpenStreetMap" not in "".join(shown(tape, 5))
+
+
+def test_nearer_the_window_goes_after_whoever_it_follows_without_going_with_every_step(tape):
+    plan = Plan(tape.rerun.blocks)
+    assert plan.window(60, 21, 1, spot(700)) == plan.window(60, 21, 1)
+    walked = [spot(metres) for metres in range(0, 1500, 10)]
+    for zoom in (2, 4):
+        windows = [plan.window(60, 21, zoom, place) for place in walked]
+        assert 2 <= len(set(windows)) <= 5 * zoom
+        for window, place in zip(windows, walked, strict=True):
+            (x, _), arrow = window.cell(plan.metres(place))
+            assert arrow is None and 14 <= x <= 45
+
+
+def test_what_is_further_out_is_an_arrow_at_the_edge():
+    window = Window(10, 6, 2.0, (0.0, 0.0))  # ten metres by twelve
+    found = {
+        (east, north): window.cell((east, north))
+        for east in (-90.0, 0.0, 90.0)
+        for north in (-90.0, 0.0, 90.0)
+    }
+    assert found == {
+        (-90.0, 90.0): ((0, 0), "↖"),
+        (0.0, 90.0): ((5, 0), "↑"),
+        (90.0, 90.0): ((9, 0), "↗"),
+        (-90.0, 0.0): ((0, 3), "←"),
+        (0.0, 0.0): ((5, 3), None),
+        (90.0, 0.0): ((9, 3), "→"),
+        (-90.0, -90.0): ((0, 5), "↙"),
+        (0.0, -90.0): ((5, 5), "↓"),
+        (90.0, -90.0): ((9, 5), "↘"),
+    }
+
+
+def test_a_street_that_goes_on_for_a_country_is_only_drawn_where_it_is_seen():
+    dots = Dots(3, 1, {})
+    dots.line((-(10**12), 0), (10**12, 0), ROAD)
+    dots.line((2, -(10**12)), (2, 10**12), BLOCK)
+    dots.line((900, 900), (901, 900), BLOCK)
+    assert dots.cells == {(0, 0): (ROAD, 0x09), (1, 0): (BLOCK, 0x47), (2, 0): (ROAD, 0x09)}
+    # What is under another is not mixed with it, and does not come back over it.
+    dots.line((2, 0), (3, 0), ROAD)
+    assert dots.cells[1, 0] == (BLOCK, 0x47)
+    dots.line((3, 0), (3, 0), BLOCK)
+    assert dots.cells[1, 0] == (BLOCK, 0x4F)
+
+
+def test_a_map_without_coordinates_is_a_table(log):
+    bare = [replace(one, place=replace(one.place, lat=None, lon=None)) for one in known()]
+    tape = worked_out(rerun_of(log, fingerprints=bare))
+    assert tape.rerun.blocks is None
+    lines = shown(tape, 8)
+    assert "The map has no coordinates to draw. --geocode gives them." in lines[3]
+    assert "Real" in lines[2] and "--geocode" not in lines[23]
+    assert shown(tape, 8, table=True)[1].startswith(" SCANS ")
+
+
+def test_a_walk_the_map_has_is_said_to_be_left_out(log):
+    mine = [
+        replace(one, outing="2026-09-05T17:00:00-03:00/o1", time=at(10 * number + 0.25))
+        for number, one in enumerate(fingerprints(blocks=1))
+    ]
+    tape = worked_out(rerun_of(log, fingerprints=[*known(), *mine]))
+    assert shown(tape, 8)[1].startswith(" MAP  15 blocks, this walk left out   ")
+    # Where there is room to say it, beside what the marks are.
+    assert shown(tape, 8, zoom=2, width=66)[1].startswith(" MAP  15 blocks, 2x, thi…  ● Enodia ")
+
+
+# --- the table --------------------------------------------------------------------
+
+
+def test_the_scans_are_in_a_table_with_the_one_that_is_seen_marked(tape):
+    lines = [line[:63].rstrip() for line in shown(tape, 12, table=True)]
+    assert lines[1] == " SCANS"
+    assert lines[2].split() == ["TIME", "SCAN", "MATCH", "GPS"]
+    rows = {int(line[3:].split()[1]): line for line in lines[3:23] if line}
+    assert rows[12].split() == [">", "17:01:50", "12", "held", "x", "20", "m", "Real", "100%"]
+    assert rows[8].split() == ["17:01:10", "8", "placed", "100%", "3", "m", "Real", "38%"]
+    assert rows[13].split() == ["17:02:00", "13", "radio", "blocked", "—"]
+    assert sum(line.startswith(" >") for line in lines) == 1
+    # It is in the middle of them, or as near it as there are scans before it and after.
+    assert list(rows) == list(range(3, 22)) or len(rows) == 20
+    for cycle, first, last in ((1, 1, 20), (30, 11, 30)):
+        seen = [line[:63] for line in shown(tape, cycle, table=True)[3:23]]
+        numbers = [int(line[3:].split()[1]) for line in seen if line.strip()]
+        assert numbers[0] == first and numbers[-1] == last
+
+
+def test_without_the_gps_the_table_has_no_column_for_it(alone, begun):
+    lines = [line[:63].rstrip() for line in shown(alone, 12, table=True)]
+    assert lines[2].split() == ["TIME", "SCAN", "MATCH"]
+    assert lines[3:23][0].split()[2:] and not any(" m " in line for line in lines[3:23])
+    # And with four scans there are four lines.
+    assert sum(bool(line[:63].strip()) for line in shown(begun, 1, table=True)[3:23]) == 4
+
+
+# --- under the map ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("cycle", "says"),
+    [
+        (1, ""),
+        (2, "The last 15 seconds match the map by 12% on average, and it takes 18% to say where"),
+        (3, 'Uncertain: it could as easily be between "Otra y 00" and "Otra y 01", 31% of the way'),
+        (8, ""),
+        (12, "Nothing on the map looks like this scan: the answer before stays until 3 in a row,"),
+        (13, "No card could scan: radio soft blocked (rfkill)"),
+        (18, "Not set against the GPS: the GPS had no position then"),
+        (24, "The map has no coordinates for this block, so there is nowhere to draw it"),
+    ],
+)
+def test_what_there_is_to_say_of_a_scan_is_said_under_the_map(tape, cycle, says):
+    assert shown(tape, cycle, width=110)[23].strip().startswith(says)
+    assert says or not shown(tape, cycle)[23].strip()
+
+
+def test_what_does_not_fit_says_that_it_goes_on(tape):
+    assert shown(tape, 12, width=80, height=24)[19].endswith("until 3 in …  ")
+
+
+def test_a_cycle_that_does_not_say_why_no_card_could_scan(log, tmp_path):
+    rows = [cycle_of(8), {**cycle_of(13), "reason": None}, cycle_of(15)]
+    tape = worked_out(rerun_of(jsonl(tmp_path / "otra.jsonl", rows)))
+    assert "No card could scan: the log does not say why" in shown(tape, 2)[23]
+
+
+def test_the_whole_run_is_on_one_line_with_how_far_off_it_was(tape):
+    canvas = canvas_of(tape, 8, width=106, height=36)
+    lines = canvas.text()
+    marks = lines[-3][7:105]
+    assert len(marks) == 98 and marks.count("●") == 1
+    # In the order of the walk: what was wrong at the start, unsure, and so on to the end.
+    assert re.fullmatch(r"x{6}x?╍+━*●━+x+·+━+x+─+", marks)
+    # Fifty metres is the whole of the graph, and what was 220 m off is no taller.
+    graph = [line[7:105] for line in lines[-6:-3]]
+    assert [line[1:6].strip() for line in lines[-6:-3]] == ["50 m", "from", "GPS"]
+    assert re.fullmatch(" +█{7} +", graph[0])
+    assert "▁" in graph[2] and "▁" not in graph[0]
+    red = {x - 7 for x, y in cells(canvas, DARK_GPS) if y == 33}
+    assert red == {at for at, mark in enumerate(marks) if mark == "x"}
+
+
+def test_the_state_says_whether_it_plays_and_how_far_into_the_walk_it_is(tape):
+    assert shown(tape, 8)[-2].split() == "Ⅱ paused 1x 1:10 of 4:50 scan 8 of 30".split()
+    playing = shown(tape, 8, playing=True, speed=0.5)
+    assert playing[-2].startswith(" ▶ playing 0.5x ") and " Space pause " in playing[-1]
+
+
+def test_the_time_is_in_the_middle_as_far_as_there_is_room_for_it(log, track):
+    begun = Recorded(rerun_of(log, track), "paseo.jsonl")
+    for _ in range(12):
+        begun.work(0.0, lambda: 1.0)
+    middle = "0:40 of 4:50, 40% worked out"
+    paused, looking = (shown(begun, 5, width=66, seeking=one)[-2] for one in (False, True))
+    assert paused.index(middle) == (66 - len(middle)) // 2
+    # What the run is at is said before how long the walk was, and nothing is written over.
+    assert looking.split("  ")[:1] == [" » looking for the next mistake"]
+    assert middle not in looking and looking.endswith("  scan 5 of 30 ")
+    assert middle in shown(begun, 5, width=100, seeking=True)[-2]
+
+
+def test_a_scan_has_the_number_the_log_gives_it_where_that_is_another(tmp_path):
+    rows = [cycle_of(cycle) for cycle in (8, 9)]
+    tape = worked_out(rerun_of(jsonl(tmp_path / "otra.jsonl", rows)))
+    assert shown(tape, 2)[-2].endswith("  scan 2 of 2, 9 in the log ")
+
+
+def test_a_log_that_numbers_nothing_is_gone_through_all_the_same(tmp_path):
+    rows = [
+        {key: one for key, one in cycle_of(cycle).items() if key != "cycle"} for cycle in (8, 9)
+    ]
+    tape = worked_out(rerun_of(jsonl(tmp_path / "otra.jsonl", rows)))
+    assert shown(tape, 2)[-2].endswith("  scan 2 of 2 ")
+    assert shown(tape, 2, table=True)[4].split()[:3] == [">", "17:01:20", "placed"]
+
+
+def test_the_keys_that_matter_least_go_first_where_there_is_no_room(tape):
+    wide, middle, narrow = (shown(tape, 8, width=width)[-1] for width in (100, 86, 66))
+    for key in ("Space play", "← → scan", "n p mistakes", "Tab scans", "? help", "q quit"):
+        assert all(key in line for line in (wide, middle, narrow))
+    assert "g no GPS" in wide and "g no GPS" not in middle and "- + speed" in middle
+    assert "- + speed" not in narrow
+    assert "Tab map" in shown(tape, 8, table=True)[-1]
+
+
+# --- all of it --------------------------------------------------------------------
+
+
+def test_the_help_says_the_keys_and_the_marks(tape, alone):
+    said = "\n".join(shown(tape, 8, help=True))
+    for one in ("THE KEYS, AND THE MARKS", "Play, or stop", "With the GPS, or without it"):
+        assert one in said
+    assert "Where the GPS was. It has no part in the answers" in said
+    assert "Wrong by the GPS, as the report counts it" in said
+    without = "\n".join(shown(alone, 8, help=True))
+    assert "THE KEYS" in without and "GPS" not in without
+
+
+def test_a_terminal_too_small_for_a_map_says_what_it_can(tape):
+    lines = [line.rstrip() for line in shown(tape, 12, width=60, height=12)]
+    assert lines[:5] == [
+        "17:01:50  held",
+        'at the corner of "Real y 02"',
+        "20 m from the GPS",
+        "Ⅱ paused 1x  scan 12 of 30",
+        "The map takes 66 by 20. q leaves",
+    ]
+    lines = [line.rstrip() for line in shown(tape, 13, width=200, height=19)]
+    assert lines[:4] == ["17:02:00  radio blocked", "", "", "Ⅱ paused 1x  scan 13 of 30"]
+    assert shown(tape, 12, width=3, height=1) == ["17…"]
+
+
+def test_it_is_drawn_in_whatever_there_is(tape):
+    for width, height in (LEAST, (67, 21), (80, 24), (120, 27), (120, 28), (133, 34), (250, 70)):
+        for cycle in (1, 5, 12, 13, 26):
+            for how in ({}, {"zoom": 4}, {"table": True}, {"help": True}):
+                lines = shown(tape, cycle, width, height, **how)
+                assert len(lines) == height and {len(line) for line in lines} == {width}
+                assert "Space" in lines[-1] and lines[-1].rstrip().endswith("q quit")
+                assert "scan" in lines[-2] or how == {"help": True}
+
+
+# --- somebody at it ---------------------------------------------------------------
+
+
+class Someone:
+    """Somebody at a terminal: what they press and when, and what they get to see.
+
+    Time only goes by while a key is waited for, and by `tick` every time it is asked.
+    """
+
+    ready = True
+
+    def __init__(self, *presses, size=(100, 30), tick=0.0):
+        self.presses = deque(presses)
+        self.size, self.tick = size, tick
+        self.now = 0.0
+        self.seen, self.forgot = [], 0
+
+    def clock(self):
+        self.now += self.tick
+        return self.now
+
+    def show(self, canvas):
+        assert isinstance(canvas, Canvas)
+        self.seen.append((self.now, canvas.text()))
+
+    def forget(self):
+        self.forgot += 1
+
+    def keys(self, wait_s, until=None):
+        assert 0 <= wait_s <= 0.25
+        when, *keys = self.presses[0]
+        if self.now + wait_s < when:
+            self.now += wait_s
+            return []
+        self.now = max(self.now, when)
+        self.presses.popleft()
+        for one in keys:
+            if callable(one):
+                one(self)
+        return [one for one in keys if not callable(one)]
+
+
+def looked_at(rerun, *presses, **how):
+    someone, tape = Someone(*presses, **how), Recorded(rerun, "paseo.jsonl")
+    plan = None if rerun.blocks is None else Plan(rerun.blocks)
+    go_through_it(tape, plan, someone, someone.clock)
+    assert not someone.presses
+    return someone
+
+
+def scan_shown(lines):
+    return int(re.search(r"scan (\d+) of", lines[-2])[1])
+
+
+def test_somebody_goes_through_a_run(log, track):
+    someone = looked_at(rerun_of(log, track), (0.5, "right", "right"), (1.0, "n"), (2.0, "q"))
+    assert [scan_shown(lines) for _, lines in someone.seen] == [1, 3, 12]
+
+
+def test_nothing_is_drawn_again_until_there_is_something_to_see(log, track):
+    # A key that does nothing, and a minute of nobody pressing any.
+    someone = looked_at(rerun_of(log, track), (1.0, "x"), (60.0, "q"))
+    assert len(someone.seen) == 1
+
+
+def test_the_first_scan_is_seen_while_the_rest_are_worked_out(log, track):
+    someone = looked_at(rerun_of(log, track), (0.0,), (9.0, "q"), tick=0.02)
+    first, last = someone.seen[0][1], someone.seen[-1][1]
+    assert "% worked out" in first[-2] and "┈" in first[-3]
+    assert "worked out" not in last[-2] and "┈" not in last[-3]
+    # What comes of it is drawn ten times a second at the most.
+    assert 3 <= len(someone.seen) <= 12
+    times = [when for when, _ in someone.seen[:-1]]
+    assert min(two - one for one, two in pairwise(times)) >= 0.1
+
+
+def test_played_each_scan_is_seen_when_it_is_due(log, track):
+    someone = looked_at(rerun_of(log, track), (0.0, "space"), (4 * GAP_S + 0.1, "q"))
+    assert [(round(when), scan_shown(lines)) for when, lines in someone.seen] == [
+        (0, 1),
+        (0, 1),
+        *((step * GAP_S, step + 1) for step in range(1, 5)),
+    ]
+
+
+def test_a_terminal_of_another_size_is_drawn_again(log, track):
+    def smaller(someone):
+        someone.size = (80, 24)
+
+    someone = looked_at(rerun_of(log, track), (0.0, smaller), (1.0, "q"))
+    assert [(len(lines[0]), len(lines)) for _, lines in someone.seen] == [(100, 30), (80, 24)]
+
+
+def test_ctrl_l_draws_all_of_it_again(log, track):
+    someone = looked_at(rerun_of(log, track), (1.0, "\x0c"), (2.0, "q"))
+    assert someone.forgot == 1 and len(someone.seen) == 2
+
+
+def test_a_map_with_nothing_to_draw_opens_on_the_table(log):
+    bare = [replace(one, place=replace(one.place, lat=None, lon=None)) for one in known()]
+    someone = looked_at(rerun_of(log, fingerprints=bare), (1.0, "q"))
+    assert someone.seen[0][1][1].startswith(" SCANS ")
+
+
+# --- the command ------------------------------------------------------------------
+
+
+@pytest.fixture
+def command(tmp_path, log, track):
+    mapa = tmp_path / "mapa.jsonl"
+    write_map(mapa, known())
+    return ["--locate", str(log), "--map", str(mapa), "--tui"]
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    """A terminal the command runs on, and somebody at it who types each key once they have
+    seen something: two keys typed too soon after each other are read together, and what the
+    first one brings is never drawn.
+
+    What it was sent is read as it comes, or there would be nothing to wait for. And whoever
+    is at it does not wait for ever: a test that never sees what it waits for fails, and does
+    not hang the suite.
+    """
+    there, here = os.openpty()
+    termios.tcsetwinsize(here, (30, 100))
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("NO_COLOR", "1")
+    sent, typed, over = bytearray(), deque(), threading.Event()
+
+    def reads():
+        waited = 0
+        while not over.is_set():
+            waited += 1
+            if select.select([there], [], [], 0.02)[0]:
+                sent.extend(os.read(there, 65536))
+            elif typed and typed[0][0] in sent:
+                os.write(there, typed.popleft()[1])
+                waited = 0
+            elif waited > 1000:
+                os.write(there, b"qq")
+                waited = 0
+
+    somebody = threading.Thread(target=reads, daemon=True)
+    somebody.start()
+
+    def run(command, *keys, reading=None):
+        sent.clear()
+        typed.extend(keys)
+        # Only while it runs: what is printed by a test is for whoever runs the suite.
+        with (
+            open(reading or os.dup(here), encoding="utf-8") as stdin,
+            open(os.dup(here), "w", encoding="utf-8") as stdout,
+            monkeypatch.context() as standing_in,
+        ):
+            standing_in.setattr("sys.stdin", stdin)
+            standing_in.setattr("sys.stdout", stdout)
+            status = cli.main(command)
+        # When this comes, so has all there was before it.
+        os.write(here, b"<done>")
+        for _ in range(1000):
+            if sent.endswith(b"<done>") or over.wait(0.01):
+                break
+        return status, bytes(sent).decode().removesuffix("<done>")
+
+    run.here = here
+    yield run
+    over.set()
+    somebody.join(5.0)
+    for one in (there, here):
+        os.close(one)
+
+
+def test_the_command_goes_through_a_log_on_the_terminal(desk, command, log, track):
+    before = termios.tcgetattr(desk.here)
+    keys = (b" quit", b"n"), (b"x wrong block", b"\x1b[C"), (b"No card could scan", b"q")
+    status, sent = desk([*command, "--gps", str(track)], *keys)
+    assert status == 0
+    told, _, rest = sent.partition("\x1b[?1049h")
+    assert told.strip() == f"Reading {log} and {track}"
+    assert "x wrong block" in rest and "No card could scan" in rest
+    assert "scan 13 of 30" in rest
+    assert rest.endswith("\x1b[?1049l") and termios.tcgetattr(desk.here) == before
+
+
+def test_the_command_draws_the_streets_it_is_given(desk, command, tmp_path):
+    streets = tmp_path / "calles.jsonl"
+    write_streets(streets, StreetMap(streets=(Street("Sur", (spot(-50, 100), spot(1600, 100))),)))
+    status, sent = desk([*command, "--streets", str(streets)], (b" quit", b"q"))
+    assert status == 0 and "© OpenStreetMap contributors" in sent
+
+
+@pytest.mark.parametrize(("terminal", "reading"), [("dumb", None), ("xterm", os.devnull)])
+def test_there_has_to_be_a_terminal_to_draw_on(
+    desk, command, monkeypatch, capsys, terminal, reading
+):
+    monkeypatch.setenv("TERM", terminal)
+    status, sent = desk(command, reading=reading)
+    assert status == 1 and not sent
+    assert "error: --tui draws on the whole terminal, and there is none here" in (
+        capsys.readouterr().err
+    )
+
+
+def test_the_run_goes_the_way_it_is_told_to(desk, command, track, monkeypatch, capsys):
+    asked = []
+
+    def stands_in(known, records, beside, **options):
+        asked.append((beside is not None, options))
+        raise RunCheckError("hasta acá")
+
+    monkeypatch.setattr(cli, "Rerun", stands_in)
+    ways = {"sequence": "tie", "by_signal": False, "by_rarity": True, "along": "levels"}
+    for flags, options in (
+        ([], {"max_speed_ms": 2.5}),
+        (["--max-speed", "7", "--along", "matches"], {"max_speed_ms": 7.0, "along": "matches"}),
+        (["--no-walking-pace", "--weigh", "alike"], {"max_speed_ms": None, "by_rarity": False}),
+    ):
+        for beside in ([], ["--gps", str(track)]):
+            assert desk([*command, *flags, *beside])[0] == 1
+            assert asked.pop() == (bool(beside), {**ways, **options})
+            # Against a GPS a relegated way is being measured, and that is what it is for.
+            told = capsys.readouterr().err
+            relegated = "--along" in flags or "--weigh" in flags
+            assert ("note: " in told) == (relegated and not beside)
+
+
+def test_what_cannot_be_read_is_said_and_nothing_is_drawn(desk, command, tmp_path, capsys):
+    missing = str(tmp_path / "no-está.jsonl")
+    status, sent = desk([*command, "--streets", missing])
+    assert status == 1 and "\x1b[?1049h" not in sent
+    assert f"error: {missing}: no such streets file." in capsys.readouterr().err
+    status, sent = desk([*command[:3], missing, "--tui"])
+    assert status == 1 and "\x1b[?1049h" not in sent and "no such map" in capsys.readouterr().err
+
+
+def test_ctrl_c_leaves_whether_it_was_drawn_yet_or_not(desk, command, monkeypatch):
+    def pressed(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("enodia.tui.go_through_it", pressed)
+    status, sent = desk(command)
+    assert status == 0 and sent.endswith("\x1b[?1049l")
+    monkeypatch.setattr(cli, "Rerun", pressed)
+    status, sent = desk(command)
+    assert status == 130 and sent.endswith("Stopped.\r\n")
+
+
+def test_it_takes_a_log_or_a_run_to_follow(capsys):
+    for flags in (["--tui"], ["--locate", "--tui"], ["--reconcile", "a", "b", "--tui"]):
+        with pytest.raises(SystemExit) as stopped:
+            cli.main(flags)
+        assert stopped.value.code == 2
+        said = "--tui: only meaningful together with --locate LOG, to go through it, or with "
+        assert said + "--locate --watch, to follow the run" in capsys.readouterr().err
+
+
+# --- a run that goes on -----------------------------------------------------------
+
+
+@pytest.fixture
+def going(log, tmp_path):
+    """The walk while it goes on, as whoever follows it has it so many seconds into it.
+
+    The log of the GPS grows meanwhile, and a position is in it 0.3 s after its time.
+    """
+
+    def until(now, against=True, reports=None, **options):
+        path = gps(tmp_path, [{"class": "VERSION", "release": "3.28"}], "ahora.jsonl")
+        waiting = deque(route(LEGS, skip=range(170, 190)) if reports is None else reports)
+        run = LiveRun(known(), Pace.of(known()))
+        beside = LiveCheck(Blocks(known()), LiveGps(path), 0.0) if against else None
+        live = Live(run, "en vivo", beside, **options)
+        cycles = cycles_of(records_for_outing(read_log(log)))
+
+        def goes_on(to):
+            while waiting and waiting[0]["received"] <= at(to).isoformat(timespec="milliseconds"):
+                also(path, waiting.popleft())
+
+        for one, step in zip(cycles, go_through(run, cycles), strict=True):
+            second = (one.time - START).total_seconds()
+            if second > now:
+                break
+            goes_on(second)
+            if beside is not None:
+                beside.add(one, None if step is None else step.shown, second)
+            live.add(moment_of(run, one, step), second)
+        goes_on(now)
+        live.catch_up(now)
+        until.goes_on = goes_on
+        return live
+
+    def later(live, now):
+        """A while after, with no other scan."""
+        until.goes_on(now)
+        live.catch_up(now)
+
+    until.later = later
+    return until
+
+
+def looking(live, view=None, width=100, height=30, streets=None):
+    """What is on the screen of whoever follows it, or looks back at it, drawn whole."""
+    view = View(playing=True, gps=live.gps) if view is None else view
+    view.play(live, live.now)
+    return draw(live, Plan(Blocks(known()), streets), view, width, height)
+
+
+def test_what_is_seen_of_a_run_as_it_goes_is_what_is_seen_of_its_log(going, tape, alone):
+    live = going(295.0)
+    assert live.moments == tape.moments and live.averages == tape.averages
+    unmeasured = going(295.0, against=False)
+    assert unmeasured.moments == alone.moments and unmeasured.averages == []
+    # And so is what is drawn of it, but for the time and the keys, which are other ones.
+    back = View(4, gps=True)
+    for one, other in zip(looking(live, back).text()[2:-6], shown(tape, 5)[2:-6], strict=True):
+        assert one == other
+
+
+def test_the_map_is_there_before_the_first_scan(going):
+    live = going(-1.0)
+    live.catch_up(4.0)
+    lines = looking(live).text()
+    assert lines[0].split() == ["ENODIA", "en", "vivo"]
+    assert "FIRST SCAN" in lines[1] and panel(lines)["BY THE GPS"] == "to come"
+    assert " The first scan is of every channel, which takes a card about five seconds" in lines[-7]
+    assert lines[-2].split("  ")[0] == " ▶ live" and "waiting for the first scan, 4 s" in lines[-2]
+    assert dotted(looking(live), BLOCK)
+    # Whoever holds it at once has the first one there when it comes, and no other.
+    view = View(playing=True, gps=True)
+    assert press("space", view, live, 4.0) and not view.playing
+    assert looking(live, view).text()[-2].startswith(" Ⅱ held ")
+    # Nothing can go wrong in none.
+    assert press("n", view, live, 4.0) and view.said.startswith("Nothing else goes wrong")
+
+
+def test_it_goes_with_the_run_until_it_is_held(going):
+    live, seen = going(62.0), View(playing=True, gps=True)
+    later = going(82.0).moments[7:]
+    seen.play(live, 62.0)
+    assert (live.total, seen.index) == (7, 6)
+    live.add(later[0], 70.25)
+    seen.play(live, 71.0)
+    assert seen.index == 7
+    assert press("space", seen, live, 71.0) and not seen.playing
+    live.add(later[1], 80.25)
+    seen.play(live, 81.0)
+    assert seen.index == 7
+    # And from there it goes back to where the run is by now, and not on from where it was.
+    assert press("space", seen, live, 81.0) and (seen.index, seen.playing) == (8, True)
+
+
+def test_going_back_holds_it_and_getting_to_the_last_scan_follows_it_again(going):
+    live, seen = going(112.0), View(playing=True, gps=True)
+    seen.play(live, 112.0)
+    for key, index, playing in [
+        ("left", 10, False),
+        ("right", 11, True),
+        ("home", 0, False),
+        ("end", 11, True),
+        ("page up", 0, False),
+        ("page down", 11, True),
+        ("p", 0, False),
+        ("n", 11, True),
+    ]:
+        assert press(key, seen, live, 112.0)
+        assert (seen.index, seen.playing) == (index, playing), key
+
+
+def test_a_run_goes_at_its_own_pace(going):
+    live, seen = going(62.0), View(playing=True, gps=True)
+    for key in ("+", "=", "-"):
+        assert press(key, seen, live, 62.0)
+    assert seen == View(playing=True, gps=True)
+    keys = looking(live).text()[-1]
+    assert keys.split("  ")[0] == " Space hold" and "speed" not in keys and "q end" in keys
+    assert looking(live, View(2, gps=True)).text()[-1].startswith(" Space live  ")
+    helped = "\n".join(looking(live, View(playing=True, gps=True, help=True)).text())
+    assert "Stay at this scan, or go back to the run as it goes" in helped
+    assert "End the run. It asks before it does" in helped and "Slower" not in helped
+
+
+def test_the_run_goes_on_behind_the_help(going, tape):
+    seen = View(playing=True, gps=True)
+    assert press("?", seen, going(62.0), 62.0) and (seen.help, seen.playing) == (True, True)
+    assert not pressing(tape, "space", "?").playing
+
+
+def test_q_asks_before_it_ends_a_run(going):
+    live, seen = going(62.0), View(playing=True, gps=True, help=True)
+    assert press("q", seen, live, 62.0) and not seen.help
+    assert SURE in looking(live, seen).text()[-7]
+    assert not press("q", seen, live, 63.0)
+    # Any other key, or a while without one, and it has to be asked again.
+    assert press("x", seen, live, 64.0) and seen.said == ""
+    assert press("q", seen, live, 65.0)
+    seen.play(live, 74.9)
+    assert seen.said == SURE
+    seen.play(live, 75.0)
+    assert seen.said == ""
+    assert press("q", seen, live, 76.0) and seen.said == SURE
+
+
+@pytest.mark.parametrize(
+    ("now", "back", "says"),
+    [
+        (62.0, None, [" ▶ live", "1:02 so far, the last scan 2 s ago", "scan 7 "]),
+        (122.9, None, [" ▶ live", "2:02 so far, tried 3 s ago", "scan 13 "]),
+        (62.0, 6, [" Ⅱ held", "1:00 of 1:02", "scan 7 of 7 "]),
+        (62.0, 5, [" Ⅱ held, 1 scan behind", "0:50 of 1:02", "scan 6 of 7 "]),
+        (62.0, 2, [" Ⅱ held, 4 scans behind", "0:20 of 1:02", "scan 3 of 7 "]),
+    ],
+)
+def test_the_state_says_whether_it_is_followed_and_when_the_last_scan_was(going, now, back, says):
+    live = going(now)
+    view = None if back is None else View(back, gps=True)
+    assert re.split(r" {3,}", looking(live, view).text()[-2]) == says
+
+
+def test_a_run_whose_scans_stop_coming_says_so(going):
+    live = going(62.0, late_s=lambda: 15.0)
+    for now, says, ink in ((75.0, "the last scan 15 s ago", tui.MUTED), (75.3, "", DARK_UNSURE)):
+        live.catch_up(now)
+        canvas = looking(live)
+        assert (says or "no scan for 15 s") in canvas.text()[-2]
+        middle = canvas.text()[-2].index("15 s")
+        assert canvas.rows[-2][middle][1] == ink
+    # Of a scan that is looked back at there is nothing late.
+    assert "no scan" not in looking(live, View(2, gps=True)).text()[-2]
+
+
+def test_the_line_of_the_run_is_filled_a_cell_at_a_time_and_then_starts_again_at_half(going):
+    live = going(112.0)
+    lines = looking(live).text()
+    assert lines[-3][7:] == "xx╍╍╍━━━━━━●" + "┈" * 80 + " "
+    assert [live.spread(width) for width in (92, 12, 11, 5)] == [92, 12, 22, 15]
+    # Held, the mark is on the cell of its scan.
+    held = View(3, gps=True)
+    assert looking(live, held).text()[-3][7:].index("●") == 3
+    # What a cell says is what there is to say by then of its scan, and of no other.
+    live = going(110.9)
+    assert looking(live, held).text()[-3][7:20] == "xx╍●╍━━━━━━━┈"
+    going.later(live, 111.4)
+    assert looking(live, held).text()[-3][7:20] == "xx╍●╍━━━━━━x┈"
+    first = going(-1.0, against=False)
+    assert looking(first, View()).text()[-3][7:9] == "●┈"
+    for one in live.moments[2:4]:
+        first.add(one, 20.0)
+    assert looking(first, View(1)).text()[-3][7:10] == "╍●┈"
+
+
+# --- and the GPS that goes along ----------------------------------------------------
+
+
+def diamond(canvas):
+    """The cell of the map the GPS is in, if it is in any: a diamond, or red behind the dot."""
+    behind = blend(DARK_GPS, DARK_PAPER, 0.6)
+    found = [
+        (x, y)
+        for y, row in enumerate(canvas.rows[2:-7], 2)
+        for x, cell in enumerate(row[:63])
+        if cell[0] == "◆" or cell[2] == behind
+    ]
+    assert len(found) <= 1
+    return found[0] if found else None
+
+
+def test_the_gps_is_where_it_is_now_and_not_where_it_was_at_the_last_scan(going):
+    # Seven seconds after the last scan it is some fourteen metres on.
+    at_once, later = going(101.5), going(107.5)
+    assert at_once.total == later.total == 11
+    (first, _), (second, _) = diamond(looking(at_once)), diamond(looking(later))
+    assert second > first
+    for live, second in ((at_once, 101), (later, 107)):
+        (*_, (when, where)) = live.by_gps(10, now=True)
+        assert when == live.now and where == pytest.approx(spot(2 * second), abs=1e-6)
+    # Held, it is where it was at the scan that is looked at.
+    held = View(10, gps=True)
+    assert diamond(looking(later, held)) == diamond(looking(at_once, held))
+    assert later.by_gps(10, now=False)[-1] == (100.25, later.moments[10].compared.where)
+
+
+def test_its_trail_goes_as_far_as_it_has_got(going):
+    # The last scan waits for a position from after it, and is no hole in the trail.
+    live = going(110.9)
+    assert (live.total, len(live.averages)) == (12, 11)
+    went = live.by_gps(11, now=True)
+    assert [when for when, _ in went] == [20.25 + 10 * step for step in range(9)] + [110.9]
+    assert None not in [where for _, where in went]
+    # Eighty metres off the street, where the trail of the run is not drawn over it.
+    beside = going(110.9, reports=route([(-10, spot(-20, 80)), (400, spot(800, 80))]))
+    drawn = looking(beside)
+    assert max(dotted(drawn, tui.GPS_TRAIL)) + 1 >= diamond(drawn)[0] - 1
+    # And there is nothing of it with the GPS left out.
+    without = looking(beside, View(playing=True))
+    assert not dotted(without, tui.GPS_TRAIL) and diamond(without) is None
+
+
+def test_what_the_gps_says_is_of_the_last_scan_it_can_say_it_of(going):
+    # The scan at 1:50 is on the wrong block, which is known a second later.
+    waits, said = going(110.9), going(111.4)
+    names = panel(looking(waits).text())
+    assert names["Distance at 17:01:40"] == "0 m" and names["BY THE GPS"] == "right block"
+    names = panel(looking(said).text())
+    assert names["Distance"] == "20 m" and names["BY THE GPS"] == "x wrong block"
+    # Somebody who goes back to the scan that waits is told that it is to come.
+    names = panel(looking(waits, View(11, gps=True)).text())
+    assert names["Distance"] == "—" and names["BY THE GPS"] == "to come"
+    # The average is of what there is.
+    assert names["Average so far"] == "1 m"
+
+
+def test_a_gps_that_has_nothing_to_say_yet(going):
+    # A scan, and no position from after it: it is where it is, and says nothing of the scan.
+    live = going(0.9)
+    names = panel(looking(live).text())
+    assert (names["BY THE GPS"], names["Distance"], names["Average so far"]) == (
+        "to come",
+        "—",
+        "—",
+    )
+    assert diamond(looking(live)) is not None
+
+
+@pytest.mark.parametrize(
+    ("now", "reports", "says"),
+    [(62.0, [], "no position yet"), (180.0, None, "quiet for 10 s"), (191.0, None, "no saying")],
+)
+def test_a_gps_that_says_nothing_is_said_to(going, now, reports, says):
+    live = going(now, reports=reports)
+    canvas = looking(live)
+    assert panel(canvas.text())["BY THE GPS"] == says
+    assert (diamond(canvas) is None) == (live.silence is not None)
+    if live.silence is not None:
+        # And there is no figure of a scan from before that.
+        assert panel(canvas.text())["Distance"] == "—"
+        side = canvas.text()[7].index(says)
+        assert canvas.rows[7][side][1] == DARK_UNSURE
+        assert says not in panel(looking(live, View(2, gps=True)).text())["BY THE GPS"]
+
+
+def test_why_the_gps_can_say_nothing_is_said_with_the_scan_it_is_of(going):
+    # Its own error is of forty metres, and the scan after waits for a position.
+    live = going(60.9, reports=route(LEGS, eph=40.0))
+    why = "set against the GPS: the GPS put its own error over 25 m"
+    assert (live.total, len(live.averages)) == (7, 6)
+    assert f" The scan of 17:00:50 is not {why}" in looking(live).text()[-7]
+    assert f" Not {why}" in looking(live, View(5, gps=True)).text()[-7]
+    # Nothing is said of it where the GPS is left out, nor of the one it is to come of.
+    for view in (View(playing=True), View(6, gps=True)):
+        assert why not in looking(live, view).text()[-7]
+
+
+# --- and what it says for itself -----------------------------------------------------
+
+
+def test_what_the_run_prints_is_said_for_a_while(going):
+    told = ["De antes."]
+    live = going(62.0, told=told)
+    assert live.notice == "De antes."
+    live.catch_up(72.0)
+    assert live.notice == ""
+    # Two that come together are said one after the other.
+    told += ["Una.", "Otra."]
+    live.catch_up(80.0)
+    assert " Una. " in looking(live).text()[-7]
+    # What answers a key is said before it.
+    assert SURE in looking(live, View(playing=True, gps=True, said=SURE, until=99.0)).text()[-7]
+    for now, says in ((89.9, "Una."), (90.0, "Otra."), (99.9, "Otra."), (100.0, "")):
+        live.catch_up(now)
+        assert live.notice == says
+
+
+def test_there_is_something_new_when_something_on_the_screen_is(going):
+    told = []
+    live = going(101.5, told=told)
+    before = live.news
+    live.catch_up(101.6)
+    assert live.news == before
+    told.append("Una.")
+    live.catch_up(101.7)
+    assert live.news != before
+    before = live.news
+    live.catch_up(102.3)  # another second since the last scan, and no position in it
+    assert live.news != before
+    before = live.news
+    live.add(live.moments[-1], 102.3)
+    assert live.news != before
+    # A position is news by itself, within a second and with no scan it says anything of.
+    live = going(101.5)
+    going.later(live, 102.26)
+    before = live.news
+    going.later(live, 102.4)
+    assert live.news != before and int(live.ago_s) == 2 and live.total == len(live.averages)
+
+
+def test_a_run_in_a_terminal_too_small_for_a_map(going):
+    def lines(live, view=None):
+        return [one.rstrip() for one in looking(live, view, width=60, height=8).text()]
+
+    live = going(112.0)
+    assert lines(live)[:5] == [
+        "17:01:50  held",
+        'at the corner of "Real y 02"',
+        "20 m from the GPS",
+        "▶ live  scan 12",
+        "The map takes 66 by 20. q ends the run",
+    ]
+    assert lines(live, View(playing=True, said=SURE, until=999.0))[4] == SURE
+    assert lines(going(-1.0))[:4] == ["first scan", "", "", "▶ live"]
+
+
+# --- looking at it while the radio is waited for ------------------------------------
+
+
+def watched(live, *presses, **how):
+    """Somebody who follows a run, in whose time nothing else goes by."""
+    someone = Someone(*presses, (inf,), **how)
+    someone.now = live.now
+    return Watching(live, Plan(Blocks(known()), None), someone, someone.clock), someone
+
+
+def test_the_screen_is_seen_to_while_the_radio_is_waited_for(going):
+    heard_it = threading.Event()
+
+    def scans():
+        assert heard_it.wait(20.0)
+        return "lo que se oye"
+
+    presses = (63.0, "left"), (64.5, "end"), (66.0, lambda _: heard_it.set())
+    watching, someone = watched(going(62.0), *presses)
+    assert watching.during(scans) == "lo que se oye"
+    seen = [(round(when, 2), scan_shown_live(lines)) for when, lines in someone.seen]
+    # At once, at each key, and every second, which is when what it says of the time changes.
+    assert seen[:6] == [(62.0, 7), (62.25, 7), (63.0, 6), (63.25, 6), (64.25, 6), (64.5, 7)]
+
+
+def scan_shown_live(lines):
+    return int(re.search(r"scan (\d+)(?: of \d+)? $", lines[-2])[1])
+
+
+def test_what_goes_wrong_with_a_scan_is_raised_where_it_was_asked_for(going):
+    def scans():
+        raise RadioBlocked("no hay radio")
+
+    watching, someone = watched(going(62.0))
+    with pytest.raises(RadioBlocked, match="no hay radio"):
+        watching.during(scans)
+    assert someone.seen
+
+
+def test_whoever_leaves_does_not_wait_for_the_scan(going):
+    let_go, threads = threading.Event(), threading.active_count()
+    watching, _ = watched(going(62.0), (63.0, "q"), (64.0, "q"))
+    with pytest.raises(KeyboardInterrupt):
+        watching.during(lambda: let_go.wait(20.0))
+    assert threading.active_count() == threads + 1
+    let_go.set()  # it ends by itself, and nobody hears of it
+    for one in threading.enumerate():
+        if one.name == "enodia-scan":
+            one.join(5.0)
+    assert threading.active_count() == threads
+
+
+def test_between_two_scans_it_is_seen_to_for_as_long_as_there_is(going):
+    watching, someone = watched(going(62.0), (63.0, "space"))
+    watching.rest(3.0)
+    assert someone.now == 65.0 and not watching.view.playing
+    # Held, only the time of the run goes by on it.
+    assert [round(when, 2) for when, _ in someone.seen] == [62.0, 62.25, 63.0, 63.25, 64.25]
+    watching.rest(-1.0)
+    assert someone.now == 65.0
+    watching.rest(0.1)
+    assert someone.now == pytest.approx(65.1)
+
+
+def test_a_terminal_that_takes_nothing_does_not_hold_the_run(going):
+    def takes(someone):
+        someone.ready = True
+
+    watching, someone = watched(going(62.0), (64.0, takes))
+    someone.ready = False
+    watching.rest(3.0)
+    assert someone.now == 65.0
+    # What it gets then is what there is by then, once.
+    assert [round(when, 2) for when, _ in someone.seen] == [64.0, 64.25]
+    assert "the last scan 4 s ago" in someone.seen[0][1][-2]
+
+
+def test_ctrl_l_draws_a_run_that_goes_on_again_too(going):
+    watching, someone = watched(going(62.0), (62.1, "\x0c"))
+    watching.rest(0.2)
+    assert someone.forgot == 1 and len(someone.seen) == 2
+
+
+# --- the run on the terminal ---------------------------------------------------------
+
+
+@pytest.fixture
+def tapes(monkeypatch):
+    """The runs that somebody has followed on the terminal."""
+    followed = []
+
+    def watching(tape, *rest):
+        followed.append(tape)
+        return Watching(tape, *rest)
+
+    monkeypatch.setattr(tui, "Watching", watching)
+    return followed
+
+
+@pytest.fixture
+def follow(monkeypatch, tmp_path):
+    """The command that follows the walk, on a radio that hears it, with the clock and the GPS
+    that go with it: each scan takes no time, and is made when it was.
+
+    `ends` is a scan that never comes, for whoever is to end the run, and `before` is called
+    with the number of each one before it is made.
+    """
+    path = gps(tmp_path, [{"class": "VERSION", "release": "3.28"}], "ahora.jsonl")
+    mapa = tmp_path / "mapa.jsonl"
+    write_map(mapa, known())
+    waiting = deque(route(LEGS, skip=range(170, 190)))
+    now, cycles, over, clock = [0.0], count(1), threading.Event(), cli.time.monotonic
+
+    def told(ago=0.0):
+        return at(now[0] - ago).isoformat(timespec="milliseconds")
+
+    def scan_now(interfaces, planner):
+        cycle = next(cycles)
+        follow.before(cycle)
+        if cycle == follow.ends:
+            over.wait(60.0)
+        now[0] = 10 * (cycle - 1) + 0.25
+        while waiting and waiting[0]["received"] <= told():
+            also(path, waiting.popleft())
+        one = cycle_of(cycle)
+        if one["event"] != "scan":
+            raise RadioBlocked(one["reason"])
+        swept = one.get("swept")
+        networks = [network_from_json(network) for network in one["networks"]]
+        return InView(networks, None if swept is None else frozenset(swept))
+
+    monkeypatch.setattr(cli, "scan_now", scan_now)
+    monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(netlog, "now_iso", told)
+
+    class follow:
+        ends, before = None, staticmethod(lambda cycle: None)
+        gps, map, log = str(path), mapa, tmp_path / "corrida.jsonl"
+        waits, real_clock = waiting, staticmethod(clock)
+        command = ("--locate", "--watch", "--tui", "--map", str(mapa), "-t", "0")
+        kept = ("--voice", "none", "--log", str(log), "--gps", str(path))
+
+    yield follow
+    over.set()
+
+
+def as_seen(moments):
+    """What there is to see of some scans, which is not how fast the GPS was going: it takes
+    more positions from after a scan than there are when it is set against them as it goes."""
+    return [
+        replace(one, compared=replace(one.compared, going_ms=None, behind_m=None))
+        if isinstance(one.compared, Compared)
+        else one
+        for one in moments
+    ]
+
+
+def on_screen(sent):
+    """What was printed before the terminal was taken, what was drawn on it, and what after."""
+    before, _, rest = sent.partition("\x1b[?1049h")
+    drawn, _, after = rest.partition("\x1b[?1049l")
+    return before, drawn, after
+
+
+def test_the_command_follows_a_run_on_the_terminal(desk, follow, tapes):
+    before = termios.tcgetattr(desk.here)
+    status, sent = desk([*follow.command, *follow.kept, "--cycles", "30"])
+    assert status == 0 and termios.tcgetattr(desk.here) == before
+    first, drawn, after = on_screen(sent)
+    assert first.splitlines() == [
+        f"Setting each answer against the GPS in {follow.gps}",
+        f"Recording scans to {follow.log}",
+    ]
+    assert " live on mapa.jsonl, into corrida.jsonl " in drawn
+    # Not a line for each scan, nor for each thing that is said, is written over it.
+    assert "Say (" not in sent and "Cannot scan" not in sent and "not on the map\r\n" not in sent
+    # The report comes when there is no screen, and is the one of the log.
+    assert "Map: 320 fingerprints" in after.splitlines()[1] and "27 scans from" in after
+    # What was seen is what its log gives, but for the last scan or two, that no position
+    # had come after.
+    (live,) = tapes
+    again = worked_out(rerun_of(follow.log, follow.gps, read_map(follow.map)))
+    many = len(live.averages)
+    assert many in (28, 29) and live.averages == again.averages[:many]
+    unsaid = [replace(one, compared=None) for one in again.moments[many:]]
+    assert as_seen(live.moments) == as_seen([*again.moments[:many], *unsaid])
+
+
+def test_the_same_of_a_run_that_keeps_nothing(desk, follow, tapes):
+    status, sent = desk([*follow.command, "--voice", "none", "--cycles", "14"])
+    before, drawn, after = on_screen(sent)
+    assert (status, before, after) == (0, "", "") and " live on mapa.jsonl " in drawn
+    (live,) = tapes
+    assert [state_of(one).word for one in live.moments] == [word for word, _ in WENT[:14]]
+    assert live.moments[-1].scan.reason == "radio soft blocked (rfkill)" and not live.gps
+
+
+@pytest.mark.parametrize(("interval", "late"), [("0", 30.0), ("20", 60.0)])
+def test_a_scan_is_late_after_three_that_there_should_have_been(
+    desk, follow, tapes, interval, late
+):
+    flags = ["--voice", "none", "-t", interval, "--cycles", "1"]
+    assert desk([*follow.command, *flags])[0] == 0
+    (live,) = tapes
+    for after, says in ((late - 0.1, False), (late, True)):
+        live.catch_up(0.25 + after)
+        assert live.late == says
+
+
+def test_a_run_keeps_its_interval_with_somebody_looking(desk, follow, monkeypatch):
+    monkeypatch.setattr(cli.time, "monotonic", follow.real_clock)
+    began = follow.real_clock()
+    flags = ["--voice", "none", "-t", "0.3", "--cycles", "3"]
+    status, sent = desk([*follow.command, *flags])
+    # Two of them, since there is nothing to wait for after the last scan.
+    assert status == 0 and follow.real_clock() - began >= 0.6
+    assert " scan 2 " in on_screen(sent)[1]
+
+
+def test_it_is_ended_by_who_is_at_it(desk, follow):
+    follow.ends = 4
+    keys = (b"scan 3 ", b"q"), (b"q again ends the run", b"q")
+    status, sent = desk([*follow.command, "--voice", "none"], *keys)
+    assert status == 0 and on_screen(sent)[2] == "\r\nStopped.\r\n"
+
+
+def test_what_a_run_prints_is_on_the_screen_and_then_on_the_terminal(desk, follow):
+    # The GPS is not writing, and the planner has something to say of a card, twice.
+    follow.waits.clear()
+    follow.before = lambda cycle: print("wlan0: barre todo.") if cycle in (2, 3) else None
+    keys = (b"No position from the GPS yet: is it", b"x"), (b"barre todo", b"qq")
+    follow.ends = 4
+    status, sent = desk([*follow.command, *follow.kept], *keys)
+    _, drawn, after = on_screen(sent)
+    assert status == 0 and "wlan0: barre todo." in drawn
+    lines = [one for one in after.splitlines() if one]
+    assert lines[:3] == [
+        f"No position from the GPS yet: is it writing to {follow.gps}?",
+        "wlan0: barre todo.",
+        "Stopped.",
+    ]
+
+
+def test_what_the_voice_complains_of_is_not_written_over_the_map(
+    desk, follow, tmp_path, monkeypatch
+):
+    # espeak-ng says it on the terminal it was started from, each time it speaks.
+    spoke = tmp_path / "hablo"
+    programs = tmp_path / "bin"
+    programs.mkdir()
+    fake = programs / "espeak-ng"
+    fake.write_text(f"#!/bin/sh\necho ALSA: no hay placa >&2\ncat >> {spoke}\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{programs}:{os.environ['PATH']}")
+
+    def spoken(cycle):
+        for _ in range(1000 if cycle == 4 else 0):
+            if spoke.exists() and spoke.read_text().count("\n") >= 2:
+                break
+            threading.Event().wait(0.01)
+
+    follow.before = spoken
+    errors = os.dup(2)
+    os.dup2(desk.here, 2)
+    try:
+        status, sent = desk([*follow.command, "--voice", "espeak", "--cycles", "5"])
+    finally:
+        os.dup2(errors, 2)
+        os.close(errors)
+    _, drawn, after = on_screen(sent)
+    assert status == 0 and "ALSA" not in drawn and "ALSA: no hay placa\r\n" in after
+    assert "Not on the map" in spoke.read_text() and "Say (" not in sent
+
+
+def test_a_page_can_be_kept_of_a_run_that_is_on_the_terminal(desk, follow, tmp_path):
+    page = tmp_path / "vivo.html"
+    flags = ["--live-map", str(page), "--cycles", "5"]
+    status, sent = desk([*follow.command, *follow.kept, *flags])
+    assert status == 0 and f"Live map at {page}: open it in a browser" in on_screen(sent)[0]
+    drawn = page.read_text(encoding="utf-8")
+    assert "Real y 00" in drawn and '<path class="gps"' in drawn
+
+
+def test_a_run_on_the_terminal_has_the_streets_it_is_given(desk, follow, tmp_path, capsys):
+    streets = tmp_path / "calles.jsonl"
+    write_streets(streets, StreetMap(streets=(Street("Sur", (spot(-50, 100), spot(1600, 100))),)))
+    flags = ["--voice", "none", "--cycles", "2"]
+    status, sent = desk([*follow.command, *flags, "--streets", str(streets)])
+    assert status == 0 and "OpenStreetMap" in on_screen(sent)[1]
+    status, sent = desk([*follow.command, *flags])
+    assert status == 0 and "OpenStreetMap" not in sent
+    status, sent = desk([*follow.command, *flags, "--streets", str(tmp_path / "ninguna.jsonl")])
+    assert (status, sent) == (1, "") and "no such streets file" in capsys.readouterr().err
+
+
+def test_a_map_with_nothing_to_draw_is_followed_on_the_table(desk, follow, tmp_path):
+    bare = [replace(one, place=replace(one.place, lat=None, lon=None)) for one in known()]
+    follow.map.unlink()
+    write_map(follow.map, bare)
+    follow.ends = 7
+    keys = (b"UNCERTAIN", b"\t"), (b"The map has no coordinates to draw", b"qq")
+    status, sent = desk([*follow.command, "--voice", "none"], *keys)
+    assert status == 0 and "SCANS" in on_screen(sent)[1]
+
+
+def test_a_log_that_cannot_be_written_ends_the_run_and_says_why(desk, follow, monkeypatch, capsys):
+    def full(self, *args, **more):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(NetworkLog, "record_scan", full)
+    status, sent = desk([*follow.command, *follow.kept])
+    assert status == 1 and on_screen(sent)[2] == ""
+    assert "error: [Errno 28] No space left on device" in capsys.readouterr().err
+
+
+def test_a_run_whose_terminal_is_gone_ends_with_nobody_to_tell(desk, follow, monkeypatch):
+    def gone(self, work):
+        raise EOFError("the terminal is gone")
+
+    monkeypatch.setattr(tui.Watching, "during", gone)
+    status, sent = desk([*follow.command, *follow.kept])
+    assert status == 1 and on_screen(sent)[2] == ""

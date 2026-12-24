@@ -291,6 +291,16 @@ def test_background_voice_speaks_in_order_and_returns_at_once():
     assert controller.said == ["first", "second"]
 
 
+def test_background_voice_says_without_a_word_where_something_else_is_drawn(capsys):
+    controller = BlockingController()
+    voice = BackgroundVoice(controller)
+    voice.prints = False
+    queued(voice, controller, "Freire")
+    controller.gate.set()
+    voice.close()
+    assert controller.said == ["Freire"] and capsys.readouterr().out == ""
+
+
 def test_background_voice_drops_optional_utterances_when_it_falls_behind():
     controller = BlockingController()
     voice = BackgroundVoice(controller, maxsize=3)

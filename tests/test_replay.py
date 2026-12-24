@@ -575,6 +575,9 @@ def test_a_gps_with_no_position_yet_is_said_once_and_kept_on_the_page(
     out = capsys.readouterr().out
     assert out.count(f"No position from the GPS yet: is it writing to {beside_a_gps.gps}?") == 1
     assert state_of(page) == ["No position from the GPS yet"]
+    # The first scan is the first there is, after however many cycles without one.
+    assert beside_a_gps(two_a_second, [], *keep, blocked=(1, 2)) == 0
+    assert capsys.readouterr().out.count("No position from the GPS yet: is it writing to") == 1
     assert '<path class="gps"' not in page.read_text(encoding="utf-8")
     # And at the end there is nothing to have set the run against, which is said as it is.
     assert out.endswith(
@@ -677,6 +680,24 @@ def test_an_answer_is_set_against_where_the_gps_was_and_not_where_it_was_last(tm
     assert one.off_m == pytest.approx(
         distance_metres(*spot(105), *answer[1].place.coordinates), abs=0.1
     )
+
+
+def test_a_cycle_without_a_scan_is_only_told_where_the_gps_was(tmp_path):
+    track = gps(tmp_path, [])
+    known = fingerprints()
+    live = LiveCheck(Blocks(known), LiveGps(track), now=0.0)
+    (first,) = replay(LiveRun(known, None), [scan_at(1.0, 2)])
+    live.add(*first, now=1.0)
+    blocked = LogRecord(event="scan_failed", time=at(2.0), reason="radio soft blocked (rfkill)")
+    live.add(blocked, None, now=2.0)
+    assert (len(live.said), live.scans, live.compared) == (2, 1, [])
+    also(track, *route([(0, spot(0)), (5, spot(10))]))
+    live.look(now=5.0)
+    # One for each cycle, in their order, and what is said of the run is of the last scan.
+    answer, none = live.compared
+    assert live.last == (live.said[0][0], answer) and live.off_m == [answer.off_m]
+    assert none.where == pytest.approx(spot(4), abs=2e-5) and none.shown is None
+    assert "1 scan from 17:00:01 to 17:00:01" in unwrapped(live.report())
 
 
 def test_the_time_of_day_set_while_it_goes_moves_no_scan(tmp_path):
