@@ -40,7 +40,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, tzinfo
 from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from enodia.netlog import (
     MARK_EVENT,
@@ -1314,6 +1314,27 @@ class PlacedNetwork:
     route_estimate: RouteEstimate | None = None
 
 
+@dataclass(frozen=True)
+class GpsPlacing:
+    """What a GPS log had to say about where the scans were, for the report."""
+
+    by_gps: int  # scans it placed
+    left: Mapping[str, int]  # and how many it did not, by the reason
+    off_m: float | None  # how far it was from the block of those it placed, in the middle
+    clocks: str  # what they were timed by
+
+
+class Whereabouts(Protocol):
+    """Something that knows where the walk was: `enodia.track.GpsTrack`."""
+
+    def place(
+        self,
+        records: Sequence[LogRecord],
+        scans: Sequence[LogRecord],
+        positions: Sequence[Position | None],
+    ) -> tuple[list[Position | None], GpsPlacing]: ...
+
+
 @dataclass
 class Reconciliation:
     waypoints: list[Waypoint]
@@ -1330,6 +1351,7 @@ class Reconciliation:
     sighted: int = 0
     timed: int = 0
     moved_s: float = 0.0  # how far the laptop's clock was set during the walk
+    gps: GpsPlacing | None = None  # what a GPS placed, when one was given
 
     def route_order(self, position: Position) -> tuple[int, float]:
         return (self.waypoints.index(position.start), position.fraction)
@@ -1485,6 +1507,7 @@ def reconcile(
     streets: StreetMap | None = None,
     outing: str | None = None,
     path_loss: float = PATH_LOSS_EXPONENT,
+    gps: Whereabouts | None = None,
 ) -> Reconciliation:
     """Join a log with a notebook: positions for every scan and every network.
 
@@ -1504,6 +1527,9 @@ def reconcile(
         sighting count for more. It changes where the access points come out
         and nothing about where the scans are. A finite number above nought,
         or this raises ValueError before it reads anything.
+    :param gps: a GPS log from beside the walk, as `enodia.track.GpsTrack`. The
+        scans it can place are put where it was, on the block the notebook has
+        them on, and the rest are shared out between those.
     """
     path_loss = checked_path_loss(path_loss)
     records = records_for_outing(read_log(log_path), outing)
@@ -1523,6 +1549,9 @@ def reconcile(
         if by_movement
         else [locate(_when(scan), waypoints, streets) for scan in scans]
     )
+    placing = None
+    if gps is not None:
+        positions, placing = gps.place(records, scans, positions)
     placed: list[PlacedScan] = []
     before = after = 0
     for scan, position in zip(scans, positions, strict=True):
@@ -1610,6 +1639,7 @@ def reconcile(
     result = Reconciliation(
         waypoints, scans, placed, before, after, [], streets, path_loss, sighted, timed
     )
+    result.gps = placing
     result.moved_s = marks.clock.moved_s if marks.clock is not None else 0.0
     result.networks = sorted(located.values(), key=lambda item: result.route_order(item.position))
     return result
@@ -1665,6 +1695,16 @@ def _caveats(estimate: Estimate | RouteEstimate) -> str:
     return f" ({', '.join(said)})" if said else ""
 
 
+def format_gps(placing: GpsPlacing, scans: int) -> list[str]:
+    """How many of the scans between crossings the GPS placed, and why not the others."""
+    off = "" if placing.off_m is None else f", half within {placing.off_m:.0f} m of their block"
+    lines = [f"Scans placed by the GPS: {placing.by_gps} of {scans}{off}", f"  {placing.clocks}"]
+    if placing.left:
+        lines.append("  the others were shared out between the nearest crossings or GPS positions:")
+        lines += [f"    {many}: {why}" for why, many in placing.left.items()]
+    return lines
+
+
 def format_report(result: Reconciliation, with_scans: bool = False) -> str:
     """Human-readable reconciliation report."""
     w = result.waypoints
@@ -1696,6 +1736,8 @@ def format_report(result: Reconciliation, with_scans: bool = False) -> str:
             f"Blocks: {drawn} of {len(blocks)} follow the street as drawn, "
             f"{len(blocks) - drawn} on the straight line between their marks",
         )
+    if result.gps is not None:
+        lines[lines.index("") : lines.index("")] = format_gps(result.gps, len(result.placed))
     if result.path_loss != PATH_LOSS_EXPONENT:
         # Said in the report and not only on the command line, so that a
         # report kept in a file says what produced its estimates.
@@ -2107,6 +2149,7 @@ def check_passes(
     streets: StreetMap | None = None,
     outing: str | None = None,
     path_loss: float = PATH_LOSS_EXPONENT,
+    gps: Whereabouts | None = None,
 ) -> list[RepeatedStretch]:
     """Reconcile, then compare the passes over any stretch walked more than once."""
     return repeated_stretches(
@@ -2117,6 +2160,7 @@ def check_passes(
             streets=streets,
             outing=outing,
             path_loss=path_loss,
+            gps=gps,
         )
     )
 

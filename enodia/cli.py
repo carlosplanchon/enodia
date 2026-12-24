@@ -31,7 +31,7 @@ from enodia.fingerprint import (
     Lookups,
     Pace,
     RadioBlocked,
-    add_to_map,
+    add_outing,
     band_m,
     band_of,
     check_map,
@@ -88,6 +88,7 @@ from enodia.reconcile import (
     check_passes,
     checked_path_loss,
     folded,
+    format_gps,
     format_pace_check,
     format_pass_check,
     format_report,
@@ -95,6 +96,7 @@ from enodia.reconcile import (
 )
 from enodia.streets import StreetMap, read_streets, write_streets
 from enodia.system import data_dir, map_path, session_log_path
+from enodia.track import GpsTrack
 from enodia.voice import BackgroundVoice, ESpeak, VoiceController, default_voice
 
 # How many answers the live map keeps behind the current one: under a minute
@@ -293,6 +295,13 @@ def build_parser() -> argparse.ArgumentParser:
         "pace (default: movement)",
     )
     parser.add_argument(
+        "--gps",
+        metavar="GPS",
+        help="with --reconcile or --map-add: the log of a GPS that was running beside the walk, "
+        "read as --geotag reads it. Each scan goes where the GPS was, on the block the notebook "
+        "has it on, and only those it cannot place are shared out as --pace says",
+    )
+    parser.add_argument(
         "--path-loss",
         type=float,
         default=PATH_LOSS_EXPONENT,
@@ -346,9 +355,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out",
         metavar="FILE",
-        help="with --geocode or --geotag: where to write the notebook with coordinates "
+        help="with --geocode, --geotag or --notebook-from-gps: where to write the notebook "
         "(default: the original's name with .geo, or with .gps for --geotag, before its "
-        "suffix)",
+        "suffix, and the log's name with .notebook.txt for --notebook-from-gps)",
     )
     parser.add_argument(
         "--marks",
@@ -392,8 +401,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--trust-clock",
         action="store_true",
-        help="with --geotag or --notebook-from-gps: place the crossings whose moment the clocks "
-        "leave in doubt too, instead of leaving them out",
+        help="with --geotag, --notebook-from-gps or --gps: place what the clocks leave the moment "
+        "of in doubt too, instead of leaving it out",
     )
     parser.add_argument(
         "--export-public",
@@ -1272,6 +1281,11 @@ def run_notebook(args: argparse.Namespace) -> int:
     return 0 if written else 1
 
 
+def gps_track(args: argparse.Namespace) -> GpsTrack | None:
+    """The GPS log `--gps` names, read, or None without one."""
+    return GpsTrack(args.gps, trust_clock=args.trust_clock) if args.gps is not None else None
+
+
 def run_map(args: argparse.Namespace, map_file: Path) -> int:
     """The map commands: add an outing to it, look yourself up in it, or measure it."""
     by_signal = args.match == "signal"
@@ -1279,17 +1293,20 @@ def run_map(args: argparse.Namespace, map_file: Path) -> int:
     if args.map_add:
         log, notebook = args.map_add
         try:
-            added, outing = add_to_map(
-                map_file,
+            result = reconcile(
                 log,
                 notebook,
                 by_movement=args.pace != "clock",
                 streets=walked_streets(args.streets),
                 outing=say_which_walk(log, args.outing),
+                gps=gps_track(args),
             )
-        except (NotebookError, OSError) as exc:
+            added, outing = add_outing(map_file, result)
+        except (GeotagError, NotebookError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
+        if added and result.gps is not None:
+            print("\n".join(format_gps(result.gps, len(result.placed))))
         if added:
             print(
                 f"{counted(added, 'fingerprint')} from the outing of {outing} added to {map_file}"
@@ -1416,6 +1433,7 @@ def run_reconcile(args: argparse.Namespace) -> int:
         by_movement = args.pace != "clock"
         drawn = walked_streets(args.streets)
         walk = say_which_walk(log, args.outing)
+        gps = gps_track(args)
         if args.check_pace or args.check_passes:
             reports = []
             if args.check_pace:
@@ -1430,6 +1448,7 @@ def run_reconcile(args: argparse.Namespace) -> int:
                             streets=drawn,
                             outing=walk,
                             path_loss=args.path_loss,
+                            gps=gps,
                         )
                     )
                 )
@@ -1442,8 +1461,9 @@ def run_reconcile(args: argparse.Namespace) -> int:
             streets=drawn,
             outing=walk,
             path_loss=args.path_loss,
+            gps=gps,
         )
-    except (NotebookError, OSError) as exc:
+    except (GeotagError, NotebookError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(format_report(result, with_scans=args.scans))
@@ -1621,8 +1641,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--out: only meaningful together with --geocode, --geotag, --notebook-from-gps "
             "or --export-public"
         )
-    if args.trust_clock and not (args.geotag or from_gps):
-        parser.error("--trust-clock: only meaningful together with --geotag or --notebook-from-gps")
+    if args.trust_clock and not (args.geotag or from_gps or args.gps is not None):
+        parser.error(
+            "--trust-clock: only meaningful together with --geotag, --notebook-from-gps or --gps"
+        )
     if args.names_from is not None and not from_gps:
         parser.error("--names-from: only meaningful together with --notebook-from-gps")
     if from_gps and args.streets is None:
@@ -1691,6 +1713,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     chooses_a_map = mapping or args.assistant
     if args.pace is not None and not (args.reconcile or args.map_add):
         parser.error("--pace: only meaningful together with --reconcile or --map-add")
+    if args.gps is not None and not (args.reconcile or args.map_add):
+        parser.error("--gps: only meaningful together with --reconcile or --map-add")
+    if args.gps is not None and args.check_pace:
+        parser.error(
+            "--gps: not meaningful with --check-pace, which compares the two ways of doing "
+            "without one"
+        )
     map_only = [
         flag
         for flag, given in (

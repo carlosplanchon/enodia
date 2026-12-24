@@ -79,7 +79,7 @@ wc -l 2026-09-14T17-45-03.jsonl          # how many records the outing produced
 
 ## A GPS log
 
-Enodia never writes one, and `--geotag` and `--notebook-from-gps` read one: gpsd's JSON, one report per line, as `gpspipe -w` writes it, or as `asterpipe up --log` does with its arrival added to each report, by the time of day and by the seconds since the laptop started.
+Enodia never writes one, and `--geotag`, `--notebook-from-gps` and `--gps` read one: gpsd's JSON, one report per line, as `gpspipe -w` writes it, or as `asterpipe up --log` does with its arrival added to each report, by the time of day and by the seconds since the laptop started.
 
 ```
 {"class":"TPV","mode":3,"time":"2026-09-05T20:00:10.000Z","lat":-34.900105,"lon":-56.199838,"eph":4.2,"received":"2026-09-05T17:00:10.312-03:00","received_boottime":5021.774,"boot_id":"0f6c2d0e-5b7a-4a52-9c39-6f2f5b1d8e47"}

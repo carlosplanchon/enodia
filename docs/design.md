@@ -1108,10 +1108,10 @@ case, and it says the times are simply not known.
 
 ## A GPS beside the walk, never in it
 
-Enodia has no GPS on purpose, and that stays true: nothing in the walk, the log, the
-reconciliation or the map reads one. What a GPS logging on its own beside the walk can give is
-the ground truth the notebook already has room for, coordinates on the crossings, and
-`--geotag` writes them there afterwards. Three choices in it are worth saying.
+Enodia has no GPS on purpose, and that stays true: nothing in the walk reads one, and nothing
+that finds you on a map does. What a GPS logging on its own beside the walk can give is a
+better map, afterwards. The first thing it gives is the ground truth the notebook already has
+room for, coordinates on the crossings, and `--geotag` writes them there. Three choices in it are worth saying.
 
 The crossings are timed by the walk's own log, not by the GPS. A bare `17:45:03` is on no day
 and in no time zone, and a button mark has no time without the log, so reading both the way
@@ -1158,6 +1158,24 @@ stretches of three metres, one scan in each, so nothing changed along any of the
 place a scan by, and a second pass of a block was somewhere else under another name. The GPS is
 asked only which corners were passed and when, and gives up some of its accuracy between them for a
 map that knows what a block is.
+
+Between the crossings, `--gps` puts each scan where the GPS was. It was measured before it was
+written, on the third Dolores outing: each pass of a repeated block located from the rest of the
+map, one scan at a time by the levels, and compared with the GPS itself. The map's own scans came
+to 1.9 m from the GPS, against 3.3 m shared out by the clock and 5.1 m by movement. What was
+located from it was 10.8 m off with either the GPS or the clock, and 11.6 m by movement. On an
+even walk, where the scans sit on the block is not what limits the answer.
+
+A stop is another matter. With stops of a minute added to a third of the passes, by repeating the
+real scans around a moment and the GPS's own wander while the phone lay still, the answer was
+11.1 m off by the GPS, 13.9 m by the clock and 14.3 m by movement. The stops were simulated on one
+outing, so the size of that is a guess and only its direction is not.
+
+So the GPS decides the fraction along a block and nothing else. The blocks stay the notebook's,
+and the map does not say which of its scans a GPS placed or trust those more: on these numbers
+that would be a complication with nothing to show for it. Where the GPS cannot say, a scan keeps
+its share of the way between the scans either side that it did place, because its share of the
+whole block could put it tens of metres behind the scan a second before.
 
 ## What the machine says about itself
 

@@ -36,7 +36,7 @@ since anywhere in that minute is most of a block away.
 from __future__ import annotations
 
 import json
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -216,6 +216,25 @@ def moment_of(time: datetime) -> datetime:
     return time + timedelta(seconds=0.5) if time.microsecond == 0 else time
 
 
+def _telling(arrivals: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The arrivals that can be the soonest for some moment, out of all of them in order.
+
+    One that came later than another allows for, the drift between the two
+    included, is later than it for every moment there is. That is nearly all of
+    them, and a walk asks about thousands of moments.
+    """
+    kept = list(arrivals)
+    for _ in range(2):  # against those before it, and then against those after
+        best: tuple[float, float] | None = None
+        passed = []
+        for when, late in kept:
+            if best is None or late < best[1] + DRIFT * abs(when - best[0]):
+                best = (when, late)
+                passed.append(best)
+        kept = passed[::-1]
+    return kept
+
+
 class SharedClock:
     """The clock both logs kept, seconds since the laptop started, lined up with GNSS time.
 
@@ -239,6 +258,9 @@ class SharedClock:
                 if one.received is not None:
                     offset = one.received.timestamp() - one.boottime
                     self._set.setdefault(one.boot_id, []).append(offset)
+        for arrivals in self._ahead.values():
+            arrivals.sort()
+        self._telling = {boot: _telling(arrivals) for boot, arrivals in self._ahead.items()}
         self._walk: list[tuple[float, float, str]] = []
         for record in records:
             if record.time is None or record.boottime is None or record.boot_id is None:
@@ -280,10 +302,17 @@ class SharedClock:
         arrivals = self._ahead.get(boot_id)
         if not arrivals:
             return None
-        ahead = min(late + DRIFT * abs(when - boottime) for when, late in arrivals)
-        before = [late for when, late in arrivals if 0.0 <= boottime - when <= ARRIVALS_S]
-        after = [late for when, late in arrivals if 0.0 < when - boottime <= ARRIVALS_S]
-        soonest = [min(side) for side in (before, after) if side]
+        ahead = min(late + DRIFT * abs(when - boottime) for when, late in self._telling[boot_id])
+        start, here, end = (
+            bisect(arrivals, moment, key=lambda one: one[0])
+            for bisect, moment in (
+                (bisect_left, boottime - ARRIVALS_S),
+                (bisect_right, boottime),
+                (bisect_right, boottime + ARRIVALS_S),
+            )
+        )
+        sides = arrivals[start:here], arrivals[here:end]
+        soonest = [min(late for _, late in side) for side in sides if side]
         doubt = max(soonest) - ahead if soonest else float("inf")
         return datetime.fromtimestamp(boottime - ahead, UTC), max(doubt, 0.0)
 

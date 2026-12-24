@@ -2518,7 +2518,10 @@ def test_geotag_trusts_a_clock_that_was_off_only_when_told(capsys, tmp_path):
     assert cli.main(["--geotag", str(log), str(nb), str(gps), "--trust-clock"]) == 0
     with pytest.raises(SystemExit):
         cli.main(["--trust-clock"])
-    assert "--trust-clock: only meaningful together with --geotag" in capsys.readouterr().err
+    assert (
+        "--trust-clock: only meaningful together with --geotag, --notebook"
+        in capsys.readouterr().err
+    )
 
 
 def test_geotag_writes_where_out_says(capsys, tmp_path):

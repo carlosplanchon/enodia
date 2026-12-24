@@ -45,6 +45,7 @@ enodia --preflight                        # check everything an outing needs and
 ```bash
 enodia --reconcile LOG notebook.txt                            # the report
 enodia --reconcile LOG notebook.txt --pace clock               # share out each stretch on time
+enodia --reconcile LOG notebook.txt --gps gps.jsonl             # place the scans by a GPS log
 enodia --reconcile LOG notebook.txt --path-loss 2               # weigh the strongest sightings more
 enodia --reconcile LOG notebook.txt --outing 3f9a2b10           # one walk of a file that holds several
 enodia --reconcile LOG notebook.txt --scans                     # also list where every scan landed
@@ -60,6 +61,10 @@ over, so that a stop stays a stop. A hole in the scans, or a cycle that only one
 answered, is no evidence either way and is filled at the pace of the rest of the stretch.
 `--pace clock` interpolates on time instead, assuming a steady walk. Which one is better for
 your route is not a matter of opinion: `--check-pace` below measures it.
+
+`--gps GPS` places the scans by the log of a GPS that was running beside the walk, here and in
+`--map-add`, as [explained below](#placing-the-scans-by-a-gps). `--pace` then says only how to
+share out those the GPS could not place.
 
 `--path-loss N` is the exponent the sightings are weighed with when an access point is placed,
 `10 ** (RSSI / 10n)`. The default is 3, a street with buildings on both sides. Lower makes the
@@ -379,7 +384,7 @@ coordinates, since a line that carries them is never looked up again.
 ```bash
 enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl      # writes walk.notebook.txt
 enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl --names-from notebook.geo.txt
-enodia --map-add walk.jsonl walk.notebook.txt --streets streets.jsonl --pace clock
+enodia --map-add walk.jsonl walk.notebook.txt --streets streets.jsonl --gps gps.jsonl
 ```
 
 For a walk nobody noted the corners of, with a GPS logging beside it. Each time the GPS came within
@@ -409,10 +414,41 @@ two corners at opposite ends of it, one line each, and ask once: `--geocode corn
 Montevideo --streets streets.jsonl --surroundings` brings every named street in the box around
 them, and some 300 m beyond. The corners of all of them count, and not only of the two you named.
 
-With crossings timed by a GPS, `--pace clock` shares out a steady walk better than the default: on
+The scans between the corners can go by the GPS too, with `--gps`, as the next section says. Without
+it, and with crossings timed by a GPS, `--pace clock` shares out a steady walk better than the default: on
 [the outing it was tried on](../samples/dolores_gps/README.md) the scans came 4 m from the GPS on
 average. A phone that shares its connection is a network that walks with you, and is worth turning
 off before you leave.
+
+## Placing the scans by a GPS
+
+```bash
+enodia --reconcile walk.jsonl notebook.geo.txt --streets streets.jsonl --gps gps.jsonl
+enodia --map-add walk.jsonl notebook.geo.txt --streets streets.jsonl --gps gps.jsonl
+```
+
+For any walk with a GPS logging beside it, whoever wrote its notebook: you, the button or
+`--notebook-from-gps`. The notebook says which block each scan was on, and the GPS says where on it.
+Each scan goes to the point of its block nearest to where the GPS was, so a minute stood at a
+traffic light stays at the traffic light instead of being spread along the block. The crossings need
+coordinates, which `--geocode` and `--geotag` write.
+
+A scan the GPS cannot place is shared out as `--pace` says, between the nearest scans it did place
+or the crossings. The report counts them by reason:
+
+- the GPS had no position then, or gave its own error as over 25 m;
+- the clocks leave the moment in doubt, judged as `--geotag` judges them (`--trust-clock` uses them
+  anyway);
+- the GPS was over 25 m from the block. Many of these mean the notebook is missing a corner, or has
+  one at the wrong time;
+- the crossings have no coordinates, or are both one place.
+
+The map is written as it always was, so outings with a GPS and without one go into the same map. An
+outing already in it is not added again: to place it by the GPS, build the map anew in another file.
+
+It is worth most when you stopped. On [the outing it was tried on](../samples/dolores_gps/README.md),
+walked at an even pace, it placed later scans no better than `--pace clock`.
+[Design](design.md#a-gps-beside-the-walk-never-in-it) has the numbers.
 
 ## What is spoken
 
@@ -558,7 +594,7 @@ says which flag is the odd one.
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
 | `--max-speed` | `--geocode` or `--locate --watch`, and not with `--no-walking-pace` |
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps` or `--export-public` |
-| `--trust-clock` | `--geotag` or `--notebook-from-gps` |
+| `--trust-clock` | `--geotag`, `--notebook-from-gps` or `--gps` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
 | `--ssid`, `--mac-shaped`, `--key-file`, `--keep-places`, `--keep-time` | `--export-public` |
 | `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps` or `--live-map` |
@@ -568,6 +604,7 @@ says which flag is the odd one.
 | `--svg`, `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
 | `--svg-names` | `--svg` |
 | `--pace` | `--reconcile` or `--map-add` |
+| `--gps` | `--reconcile` or `--map-add`, and not with `--check-pace` |
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
 | `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |

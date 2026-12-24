@@ -12,8 +12,10 @@ import pytest
 from conftest import slow
 
 from enodia import cli
+from enodia import reconcile as reconciled
 from enodia.reconcile import read_notebook, route_stretches
 from enodia.streets import read_streets
+from enodia.track import GpsTrack
 
 SAMPLES = Path(__file__).parents[1] / "samples"
 MONTEVIDEO = SAMPLES / "synthetic_montevideo"
@@ -294,6 +296,15 @@ def test_the_gps_notebook_is_what_the_command_writes(tmp_path):
     assert cli.main(["--notebook-from-gps", *files, *DOLORES_STREETS, *names]) == 0
     beside = DOLORES_GPS / "dolores-gps-notebook.txt"
     assert made.read_text(encoding="utf-8") == beside.read_text(encoding="utf-8")
+
+
+def test_the_gps_places_every_scan_of_its_outing_near_its_block():
+    track = GpsTrack(DOLORES_GPS / "dolores-gps-track.jsonl")
+    streets = read_streets(DOLORES / "dolores-streets.jsonl")
+    log, notebook = outing_files(DOLORES_GPS, "dolores-gps")
+    result = reconciled(log, notebook, streets=streets, gps=track)
+    assert result.gps.by_gps == len(result.placed) == 1783
+    assert result.gps.off_m < 3.0
 
 
 @slow

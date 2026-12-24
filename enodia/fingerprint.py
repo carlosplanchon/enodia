@@ -61,6 +61,7 @@ from enodia.netlog import (
 from enodia.reconcile import (
     NotebookError,
     Reconciliation,
+    Whereabouts,
     confusable_crossings,
     corner_streets,
     describe_fraction,
@@ -512,8 +513,28 @@ def add_to_map(
     by_movement: bool = True,
     streets: StreetMap | None = None,
     outing: str | None = None,
+    gps: Whereabouts | None = None,
 ) -> tuple[int, str]:
     """Reconcile one outing and add its scans to the map. Returns (added, outing).
+
+    See `reconcile` for what each argument does, and `add_outing` for when an
+    outing is refused.
+    """
+    return add_outing(
+        map_path,
+        reconcile(
+            log_path,
+            notebook_path,
+            by_movement=by_movement,
+            streets=streets,
+            outing=outing,
+            gps=gps,
+        ),
+    )
+
+
+def add_outing(map_path: str | Path, result: Reconciliation) -> tuple[int, str]:
+    """Add a reconciled outing's scans to the map. Returns (added, outing).
 
     An outing already in the map is refused rather than added again: appending
     it twice would double every fingerprint it holds and pull the neighbours
@@ -533,9 +554,6 @@ def add_to_map(
     one walk share no scan and both go in, as they always did, and a name with
     no token in it, from a log written before there was one, is compared whole.
     """
-    result = reconcile(
-        log_path, notebook_path, by_movement=by_movement, streets=streets, outing=outing
-    )
     name = outing_name(result)
     if not name:
         return 0, ""
