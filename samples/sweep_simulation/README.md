@@ -31,35 +31,41 @@ corner and comes back two. Every strategy hears the same street on the same day.
 `tests/test_samples.py` holds the report to what the script writes, with `ENODIA_SLOW=1`.
 
 `--pace movement` was the default when this was measured, and is legacy now. With the map made by the
-clock instead, every row of both streets comes out 1.0 to 1.9 m closer and in the same order, and
+clock instead, every row of both streets comes out 0.8 to 1.6 m closer and in the same order, and
 `busy` is still closer than sweeping everything on every one of the ten streets.
+
+It has been measured again since the pace changed after Enodia 0.12.0, when `Pace` was given 1 m/s²
+to speed up and slow down with instead of 0.1. At 0.1 every row of the thin street was 0.4 to 0.9 m
+closer than it is now, and the crowded one's were within 0.1 m. On three real outings it was the new
+pace that came closer, by 1.2 to 3.2 m, and that is what decided it:
+[a walk has a pace](../../docs/design.md#a-walk-has-a-pace).
 
 ## What it says
 
-On both streets `busy` at an interval of two seconds came out closest, and on every one of
-the ten streets: what the run showed was 2.2 m closer to the walker on average on the crowded
-street, 10.4 m down to 8.2 m, and 2.3 m closer on the thin one, 14.8 m to 12.5 m. After a corner it
-showed the new block sooner on nine streets of ten, at 2.3 and 2.8 seconds on average instead of
-4.4 and 5.8.
+On both streets `busy` at an interval of two seconds came out closest, and closer than sweeping
+everything on every one of the ten streets: what the run showed was 8.3 m from the walker on average
+on the crowded street, where it was 10.5 m, and 13.1 m on the thin one, where it was 15.7 m. After a
+corner it showed the new block sooner on nine streets of ten, at 2.3 and 2.8 seconds on average
+instead of 4.4 and 5.8.
 
 About half of that is answering more often. An answer from a sweep of everything stands for five
 seconds, and the walker goes on seven metres in them. The rest is a better answer: the column *when
-given* measures each answer at the moment it is given, and there it is 8.7 m against 7.7 m on the
-crowded street and 13.4 m against 12.2 m on the thin one. A sweep of every channel hears its
+given* measures each answer at the moment it is given, and there it is 9.1 m against 7.9 m on the
+crowded street and 14.6 m against 12.8 m on the thin one. A sweep of every channel hears its
 networks over 4.4 seconds of walking and a round of twelve channels over 1.5.
 
 Shorter is not better past that. At one second a round sweeps five channels, the fifth of a
 second of asking and waiting is a quarter of the round, and each answer is a little worse than
-at two seconds, 8.2 m against 7.7 m when given. Sweeping everything back to back, `--sweep all`
+at two seconds, 8.2 m against 7.9 m when given. Sweeping everything back to back, `--sweep all`
 at an interval of one second, gains nothing on an interval of five: a round still takes 4.4
 seconds.
 
 The last row, `busy` and nothing else, is `--sweep busy` with no interval asked for, where the
 planner chooses it. It asks for a third of the channels a round, thirteen here where two seconds
 have room for twelve, and comes round as often as this card takes them with a fifth of the time
-to spare, every 2.04 seconds. So it did what `busy` does at two seconds: 8.3 m and 12.8 m from
-the walker, 2.1 m and 2.0 m closer than sweeping everything and closer on every one of the ten
-streets on both, with the new block shown 2.2 and 3.2 seconds after a corner. The interval is
+to spare, every 2.04 seconds. So it did about what `busy` does at two seconds: 8.3 m and 13.5 m from
+the walker, 2.2 m closer than sweeping everything on both and closer on every one of the ten
+streets, with the new block shown 2.2 and 3.2 seconds after a corner. The interval is
 this card's, and that is the reason the round is what the planner chooses: on a card that takes
 half as long over a channel the same thirteen come round every second, and the two seconds asked
 for here would be two thirds of its channels. It is also all that this says for a third: one

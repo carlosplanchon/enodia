@@ -354,6 +354,17 @@ def test_the_two_paces_against_the_gps_are_what_their_script_reports(monkeypatch
     assert out.getvalue() == (DOLORES_GPS / "dolores-gps-pace.txt").read_text(encoding="utf-8")
 
 
+@slow
+def test_the_walking_pace_of_the_outings_is_what_its_script_reports(monkeypatch):
+    # The numbers the manual and the design notes give for how soon the answer
+    # gives way to the scans, on foot, on a bicycle and in a car.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_walking_pace").report(out)
+    beside = DOLORES_GPS / "dolores-gps-walking-pace.txt"
+    assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
 # --- Busy against all, simulated ----------------------------------------------------
 
 SWEEP = SAMPLES / "sweep_simulation"

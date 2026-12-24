@@ -213,19 +213,27 @@ Under any other daemon, and with `--sweep all`, each scan sweeps every channel, 
 apart unless `--interval` says otherwise. A fingerprint is everything in view at one place, so
 each scan is located filled in from the scans before it on the channels it did not sweep, as
 `--locate LOG` fills in a log, and `--log` records what the scan heard, as the walk's log does.
-Settling a tie, the pace and how far off an answer may be were all measured on scans of every
-channel five seconds apart, and none of them at a second: [the design notes](design.md) say what
-that may cost, and how a walk measures it.
+The pace below was measured on scans a second apart as well as on scans of every channel five
+seconds apart. How a tie is settled and how far off an answer may be were chosen on the second
+kind, and [the design notes](design.md#the-busy-channels-more-often) say how they do on the first.
 
 Each answer's place along its stretch is kept to a walking pace: a scan that lands thirty metres
-from the last one, five seconds on, moves the answer part of the way, and a run of them take it
-all the way, which is the difference between one noisy scan and having turned round. The stretch
-is still the one the scans chose, and only the place along it is kept. It makes the answer
-steadier, not more exact: `--check-map` measures both, in its last column. `--no-walking-pace`
-takes each scan's place as it comes. The pace is 2.5 m/s at most, and `--max-speed` raises it:
-on a bicycle, `--max-speed 7`, or the dot trails behind you and reaches every corner late. A map
-built on foot and used from a bicycle matches a little worse whatever the pace, since a scan of
-every channel takes about five seconds and a bicycle covers a quarter of a block in that time.
+from the last one moves the answer part of the way, and a run of them take it all the way, which
+is the difference between one noisy scan and having turned round. The stretch is still the one the
+scans chose, and only the place along it is kept. It is above all steadier. On a real walk with a
+scan a second the dot strayed from the walker's own step by less than half of what it does with
+`--no-walking-pace`, which takes each scan's place as it comes, and the answers were half a metre
+nearer. `--check-map` measures both on your own map, in its last column.
+
+On a bicycle there is nothing to change. On a ride at 18 km/h, made out of the scans of a slower
+one, the answers were 15 m off with the pace as it is, with `--max-speed 7` and with
+`--no-walking-pace`, and the last was the least steady. In a car, between 11 and 43 km/h, they were
+18 m off, and 16 m with `--no-walking-pace`, which is the one to use there. `--max-speed` is the
+most the pace takes your speed for, 2.5 m/s unless you say otherwise, and hardly moves the answers.
+What it does change is the speed the live map gives, which never says more than that: raise it to
+read a bicycle's or a car's. A map built on foot and used from a bicycle matches a little worse
+whatever the pace, since a scan of every channel takes about five seconds and a bicycle covers a
+quarter of a block in that time.
 
 With `--match signal` the run also calibrates the card against the map. Two cards hear the same
 network several dB apart, and comparing levels takes that for a poorer match. So wherever

@@ -594,9 +594,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=MAX_WALKING_SPEED_MS,
         metavar="M_PER_S",
         help="how fast you move, at most, in metres per second: with --geocode the pace above "
-        "which a stretch is taken for a wrong lookup rather than a fast walk, with --locate "
-        "--watch the speed the answers are kept to; raise it for an outing on a bicycle "
-        "(default: %(default)s)",
+        "which a stretch is taken for a wrong lookup rather than a fast walk, to raise for an "
+        "outing on a bicycle; with --locate --watch the most your speed is taken for, which "
+        "hardly moves the answers (default: %(default)s)",
     )
     parser.add_argument(
         "--map",
@@ -632,7 +632,8 @@ def build_parser() -> argparse.ArgumentParser:
         dest="walking_pace",
         action="store_false",
         help="with --locate --watch: take each scan's place along the stretch as it comes, "
-        "instead of keeping the answers to the pace somebody walks at (default: kept)",
+        "which is nearer in a car, instead of keeping the answers to the pace somebody walks "
+        "at (default: kept)",
     )
     parser.add_argument(
         "--live-map",
@@ -836,7 +837,8 @@ def run_watch(
 
     Each answer's place along its stretch is kept to a walking pace by `Pace`,
     so the dot moves the way somebody walks and not the way one scan after
-    another lands; `--no-walking-pace` takes each scan as it comes.
+    another lands; `--no-walking-pace` takes each scan as it comes. It keeps up
+    with a bicycle as it is, and less well with a car.
 
     With `--match signal` the card is calibrated against the map on the run
     (`Calibration`): each scan teaches it where the level-free matching is sure,

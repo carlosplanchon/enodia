@@ -2548,29 +2548,44 @@ def at(fraction, street=("Alfa", "Bravo"), length=100.0, spread=0.0, lat=None, l
 
 
 def test_one_scan_that_jumps_moves_the_answer_only_part_of_the_way():
-    # Walking at 1.3 m/s, a scan every five seconds, and then one that lands
-    # thirty metres ahead: the answer moves a little, not thirty metres.
+    # Walking at 1.3 m/s, a scan every second, and then one that lands thirty
+    # metres ahead: the answer moves a third of the way, not thirty metres.
     pace = fingerprint.Pace({})
-    walked = [pace.keep(at(0.1 + 0.065 * step), 5.0 * step) for step in range(4)]
+    walked = [pace.keep(at(0.1 + 0.013 * step), float(step)) for step in range(16)]
     assert all(one is not None for one in walked)
     before = walked[-1].place.fraction
-    jumped = pace.keep(at(before + 0.065 + 0.30), 20.0)
+    jumped = pace.keep(at(before + 0.013 + 0.30), 16.0)
     assert jumped is not None
-    assert jumped.place.fraction - before < 0.30  # short of the jump
+    assert jumped.place.fraction - before < 0.15  # short of the jump
     assert jumped.place.fraction > before  # but moved towards it
 
 
 def test_a_jump_the_scans_keep_saying_is_caught_up_with():
     pace = fingerprint.Pace({})
-    for step in range(3):
-        pace.keep(at(0.2), 5.0 * step)
-    answers = [pace.keep(at(0.6), 15.0 + 5.0 * step) for step in range(20)]
+    for step in range(10):
+        pace.keep(at(0.2), float(step))
+    answers = [pace.keep(at(0.6), 10.0 + step) for step in range(40)]
     assert all(one is not None for one in answers)
-    assert answers[0].place.fraction < 0.5
+    assert answers[0].place.fraction < 0.4
     # Within a few scans it has caught up, a speed built up carries it a few
     # metres past, and then it settles where the scans are.
-    assert answers[7].place.fraction > 0.55
-    assert answers[-1].place.fraction == pytest.approx(0.6, abs=0.02)
+    assert answers[4].place.fraction > 0.55
+    assert answers[-1].place.fraction == pytest.approx(0.6, abs=0.01)
+
+
+def test_the_answer_keeps_up_with_a_bicycle():
+    # A scan a second, every one of them right, down a long block at 5 m/s,
+    # which is twice what the speed is taken for at most. With what a walk was
+    # allowed to speed up by until Enodia 0.12.0, the answer was over fifteen
+    # metres behind by the end of it, and still falling back.
+    def behind(**how):
+        pace = fingerprint.Pace.of([], **how)
+        kept = [pace.keep(at(0.025 * second, length=200.0), float(second)) for second in range(36)]
+        assert kept[-1] is not None
+        return (0.025 * 35 - kept[-1].place.fraction) * 200.0
+
+    assert 0.0 < behind() < 7.0
+    assert behind(acceleration_ms2=0.1) > 15.0
 
 
 def test_the_speed_is_never_more_than_a_walk():

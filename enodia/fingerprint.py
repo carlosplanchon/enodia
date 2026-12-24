@@ -84,8 +84,10 @@ from enodia.streets import EARTH_RADIUS_M, StreetMap
 # Dolores outing, held out as `--check-map` holds them: at 15 m, 21 of 26
 # answers said at a corner on the sample had the scan within 25 m of it, and at
 # 30 m only 37 of 57. The real outing was flat either side, 63% at 15 m and 65%
-# at 20 m. And a stretch whose length nobody wrote down is taken to be a block
-# of a hundred metres, which is what a block is in Montevideo and in Dolores.
+# at 20 m. Placed by the levels and at the pace it has now, as `--watch` runs,
+# 15 m is right two times in three on both. And a stretch whose length nobody
+# wrote down is taken to be a block of a hundred metres, which is what a block
+# is in Montevideo and in Dolores.
 AT_CORNER_M = 15.0
 BLOCK_M = 100.0
 
@@ -1284,14 +1286,17 @@ def _along_the_path(
     return _location(best, None, settled=earlier, alone=ranked[0].place)
 
 
-# Keeping a live run to a walking pace (`Pace`). How much a walk's speed may
-# change from one scan to the next, how far off one scan's place along a
-# stretch is taken to be, and how long a gap starts the walk afresh. The
-# first was chosen by measuring 0.1, 0.3 and 1 on the sample and on the first
-# real outing: the smallest took the most of the jumps out and cost nothing in
-# error, since what a scan gets wrong along a stretch is mostly a bias the
-# scans beside it share, not noise they average away.
-PACE_ACCELERATION = 0.1
+# Keeping a live run to a walking pace (`Pace`). How hard a walk is taken to
+# speed up or slow down, in m/s2, how far off one scan's place along a stretch
+# is taken to be, and how long a gap starts the walk afresh. The first was 0.1
+# up to Enodia 0.12.0, which took the most jumps out of scans five seconds
+# apart and cost them nothing in error. A second apart it left the answer
+# trailing behind whoever carried it. With each of three real outings located
+# from the other two, as `--watch` runs, 1 came out 1 to 3 m nearer than 0.1 on
+# all of them, and 9 to 10 m on rides at a bicycle's and a car's speed made out
+# of one, for an answer that moves a little more from one scan to the next
+# (`samples/dolores_gps/check_walking_pace.py`).
+PACE_ACCELERATION = 1.0
 PACE_SCAN_M = 15.0
 PACE_RESET_S = 30.0
 
@@ -1349,8 +1354,8 @@ class Pace:
     with a filter of constant speed, a Kalman filter in one dimension: each
     scan moves the answer by how much it disagrees, weighed against how sure
     the walk so far is, and the speed is never more than a walk's. One scan
-    that disagrees moves the dot a little and a run of them take it all the
-    way, which is the difference between noise and having turned round.
+    that disagrees moves the dot part of the way and a run of them take it all
+    the way, which is the difference between noise and having turned round.
 
     The stretch is never the filter's to choose: it is what `tie` or `path`
     said, and a stretch that shares a mark with the last one takes the walk
@@ -1358,15 +1363,21 @@ class Pace:
     known length, or a gap of `PACE_RESET_S` start again from the scan. An
     answer of "not on the map" is passed through and forgets nothing, so a
     walk found again a cycle later carries on from where it was.
+
+    `max_speed_ms` is the most the speed is taken for, and `acceleration_ms2`
+    how hard it may change, which is what decides how soon the answer gives way
+    to scans that disagree with it: the more, the sooner, and the less steady.
     """
 
     def __init__(
         self,
         lines: Mapping[tuple[str, str], StretchLine],
         max_speed_ms: float = MAX_WALKING_SPEED_MS,
+        acceleration_ms2: float = PACE_ACCELERATION,
     ) -> None:
         self.lines = dict(lines)
         self.max_speed_ms = max_speed_ms
+        self.acceleration_ms2 = acceleration_ms2
         self.walking: _Walking | None = None
         # Whether the last answer kept carried on the walk of the one before, so
         # that the speed is one the answers measured: a walk started again
@@ -1375,10 +1386,13 @@ class Pace:
 
     @classmethod
     def of(
-        cls, fingerprints: Sequence[Fingerprint], max_speed_ms: float = MAX_WALKING_SPEED_MS
+        cls,
+        fingerprints: Sequence[Fingerprint],
+        max_speed_ms: float = MAX_WALKING_SPEED_MS,
+        acceleration_ms2: float = PACE_ACCELERATION,
     ) -> Pace:
         """A pace for a run against this map, with a line fitted to each of its stretches."""
-        return cls(stretch_lines(fingerprints), max_speed_ms)
+        return cls(stretch_lines(fingerprints), max_speed_ms, acceleration_ms2)
 
     def _carried(self, place: Place, when: float) -> _Walking | None:
         """The walk so far, in this stretch's own measure, or None to start again."""
@@ -1421,7 +1435,7 @@ class Pace:
             spread = (noise, self.max_speed_ms**2, 0.0)
         else:
             gap = when - walking.when
-            q = PACE_ACCELERATION**2
+            q = self.acceleration_ms2**2
             p_at, p_speed, p_between = walking.spread
             # Where the walk would be by now at the speed it was going, and
             # how much less sure of that the time since has made it.
@@ -1453,10 +1467,10 @@ class Pace:
 # How far off an answer may be: 20 m, and 60 m more for all the similarity short of a
 # perfect match. Measured on the walks held out of the real outing, tied and kept to a pace as
 # `--watch` runs them, matching by networks weighed by rarity: there the similarity follows the
-# error, a rank correlation of -0.73, and this is the narrowest straight line under which two
-# answers in three fell, 336 of 518, with 69% and 61% of the even and the odd walks apart. The
-# variance the pace carries was measured first and follows the error the wrong way round, since
-# a pass placed on the block next door is placed there consistently.
+# error, a rank correlation of -0.74, and this was the narrowest straight line under which two
+# answers in three fell. At the pace it has now that is 352 of 518, 72% and 64% of the even and
+# the odd walks apart. The variance the pace carries was measured first, and says nothing of the
+# error: a pass placed on the block next door is placed there consistently.
 BAND_BASE_M = 20.0
 BAND_SLOPE_M = 60.0
 

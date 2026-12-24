@@ -302,7 +302,7 @@ measured on a walk yet.
 What it is worth to `--locate --watch` has been simulated, on streets invented for it and with
 everything but the radio and the clock Enodia's own, in
 [`samples/sweep_simulation/`](../samples/sweep_simulation/README.md). There `busy` at an interval of
-two seconds showed you 2.2 m closer than sweeping everything every five, on each of ten streets, and
+two seconds showed you 2.3 m closer than sweeping everything every five, on each of ten streets, and
 the new block two to three seconds sooner after a corner, on nine of them. About half of it is
 answering more often and half is each answer heard over less walking. At one second it did no
 better, since a round of five channels pays a quarter of itself in asking and waiting, and sweeping
@@ -321,7 +321,7 @@ everything. What the two have in common is the round. About a third of the chann
 the simulation, and a third is what the planner asks of any card: thirteen of 38, which the
 simulated card takes every two seconds and the card of that outing would take every second, as
 it was walked. Left to choose, `busy` did in the simulation what it does at two seconds, 8.3 m
-off against 8.2 on the crowded street and 12.8 against 12.5 on the thin one, and closer than
+off either way on the crowded street and 13.5 m against 13.1 on the thin one, and closer than
 sweeping everything on every street of both. Two cards take a third of their share each, of half
 the channels, so that a cycle of the two sweeps about what a cycle of one does. That a third is
 the round to ask of every card rests on one simulated card, and on an outing that was walked at
@@ -386,13 +386,18 @@ in with: the log read back with `--locate LOG` is filled in as the run filled it
 not for `--sweep busy` alone, either. A scan of every channel has nothing to fill in, so a watch
 sweeping everything locates as it did before Enodia 0.8.0, except a scan that swept less than
 the one before it, a sweep cut short or a card that refused, which is filled in on what it
-missed, as `--locate LOG` fills it in. What the watch does with its answers was measured on
-scans of every channel five seconds apart, and none of it has been measured a second apart. The
-three scans before the last that settle a tie are a quarter of a minute of walk five seconds
-apart and three seconds of it one second apart, and scans filled in a second apart share most of
-what they hold, so they settle less. The pace and the band were measured on the five-second
-scans too. A walk taken with `--sweep busy` and added to the map measures it, since
-`--check-map` holds its scans out filled in, and its last column runs them as the watch does.
+missed, as `--locate LOG` fills it in.
+
+What the watch does with its answers was all chosen on scans of every channel five seconds apart,
+and two outings have been walked at a scan a second since. The pace was measured again on them, and
+[changed](#a-walk-has-a-pace). The three scans before the last that settle a tie are a quarter of a
+minute of walk five seconds apart and three seconds of it one second apart, and scans filled in a
+second apart share most of what they hold, so they settle less: with a pass held out at a time,
+656 of 2507 scans of one outing and 474 of 1783 of the other were on the right stretch with them,
+and as many without. The band says two answers in three and held 93% and 97% of the ones those two
+gave, so at a scan a second it is wider than it need be. Any walk taken with `--sweep busy` and
+added to the map measures it, since `--check-map` holds its scans out filled in, and its last
+column runs them as the watch does.
 
 ## A tie is settled by the walk, not by the scan
 
@@ -417,22 +422,62 @@ alone, in columns of their own, so that what the walk adds is measured rather th
 
 ## A walk has a pace
 
-A scan says which stretch you are on well, and where along it less well. On the sample, 22 of
-129 steps between two answers in a row moved faster than anybody walks, and in a live run that
-is a dot that jumps thirty metres and back in ten seconds. So `--locate --watch` follows the
-place along the stretch with a filter of constant speed, a Kalman filter in one dimension: each
-scan moves the answer by how much it disagrees, weighed against how sure the walk so far is, and
-the speed is never more than a walk's. The jumps went from 22 to 6, and from 5 to 2 of 55 on the
-Dolores outing.
+A scan says which stretch you are on well, and where along it less well. On the sample, 22 of 129
+steps between two answers in a row moved faster than anybody walks, and in a live run that is a dot
+that jumps thirty metres and back in ten seconds. So `--locate --watch` follows the place along the
+stretch with a filter of constant speed, a Kalman filter in one dimension: each scan moves the
+answer by how much it disagrees, weighed against how sure the walk so far is, and the speed is never
+more than a walk's. The filter never chooses the stretch: that stays with the scans (`tie`, `path`),
+and the filter only follows the place along it, taking the walk over through the mark two stretches
+share and starting again from the scan after any other change, a gap of half a minute, or a stretch
+of no known length.
 
-What it did not do is make the answer better, and that is the measurement to keep in mind. The
-mean error stayed at 23 m on the sample and moved a metre on the real outing, because what a
-scan gets wrong along a stretch is mostly a bias that the scans beside it share, and a filter
-averages noise, not bias. It is a steadier answer, and the documentation says that and not more.
-The filter never chooses the stretch either: that stays with the scans (`tie`, `path`), and the
-filter only follows the place along it, taking the walk over through the mark two stretches
-share and starting again from the scan after any other change, a gap of half a minute, or a
-stretch of no known length.
+How soon the answer gives way to scans that disagree is set by how hard the walk is taken to speed
+up or slow down. Up to Enodia 0.12.0 that was 0.1 m/s², chosen out of 0.1, 0.3 and 1 on the sample
+and on the first Dolores outing, with a pass held out at a time. It took out the most jumps, 22 down
+to 6 on the sample and 5 down to 2 of 55 on the outing, and left the mean error where it was. Both
+had a scan every five seconds, where each had 44% of the say in where the answer went. With a scan a
+second, as `--sweep busy` takes them, each had 11%, and the dot trailed behind whoever carried it.
+At 1 m/s² it is 83% and 31%.
+
+So it was measured again, with each of the three Dolores outings located from the maps of the other
+two as the watch runs them, and with two rides made out of the third. Its scans are some three
+metres apart, and a ride takes, each second, the one nearest to where it would be by then. How far
+off the answers were, on average:
+
+| | September, each 5 s | December, each 1 s | the third, 10 km/h | a bicycle, 18 km/h | a car, 11 to 43 km/h |
+|---|---|---|---|---|---|
+| each scan as it comes | 19.2 m | 13.9 m | 15.1 m | 15.3 m | 15.7 m |
+| 0.1 m/s², up to 0.12.0 | 20.6 m | 15.2 m | 17.0 m | 23.7 m | 28.3 m |
+| 0.3 m/s² | 19.7 m | 13.7 m | 14.5 m | 18.3 m | 23.2 m |
+| 1 m/s², the default | 19.4 m | 13.3 m | 13.8 m | 15.1 m | 18.3 m |
+| 3 m/s² | 19.2 m | 13.3 m | 13.9 m | 14.3 m | 16.2 m |
+
+At 0.1 every one of them was further off than with no filter at all. At 1 the three outings came
+nearer by 1.2, 1.8 and 3.2 m, each of them by more than nothing in 95 of 100 resamplings by the
+minute, and wherever a scan came every second, short of the car, the answers were nearer than each
+scan as it came. At 3 the outings were within 0.2 m of that, and less steady.
+
+Steadiness is what it costs, and it is most of what a filter is for. From one scan to the next of
+the December walk the answer moved 3.6 m more or less than the walker did, where it had been 2.8 m
+at 0.1 and is 8.4 m with no filter. With a pass held out at a time, 24 of 601 steps of that outing
+are faster than a walk, where 2 were and 122 are with no filter, and 17 of 129 on the sample, where
+6 were. The speed the live map gives is the filter's too: on that walk it was 0.7 m/s from the
+walker's, where it had been 0.4.
+
+One measurement went the other way. In
+[the simulation of `--sweep busy`](../samples/sweep_simulation/README.md) the answers are 0.4 to
+0.9 m further off than they were at 0.1 on the street with few routers, and within 0.1 m of it on
+the crowded one. What a scan gets wrong there is chance, which a slower filter averages better. On
+a real street most of it is a bias that the scans beside it share, which no filter averages away,
+and what is left of a slower one is that it is late.
+
+The most the speed is taken for, 2.5 m/s, hardly matters to where the answer is. The bicycle's were
+15.1 m off with it and 15.2 m with `--max-speed 7`, and the car's 18.3 m and 18.5 m. It does cap the
+speed the live map gives. Nearest in the car was no filter at all, which is what `--no-walking-pace`
+is for. The rides leave out the ground a scan covers while it sweeps, some ten metres at the car's
+fastest, so a real one may do worse. The script and its numbers are in
+[`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
 ## A scan that matches nothing is not yet lost
 
@@ -469,20 +514,23 @@ are, and a band that wide was one line of code. Measured on the walks held out o
 outing, it was worse than nothing. The answers the filter was surest of were the most wrong, 59
 m off at the median against 26 m for the ones it doubted, a correlation of -0.37, because a pass
 placed on the block next door is placed there consistently, scan after scan, and consistency is
-what the filter measures. It knows that it agrees with itself, not that it is right.
+what the filter measures. It knows that it agrees with itself, not that it is right. That was at
+the pace of the time. At the one it has now it says nothing either way, 28 m against 27 and a
+correlation of 0.01.
 
 What follows the error is how well the answer matched. On the same held-out walks the similarity
-goes with the error at -0.73, and about as strongly on the blocks the map knows as on the ones
+goes with the error at -0.74, and about as strongly on the blocks the map knows as on the ones
 it does not. Two answers in three were within:
 
 | similarity | 0.8 and up | 0.7 to 0.8 | 0.6 to 0.7 | 0.5 to 0.6 | under 0.5 |
 |---|---|---|---|---|---|
-| error | 18 m | 22 m | 35 m | 48 m | about 70 m |
+| error | 18 m | 22 m | 35 m | 46 m | about 70 m |
 
-The narrowest straight line under two in three of them is 20 m, and 60 m more for all the
-similarity short of a perfect match. On the even and the odd walks apart it holds 69% and 61%:
-one outing is a first measurement and not a law, which is why `--check-map` counts it on every
-map, in a row of its own. The synthetic sample holds less than half, because its noise is its
+The narrowest straight line under two in three of them was 20 m, and 60 m more for all the
+similarity short of a perfect match. At the pace it has now that holds 352 of the 518, 72% and
+64% of the even and the odd walks apart, and 386 with the place taken by the levels, as it is by
+default. One outing is a first measurement and not a law, which is why `--check-map` counts it on
+every map, in a row of its own. The synthetic sample holds less than half, because its noise is its
 generator's and follows nothing.
 
 The band is drawn on every mapped street within that distance of the dot, in a straight line,
@@ -499,8 +547,9 @@ An answer used to say `between "A" and "B", 97% of the way` three metres from B,
 of twenty. That is a precision nobody has, and the true answer, the one somebody standing there
 would give, is the corner. So an answer within 15 m of a mark is said as that mark, `at the
 corner of "B"`, or `at "B"` when the mark is a place rather than a corner of two streets. The
-distance was measured, not chosen: holding out each group as `--check-map` does, at walking
-pace, and asking how far the scan really was from the corner the answer named.
+distance was measured, not chosen: holding out each group as `--check-map` does, placed by the
+middle of the matches and at the walking pace of the time, and asking how far the scan really was
+from the corner the answer named.
 
 | said at a corner within | the scan within 25 m of it, sample | the Dolores outing |
 |---|---|---|
@@ -512,16 +561,18 @@ pace, and asking how far the scan really was from the corner the answer named.
 On the sample, anything past 15 m adds corners that are wrong more often. The real outing is
 flat either side, 63% at 15 m and 65% at 20 m, and it is one outing whose held-out passes begin
 and end at corners, so it is the sample's curve that sets the number, and the real one that says
-the number is not harmful. A stretch with no length written down takes a block to be a hundred
-metres.
+the number is not harmful. As the watch runs now, by the levels and at the pace it has since, both
+fall steadily, from 78% and 73% within 10 m to 58% and 56% within 30, and 15 m is right two times
+in three on each. A stretch with no length written down takes a block to be a hundred metres.
 
 It is how an answer is said and nothing more. The dot on the live map stays where the estimate
 is, and the reconciliation keeps the exact fraction, since there the fraction is what was worked
 out and the report is about the working. One consequence is taken on purpose: two stretches that
 meet at the corner an answer is at, tied, are not a doubt about where you are, and `at the
 corner of "B", uncertain` said a thing and took it back. They are no longer reported as a tie.
-It is rare, none on the sample and 9 of 75 uncertain answers on the real outing at walking pace,
-and it is the case where the old report contradicted itself.
+It is rare, none on the sample and 9 of 75 uncertain answers on the real outing when it was
+measured, 13 of them as the watch runs now, and it is the case where the old report contradicted
+itself.
 
 ## Two cards hear one street differently
 
@@ -628,8 +679,8 @@ answers are on the next block and the best any can do is that block's corner. On
 they change nothing that matters, and the sample's radios were made by a model much like the one
 the fit draws, which is a reason to trust it less, not more, where it does well. They move the
 answer more from one scan to the next: 10 of 52 steps faster than a walk in September where the
-curves had 8, and 124 of 599 in December against 114; kept to a walking pace, as `--watch` keeps
-it, that is 3 of 55 and 5 of 601, where it was 3 and 1.
+curves had 8, and 124 of 599 in December against 114; kept to a walking pace, as `--watch` kept
+it at the time, that was 3 of 55 and 5 of 601, where it had been 3 and 1.
 
 Only what the scan could have heard is set against it, as in the matching ([a channel nobody
 swept is not an absence](#a-channel-nobody-swept-is-not-an-absence)): a network the map heard on
@@ -686,9 +737,9 @@ December map, came to 16.2 m from 18.6, and the December walk, located from the 
 to 12.9 m from 14.7. Every other column of the report, by signal, settling ties, choosing the
 path, at a walking pace and calibrated, has a lower mean error with it on all three maps, by 0.1
 to 2.2 m, though by signal, choosing the path and calibrated it put 7, 10 and 3 fewer answers on
-the right stretch of the December outing. The answer jumps about as often as before: kept to a
-walking pace, 4 of 65 steps were faster than a walk in September and 2 of 601 in December, where
-3 and 5 were. On the sample it puts one or two answers more on the right stretch in all but one
+the right stretch of the December outing. The answer jumped about as often as before: kept to the
+walking pace of the time, 4 of 65 steps were faster than a walk in September and 2 of 601 in
+December, where 3 and 5 were. On the sample it puts one or two answers more on the right stretch in all but one
 column and leaves the errors as the report rounds them.
 
 Choosing among every stretch that matched, tie or not, which is how the idea came, did no better

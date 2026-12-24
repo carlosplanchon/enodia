@@ -76,6 +76,17 @@ was every second of it. The walker chose that.
   uv run python samples/dolores_gps/check_pace.py > samples/dolores_gps/dolores-gps-pace.txt
   ```
 
+- `dolores-gps-walking-pace.txt`: how soon `--locate --watch` lets the scans move its answer, on foot
+  and on wheels. Each of the three outings located from the maps of the other two, and two rides made
+  out of this one, at a bicycle's speed and at a car's, with the answers kept to several paces and to
+  none: how far off they were, how steady, and how far off the speed the live map gives. A minute and
+  a half.
+
+  ```bash
+  uv run python samples/dolores_gps/check_walking_pace.py \
+    > samples/dolores_gps/dolores-gps-walking-pace.txt
+  ```
+
 - `dolores-gps-pace-check.txt`: each middle crossing held out and found again, by movement and by the
   clock. On this outing too the clock found them better, 5 m against 8 m.
 
@@ -119,10 +130,11 @@ was every second of it. The walker chose that.
     --svg samples/dolores_gps/dolores-gps-plan.svg
   ```
 
-What the numbers say and do not say is in [the design
-notes](../../docs/design.md#the-third-outing-against-a-gps). `tests/test_samples.py` rebuilds every
-one of these files but the track and the outing, and compares it byte for byte. The slower ones run
-when asked for, as one job of the CI does on every push:
+What the numbers say and do not say is in
+[the design notes](../../docs/design.md#the-third-outing-against-a-gps), and the walking pace's in
+[a section of their own](../../docs/design.md#a-walk-has-a-pace). `tests/test_samples.py` rebuilds
+every one of these files but the track and the outing, and compares it byte for byte. The slower
+ones run when asked for, as one job of the CI does on every push:
 
 ```bash
 ENODIA_SLOW=1 uv run pytest tests/test_samples.py --no-cov
