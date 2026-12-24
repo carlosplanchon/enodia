@@ -16,7 +16,7 @@ It all runs on your machine. The one command that goes online looks your corners
 
 ![A real walk in Dolores, Uruguay: 31 blocks and 39 corners, and where each of 652 access points probably stands, drawn over the neighbourhood from OpenStreetMap.](https://raw.githubusercontent.com/carlosplanchon/enodia/main/samples/dolores/dolores-plan.svg)
 
-*A real walk, published in [`samples/dolores/`](samples/dolores/README.md) with every network pseudonymised: the route, the corners marked along it, and where each access point probably stands. A dot is a router the walk pinned down, a ring one it only heard from around there.*
+*A real walk, published in [`samples/dolores/`](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores/README.md) with every network pseudonymised: the route, the corners marked along it, and where each access point probably stands. A dot is a router the walk pinned down, a ring one it only heard from around there.*
 
 ## What it does
 
@@ -28,14 +28,14 @@ It all runs on your machine. The one command that goes online looks your corners
 
 ### Faster scans, a third of the channels at a time
 
-For more readings between street corners, each scan covers a third of the channels instead of all of them, as often as your card can: every second or two rather than every five. The first scan covers every channel. After that, Enodia revisits channels with strong nearby signals more often and keeps checking the quieter ones. With `-t` you set the pace yourself, and each scan covers as many channels as fit in it. This is `--sweep busy`, the default on the walk and with `--locate --watch`. [Why it is the default](docs/design.md#the-busy-channels-more-often).
+For more readings between street corners, each scan covers a third of the channels instead of all of them, as often as your card can: every second or two rather than every five. The first scan covers every channel. After that, Enodia revisits channels with strong nearby signals more often and keeps checking the quieter ones. With `-t` you set the pace yourself, and each scan covers as many channels as fit in it. This is `--sweep busy`, the default on the walk and with `--locate --watch`. [Why it is the default](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md#the-busy-channels-more-often).
 
 ```bash
 enodia --preflight                         # check the channels line for your Wi-Fi card
 enodia --sweep all                         # every channel each scan, every five seconds
 ```
 
-Standalone wpa_supplicant and iwd in developer mode (`iwd -E`) let Enodia choose channels. With NetworkManager or standard iwd, each scan still covers every channel, every five seconds. [Wi-Fi daemon setup](docs/setup.md#a-daemon-that-can-be-told-which-channels-to-sweep).
+Standalone wpa_supplicant and iwd in developer mode (`iwd -E`) let Enodia choose channels. With NetworkManager or standard iwd, each scan still covers every channel, every five seconds. [Wi-Fi daemon setup](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md#a-daemon-that-can-be-told-which-channels-to-sweep).
 
 ## Install
 
@@ -45,7 +45,7 @@ You need Linux, Python 3.11 or newer, and a Wi-Fi interface run by iwd, NetworkM
 uv tool install enodia
 ```
 
-`uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](docs/setup.md) so that it keeps scanning with the lid closed and hears the headset button.
+`uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md) so that it keeps scanning with the lid closed and hears the headset button.
 
 To work on Enodia itself, run `uv sync` in a clone and `uv run enodia` instead.
 
@@ -67,7 +67,7 @@ You are between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 66% of
   from evidence last gathered 2026-09-17 17:02
 ```
 
-The Montevideo example uses invented radios on real streets. [How the sample was made](samples/synthetic_montevideo/README.md).
+The Montevideo example uses invented radios on real streets. [How the sample was made](https://github.com/carlosplanchon/enodia/blob/main/samples/synthetic_montevideo/README.md).
 
 For real data, try the two walks in Dolores. The first command checks how well the September map finds passes from that same walk and takes about ten seconds. The second holds out a whole walk at a time and locates its scans using the other day's map. Add `--along matches` to it and its `by networks` column gives the totals in the [accuracy table](#how-good-is-it), which was measured that way.
 
@@ -89,7 +89,7 @@ Enodia locating a real street corner from Wi-Fi alone.
   <img src="https://raw.githubusercontent.com/carlosplanchon/enodia/main/assets/esquina_varela_y_solari_enodia.jpeg" width="48%" alt="The live map on a laptop at the same corner, at night: the dot on the crossing of José Pedro Varela and Carlos María Solari, the streets around it named, and at the top, 22:45:09 at the corner of Carlos María Solari y José Pedro Varela.">
 </p>
 
-*The corner of "Carlos María Solari y José Pedro Varela" in Dolores, marked on the walk in [`samples/dolores/`](samples/dolores/README.md) and found again two days later: the street signs on the left, the live map on the right.*
+*The corner of "Carlos María Solari y José Pedro Varela" in Dolores, marked on the walk in [`samples/dolores/`](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores/README.md) and found again two days later: the street signs on the left, the live map on the right.*
 
 ## Your first walk
 
@@ -121,9 +121,9 @@ enodia --map-add walk.jsonl notebook.geo.txt --streets streets.jsonl
 
 `--geocode` looks the corners up on OpenStreetMap and writes `notebook.geo.txt` beside the notebook, with the streets and the neighbourhood into `streets.jsonl`. It is optional: without coordinates, every place is a fraction of the way between two corners.
 
-With a GPS logging beside the walk, `enodia --geotag walk.jsonl notebook.txt gps.jsonl` writes `notebook.gps.txt` instead, each corner where the GPS was as you passed it, and nothing goes online. [How it reads the GPS](docs/cli.md#putting-the-notebook-on-the-map-from-a-gps). And if you noted no corners at all, `enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl` writes the whole notebook, a line for each corner the GPS went past, with the button's marks for those it missed. [How it finds them](docs/cli.md#writing-the-notebook-from-a-gps). Either way, add `--gps gps.jsonl` to `--reconcile` or `--map-add` and the scans between the corners go where the GPS was, stops included. [How it places them](docs/cli.md#placing-the-scans-by-a-gps).
+With a GPS logging beside the walk, `enodia --geotag walk.jsonl notebook.txt gps.jsonl` writes `notebook.gps.txt` instead, each corner where the GPS was as you passed it, and nothing goes online. [How it reads the GPS](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#putting-the-notebook-on-the-map-from-a-gps). And if you noted no corners at all, `enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl` writes the whole notebook, a line for each corner the GPS went past, with the button's marks for those it missed. [How it finds them](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#writing-the-notebook-from-a-gps). Either way, add `--gps gps.jsonl` to `--reconcile` or `--map-add` and the scans between the corners go where the GPS was, stops included. [How it places them](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#placing-the-scans-by-a-gps).
 
-The lookup is the one command that goes online. To keep it apart from your own address, send it through Tor: install the `socks` extra (`uv tool install "enodia[socks]"`), start the Tor daemon (on Arch Linux, `sudo pacman -S tor` and `sudo systemctl start tor`), and add `--proxy socks5://127.0.0.1:9050`. [Through Tor](docs/methodology.md#through-tor-if-you-want) says what that hides and what it does not.
+The lookup is the one command that goes online. To keep it apart from your own address, send it through Tor: install the `socks` extra (`uv tool install "enodia[socks]"`), start the Tor daemon (on Arch Linux, `sudo pacman -S tor` and `sudo systemctl start tor`), and add `--proxy socks5://127.0.0.1:9050`. [Through Tor](https://github.com/carlosplanchon/enodia/blob/main/docs/methodology.md#through-tor-if-you-want) says what that hides and what it does not.
 
 **4. Come back, and find yourself.**
 
@@ -131,7 +131,7 @@ The lookup is the one command that goes online. To keep it apart from your own a
 enodia --locate --watch --streets streets.jsonl --live-map live.html --log watch.jsonl
 ```
 
-Open `live.html` in a browser once and leave it open. Or leave the browser out of it: with `--tui` instead of `--live-map live.html`, the map [takes the whole terminal](docs/cli.md#following-a-run-on-the-terminal). `--log` keeps the scans, so the run can be located again later with `--locate watch.jsonl`, against another map or with other flags. With a GPS logging beside you, add `--gps gps.jsonl`: either map shows where the GPS has you too and how far off the answers are, and [a report](docs/cli.md#checking-a-run-against-a-gps) comes when the run ends. Back home, `enodia --locate watch.jsonl --gps gps.jsonl --tui` goes through it again on the terminal, scan by scan, and takes you to each place it went wrong. [How to read it](docs/cli.md#going-through-a-run-on-the-terminal). `enodia --assistant` is a menu for the same steps, the lookup aside: the walk, its notebook from a GPS that went along, the reconciliation, the map, finding yourself, following along on this page or on the terminal, and going through a walk again.
+Open `live.html` in a browser once and leave it open. Or leave the browser out of it: with `--tui` instead of `--live-map live.html`, the map [takes the whole terminal](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#following-a-run-on-the-terminal). `--log` keeps the scans, so the run can be located again later with `--locate watch.jsonl`, against another map or with other flags. With a GPS logging beside you, add `--gps gps.jsonl`: either map shows where the GPS has you too and how far off the answers are, and [a report](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#checking-a-run-against-a-gps) comes when the run ends. Back home, `enodia --locate watch.jsonl --gps gps.jsonl --tui` goes through it again on the terminal, scan by scan, and takes you to each place it went wrong. [How to read it](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#going-through-a-run-on-the-terminal). `enodia --assistant` is a menu for the same steps, the lookup aside: the walk, its notebook from a GPS that went along, the reconciliation, the map, finding yourself, following along on this page or on the terminal, and going through a walk again.
 
 ![The live map in a browser: where the scan puts you on Río Negro, with the streets it may be on shaded around it, the last answers fading behind it, the map's own fingerprints as violet dots, the streets named, and in the corner a panel of what the run is doing.](https://raw.githubusercontent.com/carlosplanchon/enodia/main/assets/enodia_live.png)
 
@@ -153,11 +153,11 @@ Open `live.html` in a browser once and leave it open. Or leave the browser out o
 
 ## How good is it?
 
-**Against a GPS.** The third outing in Dolores, Uruguay, on 23 December 2026, had a phone's GPS beside it, and its map was made from it alone. On the nine blocks it passed more than once, each pass located from the rest was 9 m off on average with the default `--along levels` and 15 m with `--along matches`. Those passes are minutes apart, so expect worse on another day. Located from the 22 September and 3 December maps instead, which were made another way and without a GPS, it was 15 m off against 24 m. As `--locate --watch` runs, those same two maps gave a place to 99% of the scans taken on their streets, 14 m off on average and on the right block 92% of the time, and to 15% of those taken more than 50 m from any of them. [Check your own runs the same way](docs/cli.md#checking-a-run-against-a-gps) · [Both measurements and their limits](docs/design.md#the-third-outing-against-a-gps) · [The outing and its GPS](samples/dolores_gps/README.md)
+**Against a GPS.** The third outing in Dolores, Uruguay, on 23 December 2026, had a phone's GPS beside it, and its map was made from it alone. On the nine blocks it passed more than once, each pass located from the rest was 9 m off on average with the default `--along levels` and 15 m with `--along matches`. Those passes are minutes apart, so expect worse on another day. Located from the 22 September and 3 December maps instead, which were made another way and without a GPS, it was 15 m off against 24 m. As `--locate --watch` runs, those same two maps gave a place to 99% of the scans taken on their streets, 14 m off on average and on the right block 92% of the time, and to 15% of those taken more than 50 m from any of them. [Check your own runs the same way](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#checking-a-run-against-a-gps) · [Both measurements and their limits](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md#the-third-outing-against-a-gps) · [The outing and its GPS](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores_gps/README.md)
 
-On 22 September and 3 December 2026, the walker marked the same 39 corners along 31 blocks in Dolores, Uruguay. The December walk used `--sweep busy`. Access points heard on both walks keep the same pseudonyms in the published maps. [September walk](samples/dolores/README.md) · [December walk](samples/dolores_busy/README.md)
+On 22 September and 3 December 2026, the walker marked the same 39 corners along 31 blocks in Dolores, Uruguay. The December walk used `--sweep busy`. Access points heard on both walks keep the same pseudonyms in the published maps. [September walk](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores/README.md) · [December walk](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores_busy/README.md)
 
-**Finding yourself on another day.** For each scan, `--check-map --along matches` compared the networks in view with the other day's map. The mean error is the distance from the position reconstructed from the marked corners, averaged over scans placed on the recorded block or a block sharing a corner with it. [How the check works](docs/methodology.md#does-the-map-actually-find-you)
+**Finding yourself on another day.** For each scan, `--check-map --along matches` compared the networks in view with the other day's map. The mean error is the distance from the position reconstructed from the marked corners, averaged over scans placed on the recorded block or a block sharing a corner with it. [How the check works](https://github.com/carlosplanchon/enodia/blob/main/docs/methodology.md#does-the-map-actually-find-you)
 
 | Map used | Walk tested | Recorded block | Adjoining block | Other block | No match | Mean error |
 |---|---|---:|---:|---:|---:|---:|
@@ -165,10 +165,10 @@ On 22 September and 3 December 2026, the walker marked the same 39 corners along
 | December | September (518 scans) | 328 | 164 | 0 | 26 | 25 m |
 | Both checks | 3,025 scans | 2,019 | 737 | 8 | 261 | 24 m |
 
-- **Where along the block.** With `--along levels`, the default, which places each answer along its block by how near each network sounds, and by the same measure picks between two blocks the matching could not tell apart, the mean error of both checks fell to 13 m: 13 m for the December walk and 16 m for the September one, with 2,216 answers on the recorded block and none on another. [How it works](docs/design.md#where-along-the-block-from-the-levels) · [Which of two blocks](docs/design.md#which-of-two-stretches-from-the-levels)
+- **Where along the block.** With `--along levels`, the default, which places each answer along its block by how near each network sounds, and by the same measure picks between two blocks the matching could not tell apart, the mean error of both checks fell to 13 m: 13 m for the December walk and 16 m for the September one, with 2,216 answers on the recorded block and none on another. [How it works](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md#where-along-the-block-from-the-levels) · [Which of two blocks](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md#which-of-two-stretches-from-the-levels)
 - **The corners.** Holding out each corner in turn and placing it by the clock, the default, gave a mean error along the route of 4 m in September and 3 m in December (`--check-pace`). By the legacy `--pace movement` it was 9 m on both. Both maps were made that way, which was the default up to Enodia 0.12.0.
 - **The routers.** On the seven blocks walked twice in each outing, the two passes placed the same access points an average of 16% of a block apart in September and 12% in December (`--check-passes`).
-- **Finding yourself within one walk.** With one pass held out at a time, matching by networks at the middle of what matched gave a mean error of 38 m in September and 29 m in December. Most September scans landed on an adjoining block because 24 of the 31 blocks had only one pass. The default `--along levels` brought the means to 32 m and 26 m. In December, 10 scans landed on other blocks and 404 went unmatched with `--along matches`. [September report](samples/dolores/dolores-map-check.txt) · [December report](samples/dolores_busy/dolores-busy-map-check.txt)
+- **Finding yourself within one walk.** With one pass held out at a time, matching by networks at the middle of what matched gave a mean error of 38 m in September and 29 m in December. Most September scans landed on an adjoining block because 24 of the 31 blocks had only one pass. The default `--along levels` brought the means to 32 m and 26 m. In December, 10 scans landed on other blocks and 404 went unmatched with `--along matches`. [September report](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores/dolores-map-check.txt) · [December report](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores_busy/dolores-busy-map-check.txt)
 - **In the street.** On a separate `--locate --watch` run the day after the September walk, matching by networks in view gave a position for every scan on mapped streets. Including signal strength left a third of those scans without a match.
 
 ## Legacy and experimental options
@@ -183,7 +183,7 @@ The defaults are the ones to use. These are other ways of doing the same things,
 | `--match signal` | experimental | `networks` | Compares signal strength as well | No answer for 77% of the scans between two days, against 9% |
 | `--sequence path` | experimental | `tie` | Lets the scans before the last one overrule it | About the same on three outings |
 
-**Legacy** is how Enodia did it before the default took its place, kept so that an older map can be made again. **Experimental** is something tried since, kept so that it can go on being measured. [How to measure them](docs/cli.md#legacy-and-experimental-options)
+**Legacy** is how Enodia did it before the default took its place, kept so that an older map can be made again. **Experimental** is something tried since, kept so that it can go on being measured. [How to measure them](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#legacy-and-experimental-options)
 
 ## Limits
 
@@ -191,18 +191,18 @@ The defaults are the ones to use. These are other ways of doing the same things,
 - Positions are estimates, and the report says how far to trust each one. A router the walk only heard from around there is drawn as a ring, never as a dot.
 - Enodia has no GPS on purpose: the question is whether a map of radios can place you by itself, and a receiver in the loop would answer it for the radio. GPS belongs as ground truth, written beside a corner in the notebook (`@ -34.9066, -56.2001`), and `--geotag` writes it there from a GPS log of the walk. `--gps` uses the same log to place the scans a map is made of, or to measure how far off the answers of a run were, and never to find you.
 - Fresh scans send probe requests. `--preflight` checks that the scanning address is randomised, and changes nothing.
-- Logs and maps hold your neighbours' network names and addresses, and where they are. [`--export-public`](docs/export.md) makes a copy you can publish, and says what it cannot hide.
+- Logs and maps hold your neighbours' network names and addresses, and where they are. [`--export-public`](https://github.com/carlosplanchon/enodia/blob/main/docs/export.md) makes a copy you can publish, and says what it cannot hide.
 
 ## Documentation
 
-- [Machine setup](docs/setup.md): the lid, the Wi-Fi daemon, the voice, the headset button.
-- [CLI reference](docs/cli.md): every flag, by the command you reach for it with.
-- [File formats](docs/formats.md): the notebook you write, and the log and streets files Enodia writes.
-- [Methodology](docs/methodology.md): how scans, routers and fingerprints are placed, and what each check measures.
-- [Design notes](docs/design.md): each decision, and the failure behind it.
-- [Publishing a walk](docs/export.md): what `--export-public` promises, and what it cannot.
-- [From Python](docs/library.md): the same operations as function calls.
+- [Machine setup](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md): the lid, the Wi-Fi daemon, the voice, the headset button.
+- [CLI reference](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md): every flag, by the command you reach for it with.
+- [File formats](https://github.com/carlosplanchon/enodia/blob/main/docs/formats.md): the notebook you write, and the log and streets files Enodia writes.
+- [Methodology](https://github.com/carlosplanchon/enodia/blob/main/docs/methodology.md): how scans, routers and fingerprints are placed, and what each check measures.
+- [Design notes](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md): each decision, and the failure behind it.
+- [Publishing a walk](https://github.com/carlosplanchon/enodia/blob/main/docs/export.md): what `--export-public` promises, and what it cannot.
+- [From Python](https://github.com/carlosplanchon/enodia/blob/main/docs/library.md): the same operations as function calls.
 
 ## License
 
-[MIT](LICENSE).
+[MIT](https://github.com/carlosplanchon/enodia/blob/main/LICENSE).
