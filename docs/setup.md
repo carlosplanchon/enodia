@@ -129,7 +129,7 @@ that, put the headphones on and ask for it aloud, at least before the first walk
 and whenever the headphones change:
 
 ```bash
-enodia --preflight --aloud         # says "preflight" in each language
+enodia --preflight --aloud         # "Testing English voice", "Testeando voz en español"
 ```
 
 `WARN` means there is no engine, or that `--voice none` turned it off, and Enodia will print. `FAIL` means the engine asked for with `--voice espeak` is not

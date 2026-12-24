@@ -276,8 +276,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--aloud",
         action="store_true",
-        help="with --preflight: say a word in each language of the walk, to hear that the sound "
-        "comes out of the headphones. Without it the voice is tried in silence",
+        help="with --preflight: say which voice is being tried, in each language of the walk, to "
+        "hear that the sound comes out of the headphones. Without it the voice is tried in silence",
     )
     parser.add_argument(
         "--open-networks",

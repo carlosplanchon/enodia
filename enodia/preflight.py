@@ -175,6 +175,11 @@ def check_channels(interfaces: Sequence[str] | None = None) -> Check:
     )
 
 
+# What `--preflight --aloud` says, so that two voices one after the other are heard
+# to be two and not one word said twice. A language not here says "Preflight".
+VOICE_TESTS = {"en": "Testing English voice", "es": "Testeando voz en español"}
+
+
 def check_voice(
     voice: VoiceController | None, langs: Sequence[str] = ("en-US",), aloud: bool = False
 ) -> Check:
@@ -205,17 +210,18 @@ def check_voice(
     for lang in spoken:
         try:
             if aloud:
-                engine.say(text="Preflight", lang=lang)
+                said = VOICE_TESTS.get(lang.split("-")[0].lower(), "Preflight")
+                engine.say(text=said, lang=lang)
             else:
                 engine.try_silently(lang=lang)
         except VoiceUnavailable as exc:
             return Check("voice", FAIL, str(exc))
         except VoiceError as exc:
             return Check("voice", FAIL, f"could not speak {lang}: {exc}")
-    said = ", ".join(spoken)
+    langs_said = ", ".join(spoken)
     if aloud:
-        return Check("voice", OK, f"{name} spoke {said}")
-    return Check("voice", OK, f"{name} can speak {said}. To hear it: --preflight --aloud")
+        return Check("voice", OK, f"{name} spoke {langs_said}")
+    return Check("voice", OK, f"{name} can speak {langs_said}. To hear it: --preflight --aloud")
 
 
 def check_lid(conf: Path | None = None, dropins: Sequence[Path] | None = None) -> Check:

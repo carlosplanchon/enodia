@@ -196,7 +196,7 @@ def test_voice_actually_speaks(capsys):
     assert check_voice(VoiceController(Engine()), aloud=True) == Check(
         "voice", OK, "Engine spoke en-US"
     )
-    assert Engine.said == [("Preflight", "en-US")]
+    assert Engine.said == [("Testing English voice", "en-US")]
     assert check_voice(None).status == WARN
     assert check_voice(VoiceController()).status == WARN
     failed = check_voice(VoiceController(MissingEngine()), aloud=True)
@@ -207,7 +207,13 @@ def test_voice_is_tried_in_every_language_the_walk_speaks():
     Engine.said.clear()
     found = check_voice(VoiceController(Engine()), ["en-US", "es-ES", "en-US"], aloud=True)
     assert found == Check("voice", OK, "Engine spoke en-US, es-ES")
-    assert Engine.said == [("Preflight", "en-US"), ("Preflight", "es-ES")]
+    assert Engine.said == [
+        ("Testing English voice", "en-US"),
+        ("Testeando voz en español", "es-ES"),
+    ]
+    Engine.said.clear()
+    check_voice(VoiceController(Engine()), ["de-DE"], aloud=True)
+    assert Engine.said == [("Preflight", "de-DE")]
 
 
 def test_an_engine_that_runs_and_fails_fails_the_check(capsys):
