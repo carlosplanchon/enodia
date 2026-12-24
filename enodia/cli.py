@@ -271,7 +271,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--preflight",
         action="store_true",
         help="check everything an outing needs -- interfaces, a scan, the voice, the lid, "
-        "the button, the battery, the log -- print one line each, and exit 1 if any fails",
+        "the button, the GPS, the battery, the log -- print one line each, and exit 1 if any fails",
     )
     parser.add_argument(
         "--aloud",

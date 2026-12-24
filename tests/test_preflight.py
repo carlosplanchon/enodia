@@ -2,6 +2,7 @@
 
 import ctypes
 import os
+import subprocess
 import time
 from typing import ClassVar
 
@@ -19,6 +20,7 @@ from enodia.preflight import (
     check_button,
     check_channels,
     check_clock,
+    check_gps,
     check_interfaces,
     check_lid,
     check_log,
@@ -280,14 +282,88 @@ def test_button_off_none_ok_and_denied(tmp_path, monkeypatch):
     fifo = tmp_path / "event4"
     os.mkfifo(fifo)
     assert check_button(ButtonMarker([fifo]), "auto") == Check("button", OK, str(fifo))
-    assert check_button(ButtonMarker([tmp_path / "nope"]), str(tmp_path / "nope")).status == FAIL
+    missing = ButtonMarker([tmp_path / "nope"])
+    assert check_button(missing, str(tmp_path / "nope")).status == FAIL
+    assert check_button(missing, "auto").status == WARN
     from enodia import button as button_module
 
     monkeypatch.setattr(
         button_module.os, "open", lambda p, f: (_ for _ in ()).throw(PermissionError(13, "denied"))
     )
     denied = check_button(ButtonMarker([fifo]), "auto")
-    assert denied.status == FAIL and "'input' group" in denied.detail
+    assert denied.status == WARN and "'input' group" in denied.detail
+    assert denied.detail.endswith("Without it, crossings go in the notebook by the spoken time")
+    with_gps = check_button(ButtonMarker([fifo]), "auto", gps=True)
+    assert with_gps.status == WARN and "--notebook-from-gps" in with_gps.detail
+    assert "--notebook-from-gps" in check_button(None, "auto", gps=True).detail
+    # One asked for by name is the button the operator counts on.
+    assert check_button(ButtonMarker([fifo]), str(fifo), gps=True).status == FAIL
+
+
+def receiving(monkeypatch, log="gps.jsonl", mode=3, age=0.4, eph=4.6):
+    status = {
+        "fix": {"mode": mode, "eph": eph},
+        "positions": {"last_age_s": age},
+        "log": log,
+    }
+    monkeypatch.setattr(preflight, "asterpipe_status", lambda: status)
+
+
+def test_gps_logged_unlogged_late_and_absent(monkeypatch):
+    assert check_gps() == Check("gps", OK, "not in use: asterpipe is not running")
+    receiving(monkeypatch)
+    assert check_gps() == Check("gps", OK, "a position within 5 m, logged to gps.jsonl")
+    receiving(monkeypatch, eph=None)
+    assert check_gps() == Check("gps", OK, "a position, logged to gps.jsonl")
+    receiving(monkeypatch, log=None)
+    unlogged = check_gps()
+    assert unlogged.status == WARN and "start it with --log gps.jsonl" in unlogged.detail
+    receiving(monkeypatch, mode=1)
+    assert check_gps() == Check("gps", WARN, "asterpipe has no position yet")
+    receiving(monkeypatch, age=None, log=None)
+    both = check_gps().detail
+    assert both.startswith("asterpipe has no position yet, and") and "--log" in both
+    receiving(monkeypatch, age=40.0)
+    late = check_gps()
+    assert late.status == WARN and late.detail.startswith("the last position came 40 s")
+    monkeypatch.setattr(preflight, "asterpipe_status", dict)
+    assert check_gps().status == WARN and "cannot be read" in check_gps().detail
+
+
+def test_the_button_line_counts_on_a_gps_only_when_it_is_logged(monkeypatch, tmp_path):
+    Radio().install(monkeypatch)
+
+    def button_line():
+        checks = run_preflight(None, None, "auto", tmp_path / "l.jsonl")
+        return next(one.detail for one in checks if one.name == "button")
+
+    assert "spoken time" in button_line()
+    receiving(monkeypatch, log=None)
+    assert "spoken time" in button_line()
+    receiving(monkeypatch)
+    assert "--notebook-from-gps" in button_line()
+
+
+def test_asterpipe_is_asked_how_it_is_doing(monkeypatch):
+    monkeypatch.setattr(system.shutil, "which", lambda name: None)
+    assert system.asterpipe_status() is None
+    monkeypatch.setattr(system.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def answering(code=0, out="", error=None):
+        def run(argv, **kwargs):
+            assert argv == ["/usr/bin/asterpipe", "status", "--json"]
+            if error is not None:
+                raise error
+            return subprocess.CompletedProcess(argv, code, out)
+
+        monkeypatch.setattr(system.subprocess, "run", run)
+        return system.asterpipe_status()
+
+    assert answering(1, "asterpipe up is not running.") is None
+    assert answering(out='{"log": null}') == {"log": None}
+    assert answering(out="{") == answering(out="[]") == {}
+    assert answering(error=subprocess.TimeoutExpired("asterpipe", 10)) == {}
+    assert answering(error=OSError("not a program")) == {}
 
 
 def supply(root, percent, status="Discharging"):
@@ -393,6 +469,7 @@ def test_run_and_format(tmp_path, monkeypatch):
         "lid",
         "scan mac",
         "button",
+        "gps",
         "clock",
         "battery",
         "log",

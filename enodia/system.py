@@ -2,20 +2,25 @@
 
 Everything here reads files the kernel and systemd publish -- sysfs, logind's
 configuration -- with the roots as parameters, so that tests hand in a
-directory of their own and never look at the machine they run on. The one
-exception is the clock, whose state the kernel gives only when asked.
+directory of their own and never look at the machine they run on. The two
+exceptions are the clock, whose state the kernel gives only when asked, and
+`asterpipe`, which is a command and says for itself how it is doing.
 """
 
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import re
+import shutil
+import subprocess
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 SESSION_GAP = timedelta(minutes=30)
 MAP_FILE = "map.jsonl"
@@ -493,3 +498,28 @@ def since_last_sync(path: Path = TIMESYNCD) -> float | None:
     except OSError:
         return None
     return age if age >= 0.0 else None
+
+
+def asterpipe_status() -> dict[str, Any] | None:
+    """What a running `asterpipe up` says of the GPS it is receiving, or None when none runs.
+
+    Empty when one runs and what it said cannot be read, which is another thing.
+    Asked through its command and not by reading its files, whose place and
+    whose leftovers are its own business.
+    """
+    command = shutil.which("asterpipe")
+    if command is None:
+        return None
+    try:
+        asked = subprocess.run(
+            [command, "status", "--json"], capture_output=True, text=True, timeout=10, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if asked.returncode:
+        return None
+    try:
+        status = json.loads(asked.stdout)
+    except ValueError:
+        return {}
+    return status if isinstance(status, dict) else {}

@@ -3,8 +3,9 @@
 The screen is shut inside a backpack for the next four hours, and every check
 here is a failure the operator would otherwise find out about on getting home:
 a Wi-Fi daemon that refuses to scan, a voice engine that is not installed, a
-lid that suspends the laptop, a headset button nobody may read, a clock that is
-off, a battery that will not last. Each check answers in one line, and the exit status says whether
+lid that suspends the laptop, a headset button nobody may read, a GPS whose
+positions nobody is writing down, a clock that is off, a battery that will not
+last. Each check answers in one line, and the exit status says whether
 to go.
 """
 
@@ -19,10 +20,11 @@ import ifpeek
 
 from enodia.button import ButtonMarker
 from enodia.monitor import describe_duration
-from enodia.netlog import counted
+from enodia.netlog import counted, number, text
 from enodia.system import (
     OFF,
     ON,
+    asterpipe_status,
     battery,
     clock_synchronized,
     data_dir,
@@ -41,6 +43,10 @@ BATTERY_FAIL_BELOW = 20
 # The kernel gives up on a clock some nine hours after its last synchronization,
 # so past this it is another daemon keeping it, and the file is a leftover.
 SYNC_IS_OLD_S = 12 * 3600.0
+# A phone saving power sends its positions in bursts some seconds apart, so
+# past this it is not a burst that is late but the GPS that stopped.
+POSITION_IS_OLD_S = 15.0
+NO_GPS = "not in use: asterpipe is not running"
 
 
 @dataclass(frozen=True)
@@ -364,23 +370,67 @@ def check_scan_mac(**where: Any) -> Check:
     )
 
 
-def check_button(button: ButtonMarker | None, choice: str) -> Check:
+def check_gps() -> Check:
+    """Whether the positions of a GPS are coming in and being written down, when one is in use.
+
+    A warning at most. Enodia walks without a GPS, so that none is running is
+    nothing to warn of, and indoors, where this is run, a phone may well have no
+    position yet. The one to catch is an asterpipe with no log: everything about
+    it looks right, and there is nothing to read once back home.
+    """
+    status = asterpipe_status()
+    if status is None:
+        return Check("gps", OK, NO_GPS)
+    fix, positions = status.get("fix"), status.get("positions")
+    if not isinstance(fix, dict) or not isinstance(positions, dict):
+        return Check("gps", WARN, "asterpipe is running and what it says cannot be read")
+    log = text(status.get("log"))
+    unlogged = "asterpipe is not keeping its positions: start it with --log gps.jsonl"
+    mode, age = number(fix.get("mode")), number(positions.get("last_age_s"))
+    if mode is None or mode < 2 or age is None:
+        trouble = "asterpipe has no position yet"
+    elif age > POSITION_IS_OLD_S:
+        trouble = f"the last position came {describe_duration(age)} ago"
+    else:
+        if log is None:
+            return Check("gps", WARN, unlogged)
+        error = number(fix.get("eph"), 0.0)
+        within = "" if error is None else f" within {error:.0f} m"
+        return Check("gps", OK, f"a position{within}, logged to {log}")
+    return Check("gps", WARN, trouble if log is not None else f"{trouble}, and {unlogged}")
+
+
+def check_button(button: ButtonMarker | None, choice: str, gps: bool = False) -> Check:
+    """Whether the presses will be heard. A walk can do without them, and says so.
+
+    A failure only for a device asked for by name, as `--voice espeak` is for an
+    engine. `gps` is whether the positions of one are being logged, which is
+    where the corners can come from instead of from the operator's own notes.
+    """
+    instead = (
+        "the corners can come from the GPS, with --notebook-from-gps"
+        if gps
+        else "crossings go in the notebook by the spoken time"
+    )
+    trouble = WARN if choice == "auto" else FAIL
     if choice == "off":
         return Check("button", OK, "off")
     if button is None:
         return Check(
             "button",
             WARN,
-            "no input device with media keys: crossings go in the notebook by the spoken time",
+            f"no input device with media keys: {instead}",
         )
     try:
         opened = button.open()
     except PermissionError as exc:
-        return Check("button", FAIL, str(exc))
+        return Check("button", trouble, f"{exc}. Without it, {instead}")
     finally:
         button.close()
     if not opened:
-        return Check("button", FAIL, "none of the devices could be opened")
+        return Check(
+            "button", trouble, f"none of the devices could be opened. Without it, {instead}"
+        )
     return Check("button", OK, ", ".join(str(path) for path in opened))
 
 
@@ -459,6 +509,8 @@ def run_preflight(
     The channels only for a walk with `sweep="busy"`: one that sweeps every channel
     needs nothing of the daemon that the scan has not tried already.
     """
+    gps = check_gps()
+    logged = gps.status == OK and gps.detail != NO_GPS
     return [
         check_interfaces(interfaces),
         check_scan(interfaces),
@@ -466,7 +518,8 @@ def run_preflight(
         check_lid(lid_conf, lid_dropins),
         check_scan_mac(),
         *([check_channels(interfaces)] if sweep == "busy" else []),
-        check_button(button, button_choice),
+        check_button(button, button_choice, logged),
+        gps,
         check_clock(),
         check_battery(battery_root),
         check_log(log, log_dir, resume),

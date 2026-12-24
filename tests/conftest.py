@@ -14,7 +14,7 @@ import socket
 import ifpeek
 import pytest
 
-from enodia import assistant, button, cli, geocode, netlog
+from enodia import assistant, button, cli, geocode, netlog, preflight
 
 # Every callable ifpeek exposes, minus its types (AccessPoint and friends, which
 # the tests build stand-in data with).
@@ -54,6 +54,12 @@ def no_radio(monkeypatch):
     """Refuse every ifpeek call a test has not deliberately stood in for."""
     for name in SYSTEM_CALLS:
         monkeypatch.setattr(ifpeek, name, _refuse(name))
+
+
+@pytest.fixture(autouse=True)
+def no_gps(monkeypatch):
+    """No asterpipe running, whatever this machine has, unless a test says how one is doing."""
+    monkeypatch.setattr(preflight, "asterpipe_status", lambda: None)
 
 
 _real_now_iso, _real_boottime = netlog.now_iso, netlog.boottime

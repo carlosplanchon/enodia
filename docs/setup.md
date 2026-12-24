@@ -158,7 +158,11 @@ The `-a` matters here too. Without it, `-G` replaces your supplementary groups a
 Opening a new terminal is not enough. To try it right away in one shell, `newgrp input` starts a
 shell that already has the group.
 
-If the preflight still fails afterwards, three commands say why:
+The preflight's `button` line says `WARN` when no button can be read, because a walk can do without
+one: the crossings go in the notebook by the spoken time, or come from a GPS. It says `FAIL` only for
+a device you named with `--button /dev/input/eventN`.
+
+If it still cannot be read afterwards, three commands say why:
 
 ```bash
 id                          # does this session have the group? look for "input"
@@ -200,6 +204,21 @@ out before an outing rather than after.
 
 See also the [README](../README.md) for what the button does during a walk, and
 [the CLI reference](cli.md) for `--button`.
+
+## A GPS, if you walk with one
+
+Enodia needs none. If [asterpipe](https://github.com/carlosplanchon/asterpipe) is bringing in a
+phone's, the preflight's `gps` line asks it how it is doing, with `asterpipe status`:
+
+- `OK` when positions are coming in and being logged, with the error of the last one and the file.
+- `WARN` when asterpipe was started without `--log`. The positions arrive, nothing keeps them, and
+  there would be no `gps.jsonl` to give `--notebook-from-gps` or `--gps` afterwards.
+- `WARN` when there is no position, or the last is more than 15 seconds old. Indoors that is
+  ordinary: look again outside, with `asterpipe status`.
+- `OK`, `not in use`, when asterpipe is not running. A GPS log written by something else is not
+  seen here.
+
+It is how things are at that moment, and no promise about the rest of the walk.
 
 ## The clock
 

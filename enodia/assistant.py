@@ -194,11 +194,11 @@ def notebook_candidates(beside: Path, here: Path) -> list[tuple[Path, int]]:
 def machine_checks(args: argparse.Namespace) -> list[Check]:
     """The preflight checks cheap enough to run every time a menu is drawn.
 
-    Four of the eight are not: `check_scan` asks for a real scan and takes
-    seconds, `check_voice` speaks out loud, `check_button` opens and closes
-    devices, and `check_log` is not read-only, since it creates the directory it
-    is asked about. Those belong on the preflight screen, where somebody asked
-    for them.
+    Five of the others are not: `check_scan` asks for a real scan and takes
+    seconds, `check_voice` runs the speech engine, `check_gps` runs asterpipe,
+    `check_button` opens and closes devices, and `check_log` is not read-only,
+    since it creates the directory it is asked about. Those belong
+    on the preflight screen, where somebody asked for them.
     """
     return [check_interfaces(args.interface), check_lid(), check_scan_mac(), check_battery()]
 
