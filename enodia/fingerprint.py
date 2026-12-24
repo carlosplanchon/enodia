@@ -2414,7 +2414,7 @@ def check_map(
     keep_pace: bool = False,
     calibrate: bool = False,
     card_offset: float = 0.0,
-    along: str = "matches",
+    along: str = "levels",
     lookups: Lookups | None = None,
 ) -> list[HeldOutScan]:
     """Hold out one outing at a time, or one walk when there is only one, and locate its scans.
@@ -2453,10 +2453,11 @@ def check_map(
     or one for the whole map when what is held out is the passes of a single
     outing, since those are one run too.
 
-    `along="levels"` places each answer along its stretch by `Levels`, fitted
-    from the rest of the map with each network weighed as the matching weighs
-    it, instead of the middle of what matched, and settles by them a tie that
-    nothing else settled.
+    `along="levels"`, the default here as on the command line, places each
+    answer along its stretch by `Levels`, fitted from the rest of the map with
+    each network weighed as the matching weighs it, and settles by them a tie
+    that nothing else settled. `along="matches"` is the legacy way, the middle
+    of what matched.
 
     `lookups` is what checks of this same map have asked it already, for this
     check to ask again (`Lookups`), and ValueError when they were of another.
@@ -2660,13 +2661,14 @@ def format_map_check(
     keeping_pace: Sequence[HeldOutScan],
     calibrated: Sequence[HeldOutScan],
     card_offset: float = 0.0,
-    along: str = "matches",
+    along: str = "levels",
     by_rarity: bool = True,
 ) -> str:
     """Human-readable verdict on how well the map locates a walk it has not seen.
 
-    The band is judged in the columns matching by networks, and only when they
-    are weighed by rarity, the one way it was measured.
+    `card_offset`, `along` and `by_rarity` are what the checks were given, for
+    the report to say. The band is judged in the columns matching by networks,
+    and only when they are weighed by rarity, the one way it was measured.
     """
     if not by_networks:
         return (

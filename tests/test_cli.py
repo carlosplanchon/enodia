@@ -1,6 +1,7 @@
 """Tests for the command line."""
 
 import importlib.metadata
+import inspect
 import json
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -19,11 +20,17 @@ from enodia.fingerprint import (
     Location,
     Pace,
     Place,
+    add_to_map,
+    check_map,
+    follow,
+    format_map_check,
     how_sure,
+    locate_sequence,
     otherwise,
     read_map,
 )
 from enodia.netlog import SeenNetwork, read_log
+from enodia.reconcile import check_passes, reconcile
 from enodia.voice import ESpeak
 
 
@@ -563,6 +570,25 @@ def test_a_relegated_option_is_labelled_wherever_it_is_offered(one):
         rows = (Path(__file__).parents[1] / page).read_text(encoding="utf-8").splitlines()
         labelled = f"| `{one.flag} {one.value}` | {one.kind} | `{default}` |"
         assert sum(row.startswith(labelled) for row in rows) == 1, page
+
+
+def test_the_library_does_by_default_what_the_command_does():
+    # `--along levels` became the command's default in 0.12.0, and `check_map` went on
+    # measuring the way it had taken the place of.
+    asked = cli.build_parser().parse_args([])
+    for functions, name, default in (
+        ((reconcile, add_to_map, check_passes), "by_movement", asked.pace == "movement"),
+        ((check_map, format_map_check), "along", asked.along),
+        (
+            (check_map, format_map_check, locate_sequence, follow),
+            "by_rarity",
+            asked.weigh != "alike",
+        ),
+        ((check_map, locate_sequence, follow), "by_signal", asked.match == "signal"),
+        ((locate_sequence, follow), "sequence", asked.sequence),
+    ):
+        for function in functions:
+            assert inspect.signature(function).parameters[name].default == default, function
 
 
 def test_the_assistant_says_it_before_its_menu(monkeypatch, capsys):

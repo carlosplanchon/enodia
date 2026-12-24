@@ -886,13 +886,14 @@ CHECKS = [
 ]
 
 
-def test_the_ways_of_checking_a_map_ask_each_question_once_and_answer_the_same(monkeypatch):
+@pytest.mark.parametrize("along", ["levels", "matches"])
+def test_the_ways_of_checking_a_map_ask_each_question_once_and_answer_the_same(along, monkeypatch):
     # --check-map asks one map six ways, and five of them ask every scan the same
     # question by networks alone: eleven lookups a scan, on a map of one scan a
     # second, for two questions. Shared, each is worked out once, and every
     # answer is the one the check gave when each way asked for itself.
     here = three_passes()
-    alone = [check_map(here, **how) for how in CHECKS]
+    alone = [check_map(here, **how, along=along) for how in CHECKS]
     asked = []
     real = fingerprint._ranked
 
@@ -902,7 +903,7 @@ def test_the_ways_of_checking_a_map_ask_each_question_once_and_answer_the_same(m
 
     monkeypatch.setattr(fingerprint, "_ranked", ranked)
     lookups = Lookups(here)
-    assert [check_map(here, **how, lookups=lookups) for how in CHECKS] == alone
+    assert [check_map(here, **how, along=along, lookups=lookups) for how in CHECKS] == alone
     assert len(asked) == len(set(asked))  # no question worked out twice
     assert len(asked) == 2 * len(here)  # by networks and by signal, for each scan held out
 
@@ -1246,7 +1247,7 @@ def test_with_two_outings_the_whole_outing_is_held_out_and_its_next_stretch_with
         check_map([*lunes, *martes], keep_pace=True),
         check_map([*lunes, *martes], by_signal=True, calibrate=True),
     )
-    assert "Each outing held out in turn, and its scans located from the other outings:" in report
+    assert "Each outing held out in turn, and its scans located from the other outings" in report
     assert "placed across a mark                    0              0" in report
 
 
@@ -3194,25 +3195,27 @@ def test_the_pull_near_a_corner_counts_the_answers_that_went_past_it():
     assert fingerprint.pulled_in(results[4:]) is None
 
 
-def test_the_check_can_place_along_the_levels():
+def test_the_check_places_along_the_levels_unless_asked_for_the_matches():
     first = datetime(2026, 9, 1, 17, 0, tzinfo=TZ)
     walks = [
         *graded_block(outing="lunes", start=first),
         *graded_block(outing="martes", start=first + timedelta(days=1)),
     ]
-    matched = check_map(walks)
-    levelled = check_map(walks, along="levels")
+    matched = check_map(walks, along="matches")
+    levelled = check_map(walks)
     error = lambda results: mean(one.error_m for one in results if one.error_m is not None)  # noqa: E731
     assert error(levelled) < error(matched)
     with pytest.raises(ValueError, match="along is 'matches' or 'levels'"):
         check_map(walks, along="elsewhere")
-    report = format_map_check(walks, *[levelled] * 6, along="levels")
+    report = format_map_check(walks, *[levelled] * 6)
     said = " ".join(report.split())
     assert (
         "placed along its stretch by the levels, which also choose the stretch of a tie that"
         " nothing else settled:" in said
     )
     assert "pulled in, near a corner" in report
+    report = format_map_check(walks, *[matched] * 6, along="matches")
+    assert "its scans located from the other outings:" in report and "the levels, " not in report
 
 
 # --- on any map ---------------------------------------------------------------------
