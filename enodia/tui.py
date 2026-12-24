@@ -46,7 +46,15 @@ from enodia.draw import (
     DARK_UNSURE,
     LATE_S,
 )
-from enodia.fingerprint import LiveRun, Location, band_m, band_of, otherwise, stretch_lines
+from enodia.fingerprint import (
+    LiveRun,
+    Location,
+    band_m,
+    band_of,
+    otherwise,
+    rounded_down,
+    stretch_lines,
+)
 from enodia.netlog import LogRecord, counted
 from enodia.reconcile import corner_streets, folded, is_stop
 from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun
@@ -918,12 +926,10 @@ def _by_the_gps(tape: Tape, view: View) -> list[Row]:
 def _over_a_while(tape: Tape, moment: Moment) -> str:
     """How well the last scans match, and what it takes to be given a place, where that is
     what is missing.
-
-    Rounded down, as on the page: just short of it is not it.
     """
     if moment.blocked:
         return "—"
-    match, needed = f"{int(100 * moment.average)}%", tape.run.standing.found_from
+    match, needed = rounded_down(moment.average), tape.run.standing.found_from
     short = moment.shown is None and moment.average < needed
     return f"{match} < {needed:.0%}" if short else match
 

@@ -1899,10 +1899,16 @@ class OnTheMap:
 
     @property
     def average(self) -> float:
-        """How well the scans of the last seconds match, one that matched nothing as nought."""
+        """How well the scans of the last seconds match, one that matched nothing as nought.
+
+        To the ninth decimal, which is past what a similarity tells apart. Each is
+        made of sums over sets of networks, a set comes in another order in every
+        run, and up to Python 3.11 the last digit of a sum goes by the order: the
+        same scans averaged 0.5 in one run and a hair under it, or 49%, in the next.
+        """
         if not self.scans:
             return 0.0
-        return sum(score for _, score in self.scans) / len(self.scans)
+        return round(sum(score for _, score in self.scans) / len(self.scans), 9)
 
     def keep(self, found: Location | None, when: float) -> bool:
         """Whether the run is on the map as of this scan, given what it matched, if anything."""
@@ -2082,12 +2088,20 @@ def otherwise(location: Location) -> str | None:
     return None
 
 
+def rounded_down(share: float) -> str:
+    """A share as a percentage, and never as one that it does not reach.
+
+    It is read beside what it takes, and just short of that is not it. One that
+    is whole is itself, though a hundred times 0.29 comes out a hair under 29.
+    """
+    return f"{int(round(100 * share, 7))}%"
+
+
 def map_state(standing: OnTheMap) -> str | None:
     """Why an answer is held over the last scans, or, with none held, why there is none.
 
-    The average is rounded down, so that one just short of what it takes does not
-    read as having reached it. With nothing matched there is none to give, and one
-    that is enough is waiting for a scan that says where.
+    With nothing matched there is no average to give, and one that is enough is
+    waiting for a scan that says where.
     """
     if standing.here and standing.missed:
         scans = "this scan" if standing.missed == 1 else f"the last {standing.missed} scans"
@@ -2099,7 +2113,7 @@ def map_state(standing: OnTheMap) -> str | None:
     if not standing.here and 0.0 < standing.average < standing.found_from:
         return (
             f"The last {standing.seconds:.0f} seconds match the map by "
-            f"{int(100 * standing.average)}% on average, "
+            f"{rounded_down(standing.average)} on average, "
             f"and it takes {standing.found_from:.0%} to say where"
         )
     return None

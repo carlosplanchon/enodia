@@ -9,7 +9,7 @@ import stat
 import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
-from math import cos, exp, log, radians
+from math import cos, exp, log, nextafter, radians
 from statistics import mean
 
 import ifpeek
@@ -2677,6 +2677,21 @@ def test_a_run_is_found_by_its_last_seconds_and_not_by_one_scan():
     assert any(standings(stray, found_from=0.0))
     found = fingerprint.FOUND_FROM
     assert not any(standings([found - 0.001] * 40)) and all(standings([found + 0.001] * 40))
+
+
+def test_a_hair_that_adding_up_leaves_does_not_count_against_a_run():
+    # The last digit of a similarity goes by the order its networks were added in.
+    found, half = nextafter(fingerprint.FOUND_FROM, 0.0), nextafter(0.5, 0.0)
+    assert found < fingerprint.FOUND_FROM and standings([found]) == [True]
+    standing = fingerprint.OnTheMap()
+    standing.keep(replace(at(0.5), score=half), 0.0)
+    assert half < 0.5 and standing.average == 0.5
+
+
+def test_a_share_is_rounded_down_and_a_whole_percentage_is_itself():
+    whole = range(101)
+    assert [fingerprint.rounded_down(one / 100) for one in whole] == [f"{one}%" for one in whole]
+    assert fingerprint.rounded_down(0.17999999) == "17%"
 
 
 def test_a_run_that_was_found_is_not_lost_for_matching_poorly():
