@@ -54,6 +54,8 @@ NM_SCAN_MASK = re.compile(
     r"^\s*wifi\.scan-generate-mac-address-mask\s*=\s*(?P<value>\S+)", re.IGNORECASE
 )
 IWD_SCAN_MAC = re.compile(r"^\s*AddressRandomization\s*=\s*(?P<value>\S+)", re.IGNORECASE)
+# Not in iwd's manual. Its source reads it, and takes "true", in any case, or "1" for a yes.
+IWD_SCAN_OWN_MAC = re.compile(r"^\s*DisableMacAddressRandomization\s*=\s*(?P<value>\S+)")
 OFF = ("no", "false", "0", "off", "disabled")
 # NetworkManager's booleans, and the reason there are two lists rather than
 # one. Reading anything that is not an "off" as an "on" turned
@@ -362,6 +364,8 @@ class ScanMac:
     """iwd's `AddressRandomization`, which is about the interface address."""
     unsure: tuple[tuple[Path, str], ...]
     """Files whose part in the answer could not be established, and why."""
+    iwd_own: bool = False
+    """Whether iwd was told to scan under the interface's own address, which it does not else."""
 
 
 def _for_devices(sections: dict[str, str]) -> dict[str, str]:
@@ -439,6 +443,8 @@ def scan_mac_setting(
         _for_devices(_by_section(read, NM_SCAN_MASK)),
         _last_setting([iwd_conf], IWD_SCAN_MAC),
         tuple(unsure),
+        (_last_setting([iwd_conf], IWD_SCAN_OWN_MAC, section="Scan") or "").lower()
+        in ("true", "1"),
     )
 
 

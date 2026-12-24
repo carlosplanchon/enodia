@@ -2796,9 +2796,9 @@ def test_preflight_checks_the_radio_the_walk_will_actually_use(monkeypatch, caps
             str(tmp_path / "l.jsonl"),
         ]
     )
-    # Not wlan0, which is the one the kernel lists first: for the scan, and for whether
-    # its daemon can be told which channels to sweep.
-    assert asked == ["wlan1", "wlan1"]
+    # Not wlan0, which is the one the kernel lists first: for the scan, for which
+    # daemon it goes out through, and for whether that one can be told what to sweep.
+    assert asked == ["wlan1", "wlan1", "wlan1"]
     assert "wlan1 (radio on)" in capsys.readouterr().out
 
 

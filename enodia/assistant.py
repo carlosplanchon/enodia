@@ -33,7 +33,14 @@ from pathlib import Path
 from enodia.fingerprint import Fingerprint, map_summary, outing_token, read_map
 from enodia.geocode import read_crossings
 from enodia.netlog import outings, read_log, records_for_outing
-from enodia.preflight import Check, check_battery, check_interfaces, check_lid, check_scan_mac
+from enodia.preflight import (
+    Check,
+    check_battery,
+    check_interfaces,
+    check_lid,
+    check_scan_mac,
+    scanning_daemon,
+)
 from enodia.reconcile import button_marks, merged_scans
 from enodia.system import data_dir, map_path, session_logs
 
@@ -200,7 +207,12 @@ def machine_checks(args: argparse.Namespace) -> list[Check]:
     since it creates the directory it is asked about. Those belong
     on the preflight screen, where somebody asked for them.
     """
-    return [check_interfaces(args.interface), check_lid(), check_scan_mac(), check_battery()]
+    return [
+        check_interfaces(args.interface),
+        check_lid(),
+        check_scan_mac(scanning_daemon(args.interface)),
+        check_battery(),
+    ]
 
 
 def with_flags(args: argparse.Namespace, **overrides: object) -> argparse.Namespace:

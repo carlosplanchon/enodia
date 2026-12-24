@@ -53,6 +53,7 @@ class Radio:
             return [object()] * self.networks
 
         monkeypatch.setattr(preflight.ifpeek, "scan_access_points", scan)
+        daemons(monkeypatch, **dict.fromkeys(self.interfaces, RuntimeError("no Wi-Fi daemon")))
         return self
 
 
@@ -615,6 +616,56 @@ class TestScanMac:
         assert found.status == WARN
         assert "[device-wlan0]=yes, [device-wlan1]=no" in found.detail
         assert "depends on match-device and is not read here" in found.detail
+
+    def test_iwd_does_it_unless_it_was_told_not_to(self, tmp_path):
+        # Whatever the interface's own address is made of, and whatever a
+        # NetworkManager that is not the one scanning was told.
+        for iwd in (None, "disabled", "network"):
+            where = self._where(tmp_path, value="no", iwd=iwd)
+            assert check_scan_mac("iwd", **where).status == OK
+        for off in ("true", "TRUE", "1"):
+            where["iwd_conf"].write_text(f"[Scan]\nDisableMacAddressRandomization={off}\n")
+            found = check_scan_mac("iwd", **where)
+            assert found.status == WARN and "own address" in found.detail
+            assert "DisableMacAddressRandomization" in found.step.do
+        for on in (
+            "[Scan]\nDisableMacAddressRandomization=false\n",
+            "[General]\nDisableMacAddressRandomization=true\n",
+        ):
+            where["iwd_conf"].write_text(on)
+            assert check_scan_mac("iwd", **where).status == OK
+
+    @as_root
+    def test_an_iwd_file_that_cannot_be_read_is_not_an_ok(self, tmp_path):
+        where = self._where(tmp_path, iwd="network")
+        where["iwd_conf"].chmod(0o000)
+        try:
+            assert check_scan_mac("iwd", **where).status == WARN
+            assert check_scan_mac("NetworkManager", **where).status == OK
+        finally:
+            where["iwd_conf"].chmod(0o600)
+
+    def test_networkmanager_does_it_unless_it_was_told_not_to(self, tmp_path):
+        found = check_scan_mac("NetworkManager", **self._where(tmp_path, iwd="disabled"))
+        assert found.status == OK and "unless it is told not to" in found.detail
+        off = check_scan_mac("NetworkManager", **self._where(tmp_path, value="no", iwd="once"))
+        assert off.status == WARN and "iwd" not in off.detail
+
+    def test_wpa_supplicant_is_named_and_not_answered_for(self, tmp_path):
+        found = check_scan_mac("wpa_supplicant", **self._where(tmp_path, value="yes"))
+        assert found.status == WARN and found.detail.startswith("wpa_supplicant scans")
+
+    def test_the_daemon_asked_about_is_the_one_that_answers_for_every_card(self, monkeypatch):
+        def one(name):
+            return preflight.ifpeek.WifiDaemon(name, "x", False)
+
+        Radio(("wlan0", "wlan1"), (None, None)).install(monkeypatch)
+        assert preflight.scanning_daemon() is None
+        daemons(monkeypatch, wlan0=one("iwd"), wlan1=one("iwd"))
+        assert preflight.scanning_daemon() == "iwd"
+        daemons(monkeypatch, wlan0=one("iwd"), wlan1=one("NetworkManager"))
+        assert preflight.scanning_daemon() is None
+        assert preflight.scanning_daemon(["wlan1"]) == "NetworkManager"
 
     def test_the_preflight_asks_about_it(self, monkeypatch, tmp_path):
         Radio().install(monkeypatch)

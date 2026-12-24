@@ -76,7 +76,9 @@ is a quiet street, and it is reported as a warning rather than a failure for tha
 Two neighbouring lines. `--no-fresh` reads the daemon's cached view instead of asking for a
 scan, which is faster and can be days out of date, so it is not what an outing wants. And
 `scan mac` reports whether the daemon randomises the address it scans with, which is about what
-your laptop broadcasts rather than about what it hears.
+your laptop broadcasts rather than about what it hears. It asks which daemon answers for your cards
+and reads what that one was told. iwd and NetworkManager both do it unless told not to. iwd does it
+only while it is joined to no network, which on a walk is most of the time.
 
 ### A daemon that can be told which channels to sweep
 

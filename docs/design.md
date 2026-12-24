@@ -1188,11 +1188,17 @@ whole block could put it tens of metres behind the scan a second before.
 ## What the machine says about itself
 
 Both Wi-Fi daemons can randomise the address used for scanning, which is a different setting
-from the one used once you are associated, and NetworkManager does it by default. `--preflight`
-reads what yours was told and says so on the `scan mac` line, and warns when somebody has turned
-it off.
+from the one used once you are associated, and both do it by default. `--preflight` asks which of
+them answers for the cards of the walk, reads what that one was told and says so on the `scan mac`
+line, and warns when somebody has turned it off.
 
-It says `OK` for one thing only: NetworkManager, set once, in a section NetworkManager reads
+That iwd does it is not in its manual, so for a while the line said it could not tell. Its source
+does say it. While joined to no network it scans under a random address, or, with a card that has no
+such thing, listens and sends nothing, unless it has a hidden network to look for. Joined to one, it
+scans under the address the interface has. `DisableMacAddressRandomization`, under `[Scan]`, turns it
+off. wpa_supplicant's settings are not read, and there the line says so.
+
+Of what NetworkManager was told it says `OK` for one thing only: NetworkManager, set once, in a section NetworkManager reads
 device properties from, to a value NetworkManager documents, with no mask. A value that is
 neither a yes nor a no is a warning about a value the daemon was not asked for, since reading
 anything that is not an off as an on turned a typo into a green line.

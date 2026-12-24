@@ -24,8 +24,10 @@ from enodia.button import ButtonMarker
 from enodia.monitor import describe_duration
 from enodia.netlog import counted, number, shown, text
 from enodia.system import (
+    IWD_CONF,
     OFF,
     ON,
+    ScanMac,
     asterpipe_status,
     battery,
     clock_synchronized,
@@ -366,7 +368,51 @@ def check_lid(conf: Path | None = None, dropins: Sequence[Path] | None = None) -
     )
 
 
-def check_scan_mac(**where: Any) -> Check:
+def scanning_daemon(interfaces: Sequence[str] | None = None) -> str | None:
+    """The one Wi-Fi daemon that answers for every card of the walk, or None when that is not known.
+
+    None too for cards that two of them share out, and for a daemon that cannot
+    be asked: this only reports, and the scan line has the failure.
+    """
+    try:
+        names = {ifpeek.wifi_daemon(card).name for card in walking_with(interfaces)}
+    except Exception:  # noqa: BLE001
+        return None
+    return names.pop() if len(names) == 1 else None
+
+
+def _iwd_scan_mac(found: ScanMac, conf: Path) -> Check:
+    """What address iwd scans under, which its manual does not say and its source does.
+
+    In `station_scan_trigger`, which both of the scans it can be asked for go
+    through, and `scan_build_cmd` (read in 1.0, 2.0, 3.0 and 3.12): a random one,
+    while it is joined to no network. A card that cannot have one is made to
+    listen without sending anything, unless there is a hidden network to ask
+    for. `AddressRandomization` has no part in it, being about the address the
+    interface has, which is the one a scan goes out under once it is joined.
+    """
+    if any(path == conf for path, _ in found.unsure):
+        return Check("scan mac", WARN, f"iwd scans, and {conf} cannot be read here to know how")
+    if found.iwd_own:
+        return Check(
+            "scan mac",
+            WARN,
+            "iwd has DisableMacAddressRandomization on, so every scan of the walk goes out under "
+            "this card's own address",
+            Step(
+                f"Take DisableMacAddressRandomization out of {conf}. It counts from the next time "
+                "the laptop starts."
+            ),
+        )
+    return Check(
+        "scan mac",
+        OK,
+        "iwd scans under a random address, or only listens where the card cannot, while it is "
+        "joined to no network",
+    )
+
+
+def check_scan_mac(daemon: str | None = None, **where: Any) -> Check:
     """Whether the address a scan goes out under is randomised.
 
     Asking for a fresh scan makes the card send probe requests, and those carry
@@ -374,8 +420,23 @@ def check_scan_mac(**where: Any) -> Check:
     is using. This only reads what the Wi-Fi daemon was told, because changing
     it needs root and fights the daemon that owns the interface, and both
     daemons already do it properly when asked.
+
+    `daemon` is the one that answers for the walk's cards (`scanning_daemon`),
+    and then only what that one was told matters. Without it, what both were.
     """
     found = scan_mac_setting(**where)
+    iwd_conf = where.get("iwd_conf", IWD_CONF)
+    if daemon == "iwd":
+        return _iwd_scan_mac(found, iwd_conf)
+    if daemon == "NetworkManager":
+        others = tuple(one for one in found.unsure if one[0] != iwd_conf)
+        found = replace(found, iwd=None, unsure=others)
+    elif daemon is not None:
+        return Check(
+            "scan mac",
+            WARN,
+            f"{daemon} scans, and what address it was told to do it under is not read here",
+        )
     worries = []
     told = sorted(set(found.devices.values()))
     if found.unsure:
@@ -458,6 +519,10 @@ def check_scan_mac(**where: Any) -> Check:
             "scan mac",
             OK,
             f"NetworkManager randomises it (wifi.scan-rand-mac-address={told[0]})",
+        )
+    if daemon == "NetworkManager":
+        return Check(
+            "scan mac", OK, "NetworkManager randomises it, as it does unless it is told not to"
         )
     # Neither daemon left a configuration file behind, and scanning works
     # through any of iwd, NetworkManager or wpa_supplicant. Which of the three
@@ -689,7 +754,7 @@ def run_preflight(
         scan,
         check_voice(voice, langs, aloud),
         check_lid(lid_conf, lid_dropins),
-        check_scan_mac(),
+        check_scan_mac(scanning_daemon(interfaces)),
         *([check_channels(interfaces)] if sweep == "busy" else []),
         check_button(button, button_choice, logged),
         gps,
