@@ -47,7 +47,7 @@ uv tool install enodia
 
 `uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md) so that it keeps scanning with the lid closed and hears the headset button.
 
-To work on Enodia itself, run `uv sync` in a clone and `uv run enodia` instead.
+To work on Enodia itself, run `uv sync` in a clone and `uv run enodia` instead. To sign your commits on this machine, see [GPG commit signing](docs/commit-signing.md).
 
 ## Try it now
 
