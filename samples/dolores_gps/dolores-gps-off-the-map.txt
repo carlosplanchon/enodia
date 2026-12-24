@@ -1,0 +1,88 @@
+Whether the run shows a place, by what says that it is on the map. Up to 0.12.0 any scan
+that matched something found it, and three in a row that matched nothing lost it. By
+default it is found once those of the last 15 s match by 18% on average, and lost after
+three in a row and 5 s that match nothing. The others change one of the two.
+A star is from the first outing's map alone, 72 and 91 days old by then.
+
+On the map, how well a scan matches it
+                           September   December   the third   a car   December*   the third*
+half, less than                  35%        42%         43%     42%         27%          27%
+one in ten, less than            27%        25%         28%     30%         16%          16%
+
+On the map, how often it shows a place
+                           September   December   the third    a car   December*   the third*
+up to 0.12.0                   99.4%      99.3%       99.6%   100.0%       98.2%        98.5%
+the default                    99.0%      99.2%       98.8%    97.8%       95.4%        97.7%
+lost under 18%                 97.7%      98.5%       98.6%    97.8%       86.3%        84.3%
+lost under 10%                 98.5%      99.1%       98.7%    97.8%       95.9%        95.6%
+lost after 3 misses            99.0%      98.5%       98.5%    97.8%       92.1%        91.6%
+lost after 3 and 8 s           99.0%      99.5%       99.9%    97.8%      100.0%        99.1%
+found from 12%                 99.2%      99.4%       99.0%    98.6%       97.6%        98.9%
+found from 24%                 99.0%      98.9%       98.0%    97.1%       89.1%        95.2%
+found by 10 s                  99.2%      99.3%       98.9%    98.6%       95.0%        98.5%
+found by 20 s                  99.0%      99.2%       98.4%    97.1%       94.7%        96.6%
+
+On the map, how many times it stopped showing one
+                           September   December   the third   a car   December*   the third*
+up to 0.12.0                       1          8           2       0          21           14
+the default                        1          2           1       0           6            1
+lost under 18%                     3          4           1       0          26           15
+lost under 10%                     2          1           1       0           4            3
+lost after 3 misses                1          7           2       0          14           11
+lost after 3 and 8 s               1          1           0       0           0            0
+found from 12%                     1          2           1       0           7            1
+found from 24%                     1          2           1       0           6            1
+found by 10 s                      1          2           1       0           6            1
+found by 20 s                      1          2           1       0           6            1
+
+With nothing in the map from within 100 m of a scan, how often it shows one
+                           September   December   the third
+up to 0.12.0                     24%        27%         34%
+the default                      13%         5%         13%
+lost under 18%                   11%         3%          9%
+lost under 10%                   13%         6%         13%
+lost after 3 misses              13%         5%         12%
+lost after 3 and 8 s             13%         7%         16%
+found from 12%                   17%        10%         19%
+found from 24%                   10%         1%          5%
+found by 10 s                    16%         7%         13%
+found by 20 s                    12%         4%         11%
+
+More than 50 m from every block of the map, how often it shows one
+                           the third   the third*   a car
+up to 0.12.0                     28%          16%     26%
+the default                      15%           9%     20%
+lost under 18%                   12%           7%     19%
+lost under 10%                   17%          15%     32%
+lost after 3 misses              12%           7%     14%
+lost after 3 and 8 s             18%          17%     30%
+found from 12%                   19%          15%     22%
+found from 24%                   12%           6%     19%
+found by 10 s                    16%          10%     22%
+found by 20 s                    13%           7%     19%
+
+How many seconds it took to stop, each of the three times it left
+                           the third   the third*       a car
+up to 0.12.0                 4, 0, 5      3, 0, 5     6, 0, 6
+the default                 14, 1, 7      5, 0, 7     8, 1, 8
+lost under 18%               6, 3, 7      4, 0, 5     6, 2, 8
+lost under 10%             12, 6, 11    11, 4, 10   11, 5, 12
+lost after 3 misses          4, 0, 5      3, 0, 5     6, 0, 6
+lost after 3 and 8 s       17, 4, 10    17, 3, 10   11, 4, 11
+found from 12%              14, 1, 7      5, 0, 7     8, 1, 8
+found from 24%              14, 1, 7      5, 0, 7     8, 1, 8
+found by 10 s               14, 1, 7      5, 0, 7     8, 1, 8
+found by 20 s               14, 1, 7      5, 0, 7     8, 1, 8
+
+On the old map, the answers that 'lost under 18%' leaves out
+                           answers   how far off   the ones it shows
+December*                      222          22 m                24 m
+the third*                     158          33 m                33 m
+
+The third outing by how far each scan was from a block of the older maps
+                           scans   shown up to 0.12.0   how far off   the band   within it   shown by default
+0 to 15 m                   1448                 100%          14 m       54 m        100%                99%
+15 to 30 m                    43                  95%          31 m       60 m        100%                65%
+30 to 50 m                    51                  90%          49 m       62 m         78%                65%
+50 to 100 m                  198                  30%          96 m       65 m         20%                18%
+100 to 200 m                  43                  19%         168 m       69 m          0%                 0%

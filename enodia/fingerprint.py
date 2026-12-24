@@ -1838,6 +1838,94 @@ def follow(
         yield locate_sequence(fingerprints, list(run), sequence, by_signal, by_rarity=weigh)
 
 
+# --- On the map or off it ------------------------------------------------
+
+# Whether a live run is on the map (`OnTheMap`): over how many seconds its scans
+# are taken together, how well they have to match on average for the map to have
+# found it, and how many scans in a row, over how many seconds at least, have to
+# match nothing for the map to have lost it. Up to Enodia 0.12.0 any match found
+# it and three misses in a row lost it. On three real outings, each on the maps of
+# the other two (`samples/dolores_gps/check_off_the_map.py`), that showed a place
+# 28% of the time more than 50 m off the map, and this does 15%. On the map it
+# shows one up to 1% less often, and 1 to 3% less on a map three months old, and
+# says that it is lost a quarter as many times. The average was tried for losing it
+# as well, and on that old map, which matches worse all over, it lost one scan in
+# seven, whose answers were as good as the rest.
+ON_THE_MAP_S = 15.0
+FOUND_FROM = 0.18
+MISSES_BEFORE_LOST = 3
+LOST_AFTER_S = 5.0
+
+
+class OnTheMap:
+    """Whether a live run is on the map, by its last scans together and not by one.
+
+    Off the map a scan still has a best match, and the floor it has to clear
+    (`SIMILARITY_FLOOR`) does not keep all of those out: the routers of the last
+    mapped block are heard a block or two further on, and now and then enough of
+    them for a place a hundred metres from where the scan was taken. On the map,
+    a round of a few channels now and then matches nothing. One scan does not
+    tell the two apart, and several do.
+
+    So the map has found a run once its scans of the last `seconds` match by
+    `found_from` on average, each by the similarity of its answer, and one that
+    matched nothing as nought. It has lost it once `misses` scans in a row have
+    matched nothing and nothing has for `lost_after` seconds: at a scan a second
+    three of them are over in no time. How well they match does not lose it. A map
+    matches worse the older it is, on every one of its streets, and the answers
+    that match an old one worst are no further off than the rest.
+
+    With a `found_from` of nought any scan that matches something finds it.
+    """
+
+    def __init__(
+        self,
+        found_from: float = FOUND_FROM,
+        seconds: float = ON_THE_MAP_S,
+        misses: int = MISSES_BEFORE_LOST,
+        lost_after: float = LOST_AFTER_S,
+    ) -> None:
+        self.found_from = found_from
+        self.seconds = seconds
+        self.misses = misses
+        self.lost_after = lost_after
+        self.here = False
+        # When each scan of the last seconds was taken and how well it matched, how
+        # many in a row have matched nothing, and when the last that did was taken.
+        self.scans: deque[tuple[float, float]] = deque()
+        self.missed = 0
+        self.matched = 0.0
+
+    @property
+    def average(self) -> float:
+        """How well the scans of the last seconds match, one that matched nothing as nought."""
+        if not self.scans:
+            return 0.0
+        return sum(score for _, score in self.scans) / len(self.scans)
+
+    def keep(self, found: Location | None, when: float) -> bool:
+        """Whether the run is on the map as of this scan, given what it matched, if anything."""
+        self.scans.append((when, 0.0 if found is None else found.score))
+        while when - self.scans[0][0] >= self.seconds:
+            self.scans.popleft()
+        if found is None:
+            self.missed += 1
+        else:
+            self.missed, self.matched = 0, when
+        if self.here:
+            self.here = self.missed < self.misses or when - self.matched < self.lost_after
+        else:
+            # By a scan that says where, and not by one that matched nothing while
+            # an older one like it went out of the average.
+            self.here = found is not None and self.average >= self.found_from
+        return self.here
+
+    def forget(self) -> None:
+        """Start again, as after a radio that was blocked: what came before says nothing of now."""
+        self.scans.clear()
+        self.here, self.missed = False, 0
+
+
 # --- One card against another ---------------------------------------------
 
 # Learning, on the run, how far this card reads from the one that built the map

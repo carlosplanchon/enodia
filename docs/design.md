@@ -22,7 +22,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | how a network heard partway through a sweep is placed | *When each network was heard* |
 | how a scan that could be at either of two corners is placed | *A tie is settled by the walk, not by the scan* |
 | why the live answer moves at a walk and not scan by scan | *A walk has a pace* |
-| why the live run says "Not on the map" only after three scans | *A scan that matches nothing is not yet lost* |
+| how the live run decides that you are on the map or off it | *One scan does not say whether you are on the map* |
 | how far off an answer may be, and why the pace cannot say | *How far off an answer may be* |
 | why an answer says it is at a corner | *A corner is somewhere too* |
 | how another card is calibrated against the map on the run | *Two cards hear one street differently* |
@@ -340,8 +340,8 @@ routers 12% of a block apart from one pass to the other, against 16%; and with o
 at a time it was found 29 m off on average, against 38. The cost is in that last check too: a
 round hears a third of the networks, ten a scan there against thirty, and 404 of the 2,507 scans
 held out matched nothing, where none of the first outing's did, which is why `--locate --watch`
-holds its answer over a miss or two. None of it sets the two against each other on one street
-on one day: they are two outings, on two days, and the first walked 24 of its 31 blocks once.
+goes by its last scans together and not by one. None of it sets the two against each other on one
+street on one day: they are two outings, on two days, and the first walked 24 of its 31 blocks once.
 
 Only wpa_supplicant and iwd in developer mode can be told which channels to sweep, and
 [the setup notes](setup.md) say how to start iwd that way. Any other daemon sweeps everything
@@ -447,16 +447,16 @@ off the answers were, on average:
 
 | | September, each 5 s | December, each 1 s | the third, 10 km/h | a bicycle, 18 km/h | a car, 11 to 43 km/h |
 |---|---|---|---|---|---|
-| each scan as it comes | 19.2 m | 13.9 m | 15.1 m | 15.3 m | 15.7 m |
-| 0.1 m/s², up to 0.12.0 | 20.6 m | 15.2 m | 17.0 m | 23.7 m | 28.3 m |
-| 0.3 m/s² | 19.7 m | 13.7 m | 14.5 m | 18.3 m | 23.2 m |
-| 1 m/s², the default | 19.4 m | 13.3 m | 13.8 m | 15.1 m | 18.3 m |
-| 3 m/s² | 19.2 m | 13.3 m | 13.9 m | 14.3 m | 16.2 m |
+| each scan as it comes | 19.2 m | 13.9 m | 15.1 m | 15.4 m | 15.7 m |
+| 0.1 m/s², up to 0.12.0 | 20.6 m | 15.2 m | 17.1 m | 23.9 m | 28.6 m |
+| 0.3 m/s² | 19.7 m | 13.7 m | 14.6 m | 18.4 m | 23.4 m |
+| 1 m/s², the default | 19.4 m | 13.4 m | 13.9 m | 15.1 m | 18.4 m |
+| 3 m/s² | 19.3 m | 13.4 m | 13.9 m | 14.4 m | 16.3 m |
 
 At 0.1 every one of them was further off than with no filter at all. At 1 the three outings came
 nearer by 1.2, 1.8 and 3.2 m, each of them by more than nothing in 95 of 100 resamplings by the
 minute, and wherever a scan came every second, short of the car, the answers were nearer than each
-scan as it came. At 3 the outings were within 0.2 m of that, and less steady.
+scan as it came. At 3 the outings were within 0.1 m of that, and less steady.
 
 Steadiness is what it costs, and it is most of what a filter is for. From one scan to the next of
 the December walk the answer moved 3.6 m more or less than the walker did, where it had been 2.8 m
@@ -473,38 +473,76 @@ a real street most of it is a bias that the scans beside it share, which no filt
 and what is left of a slower one is that it is late.
 
 The most the speed is taken for, 2.5 m/s, hardly matters to where the answer is. The bicycle's were
-15.1 m off with it and 15.2 m with `--max-speed 7`, and the car's 18.3 m and 18.5 m. It does cap the
+15.1 m off with it and 15.2 m with `--max-speed 7`, and the car's 18.4 m and 18.6 m. It does cap the
 speed the live map gives. Nearest in the car was no filter at all, which is what `--no-walking-pace`
 is for. The rides leave out the ground a scan covers while it sweeps, some ten metres at the car's
 fastest, so a real one may do worse. The script and its numbers are in
 [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
-## A scan that matches nothing is not yet lost
+## One scan does not say whether you are on the map
 
-`--locate --watch` says the map has lost you only once three scans in a row have matched nothing
-(`MISSES_BEFORE_LOST`). Until then it holds the last answer: the voice says nothing, the live
-page goes on showing that answer with the time it was given, and its panel says that the scans
-since matched nothing. The line printed for each scan still says what that scan found. A run
-that has not placed you yet has no answer to hold, and says "not on the map" at once. Nor is an
-answer held over a blocked radio: the page greyed it while the radio was blocked, as the last
-place known and not the current one, and a scan after that which matches nothing says so at
-once.
+`--locate --watch` decides that by its last scans together (`OnTheMap`). It says where you are once
+the scans of the last fifteen seconds match the map by 18% on average, each by the similarity of its
+answer, and one that matched nothing as nought. It says that the map has lost you once three scans
+in a row, over five seconds at least, have matched nothing. Until then the last answer is held: the
+voice says nothing, the live page goes on showing it with the time it was given, and its panel says
+that the scans since matched nothing. While the map has lost you, a scan that matches something is
+not shown, and the panel says how far short the average is. The line printed for each scan says what
+that scan found either way, and adds "not enough to go by" when the run does not take it. A blocked
+radio starts all of it again. The page greyed the answer while the radio was blocked, as the last
+place known and not the current one, and a scan after that which matches nothing says so at once.
 
-It was said at once before, and a run of `--sweep busy` against a map made of busy rounds
-showed what that cost. In twenty minutes along streets the map knew, 82 of 1044 scans matched
-nothing, and the run said "Not on the map" 32 times, 23 of them after one scan or two, with the
-street named again a second or two later. Each round heard about eleven networks and each
-fingerprint of the map held about nine, since a round of a few channels hears only part of what
-is in view on them, so a scan's best look cleared the floor with little to spare: its median was
-0.27 against a floor of 0.15, and one scan in five scored under 0.20. A round that heard a little
-less than the one before fell under it.
+One scan is misleading both ways. On the map, a round of a few channels hears a handful of networks
+and can match nothing between two that do. In twenty minutes of `--sweep busy` along streets the map
+knew, 82 of 1044 scans matched nothing, and the run, which went by each of them, said "Not on the
+map" 32 times, 23 of them after one scan or two, with the street named again a second or two later.
+Off the map, the routers of the last mapped block are heard a block or two further on, and now and
+then well enough to clear the floor. Up to Enodia 0.12.0 it took three misses in a row to lose you,
+which at a scan a second is three seconds, and a single match to find you again.
 
-This does not bend *Not knowing is an answer*. Nothing is placed that the map did not place:
-what is held is the last answer the map gave, said once already, and dated on the page as it
-was given. The scan that matched nothing is still one that matched nothing, in the terminal and
-in the log that `--locate LOG` reads back. What it costs is that a walk that has left the map
-is told so two scans later than it was: two seconds at `-t 1`, where the misses came, and ten at
-the five seconds of a walk that sweeps every channel.
+What to take instead was measured on the three Dolores outings, each located from the maps of the
+other two as the watch runs, on the ride in a car made out of the third, and on December and the
+third from September's map alone, which was ten and thirteen weeks old by then. Off the map there is
+less to go by. The third outing left the streets of the other two three times, for 241 scans more
+than 50 m from any of them. And every scan was looked up again without anything the map had from
+within 100 m of it, which is being off the map with the very same scan. How often the run showed a
+place:
+
+| | up to 0.12.0 | the default | lost under 18% | lost after 3 misses alone |
+|---|---|---|---|---|
+| on the map | 99.3 to 99.6% | 98.8 to 99.2% | 97.7 to 98.6% | 98.5 to 99.0% |
+| on the old map | 98.2 and 98.5% | 95.4 and 97.7% | 86.3 and 84.3% | 92.1 and 91.6% |
+| times it stopped on them, in all | 46 | 11 | 49 | 35 |
+| with nothing in the map within 100 m | 24 to 34% | 5 to 13% | 3 to 11% | 5 to 13% |
+| more than 50 m from the map | 28% | 15% | 12% | 12% |
+| the same in a car | 26% | 20% | 19% | 14% |
+| seconds to stop, on leaving it | 4, 0 and 5 | 14, 1 and 7 | 6, 3 and 7 | 4, 0 and 5 |
+
+The average was tried first for both, to find you and to lose you, and that is no good on an old
+map. A map matches worse the older it is, on every one of its streets: half of the third outing's
+scans matched the two maps by less than 43%, and September's alone by less than 27%. So it lost one
+scan in seven there, and the answers it left out were as good as the rest, 22 and 33 m off against
+24 and 33. Matching poorly is no sign of having left, so only matching nothing loses you. And now
+that coming back takes more than one match, three misses are too few of it at a scan a second. With
+five seconds of them the run says "Not on the map" while on it a quarter as often as it did.
+
+What it costs is a place shown less often on the map, by up to 1%, by 1 to 3% on the old one and by
+2% in the car, and a few seconds more to say that you have left it, fourteen at the most where it
+was six. And between 15 and 50 m from the nearest mapped block, where the answers were 31 and 49 m
+off and most of them no further than they said, it gives one two times in three, where it was nine
+in ten. What is still shown off the map is near it: past 100 m, where a place was given 19% of the
+time, there is none. The values were chosen on these same outings, and all that is really off the
+map in them is three stretches of one. The script and its numbers, with other values of each, are in
+[`samples/dolores_gps/`](../samples/dolores_gps/README.md).
+
+With `--match signal` it is as it was: three misses in a row lose you and any match finds you. Its
+similarities are on a scale of their own, far lower, and it says "not on the map" far more often as
+it is.
+
+None of this bends *Not knowing is an answer*. Nothing is placed that the map did not place: what is
+held is the last answer the map gave, said once already, and dated on the page as it was given. The
+scan that matched nothing is still one that matched nothing, in the terminal and in the log that
+`--locate LOG` reads back.
 
 ## How far off an answer may be
 
@@ -532,6 +570,10 @@ similarity short of a perfect match. At the pace it has now that holds 352 of th
 default. One outing is a first measurement and not a law, which is why `--check-map` counts it on
 every map, in a row of its own. The synthetic sample holds less than half, because its noise is its
 generator's and follows nothing.
+
+It is for an answer on the map, and off the map it is wrong. Of the third Dolores outing's scans
+taken 50 to 100 m from the nearest block the map knew, and given a place on it all the same up to
+Enodia 0.12.0, one in five was within its band, and of those further off none was.
 
 The band is drawn on every mapped street within that distance of the dot, in a straight line,
 because a straight line is how the check measures when there are coordinates: a band along the

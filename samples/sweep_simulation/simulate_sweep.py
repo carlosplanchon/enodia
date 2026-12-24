@@ -13,8 +13,8 @@ is being swept.
 Everything that decides is Enodia's: the map is built by `add_to_map` from a log
 and a notebook, exactly as `--map-add` builds one, and each run is the loop of
 `--locate --watch`, `ChannelPlanner.sweep` planning the rounds, `LastHeard`
-filling them in, `follow` locating them and `Pace` keeping them to a walk, with
-"Not on the map" held over `MISSES_BEFORE_LOST` scans. Only the radio and the
+filling them in, `follow` locating them, `Pace` keeping them to a walk and
+`OnTheMap` saying whether they are on the map at all. Only the radio and the
 clock are simulated, and the clock is the one the planner plans by.
 
 What this measures is the model, and the model is stated here so that it can be
@@ -49,8 +49,16 @@ from pathlib import Path
 from ifpeek import AccessPoint, WifiScan
 
 from enodia.channels import INTERVAL, ChannelPlanner
-from enodia.cli import MISSES_BEFORE_LOST
-from enodia.fingerprint import Fingerprint, InView, Location, Pace, add_to_map, follow, read_map
+from enodia.fingerprint import (
+    Fingerprint,
+    InView,
+    Location,
+    OnTheMap,
+    Pace,
+    add_to_map,
+    follow,
+    read_map,
+)
 from enodia.netlog import SCAN_EVENT, LogRecord, NetworkLog, seen_network
 from enodia.reconcile import LastHeard, folded
 
@@ -385,18 +393,16 @@ def run(
             # The interval asked for, or the one the planner has chosen for its rounds.
             card.now = max(card.now, started + (asked if planner is None else planner.interval))
 
-    pace = Pace.of(known)
+    pace, standing = Pace.of(known), OnTheMap()
     times: list[float] = []
     shown: list[Location | None] = []
     previous: Location | None = None
-    missed = 0
     for answer in follow(known, scans(), "tie", False, True):
         found = pace.keep(answer, card.now)
-        missed = missed + 1 if found is None else 0
-        if found is not None:
-            previous = found
-        elif missed >= MISSES_BEFORE_LOST:
+        if not standing.keep(found, card.now):
             previous = None
+        elif found is not None:
+            previous = found
         times.append(card.now)
         shown.append(previous)
     return times, shown, rounds

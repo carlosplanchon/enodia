@@ -29,6 +29,7 @@ from enodia.fingerprint import (
     Levels,
     Location,
     Lookups,
+    OnTheMap,
     Pace,
     RadioBlocked,
     add_outing,
@@ -109,14 +110,6 @@ CALIBRATION_NEWS_DB = 2.0
 # of life and a check on the notebook's clock, and not one more voice over the
 # networks' names every half a minute.
 TIME_BEAT_S = 5 * 60.0
-# How many scans in a row must find nothing on the map before `--locate --watch`
-# says it has lost you. A round of a few channels hears a handful of networks:
-# in twenty minutes of such rounds against a map made of them, 82 scans of 1044
-# matched nothing, and the run said "Not on the map" 32 times, 23 of them after
-# one scan or two, with the street named again a second or two later. Waiting
-# for the third tells a walk that has left the map so two scans later: two
-# seconds at `-t 1`, and ten at the default interval.
-MISSES_BEFORE_LOST = 3
 
 
 @dataclass(frozen=True)
@@ -800,15 +793,18 @@ def run_watch(
     costs the cycle and nothing else, as on the walk: the run keeps what it
     knew, "Radio blocked" is said once and "Scanning again" when it comes back.
 
-    The map losing you is said, and drawn, only once `MISSES_BEFORE_LOST` scans
-    in a row have matched nothing. A round of a few channels hears a handful of
-    networks and can match nothing between two rounds that do, and the run said
-    "Not on the map" and named the street again a second later. Until then the
-    last answer is held: nothing is said, the page goes on showing it and says
-    why, and the line printed for each scan still says what that scan found. A
-    run that has not placed you yet has no answer to hold, and says so at once,
-    and so does a scan after a blocked radio, which has greyed the answer on
-    the page already.
+    Whether you are on the map at all goes by the last scans together and not by
+    one (`OnTheMap`). A round of a few channels hears a handful of networks and
+    can match nothing between two rounds that do, and the run said "Not on the
+    map" and named the street again a second later. So over the first scans that
+    match nothing the last answer is held: nothing is said, and the page goes on
+    showing it and says why. And a block or two past the map a scan now and then
+    still matches a little, and was drawn a hundred metres from where it was
+    taken. So once the map has lost you, a scan that matches something is not
+    shown until the last fifteen seconds match well enough. The line printed for
+    each scan still says what that scan found, and whether the run goes by it. A
+    blocked radio, which has greyed the answer on the page already, starts this
+    again.
 
     With `--sweep busy`, the default, the cards' rounds are planned as a walk's
     are, by one `ChannelPlanner` for the whole run: a third of the channels a
@@ -982,6 +978,7 @@ def run_watch(
                 if blocked_since is None:
                     voice.say("Radio blocked", lang=args.lang)
                     blocked_since = stamp
+                standing.forget()
                 if live is not None:
                     # Drawn all the same: left alone, the page would go on
                     # showing the last answer as the current one.
@@ -1015,6 +1012,9 @@ def run_watch(
                     time.sleep(remaining)
 
     calibration = Calibration() if by_signal else None
+    # By the signal the similarities are on a scale of their own, and far below what
+    # the networks have to reach, so any match finds you and three misses lose you.
+    standing = OnTheMap(found_from=0.0, lost_after=0.0) if by_signal else OnTheMap()
     announced: float | None = None
     refused = False
     levels = Levels.of(known, by_rarity) if args.along == "levels" else None
@@ -1043,11 +1043,7 @@ def run_watch(
 
     previous: Location | None = None
     first = True
-    # How many scans in a row have found nothing on the map, the cycle of the
-    # scan the last answer was for, and the page's line for that answer, which
-    # it keeps while the answer is held over them.
-    missed = 0
-    answered = 0
+    # The page's line for the last answer, which it keeps while the answer is held.
     headline = ""
     try:
         # One answer for each scan handed in, which is what keeps `cycle` and
@@ -1055,26 +1051,20 @@ def run_watch(
         for answer in follow(known, corrected(fresh()), args.sequence, by_signal, by_rarity):
             if levels is not None:
                 answer = levels.place(answer, latest)
-            found = answer if pace is None else pace.keep(answer, time.monotonic())
+            now = time.monotonic()
+            found = answer if pace is None else pace.keep(answer, now)
+            on_map = standing.keep(found, now)
             stamp = time.strftime("%H:%M:%S")
             if found is None:
                 said = "not on the map"
             else:
                 said = found.describe() + (", uncertain" if found.uncertain else "")
-            print(f"{stamp}  {said}", flush=True)
-            missed = missed + 1 if found is None else 0
-            if (
-                found is None
-                and previous is not None
-                and missed < MISSES_BEFORE_LOST
-                # Only over the scans right after it: a radio blocked in
-                # between has greyed it on the page as the last answer, and
-                # it is not shown as the current one again.
-                and cycle - answered == missed
-            ):
+            weak = ", not enough to go by" if found is not None and not on_map else ""
+            print(f"{stamp}  {said}{weak}", flush=True)
+            if found is None and on_map and previous is not None:
                 # Held: nothing is said, and the page goes on showing the last
-                # answer and says why, until a scan matches again or
-                # MISSES_BEFORE_LOST in a row have not.
+                # answer and says why, until a scan matches again or the run
+                # is no longer on the map.
                 if live is not None:
                     band = None if lines is None else band_of(previous, lines)
                     told = telemetry(
@@ -1086,13 +1076,13 @@ def run_watch(
                         calibration,
                         banded=banded,
                         filled=filled,
-                        missed=missed,
+                        standing=standing,
                     )
                     draw(live, previous, headline, [*told, *recording], band, moved=False)
                 continue
+            if not on_map:
+                found, said = None, "not on the map"
             headline = f"{stamp}  {said}"
-            if found is not None:
-                answered = cycle
             if live is not None:
                 band = None if lines is None or found is None else band_of(found, lines)
                 told = telemetry(
@@ -1104,6 +1094,7 @@ def run_watch(
                     calibration,
                     banded=banded,
                     filled=filled,
+                    standing=standing,
                 )
                 draw(live, found, headline, [*told, *recording], band)
             if first or spoken(found) != spoken(previous):
@@ -1134,7 +1125,7 @@ def telemetry(
     *,
     banded: bool = False,
     filled: tuple[int, int] | None = None,
-    missed: int = 0,
+    standing: OnTheMap | None = None,
 ) -> list[str]:
     """What the live map's panel says of one cycle: the scan, the answer and the walk.
 
@@ -1150,9 +1141,11 @@ def telemetry(
     for a scan that was filled in from the ones before it: its networks are
     then the look's, some of them heard by the scans before, and it says so.
 
-    `missed` is how many scans in a row have matched nothing on the map while
-    `found`, the answer before them, is held over them (`MISSES_BEFORE_LOST`).
-    The panel then says so before it says anything of that answer.
+    `standing` is whether the run is on the map and what says so (`OnTheMap`).
+    While `found` is the answer before scans that have matched nothing, held over
+    them, the panel says so, and until when, before it says anything of that
+    answer. Without an answer it says how far the last scans are from giving one,
+    when they match the map at all.
     """
     keys = {network.key for network in heard if network.identified}
     known = len(keys & mapped)
@@ -1169,12 +1162,9 @@ def telemetry(
             f"It swept {swept or 'none'} of the {covered} channels, "
             "and the rest are as the scans before heard them"
         )
-    if missed:
-        scans = "this scan" if missed == 1 else f"the last {missed} scans"
-        lines.append(
-            f"Nothing on the map looks like {scans}: the answer before stays "
-            f"until {MISSES_BEFORE_LOST} in a row match nothing"
-        )
+    state = None if standing is None else map_state(standing)
+    if state is not None:
+        lines.append(state)
     if found is not None:
         lines.append(how_sure(found))
         if banded and found.place.coordinates is not None:
@@ -1187,6 +1177,29 @@ def telemetry(
     if calibration is not None:
         lines.append(card_state(calibration))
     return lines
+
+
+def map_state(standing: OnTheMap) -> str | None:
+    """Why an answer is held over the last scans, or, with none held, why there is none.
+
+    The average is rounded down, so that one just short of what it takes does not
+    read as having reached it. With nothing matched there is none to give, and one
+    that is enough is waiting for a scan that says where.
+    """
+    if standing.here and standing.missed:
+        scans = "this scan" if standing.missed == 1 else f"the last {standing.missed} scans"
+        over = f", over {standing.lost_after:.0f} seconds," if standing.lost_after else ""
+        return (
+            f"Nothing on the map looks like {scans}: the answer before stays "
+            f"until {standing.misses} in a row{over} match nothing"
+        )
+    if not standing.here and 0.0 < standing.average < standing.found_from:
+        return (
+            f"The last {standing.seconds:.0f} seconds match the map by "
+            f"{int(100 * standing.average)}% on average, "
+            f"and it takes {standing.found_from:.0%} to say where"
+        )
+    return None
 
 
 def card_reads(offset: float) -> str:

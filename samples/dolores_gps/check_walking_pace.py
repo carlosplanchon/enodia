@@ -5,9 +5,9 @@
 
 Each of the three Dolores outings is located from the maps of the other two, the way the
 command runs: every scan filled in from the ones before it, a tie settled by them, the place
-along the block by the levels, kept to a pace by `Pace`, and an answer held over a scan or two
-that match nothing. All of it is Enodia's own code, and only the filter changes from one row to
-the next: by the acceleration it allows for (`PACE_ACCELERATION`) and by `--max-speed`.
+along the block by the levels, kept to a pace by `Pace`, and shown while the last scans say it is
+on the map (`OnTheMap`). All of it is Enodia's own code, and only the filter changes from one row
+to the next: by the acceleration it allows for (`PACE_ACCELERATION`) and by `--max-speed`.
 
 Two rides are made out of the third outing, whose scans are a second and some three metres
 apart: at each second of the ride, the scan taken nearest to where it would be by then. One goes
@@ -34,13 +34,13 @@ from check_gps import HALF, HERE, OLDER, ON_THE_MAP_M, OUTING, Track, blocks_of,
 from check_pace import OLD_OUTINGS, STREETS, TRACK
 
 from enodia import fingerprint
-from enodia.cli import MISSES_BEFORE_LOST
 from enodia.fingerprint import (
     LOOK_BACK,
     MAX_WALKING_SPEED_MS,
     PACE_ACCELERATION,
     InView,
     Levels,
+    OnTheMap,
     Pace,
     follow,
     key_weights,
@@ -171,17 +171,20 @@ def tasks_of(name):
         yield RUNS[name].maps, looks[first - before : first + AT_A_TIME], before
 
 
-def shown(name, found, given):
-    """Where the run says it is after each scan, kept to a pace and held as the command does,
-    and how fast it says it is going, when it says it."""
+def shown(name, found, given, standing=None):
+    """What the run shows after each scan, kept to a pace and while it is on the map, as the
+    command does, and how fast it says it is going, when it says it."""
     pace = None if given is None else Pace.of(known_by(RUNS[name].maps), given[1], given[0])
-    said, speeds, last, missed = [], [], None, 0
+    standing = OnTheMap() if standing is None else standing
+    said, speeds, last = [], [], None
     for scan, one in zip(taken(name)[0], found, strict=True):
-        kept = one if pace is None else pace.keep(one, scan.time.timestamp())
-        missed = 0 if kept is not None else missed + 1
-        if kept is not None or missed >= MISSES_BEFORE_LOST:
+        when = scan.time.timestamp()
+        kept = one if pace is None else pace.keep(one, when)
+        if not standing.keep(kept, when):
+            last = None
+        elif kept is not None:
             last = kept
-        said.append(None if last is None else last.place.coordinates)
+        said.append(last)
         moving = kept is not None and pace is not None and pace.carried
         speeds.append(abs(pace.walking.speed) if moving else None)
     return said, speeds
@@ -219,9 +222,10 @@ def measured(name, said, speeds):
     for index, here in enumerate(where):
         if not on_the_map(name)[index] or said[index] is None:
             continue
-        off.append((scans[index].time, distance_metres(*said[index], *here)))
+        off.append((scans[index].time, distance_metres(*said[index].place.coordinates, *here)))
         if index and said[index - 1] is not None:
-            moved = distance_metres(*said[index - 1], *said[index])
+            before, after = (said[one].place.coordinates for one in (index - 1, index))
+            moved = distance_metres(*before, *after)
             unsteady.append(abs(moved - distance_metres(*where[index - 1], *here)))
         if speeds[index] is not None and going(name)[index] is not None:
             wrong_speed.append(abs(speeds[index] - going(name)[index]))

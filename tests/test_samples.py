@@ -365,6 +365,17 @@ def test_the_walking_pace_of_the_outings_is_what_its_script_reports(monkeypatch)
     assert out.getvalue() == beside.read_text(encoding="utf-8")
 
 
+@slow
+def test_when_the_outings_are_off_the_map_is_what_its_script_reports(monkeypatch):
+    # The numbers the design notes give for how a live run decides that it is
+    # on the map, and for how far off an answer given off it is.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_off_the_map").report(out)
+    beside = DOLORES_GPS / "dolores-gps-off-the-map.txt"
+    assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
 # --- Busy against all, simulated ----------------------------------------------------
 
 SWEEP = SAMPLES / "sweep_simulation"

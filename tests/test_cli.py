@@ -3,6 +3,7 @@
 import importlib.metadata
 import inspect
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from enodia.fingerprint import (
     CALIBRATION_PAIRS,
     Calibration,
     Location,
+    OnTheMap,
     Pace,
     Place,
     add_to_map,
@@ -1101,22 +1103,28 @@ def heard(*names):
     return [AccessPoint(name, addresses[name], 2412, -60, 60, "psk", False) for name in names]
 
 
-def watching(monkeypatch, views, switches=None, swept=None):
+def watching(monkeypatch, views, switches=None, swept=None, every=None):
     """A radio that answers each cycle with the next view, and a switch that may be off.
 
     `swept` is what every one of its scans says it swept, and None a radio that cannot say.
+    `every` is how many seconds each scan takes by the run's clock, and None the clock left
+    alone, by which these runs are over in an instant.
     """
     from enodia import fingerprint
 
     answers = iter(views)
     flips = iter(switches or [])
+    now = [0.0]
+
+    def scan(interface=None, fresh=False):
+        now[0] += every or 0.0
+        return WifiScan(next(answers), swept)
+
     monkeypatch.setattr(fingerprint.ifpeek, "get_wifi_interfaces", lambda: ["wlan0"])
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: next(flips, None))
-    monkeypatch.setattr(
-        fingerprint.ifpeek,
-        "wifi_scan",
-        lambda interface=None, fresh=False: WifiScan(next(answers), swept),
-    )
+    monkeypatch.setattr(fingerprint.ifpeek, "wifi_scan", scan)
+    if every is not None:
+        monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
 
 
 # Each scan's answer as it comes: what these tests say is what the run prints
@@ -1145,7 +1153,7 @@ def test_locate_watch_prints_every_scan_and_speaks_what_changes(monkeypatch, tmp
     # status line.
     mapa = two_streets(tmp_path)
     views = [heard("Casa", "Kiosco"), heard("Casa", "Pan"), [], [], [], heard("Bar")]
-    watching(monkeypatch, views)
+    watching(monkeypatch, views, every=5.0)
     assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "6"]) == 0
     out = capsys.readouterr().out
     lines = [line for line in out.splitlines() if line[:2].isdigit() and line[2] == ":"]
@@ -1179,7 +1187,7 @@ def test_a_watch_holds_its_answer_over_a_scan_or_two_that_match_nothing(
     # still says what its own scan found.
     mapa = two_streets(tmp_path)
     alfa = heard("Casa", "Kiosco")
-    watching(monkeypatch, [[], alfa, [], [], alfa, [], [], [], heard("Bar")])
+    watching(monkeypatch, [[], alfa, [], [], alfa, [], [], [], heard("Bar")], every=5.0)
     assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "9"]) == 0
     out = capsys.readouterr().out
     lines = [line[10:] for line in out.splitlines() if line[:2].isdigit() and line[2] == ":"]
@@ -1196,6 +1204,55 @@ def test_a_watch_holds_its_answer_over_a_scan_or_two_that_match_nothing(
         "Charlie to Delta",
         "50 percent",
     ]
+
+
+def test_at_a_scan_a_second_the_answer_is_held_for_five(monkeypatch, tmp_path, capsys):
+    # Three scans in a row are over in no time there, so it takes five seconds of
+    # them too. And the scans before a gap count: the first after it that matches
+    # finds you again.
+    mapa = two_streets(tmp_path)
+    alfa = heard("Casa", "Kiosco")
+    for misses, lost in ((4, 0), (5, 1)):
+        watching(monkeypatch, [alfa, *[[]] * misses, alfa], every=1.0)
+        flags = ["--map", str(mapa), "--cycles", str(misses + 2)]
+        assert cli.main([*WATCH, *flags]) == 0
+        out = capsys.readouterr().out
+        assert out.count("> Not on the map") == lost
+        assert out.count("> Alfa to Bravo") == 1 + lost
+
+
+def test_a_watch_off_the_map_does_not_go_by_a_scan_that_matches_now_and_then(
+    monkeypatch, tmp_path, capsys
+):
+    # A block past the last one of the map, a scan now and then still hears
+    # enough of its routers for a place on it, and the page drew it there. One
+    # scan in fifteen seconds is not enough to go by, and nor are two: the line
+    # says what it found and that it is not, nothing is said, and the panel says
+    # how far short it is. Back on the map, a third is.
+    mapa = placed_streets(tmp_path)
+    bar = heard("Bar")
+    watching(monkeypatch, [*[[]] * 14, bar, [], bar, [], bar], every=1.0)
+    drawn = []
+    real = cli.live_map
+    monkeypatch.setattr(
+        cli, "live_map", lambda *a, **k: drawn.append((a[1], a[3], k["notes"])) or real(*a, **k)
+    )
+    flags = ["--map", str(mapa), "--cycles", "19", "--live-map", str(tmp_path / "vivo.html")]
+    assert cli.main([*WATCH, *flags]) == 0
+    out = capsys.readouterr().out
+    lines = [line[10:] for line in out.splitlines() if line[:2].isdigit() and line[2] == ":"]
+    charlie = 'between "Charlie" and "Delta", 50% of the way'
+    lost = "not on the map"
+    weak = f"{charlie}, not enough to go by"
+    assert lines == [*[lost] * 14, weak, lost, weak, lost, charlie]
+    said = [line.split("> ", 1)[1] for line in out.splitlines() if line.startswith("Say ")]
+    assert said == ["Not on the map", "Charlie to Delta", "50 percent"]
+    assert [found is None for found, *_ in drawn] == [True] * 18 + [False]
+    assert all(headline.endswith(f"  {lost}") for _, headline, _ in drawn[:18])
+    short = "The last 15 seconds match the map by {} on average, and it takes 18% to say where"
+    assert drawn[13][2] == ["Scan 14: no networks heard"]
+    assert drawn[14][2][1:] == [short.format("6%")]
+    assert drawn[16][2][1:] == drawn[17][2][1:] == [short.format("13%")]
 
 
 def test_a_blocked_radio_ends_the_hold_on_the_answer_before_it(monkeypatch, tmp_path, capsys):
@@ -1349,7 +1406,7 @@ def test_locate_watch_draws_every_cycle_onto_a_live_map(monkeypatch, tmp_path, c
     rivera = Street("Rivera", ((-34.906, -56.19), (-34.906, -56.188)))
     write_streets(calles, StreetMap(roads=(rivera,)))
     live = tmp_path / "vivo.html"
-    watching(monkeypatch, [heard("Casa", "Kiosco"), [], [], [], heard("Bar")])
+    watching(monkeypatch, [heard("Casa", "Kiosco"), [], [], [], heard("Bar")], every=5.0)
     flags = ["--map", str(mapa), "--cycles", "5", "--live-map", str(live), "--streets", str(calles)]
     seen = []
     real = cli.live_map
@@ -1427,7 +1484,7 @@ def test_the_live_map_keeps_the_answer_it_holds_and_says_why(monkeypatch, tmp_pa
     # greyed, and the panel says what the scan found before it says the answer.
     mapa = placed_streets(tmp_path)
     live = tmp_path / "vivo.html"
-    watching(monkeypatch, [heard("Casa", "Kiosco"), [], []])
+    watching(monkeypatch, [heard("Casa", "Kiosco"), [], []], every=5.0)
     stamps = iter(["12:00:00", "12:00:05", "12:00:10"])
     monkeypatch.setattr(cli.time, "strftime", lambda fmt, *rest: next(stamps))
     drawn = []
@@ -1442,7 +1499,7 @@ def test_the_live_map_keeps_the_answer_it_holds_and_says_why(monkeypatch, tmp_pa
     answer = '12:00:00  between "Alfa" and "Bravo", 20% of the way'
     assert [said for _, said, _, _ in drawn] == [answer, answer, answer]
     assert [found.place.name_from for found, *_ in drawn] == ["Alfa", "Alfa", "Alfa"]
-    holding = "the answer before stays until 3 in a row match nothing"
+    holding = "the answer before stays until 3 in a row, over 5 seconds, match nothing"
     assert drawn[1][2][:2] == [
         "Scan 2: no networks heard",
         f"Nothing on the map looks like this scan: {holding}",
@@ -1451,6 +1508,27 @@ def test_the_live_map_keeps_the_answer_it_holds_and_says_why(monkeypatch, tmp_pa
     assert drawn[2][2][2] == drawn[0][2][1]  # and then how sure that answer was
     assert '<circle class="you here"' in drawn[2][3]
     assert "Not on the map" not in capsys.readouterr().out
+
+
+def test_by_the_signal_three_misses_lose_you_and_any_match_finds_you(monkeypatch, tmp_path, capsys):
+    # Its similarities are on a scale of their own, and the average the networks
+    # have to reach is out of the reach of most of them.
+    mapa = placed_streets(tmp_path)
+    alfa = heard("Casa", "Kiosco")
+    watching(monkeypatch, [*[[]] * 14, alfa, [], [], [], alfa], every=1.0)
+    drawn = []
+    real = cli.live_map
+    monkeypatch.setattr(
+        cli, "live_map", lambda *a, **k: drawn.append((a[1], k["notes"])) or real(*a, **k)
+    )
+    flags = ["--map", str(mapa), "--cycles", "19", "--live-map", str(tmp_path / "vivo.html")]
+    assert cli.main([*WATCH, "--match", "signal", *flags]) == 0
+    assert [found is None for found, _ in drawn[14:]] == [False, False, False, True, False]
+    holding = "the answer before stays until 3 in a row match nothing"
+    assert drawn[15][1][1] == f"Nothing on the map looks like this scan: {holding}"
+    assert drawn[16][1][1] == f"Nothing on the map looks like the last 2 scans: {holding}"
+    assert not any("to say where" in note for _, notes in drawn for note in notes)
+    assert capsys.readouterr().out.count("> Not on the map") == 2
 
 
 def banded(monkeypatch, views, *flags, tmp_path):
@@ -1579,6 +1657,24 @@ def test_the_panel_gives_the_evidence_in_the_reports_own_words():
     plain = Location(here, 0.8, 2, 0.1)
     assert cli.telemetry(3, [], frozenset(), plain)[1:] == [how_sure(plain)]
     assert cli.telemetry(3, [], frozenset(), None) == ["Scan 3: no networks heard"]
+
+
+def test_the_panel_says_how_far_short_of_the_map_the_last_scans_are():
+    # Rounded down, or 17.5% would read as the 18% it takes. With nothing
+    # matched there is no figure to give, and none once it is enough, when the
+    # run is waiting for a scan that says where.
+    def said(*scans):
+        standing = OnTheMap()
+        for when, score in scans:
+            standing.keep(None if score is None else replace(here, score=score), when)
+        return cli.telemetry(1, [], frozenset(), None, standing=standing)[1:]
+
+    here = Location(Place("Alfa", "Bravo", 0.5, length_m=100.0), 0.35, 1, 0.0)
+    short = "The last 15 seconds match the map by 17% on average, and it takes 18% to say where"
+    assert said((0.0, None)) == []
+    assert said((0.0, None), (1.0, 0.35)) == [short]
+    lost = [(float(when), None) for when in range(9, 14)]
+    assert said(*((float(when), 0.9) for when in range(9)), *lost) == []
 
 
 def test_the_panel_gives_the_pace_only_once_it_has_measured_one():

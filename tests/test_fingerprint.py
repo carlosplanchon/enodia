@@ -2650,6 +2650,71 @@ def test_not_on_the_map_passes_through_and_forgets_nothing():
     assert pace.walking is kept
 
 
+def standings(scores, every=1.0, **how):
+    """Whether a run is on the map after each of these scans, so many seconds apart.
+
+    Each is how well the scan matched, and None one that matched nothing.
+    """
+    standing = fingerprint.OnTheMap(**how)
+    found = [None if score is None else replace(at(0.5), score=score) for score in scores]
+    return [standing.keep(one, every * index) for index, one in enumerate(found)]
+
+
+def test_a_run_is_lost_once_three_scans_and_five_seconds_have_matched_nothing():
+    # Three scans a second apart are over in no time, and the walk that sweeps
+    # every channel takes fifteen seconds over them.
+    for every, misses in ((1.0, 5), (2.0, 3), (5.0, 3)):
+        assert standings([0.4, *[None] * misses], every) == [True] * misses + [False]
+    # One that matches in between starts the count again.
+    assert all(standings([0.4, None, None, None, None, 0.2, None, None, None, None]))
+
+
+def test_a_run_is_found_by_its_last_seconds_and_not_by_one_scan():
+    # Off the map one in six still hears enough of the last block for a place on
+    # it, which up to Enodia 0.12.0 was enough to be shown there.
+    stray = [None, None, None, None, None, 0.3] * 5
+    assert not any(standings(stray))
+    assert any(standings(stray, found_from=0.0))
+    found = fingerprint.FOUND_FROM
+    assert not any(standings([found - 0.001] * 40)) and all(standings([found + 0.001] * 40))
+
+
+def test_a_run_that_was_found_is_not_lost_for_matching_poorly():
+    # An old map matches worse on every one of its streets.
+    assert all(standings([0.4] + [fingerprint.SIMILARITY_FLOOR] * 40))
+
+
+def test_a_scan_counts_for_fifteen_seconds():
+    # To be found by, and a scan every twenty seconds is all there is to go by.
+    standing = fingerprint.OnTheMap()
+    weak = replace(at(0.5), score=0.3)
+    assert not standing.keep(None, 0.0) and not standing.keep(weak, 14.9)
+    assert standing.keep(weak, 15.0)
+    assert standings([None, 0.3, None, None, None, 0.1], every=20.0) == [
+        *(False, True, True, True),
+        *(False, False),
+    ]
+
+
+def test_a_run_is_found_by_a_scan_that_says_where():
+    # The average can reach what it takes on a scan that matched nothing, as an
+    # older one like it goes out of it, and there is no place to show for it.
+    standing = fingerprint.OnTheMap()
+    weak = replace(at(0.5), score=0.4)
+    for one, when in ((None, 0.0), (None, 1.0), (weak, 14.0)):
+        assert not standing.keep(one, when)
+    assert not standing.keep(None, 16.0) and standing.average > fingerprint.FOUND_FROM
+    assert standing.keep(weak, 17.0)
+
+
+def test_a_run_that_starts_again_goes_by_nothing_before_it():
+    standing = fingerprint.OnTheMap()
+    assert standing.keep(at(0.5), 0.0)
+    standing.forget()
+    assert not standing.here and standing.average == 0.0
+    assert not standing.keep(None, 1.0)
+
+
 def test_the_pace_says_whether_it_carried_the_walk_or_started_again():
     # The live map's panel gives the speed only once answers have measured it:
     # a walk started again stands still, which is an assumption and not a pace.

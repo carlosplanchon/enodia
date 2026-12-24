@@ -12,8 +12,8 @@ is heard channel by channel, a tenth of a second each, from where the walker is 
 channel is being swept, and the clock that moves on is the one `ChannelPlanner` plans by.
 What decides is not simulated: the map is built by `add_to_map` from a log and a notebook, as
 `--map-add --pace movement` builds one, and each run is the loop of `--locate --watch`, planned by
-`ChannelPlanner.sweep`, filled in by `LastHeard`, located by `follow`, kept to a walk by `Pace`,
-with a miss held over as the command holds it.
+`ChannelPlanner.sweep`, filled in by `LastHeard`, located by `follow`, kept to a walk by `Pace` and
+shown while `OnTheMap` says it is on the map.
 
 The street is six blocks of 110 m, once with 18 routers a block and once with 6, over 38
 channels, and its model is stated at the top of the script so that it can be argued with. Each
