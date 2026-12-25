@@ -835,7 +835,8 @@ def test_a_record_carries_the_shared_clock_and_a_press_when_it_happened(tmp_path
     (record,) = read_log(log.path)
     assert record.boot_id == netlog.boot_id() and record.boot_id
     assert before is not None and record.boottime is not None and record.time is not None
-    assert -2.0 <= record.boottime - before < 0.0
+    # Each is to the millisecond, and 31.926 - 33.926 is a hair more than two seconds.
+    assert -2.0 <= round(record.boottime - before, 3) < 0.0
     now = datetime.now().astimezone()
     assert 1.9 < (now - record.time).total_seconds() < 4.0
 
