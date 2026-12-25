@@ -864,6 +864,22 @@ only when `--sweep busy` was asked for: `--preflight` says it beforehand either 
 message is printed whether or not it is spoken, and the log always has every network, so
 nothing is lost but the audio.
 
+## Versioned datasets
+
+```sh
+enodia --dataset-create LOG [NOTEBOOK] --out DIRECTORY
+enodia --dataset-create DATASET --dataset-version 1.1.0 --dataset-build --out DIRECTORY
+enodia --dataset-info DATASET
+enodia --dataset-verify DATASET
+enodia --dataset-export DATASET --out DIRECTORY
+enodia --dataset-list [DIRECTORY]
+```
+
+[Dataset guide and manifest fields](datasets.md). A new dataset accepts `--dataset-id`
+and starts at `--dataset-version 1.0.0`. A new revision keeps the ID and needs a higher
+version. A log with several outings needs `--outing TOKEN`. Add `--dataset-build` to
+generate a map and report. Here `--gps` supplies a reference track for the dataset.
+
 ## Sharing a walk
 
 ```bash
@@ -994,12 +1010,14 @@ says which flag is the odd one.
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
 | `--max-speed` | `--geocode`, `--locate --watch`, or `--locate LOG` with `--gps` or `--tui`, and not with `--no-walking-pace` or `--travel auto` |
 | `--travel` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, or `--assistant` |
-| `--out` | `--geocode`, `--geotag`, `--notebook-from-gps` or `--export-public` |
+| `--out` | `--geocode`, `--geotag`, `--notebook-from-gps`, `--export-public`, `--dataset-create` or `--dataset-export` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
 | `--corners` | `--shape` |
-| `--ssid`, `--mac-shaped`, `--key-file`, `--keep-places`, `--keep-time` | `--export-public` |
-| `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--shape` with `--corners`, `--live-map`, `--tui` or `--assistant` |
+| `--ssid`, `--mac-shaped` | `--export-public` |
+| `--key-file`, `--keep-places`, `--keep-time` | `--export-public` or `--dataset-export` |
+| `--dataset-id`, `--dataset-version`, `--dataset-build` | `--dataset-create` |
+| `--streets` | `--dataset-create`, `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--shape` with `--corners`, `--live-map`, `--tui` or `--assistant` |
 | `--surroundings` | `--geocode` and `--streets` |
 | `--live-map` | `--locate --watch` or `--assistant` |
 | `--tui` | `--locate LOG` or `--locate --watch` |
@@ -1009,10 +1027,10 @@ says which flag is the odd one.
 | `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
 | `--svg` | `--reconcile` or `--shape` |
 | `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |
-| `--pace` | `--reconcile` or `--map-add` |
-| `--gps` | `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch` or `--assistant`, and not with `--check-pace` |
+| `--pace` | `--dataset-create --dataset-build`, `--reconcile` or `--map-add` |
+| `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch` or `--assistant`, and not with `--check-pace` |
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
-| `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
+| `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--sweep busy` | the walk, `--locate --watch` or `--preflight`, and not with `--no-fresh`, which asks for no sweep to choose channels for. A `--locate` of one scan is a first round, which sweeps every channel. Left out, `--sweep` is `busy` for those three and `all` with `--no-fresh`, and asks nothing of the other commands |
 

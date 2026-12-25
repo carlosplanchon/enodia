@@ -221,6 +221,10 @@ class LogRecord:
     # What `time` said in the log, where `steadied` had to change it.
     wall: datetime | None = field(default=None, compare=False)
 
+    # First successful scan of each recording run, including a --resume.
+    # Private metadata. public_record deliberately leaves this field out.
+    capture: dict[str, Any] | None = None
+
     @property
     def is_scan(self) -> bool:
         return self.event == SCAN_EVENT
@@ -436,6 +440,7 @@ def _record_from_json(fields: dict[str, Any]) -> LogRecord:
         swept=frequencies(fields.get("swept")),
         boottime=number(fields.get("boottime"), 0.0),
         boot_id=text(fields.get("boot_id")),
+        capture=fields["capture"] if isinstance(fields.get("capture"), dict) else None,
     )
 
 
@@ -464,6 +469,7 @@ def record_to_json(record: LogRecord) -> dict[str, Any]:
     named: tuple[tuple[str, Any], ...] = (
         ("boottime", record.boottime),
         ("boot_id", record.boot_id),
+        ("capture", record.capture),
         ("outing", record.outing),
         ("interface", record.interface),
         ("cycle", record.cycle),
@@ -567,8 +573,11 @@ def record_now(
 class NetworkLog:
     """Append-only JSON Lines log of scans and connection changes."""
 
-    def __init__(self, path: str | Path = "networks.jsonl") -> None:
+    def __init__(
+        self, path: str | Path = "networks.jsonl", *, capture: dict[str, Any] | None = None
+    ) -> None:
         self.path = Path(path)
+        self._capture = capture
         # One handle on a file is one run of the loop, and that is one walk, so
         # every record it writes says which. `--resume` replaces this with the
         # token already in the file, since that run is the same walk continuing.
@@ -630,7 +639,9 @@ class NetworkLog:
             fields["cycle"] = cycle
         if swept is not None:
             fields["swept"] = frozenset(swept)
-        return self._append(SCAN_EVENT, interface, **fields)
+        record = self._append(SCAN_EVENT, interface, capture=self._capture, **fields)
+        self._capture = None
+        return record
 
     def record_new_networks(
         self, new_networks: Iterable[Any], interface: str | None = None

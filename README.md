@@ -230,6 +230,7 @@ The defaults are the ones to use. These are other ways of doing the same things,
 - [File formats](https://github.com/carlosplanchon/enodia/blob/main/docs/formats.md): the notebook you write, and the log and streets files Enodia writes.
 - [Methodology](https://github.com/carlosplanchon/enodia/blob/main/docs/methodology.md): how scans, routers and fingerprints are placed, and what each check measures.
 - [Design notes](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md): each decision, and the failure behind it.
+- [Versioned datasets](https://github.com/carlosplanchon/enodia/blob/main/docs/datasets.md): a walk in a folder of its own, with what recorded it, what processed it and a checksum of every file.
 - [Publishing a walk](https://github.com/carlosplanchon/enodia/blob/main/docs/export.md): what `--export-public` promises, and what it cannot.
 - [From Python](https://github.com/carlosplanchon/enodia/blob/main/docs/library.md): the same operations as function calls.
 

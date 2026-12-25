@@ -1,5 +1,26 @@
 # Dolores with a GPS, a third real outing
 
+## Dataset `dolores-20261223-01` · 1.0.0
+
+[Manifest](manifest.json) · Schema 1 · Capture Enodia unknown · Processing Enodia unknown
+
+| Measurement | Value |
+| --- | --- |
+| First scan | 2026-12-23T02:06:04-03:00 |
+| Last scan | 2026-12-23T02:34:25-03:00 |
+| Sweep | busy |
+| Scans | 1,783 |
+| Access points | 781 |
+| Distinct blocks | 41 |
+| Button marks | 0 |
+| Notebook crossings | 51 |
+| GPS fixes during scans | 1,702 |
+| Estimated distance | 4,864 m (gps_during_scans) |
+
+Network identities are pseudonyms. Review the route and timing before sharing.
+
+Run `enodia --dataset-verify .` in this directory to check its files.
+
 The neighbourhood of [the first](../dolores/README.md) and [the second](../dolores_busy/README.md)
 Dolores outings, covered again on 2026-12-23 from 02:06 to 02:34 with `--sweep busy` and a phone's
 GPS logged the whole way: 4.9 km, 41 blocks, 1783 scans and 781 access points. No corner was marked

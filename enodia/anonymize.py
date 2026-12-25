@@ -659,7 +659,9 @@ def _comment(line: str) -> str:
     return body.partition("#")[2].strip()
 
 
-def what_went_in(log: Path, notebook: Path, ssid: str, keep_places: bool = False) -> set[str]:
+def what_went_in(
+    log: Path, notebook: Path | None, ssid: str, keep_places: bool = False
+) -> set[str]:
     """Every name and address the two source files carry, to look for afterwards.
 
     Read from the files and not from the pseudonyms `Names` handed out, which is
@@ -677,6 +679,9 @@ def what_went_in(log: Path, notebook: Path, ssid: str, keep_places: bool = False
     with `keep_places` the crossings are not, for the same reason. The
     operator's comments on those lines are collected either way: they never go
     out, and one that did would be exactly the leak this is for.
+
+    A dataset can hold a walk nobody wrote a notebook for, and then there is only
+    the log to read.
     """
     wanted = [key for key in IDENTIFYING if key != "ssid" or ssid != "keep"]
     went: set[str] = set()
@@ -700,7 +705,8 @@ def what_went_in(log: Path, notebook: Path, ssid: str, keep_places: bool = False
                 for key, known in BOUNDED
                 if isinstance(value := holder.get(key), str) and value and value not in known
             )
-    for raw in notebook.read_text(encoding="utf-8", errors="replace").splitlines():
+    paper = "" if notebook is None else notebook.read_text(encoding="utf-8", errors="replace")
+    for raw in paper.splitlines():
         whole = raw.lstrip("\ufeff").strip()
         went.add(_comment(whole))
         line = strip_comment(raw)
@@ -917,6 +923,21 @@ def _commit(out: Path, *files: tuple[str, str]) -> str | None:
     return unconfirmed
 
 
+def format_survivors(survived: Sequence[tuple[str, int]]) -> list[str]:
+    """What to look at by hand, for either command that writes a walk to publish."""
+    many = len(survived)
+    return [
+        (
+            f"\nLook at {many} name{'' if many == 1 else 's'} that went into the export and "
+            "is still in what came out of it:"
+        ),
+        *(f"  {value!r}, {times} time{'' if times == 1 else 's'}" for value, times in survived),
+        "  This is a substring search, so an ordinary name matches something innocent:",
+        "  a network called 'date' is in every directive of the notebook and one called",
+        "  '2402' is in every frequency. It is here to be looked at, not believed.",
+    ]
+
+
 def format_export(done: Exported) -> str:
     """What was written, and the three things the word cannot promise."""
     lines = [
@@ -930,20 +951,7 @@ def format_export(done: Exported) -> str:
             "worth knowing before this is the only copy."
         )
     if done.survived:
-        many = len(done.survived)
-        lines.append(
-            f"\nLook at {many} name{'' if many == 1 else 's'} that went into the export and "
-            "is still in what came out of it:"
-        )
-        lines += [
-            f"  {value!r}, {times} time{'' if times == 1 else 's'}"
-            for value, times in done.survived
-        ]
-        lines += [
-            "  This is a substring search, so an ordinary name matches something innocent:",
-            "  a network called 'date' is in every directive of the notebook and one called",
-            "  '2402' is in every frequency. It is here to be looked at, not believed.",
-        ]
+        lines += format_survivors(done.survived)
     if done.withheld:
         lines.append(
             f"\n{done.withheld} record{'' if done.withheld == 1 else 's'} left out because "

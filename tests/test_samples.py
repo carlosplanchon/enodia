@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import slow
 
-from enodia import cli
+from enodia import cli, dataset
 from enodia import reconcile as reconciled
 from enodia.reconcile import read_notebook, route_stretches
 from enodia.streets import read_streets
@@ -469,6 +469,15 @@ def test_the_picture_of_it_is_what_its_script_draws(monkeypatch):
     importlib.import_module("draw_shape").report(out)
     kept = (DOLORES_GPS / "dolores-gps-shape.svg").read_text(encoding="utf-8")
     about_the_same(out.getvalue(), kept)
+
+
+@slow
+def test_the_manifests_of_the_outings_are_what_their_script_writes(monkeypatch, capsys):
+    monkeypatch.syspath_prepend(str(SAMPLES))
+    # With no version to raise it only checks, and a test has no business writing here.
+    monkeypatch.setattr(dataset, "newer", lambda *versions: False)
+    importlib.import_module("migrate_dolores").migrate()
+    assert capsys.readouterr().out.count("dolores-2026") == 3
 
 
 # --- Busy against all, simulated ----------------------------------------------------

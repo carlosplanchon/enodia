@@ -1,5 +1,26 @@
 # Dolores, a real outing
 
+## Dataset `dolores-20260922-01` · 1.0.0
+
+[Manifest](manifest.json) · Schema 1 · Capture Enodia unknown · Processing Enodia unknown
+
+| Measurement | Value |
+| --- | --- |
+| First scan | 2026-09-22T19:03:59-03:00 |
+| Last scan | 2026-09-22T19:48:12-03:00 |
+| Sweep | all |
+| Scans | 530 |
+| Access points | 652 |
+| Distinct blocks | 31 |
+| Button marks | 39 |
+| Notebook crossings | 39 |
+| GPS fixes during scans | 0 |
+| Estimated distance | 3,872 m (notebook_chords) |
+
+Network identities are pseudonyms. Review the route and timing before sharing.
+
+Run `enodia --dataset-verify .` in this directory to check its files.
+
 The real outing the documentation quotes, walked on foot in Dolores, Soriano, on 2026-09-22 from
 19:04 to 19:48: 31 blocks, 39 corners marked with the headset button, 530 scans and 652 access
 points. Published with `--export-public --keep-places --keep-time`, so the streets and the times

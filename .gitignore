@@ -228,3 +228,5 @@ networks.jsonl
 # hide it. Nothing else in the repository is exempt.
 !public/*.jsonl
 !samples/**/*.jsonl
+# Private dataset revisions include notebooks, original radio logs and GPS tracks.
+/datasets/

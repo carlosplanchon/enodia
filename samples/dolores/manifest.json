@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "dataset_id": "dolores-20260922-01",
+  "dataset_version": "1.0.0",
+  "parent_sha256": null,
+  "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
+  "captures": [
+    {
+      "enodia_version": null,
+      "git_commit": null,
+      "git_dirty": null,
+      "ifpeek_version": null,
+      "os": null,
+      "kernel": null,
+      "wifi_cards": null,
+      "sweep": "all",
+      "requested_interval_s": null,
+      "fresh": null,
+      "first_scan": 1
+    }
+  ],
+  "processing": {
+    "enodia_version": null,
+    "git_commit": null,
+    "git_dirty": null,
+    "ifpeek_version": null,
+    "operation": "historical",
+    "pace": "movement",
+    "gps_for_placement": false,
+    "streets_dataset": "dolores-20260922-01",
+    "streets_sha256": "3ae15b21b9a8d04d6d8604e924ae4988e14516d98695be1cd8944ca1679d7000"
+  },
+  "notebook_source": "button",
+  "privacy": {
+    "pseudonymized": true,
+    "pseudonym_group": "dolores",
+    "places_kept": true,
+    "time_kept": true
+  },
+  "summary": {
+    "start": "2026-09-22T19:03:59-03:00",
+    "end": "2026-09-22T19:48:12-03:00",
+    "duration_s": 2653.0,
+    "scans": 530,
+    "access_points": 652,
+    "button_marks": 39,
+    "crossings": 39,
+    "blocks": 31,
+    "gps_fixes": 0,
+    "distance_m": 3872,
+    "distance_source": "notebook_chords"
+  },
+  "files": {
+    "dolores-map-check-levels.txt": {
+      "role": "result",
+      "bytes": 3967,
+      "sha256": "eaddd61339bc048365f4bff1760fee161701ea5a66669a50877735abba7e99da"
+    },
+    "dolores-map-check.txt": {
+      "role": "result",
+      "bytes": 3849,
+      "sha256": "4a598d76702bae33086f2e755109bc1c96540766f692a8adbb0b255f7ee05859"
+    },
+    "dolores-map.jsonl": {
+      "role": "map",
+      "bytes": 1537171,
+      "sha256": "747bf5d92fd6d23b8a60f9fa76ca1a0d15112d3a3e0b2085c0ac2a2e12425f5a"
+    },
+    "dolores-networks.csv": {
+      "role": "result",
+      "bytes": 227261,
+      "sha256": "36ec85a0f5cd3b8664f627b2ef0028c857eb52e7f207235b8261be1fd1401eec"
+    },
+    "dolores-notebook.txt": {
+      "role": "notebook",
+      "bytes": 2990,
+      "sha256": "77f108c969c84f8b1c0cb75e22e86bc038ca1ed2b88589900171acac1b6b6e99"
+    },
+    "dolores-outing.jsonl": {
+      "role": "log",
+      "bytes": 2484325,
+      "sha256": "7c6dd82280c2f78c4626d537ad02b38e63b5bf2c06987bba3d192b77bd3c874e"
+    },
+    "dolores-pace-check.txt": {
+      "role": "result",
+      "bytes": 2595,
+      "sha256": "d8645a3a5d803454e18703b971f3fab25f505c8f455be34b4ef0428eaaf3acb5"
+    },
+    "dolores-pass-check.txt": {
+      "role": "result",
+      "bytes": 2771,
+      "sha256": "d505d7ffdaf1fd303e106f1b2b98e9f7cb14f5c792ddf404ef50692dea7fda6a"
+    },
+    "dolores-plan.svg": {
+      "role": "result",
+      "bytes": 142463,
+      "sha256": "1db7572c89378d5b23b81621ca09e64d8586593d3261f0c4a0a8a8455c4552bc"
+    },
+    "dolores-report.txt": {
+      "role": "report",
+      "bytes": 221104,
+      "sha256": "e03e38b98297c3c7ee83d6fff966b6dcaf57055cf86fa17451bf09d65619c83c"
+    },
+    "dolores-streets.jsonl": {
+      "role": "streets",
+      "bytes": 53536,
+      "sha256": "3ae15b21b9a8d04d6d8604e924ae4988e14516d98695be1cd8944ca1679d7000"
+    },
+    "dolores-walk.geojson": {
+      "role": "result",
+      "bytes": 437311,
+      "sha256": "e05dab30087508c0470ca048f8b55991ab6bb4fe6f6ee39c67938206ec2fa9c6"
+    },
+    "README.md": {
+      "role": "readme",
+      "bytes": 6199,
+      "sha256": "b6dbaf8cf148c21417a2351450040b7c4fb733a54cbdba47316b91fce3b596c7"
+    }
+  },
+  "manifest_sha256": "f36b02f7fd46283be77e3683429a0a7ac0646263e93d9db02a441ed2fa644b60"
+}

@@ -1,5 +1,26 @@
 # Dolores with `--sweep busy`, a second real outing
 
+## Dataset `dolores-20261203-01` · 1.0.0
+
+[Manifest](manifest.json) · Schema 1 · Capture Enodia unknown · Processing Enodia unknown
+
+| Measurement | Value |
+| --- | --- |
+| First scan | 2026-12-03T20:53:50-03:00 |
+| Last scan | 2026-12-03T21:37:08-03:00 |
+| Sweep | busy |
+| Scans | 2,575 |
+| Access points | 719 |
+| Distinct blocks | 31 |
+| Button marks | 39 |
+| Notebook crossings | 39 |
+| GPS fixes during scans | 0 |
+| Estimated distance | 3,872 m (notebook_chords) |
+
+Network identities are pseudonyms. Review the route and timing before sharing.
+
+Run `enodia --dataset-verify .` in this directory to check its files.
+
 The corners of [the first Dolores outing](../dolores/README.md), all 39 of them and in the same
 order, walked again on 2026-12-03 from 20:54 to 21:37 with `--sweep busy` and a scan a second:
 31 blocks, 2575 scans and 719 access points. Published with `--export-public --keep-places

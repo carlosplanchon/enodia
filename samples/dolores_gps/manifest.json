@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "dataset_id": "dolores-20261223-01",
+  "dataset_version": "1.0.0",
+  "parent_sha256": null,
+  "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
+  "captures": [
+    {
+      "enodia_version": null,
+      "git_commit": null,
+      "git_dirty": null,
+      "ifpeek_version": null,
+      "os": null,
+      "kernel": null,
+      "wifi_cards": null,
+      "sweep": "busy",
+      "requested_interval_s": null,
+      "fresh": null,
+      "first_scan": 1
+    }
+  ],
+  "processing": {
+    "enodia_version": null,
+    "git_commit": null,
+    "git_dirty": null,
+    "ifpeek_version": null,
+    "operation": "historical",
+    "pace": "clock",
+    "gps_for_placement": false,
+    "streets_dataset": "dolores-20260922-01",
+    "streets_sha256": "3ae15b21b9a8d04d6d8604e924ae4988e14516d98695be1cd8944ca1679d7000"
+  },
+  "notebook_source": "gps",
+  "privacy": {
+    "pseudonymized": true,
+    "pseudonym_group": "dolores",
+    "places_kept": true,
+    "time_kept": true
+  },
+  "summary": {
+    "start": "2026-12-23T02:06:04-03:00",
+    "end": "2026-12-23T02:34:25-03:00",
+    "duration_s": 1701.0,
+    "scans": 1783,
+    "access_points": 781,
+    "button_marks": 0,
+    "crossings": 51,
+    "blocks": 41,
+    "gps_fixes": 1702,
+    "distance_m": 4864,
+    "distance_source": "gps_during_scans"
+  },
+  "files": {
+    "check_auto.py": {
+      "role": "script",
+      "bytes": 9057,
+      "sha256": "46c027b2e89b94229cb6ff77bddd891b30e4d17a68b65d32c55afad19f568761"
+    },
+    "check_gps.py": {
+      "role": "script",
+      "bytes": 7190,
+      "sha256": "15b8b9603719d7adc90697663b3e6e82fee76023da5bfd0f103bf132e47b63a9"
+    },
+    "check_held.py": {
+      "role": "script",
+      "bytes": 3924,
+      "sha256": "8a530ef9d1f939e90608882c63c21d8db375230409dcd75a95b70107e7df019e"
+    },
+    "check_matches.py": {
+      "role": "script",
+      "bytes": 5817,
+      "sha256": "012955f95597deb4fcbdf36690f301e2a2f084b1c5d5af98732968322396d25b"
+    },
+    "check_off_the_map.py": {
+      "role": "script",
+      "bytes": 12470,
+      "sha256": "d0f51580248e71f0e397ae7263d1755115def21b6814666ac340f9b115ccc836"
+    },
+    "check_pace.py": {
+      "role": "script",
+      "bytes": 6267,
+      "sha256": "6b8a98df18eda8397e4d7ee4ab5a30fcd593e27ff9ef3a2a0c897e2194b6a9e5"
+    },
+    "check_revisits.py": {
+      "role": "script",
+      "bytes": 9713,
+      "sha256": "f2495c4c10758310bcce2b4a168efccda3fa5a2c988873560cd693d776ed065f"
+    },
+    "check_shape.py": {
+      "role": "script",
+      "bytes": 14708,
+      "sha256": "5a5cf646d41ebff1c3e11c9bd52c8ab932f0bd981911c366cfe0df29f48d0718"
+    },
+    "check_travel.py": {
+      "role": "script",
+      "bytes": 28674,
+      "sha256": "85c58a18de191b00b7635ee6c71230c9a0cf5280bf46cb865576865418934f66"
+    },
+    "check_walking_pace.py": {
+      "role": "script",
+      "bytes": 11116,
+      "sha256": "5871f318ab7ad6a4e9ffc487aa04c661edd5a14156211507cbcc379c1b3864e7"
+    },
+    "dolores-gps-auto.txt": {
+      "role": "result",
+      "bytes": 5879,
+      "sha256": "813aa19c964bf4837bfbb34e8b931a98839524e964ef43c37f916db2886441ba"
+    },
+    "dolores-gps-check.txt": {
+      "role": "result",
+      "bytes": 925,
+      "sha256": "01865edf0f4635c6d5ebc0454ef977458ee1b139488c28d1464b6628eb1439c8"
+    },
+    "dolores-gps-held.txt": {
+      "role": "result",
+      "bytes": 1632,
+      "sha256": "92989cd9e5b031c59677eb813c7e74bfb1b6de9972b28e29b363dbbb9a9a4ef1"
+    },
+    "dolores-gps-map-check-levels.txt": {
+      "role": "result",
+      "bytes": 3972,
+      "sha256": "b80b4a5315b8e7c0ae7ba75042557f07cc490a9cc4a8d676b08062409060c11a"
+    },
+    "dolores-gps-map-check.txt": {
+      "role": "result",
+      "bytes": 3854,
+      "sha256": "10e7ce44cbbd2255a16f4f1d20a79c89540f3d3f87815d70736c09d12b5034fe"
+    },
+    "dolores-gps-map.jsonl": {
+      "role": "map",
+      "bytes": 2551527,
+      "sha256": "bf749432f066d2961cda43f287318675ef156eaa40a778dc5aab5f5950f50bd4"
+    },
+    "dolores-gps-matches.txt": {
+      "role": "result",
+      "bytes": 1322,
+      "sha256": "89b8b55e6af7219ad05a80b117e4aed261cebb625a30b7b4813022b93d904954"
+    },
+    "dolores-gps-networks.csv": {
+      "role": "result",
+      "bytes": 275996,
+      "sha256": "7ea3969ccc6c1a553c63c46ad8a31678c58e9f29d53e4bf2acb3b224364ea7cf"
+    },
+    "dolores-gps-notebook.txt": {
+      "role": "notebook",
+      "bytes": 3949,
+      "sha256": "079871b88e632745f46bb07bf59e6c9d258793f80be1113f2071d0a344a13d18"
+    },
+    "dolores-gps-off-the-map.txt": {
+      "role": "result",
+      "bytes": 6074,
+      "sha256": "9536423f6f0730d1b842296a7652acbb51056a6d98247ae9b459a1794a31755d"
+    },
+    "dolores-gps-outing.jsonl": {
+      "role": "log",
+      "bytes": 3614453,
+      "sha256": "3d362a745ce89369ffd2a9679a862755a6dfd48bb63457a7df39c18b68609433"
+    },
+    "dolores-gps-pace-check.txt": {
+      "role": "result",
+      "bytes": 3376,
+      "sha256": "8c028bf9030ad1d311045afdf7f9e22b803097e62d5ed1bf1dfec68c33a8535f"
+    },
+    "dolores-gps-pace.txt": {
+      "role": "result",
+      "bytes": 1268,
+      "sha256": "d2e5bab9bf04a4f8961a331b98ceb2c7fbabfb0e590c3b428404d784901142a2"
+    },
+    "dolores-gps-pass-check.txt": {
+      "role": "result",
+      "bytes": 3398,
+      "sha256": "f92a199e8236cc23bd23372c909f47291df1613da8e3e477b100d501d79c05f5"
+    },
+    "dolores-gps-plan.svg": {
+      "role": "result",
+      "bytes": 167994,
+      "sha256": "851e27c219baaa955a47a7639e410e3175a528f3e4cb32cb5af49a7e76088073"
+    },
+    "dolores-gps-report.txt": {
+      "role": "report",
+      "bytes": 427192,
+      "sha256": "6659ab77be381698863e5d0d512bd031b68e7aea11e6a0b6d0600db4deac17c0"
+    },
+    "dolores-gps-revisits.txt": {
+      "role": "result",
+      "bytes": 2160,
+      "sha256": "ff8831c80b52cbc39d173011d5e87b5108428950e0cecdd712d18edcabf5b75c"
+    },
+    "dolores-gps-run-check.txt": {
+      "role": "result",
+      "bytes": 1296,
+      "sha256": "f6b8ec9e3748d5fa8265c0837bd31419be3a7ef32c2567620354b6fce18c872f"
+    },
+    "dolores-gps-shape.svg": {
+      "role": "result",
+      "bytes": 83351,
+      "sha256": "9bcf22ab416fd7432ddd94e8b35a840d2a44cc57106ae456357c562ac20b5363"
+    },
+    "dolores-gps-shape.txt": {
+      "role": "result",
+      "bytes": 3131,
+      "sha256": "4f443d8f920849554527597d4a286e2926dfebdcc9a1c94207824466e4234388"
+    },
+    "dolores-gps-track.jsonl": {
+      "role": "gps",
+      "bytes": 637948,
+      "sha256": "ed8beb1989635f058f3aa5e5edccf6a7133249dbe36d038a0d90f29aa2963a14"
+    },
+    "dolores-gps-travel.txt": {
+      "role": "result",
+      "bytes": 10791,
+      "sha256": "1f24398039e72e842ee5b13ded19e15a77f9a822eaa93bffb0624841db1aea1b"
+    },
+    "dolores-gps-walk.geojson": {
+      "role": "result",
+      "bytes": 525383,
+      "sha256": "2f95c44c85ab822505161de55cd05608a7a92d0d22a30843fca7736a8ff4c07c"
+    },
+    "dolores-gps-walking-pace.txt": {
+      "role": "result",
+      "bytes": 4106,
+      "sha256": "ecb56816b7263021b8bfbad34f6294b34a539ce51e8a729908f3c88ec793d937"
+    },
+    "draw_shape.py": {
+      "role": "script",
+      "bytes": 4904,
+      "sha256": "fc031e994990a3620d583cf6ec5e17de77ff957d40aa90091b6a14ac30f346d0"
+    },
+    "README.md": {
+      "role": "readme",
+      "bytes": 12358,
+      "sha256": "b4c3774f91db681ffdb1cdaa4b05f5114050b3fd0e67510dd5f45fb0212f620e"
+    }
+  },
+  "manifest_sha256": "1744148efec23b0d3b85b40613873401ab423243c462826807ceaabcde23ee7f"
+}

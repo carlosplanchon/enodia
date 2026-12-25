@@ -1,0 +1,618 @@
+"""The public protocol, including replaying old walks without rewriting them."""
+
+import importlib
+import json
+from pathlib import Path
+
+import pytest
+
+import enodia
+from enodia import cli, dataset, provenance, read_log
+
+SAMPLES = Path(__file__).parents[1] / "samples"
+
+
+def command(*args):
+    return cli.main(list(map(str, args)))
+
+
+def scan(second, outing="private-run"):
+    return {
+        "time": f"2026-09-02T04:00:{second:02d}-03:00",
+        "event": "scan",
+        "outing": outing,
+        "interface": "lab-radio",
+        "networks": [
+            {"ssid": "private-network", "bssid": "00:11:22:33:44:55", "signal_dbm": -45},
+        ],
+    }
+
+
+@pytest.fixture
+def walk(tmp_path):
+    log = tmp_path / "private-walk.jsonl"
+    rows = [scan(2), scan(6), scan(8)]
+    rows[0]["capture"] = {
+        "enodia_version": "0.8.1",
+        "ifpeek_version": "1.7.0",
+        "os": "private-os",
+        "wifi_cards": ["private-model"],
+        "sweep": "busy",
+        "requested_interval_s": 1,
+    }
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    book = tmp_path / "corners.txt"
+    book.write_text("04:00:00 Library @ -34.912, -56.200\n04:00:10 Museum @ -34.912, -56.199\n")
+    track = tmp_path / "gps.jsonl"
+    track.write_text(
+        "".join(
+            json.dumps(
+                {
+                    "class": "TPV",
+                    "mode": 3,
+                    "time": f"2026-09-02T07:00:0{n}Z",
+                    "lat": -34.912,
+                    "lon": -56.2 + n / 10000,
+                    "device": "private-device",
+                }
+            )
+            + "\n"
+            for n in (0, 2, 8, 9)
+        )
+    )
+    return log, book, track
+
+
+def test_capture_settings_once_per_recording_run_even_when_resuming(tmp_path, monkeypatch):
+    monkeypatch.setattr(provenance, "NET", tmp_path / "net")
+    path = tmp_path / "walk.jsonl"
+    args = cli.build_parser().parse_args(["--sweep", "busy", "-t", "1"])
+    first = cli.recording_log(path, args)
+    first.record_scan_failed(None, "radio blocked")
+    first.record_scan([])
+    first.record_scan([])
+    resumed = cli.recording_log(path, cli.build_parser().parse_args(["--sweep", "all"]))
+    resumed.outing = first.outing
+    resumed.record_scan([])
+    rows = read_log(path)
+    assert [row.capture is not None for row in rows] == [False, True, False, True]
+    out = tmp_path / "dataset"
+    dataset.create(path, out)
+    a, b = dataset.verify(out)["captures"]
+    assert (a["enodia_version"], a["sweep"], a["requested_interval_s"]) == (
+        enodia.__version__,
+        "busy",
+        1,
+    )
+    assert a["ifpeek_version"] and a["first_scan"] == 1
+    assert b["first_scan"] == 3 and b["sweep"] == "all"
+    assert (out / "outing.jsonl").read_bytes() == path.read_bytes()
+
+
+def test_hardware_fields_use_only_the_selected_radio(tmp_path, monkeypatch):
+    monkeypatch.setattr(provenance, "NET", tmp_path)
+    for radio in ("wlan0", "wlan1"):
+        root = tmp_path / radio
+        (root / "wireless").mkdir(parents=True)
+        device = root / "device"
+        device.mkdir()
+        (device / "vendor").write_text("0x1234\n")
+        (device / "device").write_text("0x5678\n")
+        (device / "driver").symlink_to("iwlwifi")
+        (device / "serial").write_text("secret")
+    (tmp_path / "lo").mkdir()
+    assert provenance._cards(None) == ["iwlwifi 1234:5678"] * 2
+    assert provenance._cards(["wlan1"]) == ["iwlwifi 1234:5678"]
+    assert provenance._cards(["not-a-card"]) == []
+
+
+def test_build_then_reprocess_with_another_version(walk, tmp_path, capsys, monkeypatch):
+    log, book, gps = walk
+    first, second = tmp_path / "one", tmp_path / "two"
+    assert (
+        command(
+            "--dataset-create",
+            log,
+            book,
+            "--dataset-id",
+            "route-1",
+            "--gps",
+            gps,
+            "--dataset-build",
+            "--out",
+            first,
+        )
+        == 0
+    )
+    old = dataset.verify(first)
+    assert old["dataset_version"] == "1.0.0"
+    assert old["captures"][0]["enodia_version"] == "0.8.1"
+    assert old["processing"]["enodia_version"] == enodia.__version__
+    assert old["summary"]["gps_fixes"] == 2
+    assert old["summary"]["distance_source"] == "gps_during_scans"
+    assert old["summary"]["distance_m"] > 50
+    assert old["summary"]["access_points"] == 1
+    assert old["processing"]["gps_for_placement"] is False
+    for role, source in zip(("log", "notebook", "gps"), walk, strict=True):
+        assert (first / dataset.INPUTS[role]).read_bytes() == source.read_bytes()
+    assert enodia.read_map(first / "map.jsonl")
+    assert "Scans:" in (first / "report.txt").read_text()
+    monkeypatch.setattr(provenance, "__version__", "8.0.0")
+    assert (
+        command(
+            "--dataset-create",
+            first,
+            "--dataset-version",
+            "1.0.10",
+            "--dataset-build",
+            "--pace",
+            "movement",
+            "--out",
+            second,
+        )
+        == 0
+    )
+    assert dataset.verify(first) == old
+    result = dataset.verify(second)
+    assert result["captures"] == old["captures"]
+    assert result["dataset_id"] == old["dataset_id"]
+    assert result["parent_sha256"] == old["manifest_sha256"]
+    assert result["processing"]["enodia_version"] == "8.0.0"
+    assert result["processing"]["pace"] == "movement"
+    capsys.readouterr()
+    assert command("--dataset-info", second) == 0
+    assert json.loads(capsys.readouterr().out) == result
+    assert command("--dataset-list", tmp_path) == 0
+    assert capsys.readouterr().out.count("route-1") == 2
+
+
+def test_the_street_geometry_given_to_a_revision_stays_in_it_and_measures_its_block(walk, tmp_path):
+    log, book, _ = walk
+    corners = (
+        book.read_text().replace("Library", "Rivera y Soca").replace("Museum", "Rivera y Ponce")
+    )
+    book.write_text(corners)
+    streets = tmp_path / "streets.jsonl"
+    bend = [[-34.912, -56.2], [-34.9124, -56.1995], [-34.912, -56.199]]
+    streets.write_text(json.dumps({"street": "Rivera", "line": bend}) + "\n")
+    first, second = tmp_path / "one", tmp_path / "two"
+    dataset.create(log, first, notebook=book, build=True)
+    dataset.create(first, second, version="1.1.0", streets=streets, build=True)
+    assert dataset.verify(second)["files"]["streets.jsonl"]["role"] == "streets"
+    assert (second / "streets.jsonl").read_bytes() == streets.read_bytes()
+    along = "1 of 1 follow the street as drawn"
+    assert along in (second / "report.txt").read_text()
+    assert along not in (first / "report.txt").read_text()
+
+
+def test_multiple_outings_require_a_choice_and_keep_even_unknown_fields(walk, tmp_path):
+    log, _, _ = walk
+    out = tmp_path / "chosen"
+    chosen = scan(1, "second")
+    chosen["extension"] = 5
+    raw = json.dumps(chosen) + "\n"
+    with log.open("a") as writer:
+        writer.write(raw)
+    assert command("--dataset-create", log, "--out", out) == 1
+    assert command("--dataset-create", log, "--outing", "missing", "--out", out) == 1
+    assert not out.exists()
+    assert command("--dataset-create", log, "--outing", "second", "--out", out) == 0
+    assert (out / "outing.jsonl").read_text() == raw
+    assert dataset.verify(out)["captures"][0]["enodia_version"] is None
+
+
+@pytest.mark.parametrize("version", [None, "1.0.9", "1.0.10", "01.0.11", "1.0", "3.2.bad"])
+def test_refuse_reuse_and_downgrades(walk, tmp_path, version):
+    out = tmp_path / "v1"
+    dataset.create(walk[0], out, version="1.0.10")
+    with pytest.raises(ValueError):
+        dataset.create(out, tmp_path / "next", version=version)
+    assert not (tmp_path / "next").exists()
+
+
+@pytest.mark.parametrize("with_notebook", [True, False])
+def test_export_is_a_new_dataset_built_only_from_approved_fields(walk, tmp_path, with_notebook):
+    log, book, gps = walk
+    raw, public = tmp_path / "raw", tmp_path / "public"
+    dataset.create(
+        log,
+        raw,
+        notebook=book if with_notebook else None,
+        gps=gps,
+        dataset_id="private-project",
+        build=with_notebook,
+    )
+    key = tmp_path / "key"
+    assert command("--dataset-export", raw, "--key-file", key, "--out", public) == 0
+    exported = dataset.verify(public)
+    assert exported["privacy"]["pseudonymized"]
+    assert exported["captures"][0]["enodia_version"] == "0.8.1"
+    assert exported["summary"]["gps_fixes"] == 0
+    assert exported["summary"]["start"].startswith("1970")
+    names = {"manifest.json", "README.md", "outing.jsonl"}
+    if with_notebook:
+        names.add("notebook.txt")
+    assert {file.name for file in public.iterdir()} == names
+    text = "".join(file.read_text() for file in public.iterdir())
+    for withheld in (
+        "2026-09-02",
+        "Library",
+        "Museum",
+        "-34.912",
+        "private-",
+        "lab-radio",
+        "00:11:22:33:44:55",
+        key.read_bytes().hex(),
+        dataset.info(raw)["manifest_sha256"],
+    ):
+        assert withheld not in text
+    other = tmp_path / "other"
+    assert (
+        command(
+            "--dataset-export",
+            raw,
+            "--key-file",
+            key,
+            "--keep-places",
+            "--keep-time",
+            "--out",
+            other,
+        )
+        == 0
+    )
+    assert "2026-09-02" in (other / "outing.jsonl").read_text()
+    if with_notebook:
+        assert "Library" in (other / "notebook.txt").read_text()
+    a, b = [read_log(path / "outing.jsonl")[0] for path in (public, other)]
+    assert a.networks[0].bssid == b.networks[0].bssid
+
+
+@pytest.mark.parametrize("damage", ["alter", "delete", "extra", "metadata", "symlink", "schema"])
+def test_verification_is_fail_closed(walk, tmp_path, damage):
+    path = tmp_path / "new"
+    dataset.create(walk[0], path)
+    data = dataset.verify(path)
+    log = path / "outing.jsonl"
+    if damage == "alter":
+        log.write_text(log.read_text().replace("private-run", "PRIVATE-RUN"))
+    elif damage == "extra":
+        (path / "private.key").write_text("bad")
+    elif damage == "metadata":
+        data["dataset_version"] = "4.0.1"
+        (path / "manifest.json").write_text(json.dumps(data))
+    elif damage == "schema":
+        data["schema_version"] = 10
+        (path / "manifest.json").write_text(json.dumps(data))
+    else:
+        log.unlink()
+        if damage == "symlink":
+            log.symlink_to(walk[0])
+    assert command("--dataset-verify", path) == 1
+    with pytest.raises(ValueError):
+        dataset.export(path, tmp_path / "public", b"a" * 32)
+    assert not (tmp_path / "public").exists()
+
+
+def test_forged_inventory_never_resolves_outside_the_dataset(walk, tmp_path):
+    path = tmp_path / "new"
+    dataset.create(walk[0], path)
+    data = dataset.verify(path)
+    data["files"]["../private-walk.jsonl"] = data["files"].pop("outing.jsonl")
+    data["manifest_sha256"] = dataset._seal(data)
+    (path / "manifest.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="invalid dataset member"):
+        dataset.verify(path)
+
+
+def test_failed_creation_or_interruption_cannot_replace_anything(walk, tmp_path, monkeypatch):
+    dst = tmp_path / "empty"
+    dst.mkdir()
+    with pytest.raises(ValueError, match="already exists"):
+        dataset.create(walk[0], dst)
+    assert not list(dst.iterdir())
+    dst.rmdir()
+
+    def fail(*a, **kw):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(dataset, "_finish", fail)
+    with pytest.raises(OSError):
+        dataset.create(walk[0], dst)
+    assert not dst.exists() and not list(tmp_path.glob(".enodia-*"))
+
+
+def test_bad_inputs_leave_no_package(walk, tmp_path):
+    log, book, gps = walk
+    out = tmp_path / "bad"
+    assert command("--dataset-create", log, "--dataset-build", "--out", out) == 1
+    assert command("--dataset-create", log, "--dataset-id", "../../etc", "--out", out) == 1
+    gps.write_text(gps.read_text().replace("2026-09-02", "2026-09-01"))
+    assert command("--dataset-create", log, book, "--gps", gps, "--out", out) == 1
+    log.write_text(log.read_text() + '{"event":"scan"')
+    assert command("--dataset-create", log, "--out", out) == 1
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--dataset-id", "test"],
+        ["--dataset-create", "a"],
+        ["--dataset-create", "a", "b", "c", "--out", "d"],
+        ["--dataset-info", "d", "--preflight"],
+        ["--dataset-build"],
+        ["--dataset-export", "a", "--out", "b", "--ssid", "keep"],
+        ["--dataset-list", "--dataset-info", "a"],
+    ],
+)
+def test_misplaced_options_cannot_start_the_radio(options):
+    with pytest.raises(SystemExit) as caught:
+        command(*options)
+    assert caught.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("folder", "identity", "scans", "aps", "crossings", "marks", "gps"),
+    [
+        ("dolores", "20260922", 530, 652, 39, 39, 0),
+        ("dolores_busy", "20261203", 2575, 719, 39, 39, 0),
+        ("dolores_gps", "20261223", 1783, 781, 51, 0, 1702),
+    ],
+)
+def test_dolores_is_a_readable_verified_dataset(
+    folder, identity, scans, aps, crossings, marks, gps
+):
+    data = dataset.verify(SAMPLES / folder)
+    assert data["dataset_id"] == f"dolores-{identity}-01"
+    assert data["schema_version"] == 1
+    assert data["captures"][0]["enodia_version"] is None
+    assert data["processing"]["enodia_version"] is None
+    assert data["privacy"]["pseudonym_group"] == "dolores"
+    stats = data["summary"]
+    assert stats["scans"] == scans and stats["access_points"] == aps
+    assert (stats["crossings"], stats["button_marks"], stats["gps_fixes"]) == (
+        crossings,
+        marks,
+        gps,
+    )
+    assert data["notebook_source"] == ("gps" if gps else "button")
+    assert (
+        data["processing"]["streets_sha256"]
+        == (dataset.info(SAMPLES / "dolores")["files"]["dolores-streets.jsonl"]["sha256"])
+    )
+
+
+def test_default_listing_includes_both_examples_and_local_revisions(
+    monkeypatch, tmp_path, walk, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    dataset.create(walk[0], Path("datasets/private"), dataset_id="route-1")
+    dataset.create(walk[0], Path("samples/example"), dataset_id="route-2")
+    assert command("--dataset-list") == 0
+    output = capsys.readouterr().out
+    assert "route-1" in output and "route-2" in output
+    assert "CAPTURE" in output and "PROCESSING" in output
+    Path("samples/example/manifest.json").write_text("broken")
+    assert command("--dataset-list") == 1
+    assert "example" in capsys.readouterr().err
+
+
+def test_git_is_optional_and_inspects_only_the_code_checkout(monkeypatch, tmp_path):
+    monkeypatch.setattr(provenance, "ROOT", tmp_path)
+    assert provenance._revision() == (None, None)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "pyproject.toml").touch()
+    monkeypatch.setenv("GIT_DIR", "wrong")
+
+    def fake_git(command, **options):
+        assert "GIT_DIR" not in options["env"]
+        assert options["cwd"] == tmp_path
+        return "a" * 40 if "rev-parse" in command else " M enodia/cli.py"
+
+    monkeypatch.setattr(provenance.subprocess, "check_output", fake_git)
+    assert provenance._revision() == ("a" * 40, True)
+
+    def no_git(command, **options):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(provenance.subprocess, "check_output", no_git)
+    assert provenance._revision() == (None, None)
+
+
+def test_pseudonyms_never_carry_private_notes_from_a_forged_manifest(tmp_path, walk):
+    path = tmp_path / "input"
+    dataset.create(walk[0], path, notebook=walk[1])
+    data = dataset.info(path)
+    data["notebook_source"] = "do not forward this"
+    data["manifest_sha256"] = dataset._seal(data)
+    (path / "manifest.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="notebook provenance"):
+        dataset.export(path, tmp_path / "public", b"k" * 32)
+    assert not (tmp_path / "public").exists()
+
+
+def test_a_flag_that_does_not_apply_is_named_as_it_was_typed(capsys):
+    # `--no-fresh` is kept as `fresh`, and there is no `--fresh` to look for.
+    with pytest.raises(SystemExit):
+        command("--dataset-list", "--no-fresh")
+    assert "error: --no-fresh does not apply" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("with_notebook", [True, False])
+def test_a_neighbour_named_like_a_word_of_the_log_does_not_stop_an_export(
+    walk, tmp_path, capsys, with_notebook
+):
+    # The two letters of a network called `an` are in every "scan". Refused for
+    # that, a real walk of 28 minutes past two such networks could not go out.
+    log, book, _ = walk
+    row = scan(9)
+    row["networks"].append({"ssid": "an", "bssid": "00:11:22:33:44:66", "signal_dbm": -60})
+    with log.open("a") as more:
+        more.write(json.dumps(row) + "\n")
+    raw, public = tmp_path / "raw", tmp_path / "public"
+    dataset.create(log, raw, notebook=book if with_notebook else None)
+    assert command("--dataset-export", raw, "--key-file", tmp_path / "key", "--out", public) == 0
+    said = capsys.readouterr().out
+    assert "Look at 1 name that went into the export" in said and "'an', 4 times" in said
+    assert dataset.verify(public)["summary"]["access_points"] == 2
+
+
+def forged(path, change):
+    """A manifest changed and sealed again, which whoever can write it can do."""
+    data = json.loads((path / "manifest.json").read_text())
+    change(data)
+    data["manifest_sha256"] = dataset._seal(data)
+    (path / "manifest.json").write_text(json.dumps(data))
+
+
+@pytest.mark.parametrize(
+    ("said", "change"),
+    [
+        ("missing dataset inventory", lambda m: m.update(files={})),
+        ("invalid role", lambda m: m["files"]["outing.jsonl"].update(role="readme")),
+        ("invalid file metadata", lambda m: m["files"]["outing.jsonl"].update(bytes=-1)),
+        ("missing scan log", lambda m: m["files"]["outing.jsonl"].update(role="report")),
+        ("more than one log", lambda m: m["files"].update(b=m["files"]["outing.jsonl"])),
+        ("invalid Git revision", lambda m: m.update(source_commit="main")),
+        ("invalid parent digest", lambda m: m.update(parent_sha256="first")),
+        ("invalid dataset summary", lambda m: m.update(summary={})),
+        ("missing capture provenance", lambda m: m.update(captures=[])),
+        ("unordered capture boundaries", lambda m: m.update(captures=m["captures"] * 2)),
+        ("invalid capture settings", lambda m: m["captures"][0].pop("os")),
+        ("invalid capture boundary", lambda m: m["captures"][0].update(first_scan=0)),
+        ("unknown channel sweep", lambda m: m["captures"][0].update(sweep="some")),
+        ("invalid kernel", lambda m: m["captures"][0].update(kernel=7)),
+        ("invalid Wi-Fi card list", lambda m: m["captures"][0].update(wifi_cards="one")),
+        ("invalid scan interval", lambda m: m["captures"][0].update(requested_interval_s="1")),
+        ("invalid fresh-scan setting", lambda m: m["captures"][0].update(fresh=1)),
+        ("invalid enodia_version", lambda m: m["captures"][0].update(enodia_version="new")),
+        ("invalid Git working tree", lambda m: m["captures"][0].update(git_dirty=1)),
+        ("invalid privacy settings", lambda m: m.update(privacy={})),
+        ("missing processing provenance", lambda m: m.update(processing={})),
+        ("invalid processing operation", lambda m: m["processing"].update(operation="magic")),
+        ("summary does not match", lambda m: m["summary"].update(scans=4)),
+        ("does not match the log", lambda m: m["captures"][0].update(sweep="all")),
+    ],
+)
+def test_a_manifest_that_cannot_be_right_is_refused_even_well_sealed(
+    walk, tmp_path, capsys, said, change
+):
+    path = tmp_path / "new"
+    dataset.create(walk[0], path)
+    assert command("--dataset-verify", path) == 0
+    assert "OK outing-" in capsys.readouterr().out
+    forged(path, change)
+    assert command("--dataset-verify", path) == 1
+    assert said in capsys.readouterr().err
+
+
+def test_a_key_twice_in_a_manifest_and_a_second_outing_in_its_log_are_refused(walk, tmp_path):
+    path = tmp_path / "new"
+    dataset.create(walk[0], path)
+    log, manifest = path / "outing.jsonl", path / "manifest.json"
+    with log.open("a") as more:
+        more.write(json.dumps(scan(9, "second")) + "\n")
+    forged(path, lambda m: m["files"].update({log.name: dataset._stamp(log, "log")}))
+    with pytest.raises(ValueError, match="exactly one outing"):
+        dataset.verify(path)
+    manifest.write_text('{"schema_version": 1, ' + manifest.read_text().lstrip("{"))
+    with pytest.raises(ValueError, match="duplicate key"):
+        dataset.info(path)
+
+
+def test_nothing_is_put_inside_a_dataset_nor_renames_it(walk, tmp_path):
+    first = tmp_path / "one"
+    dataset.create(walk[0], first)
+    with pytest.raises(ValueError, match="outside its parent"):
+        dataset.create(first, first / "two", version="1.1.0")
+    with pytest.raises(ValueError, match="outside the source"):
+        dataset.export(first, first / "public", b"k" * 32)
+    inside = first / "key"
+    assert command("--dataset-export", first, "--key-file", inside, "--out", tmp_path / "p") == 1
+    for given in ({"dataset_id": "other"}, {"outing": "private-run"}):
+        with pytest.raises(ValueError, match="keeps its parent's ID"):
+            dataset.create(first, tmp_path / "two", version="1.1.0", **given)
+    assert dataset.verify(first)["dataset_version"] == "1.0.0"
+
+
+def test_what_cannot_be_packaged_says_why_and_leaves_nothing(walk, tmp_path, monkeypatch, capsys):
+    log, book, _ = walk
+    out = tmp_path / "out"
+    assert command("--dataset-create", tmp_path / "nowhere.jsonl", "--out", out) == 1
+    assert "expected a regular log file" in capsys.readouterr().err
+    idle = tmp_path / "idle.jsonl"
+    idle.write_text(json.dumps({**scan(2), "event": "new"}) + "\n")
+    assert command("--dataset-create", idle, "--out", out) == 1
+    assert "no scans" in capsys.readouterr().err
+    book.write_text(book.read_text().replace("04:00", "05:00"))
+    assert command("--dataset-create", log, book, "--dataset-build", "--out", out) == 1
+    assert "no scans between crossings" in capsys.readouterr().err
+
+    def fail(self, target):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    assert command("--dataset-create", log, "--out", out) == 1
+    assert "no space left" in capsys.readouterr().err
+    assert not out.exists() and not list(tmp_path.glob(".enodia-*"))
+
+
+def test_a_listing_takes_one_dataset_and_refuses_a_file(walk, tmp_path, capsys):
+    dataset.create(walk[0], tmp_path / "one", dataset_id="route-1")
+    assert command("--dataset-list", tmp_path / "one") == 0
+    assert "route-1" in capsys.readouterr().out
+    assert command("--dataset-list", walk[0]) == 1
+    assert "expected a directory" in capsys.readouterr().err
+    assert command("--dataset-verify", tmp_path) == 1
+    assert "expected a dataset directory" in capsys.readouterr().err
+
+
+def test_an_ifpeek_that_was_not_installed_as_a_package_has_no_version(monkeypatch):
+    def missing(name):
+        raise provenance.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(provenance.metadata, "version", missing)
+    assert provenance.software()["ifpeek_version"] is None
+
+
+def test_a_change_to_a_sample_needs_its_version_raised_and_nothing_else(
+    walk, tmp_path, monkeypatch
+):
+    # Every measurement added to a sample changes its folder, and its manifest
+    # covers the whole of it.
+    monkeypatch.syspath_prepend(str(SAMPLES))
+    script = importlib.import_module("migrate_dolores")
+    monkeypatch.setattr(script, "HERE", tmp_path)
+    (tmp_path / "dolores").mkdir()
+    (tmp_path / "dolores" / "dolores-streets.jsonl").touch()
+    root = tmp_path / "small"
+    root.mkdir()
+    walk[0].rename(root / "small-outing.jsonl")
+    walk[1].rename(root / "small-notebook.txt")
+    (root / "check.py").write_text("print(1)\n")
+    (root / "README.md").write_text("# Small\n\nWritten by hand.\n")
+
+    def run(version):
+        row = ("small", "20260902", version, "busy", 1, "button", "clock")
+        monkeypatch.setattr(script, "OUTINGS", (row,))
+        # The sample says nothing of what recorded it, and this log does.
+        monkeypatch.setattr(dataset, "verify", dataset.info)
+        script.migrate()
+        return dataset.info(root), (root / "README.md").read_text()
+
+    first, page = run("1.0.0")
+    assert first["parent_sha256"] is None and first["files"]["check.py"]["role"] == "script"
+    assert page.startswith("# Small\n\n## Dataset `dolores-20260902-01` · 1.0.0\n")
+    assert page.endswith("Written by hand.\n")
+    assert run("1.0.0") == (first, page)
+    (root / "check.py").write_text("print(2)\n")
+    with pytest.raises(ValueError, match=r"changed since 1\.0\.0, raise its version"):
+        run("1.0.0")
+    second, page = run("1.1.0")
+    assert second["parent_sha256"] == first["manifest_sha256"]
+    assert page.count("## Dataset") == 1 and "· 1.1.0\n" in page
+    assert page.endswith("Written by hand.\n")
+    assert run("1.1.0") == (second, page)
+    (root / "README.md").write_text("# Small\n\n## Dataset cut short\n")
+    with pytest.raises(ValueError, match="incomplete dataset header"):
+        run("1.2.0")

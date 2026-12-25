@@ -17,7 +17,7 @@ from pathlib import Path
 from statistics import mean
 from typing import TYPE_CHECKING
 
-from enodia import __version__
+from enodia import __version__, dataset_cli
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
 from enodia.channels import INTERVAL, ChannelPlanner
@@ -92,6 +92,7 @@ from enodia.netlog import (
     shown,
 )
 from enodia.preflight import format_preflight, run_preflight
+from enodia.provenance import capture_settings
 from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
     LastHeard,
@@ -488,7 +489,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="with --geocode, --geotag or --notebook-from-gps: where to write the notebook "
         "(default: the original's name with .geo, or with .gps for --geotag, before its "
-        "suffix, and the log's name with .notebook.txt for --notebook-from-gps)",
+        "suffix, and the log's name with .notebook.txt for --notebook-from-gps). With "
+        "--dataset-create or --dataset-export: a new directory",
     )
     parser.add_argument(
         "--marks",
@@ -781,6 +783,7 @@ def build_parser() -> argparse.ArgumentParser:
         "likeliest path through all of them and can overrule the last scan, which did about as "
         "well on three real outings (default: tie)",
     )
+    dataset_cli.add_arguments(parser)
     return parser
 
 
@@ -826,6 +829,11 @@ def sweep_of(args: argparse.Namespace) -> str:
     if args.sweep is not None:
         return args.sweep
     return "busy" if args.fresh else "all"
+
+
+def recording_log(path: Path, args: argparse.Namespace) -> NetworkLog:
+    settings = capture_settings(args.interface, sweep_of(args), args.interval, args.fresh)
+    return NetworkLog(path, capture=settings)
 
 
 def say_location(voice: BackgroundVoice, found: Location | None, lang: str, names: str) -> None:
@@ -1008,7 +1016,7 @@ def run_watch(
             print(f"error: {exc}", file=sys.stderr)
             return 1
         print(f"Setting each answer against the GPS in {args.gps}", flush=True)
-    log = None if args.log is None else NetworkLog(Path(args.log))
+    log = None if args.log is None else recording_log(Path(args.log), args)
     if log is not None:
         print(f"Recording scans to {log.path}", flush=True)
     if live is not None:
@@ -1963,7 +1971,7 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
         voice = make_voice(args.voice)
         monitor = WifiMonitor(
             voice=voice,
-            log=NetworkLog(log_path),
+            log=recording_log(log_path, args),
             interfaces=args.interface,
             time_between_scans=args.interval,
             lang=args.lang,
@@ -2018,6 +2026,9 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    status = dataset_cli.run(parser, args)
+    if status is not None:
+        return status
 
     reconcile_only = [
         flag
