@@ -24,6 +24,7 @@ from enodia.channels import INTERVAL, ChannelPlanner
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
 from enodia.draw import LATE_S, live_map, mapped_places, svg_map
 from enodia.fingerprint import (
+    AUTO,
     CALIBRATION_PAIRS,
     ON_FOOT,
     TRAVELS,
@@ -198,8 +199,11 @@ def replays(args: argparse.Namespace) -> bool:
     return bool(args.locate) and (args.gps is not None or args.tui)
 
 
-def travel_of(args: argparse.Namespace) -> Travel:
-    """How somebody goes, by `--travel`, and how fast at the most where `--max-speed` says it."""
+def travel_of(args: argparse.Namespace) -> Travel | None:
+    """How somebody goes, by `--travel`, and how fast at the most where `--max-speed` says it.
+    None is for the run to work out."""
+    if args.travel == AUTO:
+        return None
     travel = TRAVELS[args.travel]
     return travel if args.max_speed is None else replace(travel, max_speed_ms=args.max_speed)
 
@@ -677,12 +681,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--travel",
-        choices=[*TRAVELS],
+        choices=[*TRAVELS, AUTO],
         default="foot",
         help="with --locate --watch, --locate LOG --gps or --assistant: how you are going. The "
         "pace of a walk leaves the answers some thirty metres behind a car, so in one, and on a "
-        "bicycle, they give way to the scans sooner, and are said to be further off "
-        "(default: foot)",
+        "bicycle, they give way to the scans sooner, and are said to be further off. With auto "
+        "the run works out which of them it is by how fast the answers move, and takes some "
+        "forty seconds to notice that you got in (default: foot)",
     )
     parser.add_argument(
         "--no-walking-pace",
@@ -902,7 +907,9 @@ def run_watch(
     Each answer's place along its stretch is kept to a walking pace by `Pace`,
     so the dot moves the way somebody walks and not the way one scan after
     another lands; `--no-walking-pace` takes each scan as it comes. `--travel`
-    has it a bicycle's pace or a car's, and the answers further off.
+    has it a bicycle's pace or a car's, and the answers further off. With
+    `--travel auto` the run works out which (`Speedometer`), and says so each
+    time that it changes.
 
     With `--match signal` the card is calibrated against the map on the run
     (`Calibration`): each scan teaches it where the level-free matching is sure,
@@ -954,7 +961,8 @@ def run_watch(
     filled: tuple[int, int] | None = None
     travel, pace = travel_of(args), None
     if args.walking_pace:
-        pace = Pace.of(known, travel.max_speed_ms, travel.acceleration_ms2)
+        starts = travel or ON_FOOT  # as a run that works it out does
+        pace = Pace.of(known, starts.max_speed_ms, starts.acceleration_ms2)
     run = LiveRun(known, pace, args.sequence, by_signal, by_rarity, args.along, travel)
     live = None if args.live_map is None else Path(args.live_map)
     drawn = None
@@ -962,6 +970,9 @@ def run_watch(
     trail_at = 0.0  # when the last of it was put there, by the run's clock
     if live is not None and not mapped_places(known):
         print(f"error: {map_file}: no coordinates to draw", file=sys.stderr)
+        return 1
+    if travel is None and not mapped_places(known):
+        print(f"error: {map_file}: no coordinates to tell how fast you go by", file=sys.stderr)
         return 1
     if live is not None or args.tui:
         try:
@@ -1135,6 +1146,7 @@ def run_watch(
             print(card_refused(measured), flush=True)
             refused = True
 
+    going = run.travel  # as whoever is following the run knows it
     previous: Location | None = None
     first = True
     # The page's line for the last answer, which it keeps while the answer is held.
@@ -1157,6 +1169,9 @@ def run_watch(
             for step in run.follow(fresh(watching), time.monotonic):
                 if run.calibration is not None:
                     tell_of_the_card(run.calibration)
+                if run.travel is not going:
+                    going = run.travel
+                    print(f"You seem to be going {going.said}", flush=True)
                 found, here = step.found, step.shown
                 if beside is not None:
                     beside.add(scan, here, time.monotonic())
@@ -1189,7 +1204,7 @@ def run_watch(
                             here,
                             pace,
                             run.calibration,
-                            travel=travel,
+                            travel=going,
                             filled=filled,
                             standing=run.standing,
                         )
@@ -1207,7 +1222,7 @@ def run_watch(
                         found,
                         pace,
                         run.calibration,
-                        travel=travel,
+                        travel=going,
                         filled=filled,
                         standing=run.standing,
                     )
@@ -1235,7 +1250,7 @@ def run_watch(
     if beside is not None and beside.scans:
         try:
             beside.look(time.monotonic())
-            print(f"\n{beside.report()}")
+            print(f"\n{beside.report(run.went)}")
         except KeyboardInterrupt:
             # A second or two for each half hour of the run, and somebody who has
             # pressed Ctrl+C once and sees nothing come presses it again.
@@ -2061,6 +2076,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.max_speed is not None and paced and not args.walking_pace:
         parser.error("--max-speed and --no-walking-pace contradict each other")
+    if args.max_speed is not None and args.travel == AUTO:
+        parser.error("--max-speed and --travel auto contradict each other")
     if not args.walking_pace and not paced:
         parser.error(
             "--no-walking-pace: only meaningful together with --locate --watch, "

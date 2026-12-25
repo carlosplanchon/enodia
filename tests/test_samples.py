@@ -392,6 +392,16 @@ def test_what_travel_makes_of_a_ride_is_what_its_script_reports(monkeypatch):
 
 
 @slow
+def test_what_travel_auto_makes_of_a_trip_is_what_its_script_reports(monkeypatch):
+    # The numbers the manual and the design notes give for a run that works out by itself how
+    # somebody goes, when they get in and out on the way and when a car is in queues.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_auto").report(out)
+    assert out.getvalue() == (DOLORES_GPS / "dolores-gps-auto.txt").read_text(encoding="utf-8")
+
+
+@slow
 def test_when_the_outings_are_off_the_map_is_what_its_script_reports(monkeypatch):
     # The numbers the design notes give for how a live run decides that it is
     # on the map, and for how far off an answer given off it is.

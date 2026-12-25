@@ -34,7 +34,7 @@ from pathlib import Path
 
 from enodia.crossings import corners_of, named_corners, notebook_path
 from enodia.draw import mapped_places
-from enodia.fingerprint import TRAVELS, Fingerprint, map_summary, outing_token, read_map
+from enodia.fingerprint import AUTO, TRAVELS, Fingerprint, map_summary, outing_token, read_map
 from enodia.geocode import read_crossings
 from enodia.geotag import gps_during
 from enodia.netlog import outings, read_log, records_for_outing
@@ -1245,11 +1245,12 @@ def follow_along(session: Session) -> Screen | None:
 def follow_on_a_page(session: Session) -> Screen | None:
     """What to keep of following along, and whether a GPS that is on is to measure it."""
     gps = gps_going(session)
-    ways = [*TRAVELS]
-    after = ways[(ways.index(session.args.travel) + 1) % len(ways)]
+    ways, now = [*TRAVELS, AUTO], session.args.travel
+    after = ways[(ways.index(now) + 1) % len(ways)]
+    going = "on foot, by bicycle or by car, as your speed says"
     lines = [
         "",
-        f"  Going    {TRAVELS[session.args.travel].said}",
+        f"  Going    {going if now == AUTO else TRAVELS[now].said}",
         f"  Page     {live_page(session.args)}",
         f"  Log      in {watch_dir(session.args)}",
     ]
@@ -1276,7 +1277,8 @@ def follow_on_a_page(session: Session) -> Screen | None:
     else:
         lines.append(f"  GPS      left out: {gps}")
         keys.append(("g", "Say how far off it is by the GPS"))
-    keys.append(("t", f"Follow me {TRAVELS[after].said}"))
+    by_speed = "Work out how I go by my speed"
+    keys.append(("t", by_speed if after == AUTO else f"Follow me {TRAVELS[after].said}"))
     lines += ["", meanwhile("4", "the map")]
     chosen = choose(session, "FOLLOW ALONG", lines, keys, default="")
     if chosen == "b":

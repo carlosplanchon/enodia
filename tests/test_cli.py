@@ -1872,7 +1872,7 @@ def test_the_pace_the_answers_are_kept_to_is_that_of_how_somebody_goes(
 ):
     # On a bicycle the answers are kept to a bicycle's pace, not a walk's, and no faster
     # than somebody says they go.
-    mapa = two_streets(tmp_path)
+    mapa = placed_streets(tmp_path)
     paces = []
     real = cli.Pace.of
     monkeypatch.setattr(cli.Pace, "of", lambda known, *how: paces.append(how) or real(known, *how))
@@ -1884,10 +1884,18 @@ def test_the_pace_the_answers_are_kept_to_is_that_of_how_somebody_goes(
         ["--travel", "bicycle"],
         ["--travel", "car"],
         ["--travel", "car", "--max-speed", "30"],
+        ["--travel", "auto"],  # which is on foot until the answers say otherwise
     ):
         watching(monkeypatch, [heard("Bar")])
         assert cli.main([*flags, "--map", str(mapa), *how]) == 0
-    assert paces == [(2.5, 1.0), (7.0, 1.0), (8.0, 3.0), (17.0, 5.0), (30.0, 5.0)]
+    assert paces == [(2.5, 1.0), (7.0, 1.0), (8.0, 3.0), (17.0, 5.0), (30.0, 5.0), (2.5, 1.0)]
+
+
+def test_a_run_against_a_map_without_coordinates_cannot_tell_how_you_go(tmp_path, capsys):
+    mapa = two_streets(tmp_path)
+    assert cli.main([*WATCH, "--map", str(mapa), "--travel", "auto"]) == 1
+    said = f"error: {mapa}: no coordinates to tell how fast you go by\n"
+    assert capsys.readouterr().err == said
 
 
 @pytest.mark.parametrize(
@@ -1907,6 +1915,11 @@ def test_the_pace_the_answers_are_kept_to_is_that_of_how_somebody_goes(
             "--travel: only meaningful together with --locate --watch, --locate LOG with --gps",
         ),
         (["--locate", "--travel", "bicycle"], "--travel: only meaningful together with"),
+        (["--check-map", "--travel", "auto"], "--travel: only meaningful together with"),
+        (
+            ["--locate", "--watch", "--max-speed", "7", "--travel", "auto"],
+            "--max-speed and --travel auto contradict each other",
+        ),
         (["--check-map", "--travel", "car"], "or --tui, or --assistant"),
     ],
 )

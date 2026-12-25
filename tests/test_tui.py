@@ -13,7 +13,7 @@ from statistics import mean
 
 import pytest
 from test_geotag import START, also, at, gps, jsonl, route
-from test_replay import BEFORE, fingerprints, in_view, spot
+from test_replay import BEFORE, fingerprints, in_view, run_log, spot
 
 from enodia import cli, netlog, tui
 from enodia.draw import (
@@ -557,6 +557,19 @@ def test_somebody_in_a_car_is_said_to_be_in_one_and_further_off(log, track, tape
         if going.startswith("Going")
     }
     assert said == {"Going on foot": ["10 m", "35 m"], "Going by car": ["20 m", "120 m"]}
+
+
+def test_going_back_to_a_scan_shows_how_somebody_was_going_then(tmp_path, track):
+    # Down the street at 10 m/s, a scan every five seconds. It takes half a minute of them to
+    # tell, and three more minutes for what it told of somebody who then stands still.
+    log = run_log(tmp_path, lambda second: min(10.0 * second, 900.0), 400, every=5)
+    riding = worked_out(rerun_of(log, track, fingerprints(), travel=None))
+    said = [
+        next(row for row in panel(shown(riding, cycle)) if row.startswith("Going"))
+        for cycle in (3, 15, 40, 79, 15, 3)
+    ]
+    by_car, on_foot = "Going by car", "Going on foot"
+    assert said == [on_foot, by_car, by_car, on_foot, by_car, on_foot]
 
 
 def test_a_figure_is_on_the_same_line_at_every_scan(tape):
@@ -1370,6 +1383,7 @@ def test_the_run_goes_the_way_it_is_told_to(desk, command, track, monkeypatch, c
         ),
         (["--no-walking-pace", "--weigh", "alike"], {"paced": False, "by_rarity": False}),
         (["--travel", "car"], {"travel": TRAVELS["car"]}),
+        (["--travel", "auto"], {"travel": None}),
     ):
         for beside in ([], ["--gps", str(track)]):
             assert desk([*command, *flags, *beside])[0] == 1

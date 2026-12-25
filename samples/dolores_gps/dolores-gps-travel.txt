@@ -19,12 +19,14 @@ each scan as it comes              16.5 m            14.3 m              21.3 m 
 --travel foot                      16.3 m            13.4 m              24.6 m               16.4 m          31.4 m           22.2 m
 --travel bicycle                   16.2 m            13.9 m              21.5 m               15.6 m          26.2 m           19.1 m
 --travel car                       16.3 m            14.1 m              21.2 m               15.8 m          24.7 m           18.6 m
+--travel auto                      16.3 m            13.5 m              21.7 m               15.6 m          25.2 m           18.7 m
 
 How much nearer than with --travel foot, and in 95 of 100 resamplings by the block
                                  December, foot         the third, foot    December, bicycle    the third, bicycle        December, car       the third, car
 each scan as it comes      -0.2 m (-0.6 to 0.2)   -0.9 m (-1.2 to -0.6)   3.4 m (2.9 to 3.9)   0.0 m (-1.2 to 1.2)   6.9 m (5.9 to 7.8)   3.9 m (2.5 to 5.2)
 --travel bicycle            0.1 m (-0.1 to 0.3)   -0.5 m (-0.7 to -0.3)   3.1 m (2.7 to 3.5)    0.9 m (0.0 to 1.6)   5.1 m (4.3 to 6.0)   3.1 m (2.0 to 4.4)
 --travel car                0.0 m (-0.2 to 0.3)   -0.6 m (-0.9 to -0.4)   3.4 m (3.0 to 3.9)   0.6 m (-0.4 to 1.5)   6.6 m (5.6 to 7.7)   3.6 m (2.3 to 5.0)
+--travel auto                0.0 m (0.0 to 0.0)   -0.1 m (-0.2 to -0.0)   3.0 m (2.6 to 3.4)   0.8 m (-0.1 to 1.6)   6.1 m (5.0 to 7.2)   3.5 m (2.3 to 5.0)
 
 How far behind them, half the time, going at over 4, 14, 27 km/h
                            December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
@@ -32,6 +34,7 @@ each scan as it comes                11 m               1 m                17 m 
 --travel foot                        12 m               2 m                23 m                 12 m            37 m             26 m
 --travel bicycle                     11 m               1 m                18 m                  8 m            28 m             18 m
 --travel car                         11 m               1 m                17 m                  7 m            26 m             15 m
+--travel auto                        12 m               2 m                18 m                  8 m            27 m             16 m
 
 How much more or less than them the answer moved, from one scan to the next
                            December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
@@ -39,6 +42,16 @@ each scan as it comes               6.3 m             4.5 m               8.4 m 
 --travel foot                       3.2 m             2.7 m               4.6 m                4.2 m           6.3 m            6.1 m
 --travel bicycle                    4.0 m             3.2 m               5.5 m                4.9 m           6.3 m            5.7 m
 --travel car                        4.4 m             3.5 m               6.0 m                5.4 m           6.7 m            6.1 m
+--travel auto                       3.2 m             2.7 m               5.5 m                5.0 m           6.6 m            6.1 m
+
+How fast the answers of 45 seconds say that they go, and what --travel auto makes of it
+                           December, as it was   the third, as it was   December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
+half the time under                     5 km/h                10 km/h           5 km/h            4 km/h             15 km/h              14 km/h         18 km/h          18 km/h
+nine in ten                             8 km/h                12 km/h           7 km/h            7 km/h             18 km/h              18 km/h         31 km/h          30 km/h
+99 in 100                              10 km/h                15 km/h          10 km/h            9 km/h             20 km/h              22 km/h         36 km/h          37 km/h
+taken to be on foot                       100%                    52%             100%               90%                  3%                   1%              5%               2%
+taken to be by bicycle                      0%                    48%               0%               10%                 89%                  75%              0%               4%
+taken to be by car                          0%                     0%               0%                0%                  7%                  24%             95%              95%
 
 On foot, as they were, how far off two in three of the answers that a scan gave were
                            December, answers   within   the third, answers   within
@@ -62,6 +75,7 @@ from 20 m                  86% (81% to 91%)    92% (88% to 96%)    77% (71% to 8
 from 25 m                  91% (85% to 95%)    96% (93% to 98%)    85% (79% to 89%)     94% (92% to 97%)   79% (74% to 82%)   89% (85% to 93%)
 as it is                   69% (63% to 75%)    76% (70% to 82%)    67% (61% to 73%)     79% (73% to 85%)   68% (63% to 73%)   81% (74% to 87%)
 with --no-walking-pace     70% (64% to 74%)    73% (67% to 79%)    68% (63% to 73%)     76% (70% to 82%)   70% (65% to 74%)   82% (76% to 87%)
+with --travel auto         69% (63% to 75%)    77% (71% to 83%)    66% (60% to 72%)     81% (75% to 86%)   65% (59% to 70%)   80% (73% to 86%)
 
 How far off it says they may be, on average
                            December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car

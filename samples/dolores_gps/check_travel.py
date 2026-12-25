@@ -37,6 +37,7 @@ from check_pace import NOTEBOOK, OLD_OUTINGS, STREETS, TRACK
 from check_walking_pace import AT_A_TIME, travelled
 
 from enodia.fingerprint import (
+    AUTO,
     BAND_SLOPE_M,
     LOOK_BACK,
     ON_FOOT,
@@ -44,6 +45,8 @@ from enodia.fingerprint import (
     InView,
     OnTheMap,
     Pace,
+    Speedometer,
+    Travel,
     check_map,
     follow,
     read_map,
@@ -140,6 +143,8 @@ class Shown:
     score: float
     held_s: float
     doubt: float  # the variance the pace has of where along the block they are
+    going: Travel | None  # how they were taken to be going, unless each scan was as it came
+    average: float | None  # the last that `--travel auto` had to tell that by, if it did
 
 
 def part(before, here, after):
@@ -179,8 +184,9 @@ def way_of(name):
     return way
 
 
-def ridden(way, going, rng):
-    """When a ride passes each step of a way: the seconds, and the metres."""
+def ridden(way, going, rng, stops=()):
+    """When a ride passes each step of a way: the seconds, and the metres. It comes to a stop
+    at some of them, for whoever gets in or out."""
     steps = int(way.along[-1] / STEP_M) + 1
     speed, waits = [0.0] * steps, {}
     corners = [(int(at / STEP_M), turns) for at, turns in way.corners]
@@ -193,7 +199,8 @@ def ridden(way, going, rng):
             speed[at] = min(speed[at], rng.uniform(*going.turning))
         elif rng.random() < going.slows:
             speed[at] = min(speed[at], rng.uniform(*going.past))
-    speed[0] = speed[-1] = STANDING_MS
+    for at in (0, *(int(one / STEP_M) for one in stops), -1):
+        speed[at] = STANDING_MS
     # No sooner than it can speed up after a corner, nor slow down before the next one.
     for at in range(1, steps):
         speed[at] = min(speed[at], sqrt(speed[at - 1] ** 2 + 2 * going.speeds_up * STEP_M))
@@ -233,19 +240,31 @@ def heard_at(way, passed, seconds, swept):
 def ride_of(asked):
     """A ride along the way of an outing, or the outing itself, made again or as it was."""
     name, travel, number = asked
-    way, blocks = way_of(name), blocks_of(map_for(name)[0]).items()
-    rng, began, first = random.Random(f"{name}, {travel}, {number}"), way.scans[0].time, 0
-    moments = [(one.time - began).total_seconds() for one in way.scans]
-    passed = list(zip(moments, way.along, strict=True))
+    way = way_of(name)
     if travel in GOING:
-        passed, late = ridden(way, GOING[travel], rng), rng.random()
-        first = rng.randrange(len(way.scans))
-        count = int((passed[-1][0] - late) / way.every_s)
-        moments = [late + index * way.every_s for index in range(count)]
-    ride = Ride([], [], [], [])
+        rng = random.Random(f"{name}, {travel}, {number}")
+        return ride_by(name, ridden(way, GOING[travel], rng), rng)
+    moments = [(one.time - way.scans[0].time).total_seconds() for one in way.scans]
+    passed = list(zip(moments, way.along, strict=True))
+    return taken_at(name, passed, moments, again=travel == AGAIN)
+
+
+def ride_by(name, passed, rng):
+    """The scans of somebody who passes each step of the way of an outing when `passed` says."""
+    way, late = way_of(name), rng.random()
+    first = rng.randrange(len(way.scans))
+    count = int((passed[-1][0] - late) / way.every_s)
+    return taken_at(name, passed, [late + index * way.every_s for index in range(count)], first)
+
+
+def taken_at(name, passed, moments, first=0, again=True):
+    """The scans that end at some moments on a ride, or those of the outing as they were. Each
+    sweeps the channels that one of the outing did, from the `first` on."""
+    way, blocks = way_of(name), blocks_of(map_for(name)[0]).items()
+    began, ride = way.scans[0].time, Ride([], [], [], [])
     for index, moment in enumerate(moments):
         scan = way.scans[(first + index) % len(way.scans)]
-        if travel != WAS:
+        if again:
             networks = heard_at(way, passed, moment, scan.swept)
             when = began + timedelta(seconds=moment)
             scan = replace(scan, time=when, networks=networks, cycle=index + 1)
@@ -289,15 +308,22 @@ def held_out(name):
     return rows
 
 
-def shown(name, ride, found, travel):
-    """What a run shows after each scan of a ride, for somebody going by `travel`, or taking
-    each scan as it comes, by which scan it is."""
+def shown(name, ride, found, travel, meter=None):
+    """What a run shows after each scan of a ride, by which scan it is, for somebody going by
+    `travel`, or taking each scan as it comes. `travel` can be a way for each of the scans, and
+    with `--travel auto` a `meter` can tell which it is in another way."""
     pace, standing, last, rows, doubt = None, OnTheMap(), None, {}, 0.0
+    going, meter = None, (meter or Speedometer()) if travel == AUTO else None
     if travel is not None:
-        limits = TRAVELS[travel].max_speed_ms, TRAVELS[travel].acceleration_ms2
-        pace = Pace.of(map_for(name)[0], *limits)
+        pace = Pace.of(map_for(name)[0])
     for index, one in enumerate(found):
         when, here, (east, north) = ride.scans[index].time, ride.where[index], ride.ahead[index]
+        if meter is not None:
+            going = meter.keep(one, when.timestamp())
+        elif pace is not None:
+            going = TRAVELS[travel if isinstance(travel, str) else travel[index]]
+        if pace is not None:
+            pace.max_speed_ms, pace.acceleration_ms2 = going.max_speed_ms, going.acceleration_ms2
         kept = one if pace is None else pace.keep(one, when.timestamp())
         if pace is not None and pace.walking is not None:
             doubt = pace.walking.spread[0]
@@ -317,7 +343,10 @@ def shown(name, ride, found, travel):
             unsteady = abs(distance_metres(*before[0], *there) - moved)
         held = when.timestamp() - standing.matched
         off = distance_metres(*there, *here)
-        rows[index] = Shown(block, beyond, off, behind, unsteady, fast, score, held, doubt)
+        average = meter.averages[-1][1] if meter is not None and meter.averages else None
+        rows[index] = Shown(
+            block, beyond, off, behind, unsteady, fast, score, held, doubt, going, average
+        )
     return rows
 
 
@@ -347,6 +376,11 @@ def from_base(travel, base_m=None):
     base = TRAVELS[travel].band_base_m if base_m is None else base_m
     grows = TRAVELS[travel].band_grows_ms
     return lambda one: base + BAND_SLOPE_M * (1 - one.score) + grows * one.held_s
+
+
+def as_taken(one):
+    """The same for how `--travel auto` took them to be going at that scan."""
+    return one.going.band_m(one.score, one.held_s)
 
 
 def within(some, band):
@@ -451,7 +485,7 @@ def of_the_outings(runs, out):
 
 def of_the_pace(runs, out):
     columns = [f"{name}, {travel}" for name, travel in CASES]
-    ways = {"each scan as it comes": None} | {f"--travel {one}": one for one in GOING}
+    ways = {"each scan as it comes": None} | {f"--travel {one}": one for one in (*GOING, AUTO)}
     for title, of, those in (
         ("How far off, on average", runs.off, ways),
         (
@@ -474,6 +508,30 @@ def of_the_pace(runs, out):
     ):
         rows = [(said, [of(case, way) for case in CASES]) for said, way in those.items()]
         table(title, columns, rows, out)
+
+
+def of_the_average(runs, out):
+    """What `--travel auto` tells how somebody goes by, and what it makes of it."""
+    cases = [*((name, WAS) for name in OUTINGS), *CASES]
+    taken = {
+        case: [one for ride in runs.shown(case, AUTO) for one in ride.values()] for case in cases
+    }
+    rows = []
+    for share, said in ((0.5, "half the time under"), (0.9, "nine in ten"), (0.99, "99 in 100")):
+        fast = {
+            case: sorted(3.6 * one.average for one in some if one.average is not None)
+            for case, some in taken.items()
+        }
+        rows.append((said, [f"{one[int(share * len(one))]:.0f} km/h" for one in fast.values()]))
+    for way in TRAVELS.values():
+        shares = [mean(one.going is way for one in some) for some in taken.values()]
+        rows.append((f"taken to be {way.said}", [f"{one:.0%}" for one in shares]))
+    table(
+        "How fast the answers of 45 seconds say that they go, and what --travel auto makes of it",
+        [f"{name}, {travel}" for name, travel in cases],
+        rows,
+        out,
+    )
 
 
 def two_in_three(some):
@@ -516,6 +574,8 @@ def of_the_band(runs, out):
     rows.append(("as it is", said))
     said = [share_within(comes[case], from_base(case[1])) for case in CASES]
     rows.append(("with --no-walking-pace", said))
+    said = [share_within(runs.on_the_map(case, AUTO), as_taken) for case in CASES]
+    rows.append(("with --travel auto", said))
     table("How many answers the band holds, which promises two in three", columns, rows, out)
     table(
         "How far off it says they may be, on average",
@@ -575,7 +635,7 @@ def of_the_rest(runs, out):
 def report(out):
     runs = Runs()
     print("What --travel makes of somebody on foot, on a bicycle and in a car", file=out)
-    of_it = of_the_rides, of_the_outings, of_the_pace, of_the_error, of_the_band
+    of_it = of_the_rides, of_the_outings, of_the_pace, of_the_average, of_the_error, of_the_band
     for part_of_it in (*of_it, of_the_passes, of_the_rest):
         part_of_it(runs, out)
 

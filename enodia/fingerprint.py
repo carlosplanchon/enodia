@@ -30,7 +30,7 @@ import stat
 import tempfile
 import textwrap
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
@@ -40,7 +40,7 @@ from functools import cached_property, partial
 from itertools import accumulate, pairwise, repeat
 from math import cos, exp, log, radians, sqrt
 from pathlib import Path
-from statistics import mean, median
+from statistics import fmean, mean, median
 from typing import Any, Self, overload
 
 import ifpeek
@@ -1499,6 +1499,9 @@ class Travel:
     To keep its answers to their pace (`Pace`): how fast they go at the most, and how hard
     they speed up and slow down. And to say how far off an answer may be (`band_m`): by the
     time a street has been heard, a car is further from where it was heard than a walker is.
+
+    A run that nobody has told how they go works it out, by how fast they go on average
+    (`Speedometer`), and takes them for this from `average_from_ms` on.
     """
 
     said: str
@@ -1506,6 +1509,7 @@ class Travel:
     acceleration_ms2: float
     band_base_m: float
     band_grows_ms: float  # metres a second, while the answer is held (`OnTheMap`)
+    average_from_ms: float = 0.0
 
     def band_m(self, score: float, held_s: float = 0.0) -> float:
         """How far from where an answer puts you it may be off, two times in three.
@@ -1521,12 +1525,78 @@ class Travel:
 # With the pace of a walk the answers run some thirty metres behind a car. Each band is the
 # narrowest in steps of five metres under which two answers in three fell on both outings.
 # Up to Enodia 0.14.0 it was 20 m and 60 more, for everybody, and held nearly all of them.
+# The averages that tell them apart are 13 and 22 km/h. On foot the answers seldom come to the
+# first. A bicycle and a car do much the same in a town, so the second is wrong more often, and
+# little hangs on it (`samples/dolores_gps/check_auto.py`).
 TRAVELS = {
     "foot": Travel("on foot", MAX_WALKING_SPEED_MS, PACE_ACCELERATION, 10.0, 2.5),
-    "bicycle": Travel("by bicycle", 8.0, 3.0, 15.0, 5.0),
-    "car": Travel("by car", 17.0, 5.0, 20.0, 10.0),
+    "bicycle": Travel("by bicycle", 8.0, 3.0, 15.0, 5.0, 3.6),
+    "car": Travel("by car", 17.0, 5.0, 20.0, 10.0, 6.1),
 }
 ON_FOOT = TRAVELS["foot"]
+# What `--travel` is when nobody says which of them it is, and the run is to work it out.
+AUTO = "auto"
+
+# How long back that average goes: an answer is some fifteen metres off, which over a few
+# seconds passes for a speed. And how long the fastest of them counts for, since to wait at a
+# light, or in a queue, is not to get off.
+SPEED_OVER_S = 45.0
+SPEED_KEPT_S = 180.0
+
+
+class Speedometer:
+    """How somebody seems to be going, by how fast the answers of a run move.
+
+    For a run that nobody has told (`--travel auto`). How fast is an average: in a straight
+    line from the middle of the answers of the older half of the last `over_s` seconds to the
+    middle of those of the newer, once there is a third of that between the two. And they go
+    by the fastest of `travels` that the highest average of the last `kept_s` is enough for,
+    so that they are taken for faster as soon as they are, and for slower only once they have
+    been slower for all of that.
+
+    The answers are the ones the scans give, before any pace (`Pace`): kept to the pace of a
+    walk, they would say that whoever it is walks. And nothing else goes into it. A run knows
+    nothing of the GPS that may be measuring it, and here too it is not asked.
+    """
+
+    def __init__(
+        self,
+        over_s: float = SPEED_OVER_S,
+        kept_s: float = SPEED_KEPT_S,
+        travels: Iterable[Travel] = TRAVELS.values(),
+    ) -> None:
+        self.over_s = over_s
+        self.kept_s = kept_s
+        self.travels = sorted(travels, key=lambda one: one.average_from_ms)
+        # When each of the last answers was given and where it was, and when each of the last
+        # averages was taken and how fast it is.
+        self.answers: list[tuple[float, float, float]] = []
+        self.averages: list[tuple[float, float]] = []
+
+    def keep(self, answer: Location | None, now: float) -> Travel:
+        """How they seem to be going as of this answer, or of a scan that matched nothing."""
+        # The clock of a log can go back, and what is from after now is not of the last seconds.
+        self.answers = [one for one in self.answers if 0.0 <= now - one[0] <= self.over_s]
+        self.averages = [one for one in self.averages if 0.0 <= now - one[0] <= self.kept_s]
+        if answer is not None and answer.place.coordinates is not None:
+            self.answers.append((now, *answer.place.coordinates))
+            average = self._average(now)
+            if average is not None:
+                self.averages.append((now, average))
+        fastest = max((average for _, average in self.averages), default=0.0)
+        return [one for one in self.travels if one.average_from_ms <= fastest][-1]
+
+    def _average(self, now: float) -> float | None:
+        """How fast they have gone, or None while the answers do not go back far enough."""
+        older = [one for one in self.answers if now - one[0] > self.over_s / 2]
+        newer = [one for one in self.answers if now - one[0] <= self.over_s / 2]
+        if not older:
+            return None
+        then, *there = map(fmean, zip(*older, strict=True))
+        when, *here = map(fmean, zip(*newer, strict=True))
+        if when - then < self.over_s / 3:
+            return None
+        return distance_metres(*there, *here) / (when - then)
 
 
 @dataclass(frozen=True)
@@ -2350,7 +2420,9 @@ class LiveRun:
     Each is placed with the ones before it (`follow`), along its stretch by the
     levels (`Levels`), and kept to a pace (`Pace`), and the run goes by it while it
     is on the map (`OnTheMap`). It comes with how far off it may be, for somebody going
-    by `travel`. Matching by the signal, the card is calibrated as it goes
+    by `travel`. With a `travel` of None nobody has said how they go: they are on foot
+    until the answers say otherwise (`Speedometer`), and `travel` and the pace go by it
+    from then on. Matching by the signal, the card is calibrated as it goes
     (`Calibration`), and the levels corrected before they are compared.
 
     It has no radio, no clock, no voice and no page, which are the command's: the
@@ -2367,11 +2439,14 @@ class LiveRun:
         by_signal: bool = False,
         by_rarity: bool = True,
         along: str = "levels",
-        travel: Travel = ON_FOOT,
+        travel: Travel | None = ON_FOOT,
     ) -> None:
         self.fingerprints = fingerprints
         self.pace = pace
-        self.travel = travel
+        self.travel = ON_FOOT if travel is None else travel
+        # Where nobody has said how they go, and how many of the scans it took them for each.
+        self.speedometer = Speedometer() if travel is None else None
+        self.went: Counter[str] = Counter()
         self.sequence = sequence
         self.by_signal = by_signal
         # What the networks weigh, worked out once for the whole run.
@@ -2414,6 +2489,8 @@ class LiveRun:
             if self.levels is not None:
                 answer = self.levels.place(answer, self.look)
             now = clock()
+            if self.speedometer is not None:
+                self._go(self.speedometer.keep(answer, now))
             found = answer if self.pace is None else self.pace.keep(answer, now)
             if found is not None:
                 found = self._within(found)
@@ -2425,6 +2502,14 @@ class LiveRun:
             if found is None and shown is not None:
                 shown = self._within(shown, now - self.standing.matched)
             yield Step(found, shown)
+
+    def _go(self, travel: Travel) -> None:
+        """Take whoever the run is of to be going this way as of this scan."""
+        self.travel = travel
+        self.went[travel.said] += 1
+        if self.pace is not None:
+            self.pace.max_speed_ms = travel.max_speed_ms
+            self.pace.acceleration_ms2 = travel.acceleration_ms2
 
     def _within(self, answer: Location, held_s: float = 0.0) -> Location:
         """An answer with how far off it may be, where it has a place to be off from and the

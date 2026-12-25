@@ -991,7 +991,7 @@ def _panel(tape: Tape, view: View, width: int) -> list[Row]:
             spare=8,
         ),
         Row(
-            f"Going {tape.run.travel.said}",
+            f"Going {moment.travel.said}",
             "—" if moment.speed_ms is None else f"{moment.speed_ms:.1f} m/s",
             spare=7,
         ),

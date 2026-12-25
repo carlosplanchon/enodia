@@ -517,6 +517,7 @@ How far off the answers were, on average, on one walk and seven rides out of eac
 | `--travel foot` | 16.3 m | 13.4 m | 24.6 m | 16.4 m | 31.4 m | 22.2 m |
 | `--travel bicycle` | 16.2 m | 13.9 m | 21.5 m | 15.6 m | 26.2 m | 19.1 m |
 | `--travel car` | 16.3 m | 14.1 m | 21.2 m | 15.8 m | 24.7 m | 18.6 m |
+| `--travel auto` | 16.3 m | 13.5 m | 21.7 m | 15.6 m | 25.2 m | 18.7 m |
 
 In a car, its own pace takes 6.6 and 3.6 m off what a walk's was wrong by, and on a bicycle 3.1 and
 0.9 m, the last of which may be nothing: 0.0 to 1.6 m in 95 of 100 resamplings by the block. What it
@@ -525,16 +526,43 @@ the car, and a car's 26 and 15 m. No filter at all is as near as that, and less 
 scan to the next the answer moved 9.6 and 8.8 m more or less than the car did, and 6.7 and 6.1 m
 with it.
 
-**It is told, and not worked out.** A car in a queue goes at the pace of a walk, and an answer that
-said so would be late again as soon as the queue moved. And to be wrong about it is no great matter
-in the way that is easiest to forget: somebody who gets off and goes on with `--travel car` is 0.0
-and 0.6 m further off than with a walk's pace. That is why the menu keeps it for the session, and
-the panel says how you are taken to be going, which nothing else on the page does.
+**It is on foot unless it is told.** To be wrong about it is no great matter in the way that is
+easiest to forget: somebody who gets off and goes on with `--travel car` is 0.0 and 0.6 m further
+off than with a walk's pace. That is why the menu keeps it for the session, and the panel says how
+you are taken to be going, which nothing else on the page does.
+
+**Or the run works it out**, with `--travel auto`, by how fast its answers move (`Speedometer`). Not
+from one to the next: each is some fifteen metres off, and over a second or two that is the speed of
+a car. It is an average over 45 seconds, from the middle of the older half of them to the middle of
+the newer, of the answers as the scans give them. Kept to the pace of a walk, they would say that
+whoever it is walks. On foot 99 in 100 of those averages were under some 10 km/h. On a bicycle half
+of them were over 14, and in a car one in ten was over 30. So from 13 km/h on it is a bicycle, and
+from 22 a car. The last row of the table is what comes of that. It took a bicycle for a car 7% and
+24% of the time, and the answers were hardly any further off for it.
+
+A car at a light goes no faster than somebody standing there. So the fastest average of the last
+three minutes is what counts, which has the run take somebody for faster as soon as they are and for
+slower only after a while. On a walk, a ride and another walk, it said that they had got in from 21
+to 53 seconds after they had, and that they had got out from 144 to 178. This is how far off the
+answers were while they went at over 14 km/h, by car between two walks, and in a car that stood in
+queues, for one to three minutes at a third of its corners:
+
+| | December, by car | the third, by car | December, in queues | the third, in queues |
+|---|---|---|---|---|
+| `--travel foot` | 36.6 m | 29.5 m | 36.7 m | 27.1 m |
+| said at each change | 27.3 m | 23.8 m | 28.1 m | 21.2 m |
+| `--travel auto` | 28.4 m | 24.4 m | 28.8 m | 22.4 m |
+
+Little hangs on the numbers themselves. With averages of 30 or of 60 seconds, a bicycle and a car
+from 11 and 18 km/h or from 15 and 26, or the fastest kept for five minutes, those four were from
+0.6 m nearer to 2.2 m further off. What costs is to forget soon: kept for one minute, the car in
+queues was 32.0 and 25.1 m off. The speed is that of the answers, and the GPS that `--gps` sets a
+run against has no part in it.
 
 **The rides leave out the car.** Its body is in the way of every signal, and the speeds were made
 up, for streets with a corner every hundred metres. A ride with `--log` and a GPS beside it is what
-would say, and `--locate LOG --gps` sets it against each `--travel` in turn. The script and its
-numbers are in [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
+would say, and `--locate LOG --gps` sets it against each `--travel` in turn, `auto` among them. The
+scripts and their numbers are in [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
 ## One scan does not say whether you are on the map
 

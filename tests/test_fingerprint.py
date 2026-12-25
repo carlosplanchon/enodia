@@ -3663,6 +3663,75 @@ def test_the_pace_somebody_goes_at_is_a_walk_unless_it_is_said_to_be_another():
     )
 
 
+def taken_for(*legs, meter=None, start=0.0):
+    """How somebody is taken to be going at each second of `legs`, [(seconds, m/s), ...]."""
+    meter, metres, said, now = meter or fingerprint.Speedometer(), 0.0, [], start
+    for seconds, speed in legs:
+        for _ in range(seconds):
+            place = Place("Alfa", "Bravo", 0.5, *point(metres, 0))
+            said.append(meter.keep(fingerprint.Location(place, 0.9, 1, 0.0), now).said)
+            metres, now = metres + speed, now + 1.0
+    return said
+
+
+@pytest.mark.parametrize(
+    ("speed", "goes"),
+    [
+        (0.0, "on foot"),
+        (1.4, "on foot"),
+        (3.5, "on foot"),
+        (3.7, "by bicycle"),
+        (6.0, "by bicycle"),
+        (6.2, "by car"),
+        (30.0, "by car"),
+    ],
+)
+def test_how_somebody_goes_is_told_by_how_fast_the_answers_move(speed, goes):
+    # From the thirtieth second on, and on foot until then: two answers are always some way
+    # from each other, and in no time that would be a speed.
+    assert taken_for((90, speed)) == ["on foot"] * 29 + [goes] * 61
+
+
+def test_somebody_is_faster_as_soon_as_they_are_and_slower_only_after_a_while():
+    legs = [(60, 1.4), (120, 10.0), (300, 1.4)]
+    turns = [(said, len(list(some))) for said, some in itertools.groupby(taken_for(*legs))]
+    assert [said for said, _ in turns] == [
+        "on foot",
+        "by bicycle",
+        "by car",
+        "by bicycle",
+        "on foot",
+    ]
+    walked, slowly, driven, slower, _ = (many for _, many in turns)
+    # In the car for half a minute at the most, and out of it for three and some more.
+    assert 10 < walked - 60 < slowly + walked - 60 < 35
+    assert 180 < walked + slowly + driven - 180 < walked + slowly + driven + slower - 180 < 225
+    # A light of two minutes and a half on the way is no reason to have got off.
+    stopped = taken_for((60, 10.0), (150, 0.0), (60, 10.0))
+    assert set(stopped[29:]) == {"by car"}
+
+
+def test_how_somebody_goes_is_forgotten_with_time_or_with_a_clock_that_goes_back():
+    meter = fingerprint.Speedometer()
+    assert taken_for((60, 10.0), meter=meter)[-1] == "by car"
+    # The scans that match nothing take their time too.
+    assert meter.keep(None, 59.0 + 180.0).said == "by car"
+    assert meter.keep(None, 59.0 + 181.0).said == "on foot"
+    # And what comes from after now, by a clock set back, is nothing to go by.
+    assert taken_for((60, 10.0), meter=meter, start=300.0)[-1] == "by car"
+    assert taken_for((60, 1.4), meter=meter, start=100.0) == ["on foot"] * 60
+
+
+def test_without_coordinates_there_is_no_telling_how_somebody_goes():
+    meter = fingerprint.Speedometer()
+    for second in range(60):
+        place = Place(f"Real y {second}", f"Real y {second + 1}", 0.5, length_m=100.0)
+        assert (
+            meter.keep(fingerprint.Location(place, 0.9, 1, 0.0), float(second))
+            is fingerprint.ON_FOOT
+        )
+
+
 def test_the_band_is_every_stretch_the_map_knows_within_it_round_the_corner_as_well():
     # Twenty metres short of a corner, with 35 m to be off by: its own block up to
     # the corner, the side street as far as the straight distance reaches, and

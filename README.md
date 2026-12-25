@@ -23,7 +23,7 @@ It all runs on your machine. The one command that goes online looks your corners
 - **Records a walk by ear.** A scan every one to five seconds, depending on your Wi-Fi daemon, every network logged with its signal, and the news in your headphones: "New network found", "Mark 3". Nothing to look at while you walk.
 - **Places everything along your route.** It joins the log with the corners you noted, places each scan between two of them, and estimates where each router stands. Out come a plan in SVG, a table in CSV and the walk in GeoJSON.
 - **Builds a map from your walks** and tells you where a scan was taken: `between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 66% of the way`, or `at the corner of "Rivera y Brito del Pino"`.
-- **Follows you live.** `--locate --watch` scans as you walk, says where you are when it changes, and draws you on a page that reloads itself, over the streets, the water and the parks, or on the terminal itself (`--tui`). Neither needs a connection. On a bicycle or in a car, `--travel` has the answers keep up with you.
+- **Follows you live.** `--locate --watch` scans as you walk, says where you are when it changes, and draws you on a page that reloads itself, over the streets, the water and the parks, or on the terminal itself (`--tui`). Neither needs a connection. On a bicycle or in a car, `--travel` has the answers keep up with you, and `--travel auto` works out by itself which of them it is.
 - **Checks itself.** Each estimate has a command that measures it against the walk: a corner held out and placed again, a block walked twice set against itself, a pass held out and found again from the rest of the map.
 
 ### Faster scans, a third of the channels at a time

@@ -1,0 +1,40 @@
+What --travel auto makes of somebody who gets in and out, and of queues
+
+The trips, each located from the map of the other outing
+                           December, foot, car, foot   the third, foot, car, foot   December, foot, bicycle, foot   the third, foot, bicycle, foot   December, a car in queues   the third, a car in queues
+trips                                              2                            2                               1                                1                           1                            1
+scans, in all                                   3902                         5060                            2109                             2758                        1281                         3473
+
+How far off, on average
+                           December, foot, car, foot   the third, foot, car, foot   December, foot, bicycle, foot   the third, foot, bicycle, foot   December, a car in queues   the third, a car in queues
+--travel foot                                 19.3 m                       14.8 m                          18.9 m                           13.8 m                      22.3 m                       15.8 m
+said at each change                           18.5 m                       14.4 m                          18.4 m                           13.6 m                      19.5 m                       14.8 m
+--travel auto                                 18.5 m                       14.5 m                          18.4 m                           13.6 m                      19.7 m                       15.0 m
+
+And while they went at over 14 km/h
+                           December, foot, car, foot   the third, foot, car, foot   December, foot, bicycle, foot   the third, foot, bicycle, foot   December, a car in queues   the third, a car in queues
+--travel foot                                 36.6 m                       29.5 m                          26.7 m                           16.9 m                      36.7 m                       27.1 m
+said at each change                           27.3 m                       23.8 m                          23.2 m                           15.8 m                      28.1 m                       21.2 m
+--travel auto                                 28.4 m                       24.4 m                          23.5 m                           15.7 m                      28.8 m                       22.4 m
+
+How many answers the band holds, which promises two in three
+                           December, foot, car, foot   the third, foot, car, foot   December, foot, bicycle, foot   the third, foot, bicycle, foot   December, a car in queues   the third, a car in queues
+--travel foot                                    60%                          73%                             59%                              74%                         50%                          72%
+said at each change                              67%                          78%                             66%                              77%                         79%                          90%
+--travel auto                                    67%                          80%                             67%                              78%                         78%                          78%
+
+How --travel auto took them to be going
+                           December, foot, car, foot   the third, foot, car, foot   December, foot, bicycle, foot   the third, foot, bicycle, foot   December, a car in queues   the third, a car in queues
+as they were                                     91%                          82%                             92%                              91%                         97%                          55%
+getting in, said after                   21 and 42 s                  32 and 32 s                            30 s                             53 s                           -                            -
+getting out, said after                178 and 144 s                176 and 177 s                           162 s                            171 s                           -                            -
+
+How far off while they went at over 14 km/h, by other numbers than its own
+                           December, foot, car, foot   the third, foot, car, foot   December, foot, bicycle, foot   the third, foot, bicycle, foot   December, a car in queues   the third, a car in queues
+as it is                                      28.4 m                       24.4 m                          23.5 m                           15.7 m                      28.8 m                       22.4 m
+averages of 30 s                              27.9 m                       24.3 m                          23.4 m                           15.7 m                      28.7 m                       21.8 m
+averages of 60 s                              28.5 m                       24.9 m                          23.6 m                           15.6 m                      29.5 m                       24.6 m
+kept for 1 minute                             28.6 m                       25.1 m                          23.7 m                           15.9 m                      32.0 m                       25.1 m
+kept for 5 minutes                            28.4 m                       24.4 m                          23.5 m                           15.7 m                      28.8 m                       22.1 m
+from 11 and 18 km/h                           28.3 m                       24.4 m                          23.5 m                           15.7 m                      28.8 m                       22.3 m
+from 15 and 26 km/h                           28.4 m                       24.6 m                          23.5 m                           15.6 m                      29.3 m                       23.8 m

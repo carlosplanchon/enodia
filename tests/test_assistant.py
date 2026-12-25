@@ -1393,17 +1393,18 @@ def test_how_you_are_going_is_said_once_and_holds_for_the_session(capsys, tmp_pa
     tracked(tmp_path)
     on_the_map(tmp_path, lat=NORTH, lon=WEST)
     seen = follows(monkeypatch)
-    # On foot, then by car, twice, and round again to on foot.
-    keys = ("2", "", "", "2", "t", "t", "1", "2", "1", "2", "t", "1")
+    # On foot, then by car, twice, then by whichever the speed says, and round to on foot.
+    keys = ("2", "", "", "2", "t", "t", "1", "2", "1", "2", "t", "1", "2", "t", "1")
     started(tmp_path, "5", *keys, "m", "q", monkeypatch=monkeypatch)
-    assert [built.travel for built, _ in seen] == ["foot", "car", "car", "foot"]
+    assert [built.travel for built, _ in seen] == ["foot", "car", "car", "auto", "foot"]
     out = capsys.readouterr().out
     for going, after in (
         ("on foot", "by bicycle"),
         ("by bicycle", "by car"),
-        ("by car", "on foot"),
+        ("on foot, by bicycle or by car, as your speed says", "on foot"),
     ):
         assert f"  Going    {going}\n" in out and f"  t      Follow me {after}\n" in out
+    assert "  Going    by car\n" in out and "  t      Work out how I go by my speed\n" in out
     # Or on the command line, for all of it.
     started(
         tmp_path, "5", "2", "", "1", "m", "q", extra=("--travel", "car"), monkeypatch=monkeypatch

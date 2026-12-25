@@ -24,13 +24,14 @@ from __future__ import annotations
 import textwrap
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from math import hypot, inf, sqrt
 from statistics import mean, median
 
 from enodia.fingerprint import (
     ON_FOOT,
+    TRAVELS,
     Fingerprint,
     InView,
     LiveRun,
@@ -209,6 +210,8 @@ class RunCheck:
     summary: MapSummary
     itself: Sequence[str] = ()  # what the map had this walk as, before it was left out
     unplaced: int = 0  # stretches of the map with no coordinates
+    # How many scans it took somebody to be going each way for, where it was to work that out.
+    went: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def trailing(self) -> Trailing | None:
@@ -332,8 +335,12 @@ class Blocks:
         said: Sequence[tuple[LogRecord, Location | None]],
         beside: Beside,
         itself: Sequence[str] = (),
+        went: Mapping[str, int] | None = None,
     ) -> RunCheck:
-        """Every scan of a run set against the GPS, each with where the run said it was."""
+        """Every scan of a run set against the GPS, each with where the run said it was.
+
+        `went` is how it took somebody to be going, if it had to work that out (`LiveRun.went`).
+        """
         found = [self.compare(beside, scan, shown) for scan, shown in said]
         compared = [one for one in found if isinstance(one, Compared)]
         left = dict(Counter(one for one in found if isinstance(one, str)).most_common())
@@ -354,6 +361,7 @@ class Blocks:
             self.summary,
             itself,
             self.unplaced,
+            went or {},
         )
 
 
@@ -376,6 +384,7 @@ class Moment:
     why: str | None = None  # an answer is held, or there is none (`map_state`)
     compared: Compared | str | None = None  # with the GPS, or why not, or None without one
     look: InView | None = None  # what was set against the map, to ask what else is like it
+    travel: Travel = ON_FOOT  # how somebody was taken to be going
 
     @property
     def blocked(self) -> bool:
@@ -400,7 +409,7 @@ def moment_of(
     """
     scan = replace(cycle, networks=[])
     if step is None:
-        return Moment(scan, compared=compared)
+        return Moment(scan, compared=compared, travel=run.travel)
     keys = {network.key for network in run.look if network.identified}
     pace = run.pace.walking if run.pace is not None and run.pace.carried else None
     return Moment(
@@ -415,6 +424,7 @@ def moment_of(
         map_state(run.standing),
         compared,
         run.look,
+        run.travel,
     )
 
 
@@ -427,9 +437,9 @@ class Rerun:
     and whoever is going through them starts with the first. It is gone through once, by
     `moments` or by `check`, since a run goes by what it has heard and does not unlearn it.
 
-    `travel` is how somebody went, and the answers are kept to its pace unless `paced` is
-    false, which takes each scan as it comes (`--no-walking-pace`). The rest are the run's
-    own ways of matching.
+    `travel` is how somebody went, or None for the run to work it out, and the answers are
+    kept to its pace unless `paced` is false, which takes each scan as it comes
+    (`--no-walking-pace`). The rest are the run's own ways of matching.
     """
 
     def __init__(
@@ -438,7 +448,7 @@ class Rerun:
         records: Sequence[LogRecord],
         track: GpsTrack | None = None,
         *,
-        travel: Travel = ON_FOOT,
+        travel: Travel | None = ON_FOOT,
         paced: bool = True,
         sequence: str = "tie",
         by_signal: bool = False,
@@ -455,7 +465,10 @@ class Rerun:
         # and nothing to set against a GPS.
         placed = any(one.place.coordinates is not None for one in rest)
         self.blocks = Blocks(rest) if placed or track is not None or not rest else None
-        pace = Pace.of(rest, travel.max_speed_ms, travel.acceleration_ms2) if paced else None
+        if travel is None and not placed:
+            raise RunCheckError("the map has no coordinates to tell how fast you went by")
+        first = travel or ON_FOOT  # as a run that works it out starts
+        pace = Pace.of(rest, first.max_speed_ms, first.acceleration_ms2) if paced else None
         self.run = LiveRun(rest, pace, sequence, by_signal, by_rarity, along, travel)
         self.beside = None if track is None else Beside(track.fixes, records, track.trust_clock)
         self.cycles = cycles_of(records)
@@ -476,7 +489,7 @@ class Rerun:
         assert self.beside is not None and self.blocks is not None  # as there is with a track
         steps = zip(self.cycles, go_through(self.run, self.cycles), strict=True)
         said = [(scan, step.shown) for scan, step in steps if step is not None]
-        return self.blocks.check(said, self.beside, self.itself)
+        return self.blocks.check(said, self.beside, self.itself, self.run.went)
 
 
 def check_run(
@@ -484,7 +497,7 @@ def check_run(
     records: Sequence[LogRecord],
     track: GpsTrack,
     *,
-    travel: Travel = ON_FOOT,
+    travel: Travel | None = ON_FOOT,
     paced: bool = True,
     sequence: str = "tie",
     by_signal: bool = False,
@@ -572,18 +585,18 @@ class LiveCheck:
         """The last position the GPS had, or None when it has been too long since."""
         return self.gps.fixes[-1] if self.gps.fixes and self.quiet_s <= QUIET_S else None
 
-    def report(self) -> str:
+    def report(self, went: Mapping[str, int] | None = None) -> str:
         """The whole run set against the GPS, as `--locate LOG --gps` would set its log.
 
         Without the last scan or two while the GPS is going, whose position has yet to
-        arrive: it would be said to have had none.
+        arrive: it would be said to have had none. `went` is for `Blocks.check`.
         """
         scans = [one for one in self.said if one[0].is_scan]
         ready = [one for one in self.said[: len(self.compared)] if one[0].is_scan]
         said = scans if self.here is None else ready or scans
         beside = Beside(self.gps.fixes, [scan for scan, _ in said], self.trust_clock)
         try:
-            return format_run_check(self.blocks.check(said, beside))
+            return format_run_check(self.blocks.check(said, beside, went=went))
         except RunCheckError as exc:
             why = str(exc)
             return f"{why[0].upper()}{why[1:]}."
@@ -669,6 +682,15 @@ def format_run_check(check: RunCheck) -> str:
             f"The band that the live map shades around an answer held {sum(held)} of the "
             f"{len(held)} given on the map. It promises two in three."
         )
+    if check.went:
+        scans = sum(check.went.values())
+        first, *rest = [
+            f"{way.said} for {check.went[way.said] / scans:.0%}"
+            for way in TRAVELS.values()
+            if way.said in check.went
+        ]
+        shares = ", ".join([f"{first} of the scans", *rest])
+        told.append(f"By how fast the answers moved, you went {shares}.")
     own = [one.eph for one in check.compared if one.eph is not None]
     if own:
         told.append(

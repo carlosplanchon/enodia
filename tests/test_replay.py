@@ -1,7 +1,9 @@
 """A run of `--locate --watch` set against a GPS: gone through again from its log, or as it goes."""
 
 import re
+from collections import Counter
 from dataclasses import replace
+from itertools import groupby
 
 import pytest
 from test_cli import heard, two_streets, watching
@@ -371,6 +373,50 @@ def test_a_run_goes_by_how_somebody_went(tmp_path, by):
     assert run.travel is travel and run.pace is None
 
 
+def in_and_out(second):
+    """Two minutes on foot, one by car and the rest on foot, in metres down the street."""
+    walked, driven = min(second, 120) + max(second - 180, 0), min(max(second - 120, 0), 60)
+    return 1.5 * walked + 10.0 * driven
+
+
+@pytest.mark.parametrize("paced", [True, False])
+def test_a_run_that_nobody_has_told_works_out_how_somebody_goes(tmp_path, paced):
+    records = records_for_outing(read_log(run_log(tmp_path, in_and_out, 600, every=5)))
+    rerun, went = Rerun(fingerprints(), records, travel=None, paced=paced), []
+    for moment in rerun.moments():
+        travel, pace = moment.travel, rerun.run.pace
+        went.append(travel.said)
+        # The pace and how far off the answer may be go by it from that very scan.
+        assert moment.shown.within_m == travel.band_m(moment.shown.score)
+        assert (pace is not None) == paced
+        if pace is not None:
+            limits = travel.max_speed_ms, travel.acceleration_ms2
+            assert (pace.max_speed_ms, pace.acceleration_ms2) == limits
+    turns = [said for said, _ in groupby(went)]
+    assert turns == ["on foot", "by bicycle", "by car", "by bicycle", "on foot"]
+    assert rerun.run.went == Counter(went)
+
+
+def test_the_report_says_how_somebody_was_taken_to_be_going_when_nobody_said(tmp_path):
+    legs = [(second, spot(in_and_out(second))) for second in (0, 120, 180, 600)]
+    check = checked(tmp_path, in_and_out, legs, seconds=600, travel=None)
+    said = re.search(
+        r"By how fast the answers moved, you went on foot for (\d+)% of the scans, "
+        r"by bicycle for (\d+)%, by car for (\d+)%\.",
+        unwrapped(format_run_check(check)),
+    )
+    assert said is not None and sum(check.went.values()) == 60
+    assert sum(map(int, said.groups())) == pytest.approx(100, abs=1)
+    told = checked(tmp_path, in_and_out, legs, seconds=600, travel=TRAVELS["car"])
+    assert not told.went and "By how fast" not in format_run_check(told)
+
+
+def test_a_map_without_coordinates_cannot_tell_how_fast_somebody_went(tmp_path):
+    records = records_for_outing(read_log(run_log(tmp_path, two_a_second)))
+    with pytest.raises(RunCheckError, match="no coordinates to tell how fast you went by"):
+        Rerun(fingerprints(bare=range(15)), records, travel=None)
+
+
 @pytest.mark.parametrize("by", TRAVELS)
 def test_an_answer_says_how_far_off_it_may_be_and_more_the_longer_it_is_held(by):
     # Over scans that match nothing, by a clock that goes back an hour in the end, as that of a
@@ -602,6 +648,26 @@ def test_a_run_says_how_far_off_it_is_while_it_goes_and_reports_when_it_ends(
     assert capsys.readouterr().out == f"Map: {report}"
 
 
+def test_a_run_says_how_you_seem_to_be_going_each_time_that_it_changes(
+    beside_a_gps, tmp_path, capsys
+):
+    page, legs = tmp_path / "vivo.html", [(one, spot(in_and_out(one))) for one in (0, 120, 180)]
+    keep = ["--log", beside_a_gps.log, "--live-map", str(page), "--gps", beside_a_gps.gps]
+    ran = beside_a_gps(in_and_out, route(legs), *keep, "--travel", "auto", "--cycles", "175")
+    out = capsys.readouterr().out
+    assert ran == 0 and re.findall(r"^You seem to be going (.*)$", out, re.M) == [
+        "by bicycle",
+        "by car",
+    ]
+    assert re.search(r"<div>Going by car at \d+\.\d m/s</div>", page.read_text(encoding="utf-8"))
+    # In the report as well, and in that of its log.
+    share = r"you went on foot for \d+% of the scans, by bicycle for \d+%, by car for \d+%\."
+    said = re.search(share, unwrapped(out))
+    where = ["--gps", beside_a_gps.gps, "--map", beside_a_gps.map, "--travel", "auto"]
+    assert cli.main(["--locate", beside_a_gps.log, *where]) == 0
+    assert said is not None and said[0] in unwrapped(capsys.readouterr().out)
+
+
 @pytest.mark.parametrize("off", [0.0, 300.0])
 def test_nothing_the_gps_says_changes_what_the_run_answers(beside_a_gps, capsys, off):
     # One that is right, and one that has you three blocks away from where you are.
@@ -635,7 +701,7 @@ def test_without_a_log_the_run_is_reported_all_the_same_and_ctrl_c_is_how_it_end
 
 
 def test_ctrl_c_again_while_the_report_is_made_leaves_without_it(beside_a_gps, monkeypatch, capsys):
-    def again(self):
+    def again(self, went):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(LiveCheck, "report", again)

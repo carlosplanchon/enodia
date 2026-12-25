@@ -148,6 +148,7 @@ enodia --locate LOG --sequence path                            # experimental: l
 enodia --locate --watch                                        # keep scanning: where am I, as it changes
 enodia --locate --watch --sweep all                            # every channel each scan, every 5 s
 enodia --locate --watch --travel bicycle                       # the answers keep up with a bicycle, or a car
+enodia --locate --watch --travel auto                          # by whichever your speed says, on foot or not
 enodia --locate --watch --tui                                  # on a map that takes the whole terminal
 enodia --locate --match signal                                 # experimental: score on signal strength too
 enodia --locate --weigh alike                                  # legacy: count every network the same
@@ -241,12 +242,13 @@ scan a second the dot strayed from the walker's own step by less than half of wh
 `--no-walking-pace`, which takes each scan's place as it comes, and the answers were half a metre
 nearer. `--check-map` measures both on your own map, in its last column.
 
-On a bicycle or in a car, say so with `--travel bicycle` or `--travel car`. The pace of a walk does
-not keep up with them. Rides were made out of the scans of two real outings, and each located from
-the map of the other. In a car going at over 27 km/h, a walk's pace left half of the answers more
-than 37 m behind on one and 26 m on the other, and a car's left them 26 m and 15 m behind. On
-average they were 31.4 and 22.2 m off, and 24.7 and 18.6 m with `--travel car`. On a bicycle they
-were 24.6 and 16.4 m off, and 21.5 and 15.6 m with `--travel bicycle`.
+That is `--travel foot`, the default, and on foot there is nothing to say. On a bicycle or in a car
+there is: `--travel bicycle` or `--travel car`. The pace of a walk does not keep up with them. Rides
+were made out of the scans of two real outings, and each located from the map of the other. In a car
+going at over 27 km/h, a walk's pace left half of the answers more than 37 m behind on one and 26 m
+on the other, and a car's left them 26 m and 15 m behind. On average they were 31.4 and 22.2 m off,
+and 24.7 and 18.6 m with `--travel car`. On a bicycle they were 24.6 and 16.4 m off, and 21.5 and
+15.6 m with `--travel bicycle`.
 
 How far off an answer may be goes by it too, since a car is further on than a walker by the time its
 scan has been matched. Forgetting `--travel car` after getting off costs little, some half a metre
@@ -254,8 +256,20 @@ at the most, and forgetting it in the car costs all of the above. The rides had 
 made up, and no car's body around the laptop, so a real one may do worse: [a bicycle and a car have
 a pace of their own](design.md#a-bicycle-and-a-car-have-a-pace-of-their-own).
 
+With `--travel auto` you need not say it. The run works out which of the three it is by how fast its
+own answers move, on average over 45 seconds: a bicycle from 13 km/h on, and a car from 22. It
+starts on foot, says `You seem to be going by car` when that changes, and the live map and the
+terminal have it too. On the same rides its answers were at most half a metre further off, on
+average, than when it is told. It took from 21 to 53 seconds to notice that somebody had got in, and
+from two to three minutes to notice that they had got out: it goes by the fastest of the last three
+minutes, since a car that waits at a light is a car still. Now and then it takes a bicycle for a
+car, which costs next to nothing. The GPS of `--gps` has no part in it, as in nothing else that is
+answered, and the report says how you were taken to be going and for how many of the scans. It takes
+a map with coordinates.
+
 `--max-speed` is the most your speed is taken for, where the one of `--travel` is not yours: 2.5 m/s
 on foot, 8 on a bicycle and 17 in a car. The speed the live map gives never says more than that.
+With `--travel auto` there is no one speed to say it of, and the two are refused together.
 `--no-walking-pace` is as near as `--travel car` in a car, and jumps nearly half as much again from
 one scan to the next. A map built on foot and used from a bicycle matches a little worse whatever
 the pace, since a scan of every channel takes about five seconds and a bicycle covers a quarter of a
@@ -915,11 +929,11 @@ and not by its name.
   there is a desktop to open it on, and keeps a log of the scans. Both go in `watch`, a directory
   beside the outings, and `--live-map FILE` puts the page anywhere else. `4` keeps the log too, and
   has the map [on the whole terminal](#following-a-run-on-the-terminal) instead of a page. `t` is
-  `--travel`: it changes how you are going, on foot, by bicycle or by car, and that stays for the
-  session. With `asterpipe up --log` running, or a GPS writing the file `--gps` names, the run is
-  [set against it](#checking-a-run-against-a-gps) as well, on the page or the terminal and in a
-  report when it ends, and `g` leaves it out. To work with one of those logs as with any outing,
-  start the menu with `--dir` on that directory.
+  `--travel`: it changes how you are going, on foot, by bicycle, by car or as your speed says, and
+  that stays for the session. With `asterpipe up --log` running, or a GPS writing the file `--gps`
+  names, the run is [set against it](#checking-a-run-against-a-gps) as well, on the page or the
+  terminal and in a report when it ends, and `g` leaves it out. To work with one of those logs as
+  with any outing, start the menu with `--dir` on that directory.
 - **Going through a walk again** is `--locate LOG --tui`, [on the whole
   terminal](#going-through-a-run-on-the-terminal). It asks which walk, the outings and the runs that
   FOLLOW ALONG kept alike, and which GPS to set it against when one was on. A run that a GPS
@@ -944,7 +958,7 @@ says which flag is the odd one.
 | flag | needs |
 |---|---|
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
-| `--max-speed` | `--geocode`, `--locate --watch`, or `--locate LOG` with `--gps` or `--tui`, and not with `--no-walking-pace` |
+| `--max-speed` | `--geocode`, `--locate --watch`, or `--locate LOG` with `--gps` or `--tui`, and not with `--no-walking-pace` or `--travel auto` |
 | `--travel` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, or `--assistant` |
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps` or `--export-public` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |

@@ -97,6 +97,16 @@ was every second of it. The walker chose that.
   uv run python samples/dolores_gps/check_travel.py > samples/dolores_gps/dolores-gps-travel.txt
   ```
 
+- `dolores-gps-auto.txt`: what `--travel auto` makes of somebody who walks, goes on by car or on a
+  bicycle and walks again, and of a car that waits for minutes in queues. How far off the answers
+  are, how long the run takes to notice each change, and how it does by other numbers than the ones
+  it goes by. What it makes of somebody who goes one way from end to end is in the one before. A
+  minute and a quarter.
+
+  ```bash
+  uv run python samples/dolores_gps/check_auto.py > samples/dolores_gps/dolores-gps-auto.txt
+  ```
+
 - `dolores-gps-off-the-map.txt`: when `--locate --watch` says it is not on the map, on it and off it.
   How often it shows a place the way it decides that now, the way it did up to Enodia 0.12.0 and
   eight others: with each of the three outings located from the maps of the other two, and the car
