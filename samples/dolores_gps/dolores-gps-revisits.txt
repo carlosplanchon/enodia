@@ -1,0 +1,26 @@
+Whether the third outing could tell where it had been, by its scans alone.
+
+What it finds, by how alike is enough, and with networks that go along
+                           along a street again   across one again   said of somewhere new   wrong, in all   off by up to
+30% alike                              29 of 30           22 of 24               30 of 104              33          108 m
+40% alike                              29 of 30           22 of 24               16 of 104              19          105 m
+50% alike                              29 of 30           21 of 24                6 of 104               9           48 m
+60% alike                              20 of 30            8 of 24                1 of 104               2           38 m
+70% alike                               8 of 30            1 of 24                0 of 104               0              -
+50%, and 1 going along                 29 of 30           22 of 24                7 of 104              10           53 m
+50%, and 6 going along                 29 of 30           22 of 24               14 of 104              17           69 m
+
+An earlier time taken at random would be right 0.5% of the time.
+
+Each time it went along a street again, at 50% alike
+                             for        after      found   going, by the GPS   the scans agree
+02:21:59                    40 s   16 minutes     4 of 4        the same way            2 of 2
+02:24:49                    40 s   12 minutes     4 of 4       the other way            4 of 4
+02:27:19                    40 s   20 minutes     4 of 4        the same way            3 of 3
+02:29:49                    30 s   18 minutes     3 of 3       the other way            3 of 3
+02:31:59                   150 s   22 minutes   14 of 15        the same way            7 of 7
+
+How many times it would say so in 28 minutes, and where, at 50% alike
+                           in all   along a street again   across one again   somewhere new
+at the first window            14                      1                 10               3
+at two in order                12                      7                  5               0

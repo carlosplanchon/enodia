@@ -136,6 +136,16 @@ was every second of it. The walker chose that.
   uv run python samples/dolores_gps/check_matches.py > samples/dolores_gps/dolores-gps-matches.txt
   ```
 
+- `dolores-gps-revisits.txt`: whether the walk could tell that it was somewhere it had already been,
+  by its scans alone and with no map, which Enodia does not do yet. What it finds and what it gets
+  wrong by how alike is enough, which way it was going each time, and how many times it would have
+  said so. A few seconds.
+
+  ```bash
+  uv run python samples/dolores_gps/check_revisits.py \
+    > samples/dolores_gps/dolores-gps-revisits.txt
+  ```
+
 - `dolores-gps-run-check.txt`: the outing as `--locate --watch` would have run on December's map, set
   against its GPS: how often it gave a place on the streets of that map and off them, how far off and
   how far behind, and how many of the answers the band held. Under half a minute.
@@ -194,8 +204,10 @@ What the numbers say and do not say is in
 [the design notes](../../docs/design.md#the-third-outing-against-a-gps), which have a section of its
 own for [the walking pace](../../docs/design.md#a-walk-has-a-pace), another for
 [a bicycle's and a car's](../../docs/design.md#a-bicycle-and-a-car-have-a-pace-of-their-own), and
-others for [being off the map](../../docs/design.md#one-scan-does-not-say-whether-you-are-on-the-map)
-and for [how far off an answer may be](../../docs/design.md#how-far-off-an-answer-may-be).
+others for
+[being off the map](../../docs/design.md#one-scan-does-not-say-whether-you-are-on-the-map), for
+[how far off an answer may be](../../docs/design.md#how-far-off-an-answer-may-be) and for
+[telling where it has been](../../docs/design.md#a-walk-can-tell-where-it-has-been).
 `tests/test_samples.py` rebuilds every one of these files but the track and the outing, and compares
 it byte for byte. The slower ones run when asked for, as one job of the CI does on every push:
 

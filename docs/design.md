@@ -31,6 +31,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | how a run is measured against a GPS, and why nothing of it goes into an answer | *A run set against a GPS* |
 | what going through a run again shows of each scan, and where `n` stops | *A run gone through again* |
 | why a stalled terminal does not stop a run, and why `q` asks | *A run looked at while it goes on* |
+| whether a walk with no map can tell that it was here before | *A walk can tell where it has been* |
 | why the clock says how far along a block each scan was, and not the networks | *The clock shares out a block* |
 | what `--sequence path` does, and what it costs | *The path or the point, and why it is a flag* |
 | what `--check-map` holds out, and what a scan placed across a mark is | *A scan at a mark is on two stretches* |
@@ -1138,6 +1139,40 @@ the run at once.
 **Nothing else writes on the map.** The program that speaks hands on to the terminal what the sound
 system complains of, and that can be several lines at every street. While the screen is there it
 goes to a file, and it comes out afterwards, each line of it once.
+
+## A walk can tell where it has been
+
+Every answer above is a place on a map, and a map takes an earlier walk down the same streets. One
+thing does not: that you are somewhere you already passed on this same walk, because the networks
+are the ones you heard then. Enodia does not say so. Whether it could was measured on the third
+outing, whose GPS knows when it was so.
+
+**The networks are enough to find it.** The outing was cut into windows of ten seconds, and what was
+heard in each was set against what was heard in every ten seconds of the walk from its start to two
+minutes before. The walk was taken to have been there if, of all the networks of the two, half were
+in both. In 54 of the windows it was within 25 m of somewhere it had passed, and that found 50 of
+them. In the other 104 it was somewhere new, and it said otherwise of 6. None of the 9 it got wrong
+in all was more than 48 m off. An earlier time taken at random would have been right once in two
+hundred.
+
+**They say which way, too.** Along a street again, the time that the scans are most like moves on
+from one ten seconds to the next, and going the other way it moves back. The walk went along a
+street again five times, two of them the other way, and all five were found. In each of the 19
+windows where both could tell, the scans gave the way that the GPS does.
+
+**Most of what it finds are crossings.** Going across a street that you have been down is being
+somewhere you have been, and it is no news to anybody. Said every time, it would have been 14 times
+in 28 minutes, 10 of them at a crossing and 3 somewhere new. Said once two windows are in order, as
+they are along a street, it would have been 12: 7 along a street again, 5 at a crossing, and none
+somewhere new.
+
+**It is not in the program yet.** What it would be good for is going back the way you came with no
+map, and this outing has 70 seconds of that. The half has been tried on no other, and there is
+little room around it: at four in ten it says so of 16 of the 104, and at six in ten it misses a
+third of the windows along a street again. The phone's hotspot had been taken out of this log, and
+with six networks that went along all the way those 6 would have been 14. So it waits for a walk out
+and back by the same streets with a GPS beside it. The script is `check_revisits.py`, in
+[`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
 ## The clock shares out a block
 

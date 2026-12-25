@@ -431,6 +431,15 @@ def test_what_else_a_scan_is_like_is_what_its_script_reports(monkeypatch):
     assert out.getvalue() == beside.read_text(encoding="utf-8")
 
 
+def test_whether_a_walk_knows_where_it_has_been_is_what_its_script_reports(monkeypatch):
+    # The numbers the design notes give for something that is not in the program yet.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_revisits").report(out)
+    beside = DOLORES_GPS / "dolores-gps-revisits.txt"
+    assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
 # --- Busy against all, simulated ----------------------------------------------------
 
 SWEEP = SAMPLES / "sweep_simulation"
