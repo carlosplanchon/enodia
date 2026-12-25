@@ -1,0 +1,19 @@
+What each scan of the third outing is like by itself, on the older ones.
+
+The scans that were given a place, and the blocks that each is at least 15% like
+                           scans   blocks   one elsewhere   nearly as alike
+both maps                   1470        3             14%                2%
+September's alone           1353        2             14%                3%
+December's alone            1403        2              3%                1%
+
+Where the answer is, by the block that the scan is most like
+                           on it   it is named   at a corner of it   none of these
+both maps                   1227           198                  45               0
+September's alone           1102           217                  34               0
+December's alone            1195           123                  85               0
+
+The ones put on the wrong block, and where the right one came by the scan alone
+                           wrong   first   second   third   after   next to it   painted   named
+both maps                    107      23       46      32       6          107        98      32
+September's alone            198      34       88      67       9          198       162      66
+December's alone              90      17       38      30       5           89        73      13

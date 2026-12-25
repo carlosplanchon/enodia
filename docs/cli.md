@@ -443,6 +443,7 @@ GPS that was on for an hour and a half.
 | `-`, `+` | slower, or faster: from half the pace of the walk to 32 times it |
 | Tab, or `t` | the map, or a table of the scans |
 | `z`, `Z` | nearer, or farther: twice, four times, and back to the whole map. Nearer, the view goes after the GPS, or after the answer. Farther, the map stays in the middle, with more around it |
+| `c` | what the scan by itself is like, painted on the blocks, or the trails |
 | `g` | with the GPS, or without it |
 | `?` | the keys, and what the marks are |
 | `q`, or Ctrl+C | leave |
@@ -454,6 +455,14 @@ GPS that was on for an hour and a half.
   says where you are, and the panel says for how long. The red diamond is where the GPS was at that
   scan. An arrow at the edge is one of them further out, that way, and `Z` takes in more of what is
   around the map.
+- **With `c`** the blocks are painted by how alike each part of them and the scan are, the wider and
+  the brighter the more, from the 15% that it takes to match. The brightest is the one that the scan
+  was matched to first. When the answer is on another, the levels of the networks or the scans
+  before put it there, and the line under the map says so, unless the two blocks meet at the corner
+  where it is. When there is no answer, what is painted is what that scan matched by itself, which
+  was not enough to say where, and the line says that. These are averages of what was heard around
+  each place, so they are mostly less than the similarity in the panel, which is that of the best
+  scan there, and they are not how likely it is that you were there.
 - **The panel** has the answer, with how old it is when it is held, what the GPS says of it, and
   what it was given on: how well the scan matched and the last fifteen seconds of them, how many of
   the networks it heard the map knows, how many channels it swept itself, and the pace. Every line
@@ -474,7 +483,8 @@ It takes a terminal of 66 columns by 20 lines, is better in 100 by 30, and in a 
 only the answer. The map is drawn in braille dots, which any terminal in a window has and the text
 console of Linux may not: there Tab has the table. A map without coordinates has nothing to draw, so
 it opens on the table. `NO_COLOR` draws it all without colours. What each answer was and whether it
-was wrong are in words and marks too. Which trail is whose, and the shaded streets, are not.
+was wrong are in words and marks too, and how alike a block is in its width. Which trail is whose,
+and the shaded streets, are not.
 
 A walk that is in the map is left out of it first, as in the report, and what the report takes this
 takes too: `--outing`, `--trust-clock` and the ways of matching.

@@ -7,7 +7,7 @@ import pytest
 from test_cli import heard, two_streets, watching
 from test_geotag import UP, also, arriving, at, gps, jsonl, route
 
-from enodia import cli, netlog
+from enodia import cli, fingerprint, netlog
 from enodia.fingerprint import (
     Fingerprint,
     InView,
@@ -16,6 +16,8 @@ from enodia.fingerprint import (
     Place,
     RadioBlocked,
     read_map,
+    shifted,
+    similarity,
     without_walk,
     write_map,
 )
@@ -25,6 +27,7 @@ from enodia.replay import (
     Blocks,
     Compared,
     LiveCheck,
+    Rerun,
     RunCheckError,
     check_run,
     format_run_check,
@@ -157,6 +160,59 @@ def test_a_run_read_back_from_its_log_says_what_it_said(monkeypatch, tmp_path, h
     pace = None if "--no-walking-pace" in how else Pace.of(known)
     run = LiveRun(known, pace, along="matches" if "matches" in how else "levels")
     assert [shown for _, shown in replay(run, records_for_outing(read_log(log)))] == showed
+
+
+@pytest.mark.parametrize("how", [{}, {"by_rarity": False}, {"by_signal": True}])
+def test_the_block_a_scan_is_most_like_is_the_one_it_was_matched_to(tmp_path, how):
+    # Asked once the run is over, of each of its scans. The card of the map read twelve decibels
+    # higher, which matching by the signal finds out as it goes, and corrects.
+    louder = [replace(one, networks=tuple(shifted(one.networks, 12))) for one in fingerprints()]
+    log = run_log(tmp_path, two_a_second)
+    rerun = Rerun(louder, records_for_outing(read_log(log)), **how)
+    run, moments = rerun.run, list(rerun.moments())
+    assert len(moments) == 72 and (run.calibration is None) == ("by_signal" not in how)
+    for moment in moments:
+        alike = run.alike(moment.look)
+        most, there = max(zip(alike, run.fingerprints, strict=True), key=lambda one: one[0])
+        # By that scan alone, before the levels have a say, and as much as it was ranked on.
+        first, *_ = fingerprint._candidates(
+            run.fingerprints, moment.look, run.by_signal, by_rarity=run.weigh
+        )
+        assert first.place.key == there.place.key and first.weight == pytest.approx(most)
+        # Which is a mean, and the answer has the best of what it is the mean of.
+        assert 0.15 <= most <= first.score + 1e-9
+        assert first.score == pytest.approx(moment.found.score)
+    if run.calibration is not None:
+        assert run.calibration.offset == pytest.approx(-12, abs=1)
+
+
+def test_how_alike_a_place_is_goes_by_what_the_same_walk_heard_around_it():
+    def at_second(second, metres, walk="uno"):
+        when = None if second is None else at(second)
+        place = Place("A", "B", metres / 100, *spot(metres), 100.0)
+        # With one on a channel that the scan did not listen on, which is no difference from it.
+        other = {"ssid": "5G", "bssid": "02:00:00:00:02:00", "frequency": 5180, "signal_dbm": -50}
+        networks = tuple(map(network_from_json, [*in_view(metres), other]))
+        return Fingerprint(place, networks, "", walk, when)
+
+    known = [
+        at_second(100, 50),  # out of order, as two logs that were put together may be
+        at_second(0, 0),
+        at_second(15, 10),
+        at_second(31, 25),
+        at_second(5, 10, walk="otro"),
+        at_second(7, 10, walk=""),  # with no walk, or no time, each is one by itself
+        at_second(8, 25, walk=""),
+        at_second(None, 0),
+        at_second(None, 25),
+    ]
+    run = LiveRun(known, by_rarity=False)
+    look = InView(list(map(network_from_json, in_view(0))), frozenset({2412}))
+    query = {one.key: one.strength for one in look}
+    alone = [similarity(query, one, heard_on=look.swept) for one in known]
+    assert len(set(alone[:4])) == 4 and alone[1] == 1.0
+    two = (alone[1] + alone[2]) / 2
+    assert run.alike(look) == pytest.approx([alone[0], two, two, *alone[3:]])
 
 
 # --- what it is set against -----------------------------------------------------

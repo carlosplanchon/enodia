@@ -47,6 +47,8 @@ from enodia.draw import (
     LATE_S,
 )
 from enodia.fingerprint import (
+    SIMILARITY_FLOOR,
+    InView,
     LiveRun,
     Location,
     band_m,
@@ -57,12 +59,13 @@ from enodia.fingerprint import (
 )
 from enodia.netlog import LogRecord, counted, how_long
 from enodia.reconcile import corner_streets, folded, is_stop
-from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun
+from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun, tenth
 from enodia.streets import Line, StreetMap, east_north
 from enodia.terminal import Canvas, blend
 
 T = TypeVar("T")
 Place = tuple[float, float]
+Tenth = tuple[tuple[str, str], int]  # of a block: its two ends, and which one
 
 # How long is spent working the run out between one look at the keyboard and the next, how
 # often what comes of it is drawn, and how long to wait for a key while nothing moves, which
@@ -124,6 +127,12 @@ INKS = {
     TRAIL: blend(DARK_HERE, DARK_PAPER, 0.55),
     FRESH: DARK_HERE,
 }
+# Over all of them, what a scan is like, with a layer for each hundredth of it (`_paint`).
+LIKE = 100
+# How wide a block is painted that a scan is just alike enough to to match, and one more dot
+# for each tenth more: a tenth is three times the odds, as the matching has it.
+WIDTHS = "⣤⣶⣿"
+TENTH = 0.1
 BARS = "▁▂▃▄▅▆▇█"
 # At the edge, for what is further out: which way, by how many cells right and down.
 ARROWS = {
@@ -260,6 +269,7 @@ class Tape:
         self.averages: list[float | None] = []
         self._off, self._given = 0.0, 0
         self._looks: dict[tuple[int, int, bool], tuple[State, float | None]] = {}
+        self._alike: tuple[InView, dict[Tenth, float]] | None = None
 
     @property
     def total(self) -> int:
@@ -305,6 +315,24 @@ class Tape:
         if asked not in self._looks:
             self._looks[asked] = _looked_at(some, gps)
         return self._looks[asked]
+
+    def alike(self, index: int) -> Mapping[Tenth, float]:
+        """How alike a scan, by itself, and what the map heard around each tenth of each block
+        are (`LiveRun.alike`). Nothing at a cycle without a scan.
+
+        It is as much work as matching the scan was, so it is done for the one that is looked
+        at, and kept until that is another.
+        """
+        look = self.moments[index].look
+        if look is None:
+            return {}
+        if self._alike is None or self._alike[0] is not look:
+            best: dict[Tenth, float] = {}
+            for one, score in zip(self.run.fingerprints, self.run.alike(look), strict=True):
+                where = one.place.key, tenth(one.place.fraction)
+                best[where] = max(best.get(where, 0.0), score)
+            self._alike = look, best
+        return self._alike[1]
 
     def spread(self, width: int) -> int:
         """How many scans a line of so many cells is for."""
@@ -511,6 +539,7 @@ class View:
     zoom: float = 1.0
     table: bool = False
     gps: bool = False  # only where there is one
+    matches: bool = False  # what else the scan is like, instead of where the run has been
     help: bool = False
     # An answer to the last key, until the next one, or until so long in a run that goes on.
     said: str = ""
@@ -609,6 +638,9 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
         at = ZOOMS.index(view.zoom) + (1 if key == "z" else -1)
         # Past the last one, either way, there is the whole map again.
         view.zoom = ZOOMS[at] if 0 <= at < len(ZOOMS) else 1.0
+    elif key == "c":
+        # From the table it is asked for on the map, whether it was there before or not.
+        view.matches, view.table = view.table or not view.matches, False
     elif key == "g" and tape.gps:
         view.gps = not view.gps
     elif key == "?":
@@ -639,7 +671,8 @@ class Dots:
     """Lines in the dots of braille, two across a cell and four down it.
 
     A cell has one colour, so where two lines are in one it has the dots of the one that
-    goes over the other.
+    goes over the other. What a scan is like (`LIKE`) is all one line, brighter in one place
+    than in another, and a cell of it has all of its dots and the brightest of its colours.
     """
 
     MASKS = ((0x01, 0x02, 0x04, 0x40), (0x08, 0x10, 0x20, 0x80))
@@ -648,8 +681,9 @@ class Dots:
         self.width, self.height = 2 * width, 4 * height
         self.cells: Drawn = dict(drawn)
 
-    def line(self, start: Dot, end: Dot, layer: int) -> None:
-        """Draw a line from one dot to another, as much of it as there is room for."""
+    def line(self, start: Dot, end: Dot, layer: int, wide: int = 1) -> None:
+        """Draw a line from one dot to another, so many dots wide, as much of it as there is
+        room for."""
         (x, y), (across, down) = start, (end[0] - start[0], end[1] - start[1])
         steps = max(abs(across), abs(down), 1)
         first, last = 0, steps
@@ -658,16 +692,22 @@ class Dots:
             if change:
                 ends = sorted(((-1 - begin) * steps / change, (size - begin) * steps / change))
                 first, last = max(first, floor(ends[0])), min(last, ceil(ends[1]))
+        beside = range(-(wide // 2), wide - wide // 2)
         for step in range(first, last + 1):
-            self._dot(x + round(step * across / steps), y + round(step * down / steps), layer)
+            at, below = x + round(step * across / steps), y + round(step * down / steps)
+            for right in beside:
+                for lower in beside:
+                    self._dot(at + right, below + lower, layer)
 
     def _dot(self, x: int, y: int, layer: int) -> None:
         if not (0 <= x < self.width and 0 <= y < self.height):
             return
         cell = x // 2, y // 4
         over, mask = self.cells.get(cell, (layer, 0))
-        if layer >= over:
-            self.cells[cell] = layer, (mask if layer == over else 0) | self.MASKS[x % 2][y % 4]
+        kind, there = min(layer, LIKE), min(over, LIKE)
+        if kind >= there:
+            mask = (mask if kind == there else 0) | self.MASKS[x % 2][y % 4]
+            self.cells[cell] = max(layer, over), mask
 
 
 @dataclass(frozen=True)
@@ -709,6 +749,16 @@ class Plan:
         roads = [] if streets is None else [one.line for one in (*streets.roads, *streets.streets)]
         self.roads = [self._flat(line) for line in roads]
         self.blocks = [self._flat(line) for line in lines]
+        # The tenths of each, from halfway to the one before to halfway to the one after.
+        self.tenths: dict[Tenth, tuple[tuple[float, float], ...]] = {}
+        for (key, which), (start, *middles, end) in zip(
+            blocks.tenths.items(), self.blocks, strict=True
+        ):
+            halfway = [((a + c) / 2, (b + d) / 2) for (a, b), (c, d) in pairwise(middles)]
+            for at, middle, ends in zip(
+                which, middles, pairwise([start, *halfway, end]), strict=True
+            ):
+                self.tenths[key, at] = ends[0], middle, ends[1]
         self._last: tuple[Window, Drawn] | None = None
 
     def metres(self, place: tuple[float, float]) -> tuple[float, float]:
@@ -767,6 +817,28 @@ def _trail(went: Sequence[tuple[float, Place | None]]) -> Iterator[tuple[Place, 
             yield start, end, went[-1][0] - at < FRESH_S
 
 
+def _paint(dots: Dots, window: Window, plan: Plan, alike: Mapping[Tenth, float]) -> None:
+    """Draw what a scan is like over the blocks, wider and brighter the more it is.
+
+    Less than `SIMILARITY_FLOOR` is no match, and leaves the block as it is. The width is there
+    for whoever has no colours (`_draw_widths`).
+    """
+    for where, score in alike.items():
+        if score < SIMILARITY_FLOOR or where not in plan.tenths:
+            continue
+        # Of hundredths, or 0.35 would be a hair less than two tenths over 0.15.
+        wide = 2 + min(round(100 * (score - SIMILARITY_FLOOR)) // 10, len(WIDTHS) - 1)
+        for start, end in pairwise([window.dot(place) for place in plan.tenths[where]]):
+            dots.line(start, end, LIKE + round(100 * score), wide)
+
+
+def _so_alike(hundredths: int) -> str:
+    """The colour of what a scan is like: lighter than a block at the least that is a match,
+    or the weaker ones would hardly show, and white where it is as wide as it gets."""
+    share = (hundredths / 100 - SIMILARITY_FLOOR) / (TENTH * (len(WIDTHS) - 1))
+    return blend(WHITE, DARK_FINGERPRINT, 0.4 + 0.6 * min(max(share, 0.0), 1.0))
+
+
 def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> None:
     """Where the run had somebody, on the blocks of the map, and where the GPS was."""
     moment = tape.moments[view.index]
@@ -782,15 +854,20 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         return window.dot(plan.metres(place))
 
     dots = Dots(box.width, box.height, plan.drawn(window))
-    for start, end, _ in _trail(by_gps):
-        dots.line(dot(start), dot(end), GPS_TRAIL)
-    went = [(tape.at[at], _placed(tape.moments[at])) for at in tape.lately(view.index)]
-    for start, end, fresh in _trail(went):
-        dots.line(dot(start), dot(end), FRESH if fresh else TRAIL)
+    band = None
+    if view.matches:
+        _paint(dots, window, plan, tape.alike(view.index))
+    else:
+        for start, end, _ in _trail(by_gps):
+            dots.line(dot(start), dot(end), GPS_TRAIL)
+        went = [(tape.at[at], _placed(tape.moments[at])) for at in tape.lately(view.index)]
+        for start, end, fresh in _trail(went):
+            dots.line(dot(start), dot(end), FRESH if fresh else TRAIL)
+        band = band_of(shown, tape.lines) if shown is not None and tape.banded else None
     for (x, y), (layer, mask) in dots.cells.items():
-        canvas.mark(box.x + x, box.y + y, chr(0x2800 + mask), INKS[layer])
+        ink = _so_alike(layer - LIKE) if layer >= LIKE else INKS[layer]
+        canvas.mark(box.x + x, box.y + y, chr(0x2800 + mask), ink)
 
-    band = band_of(shown, tape.lines) if shown is not None and tape.banded else None
     if band is not None:
         # The streets it may be on, with the light of the answer behind them.
         shade = Dots(box.width, box.height, {})
@@ -1130,10 +1207,11 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
         ("Space", plays[view.playing], 0),
         ("← →", "scan", 0),
         ("n p", "mistakes" if view.gps else "doubts", 0),
-        ("- +", "speed", 2),
+        ("- +", "speed", 3),
         ("Tab", "map" if view.table else "scans", 0),
-        ("z Z", "zoom", 1),
-        ("g", "no GPS" if view.gps else "GPS", 3),
+        ("z Z", "zoom", 2),
+        ("c", "trails" if view.matches and not view.table else "matches", 1),
+        ("g", "no GPS" if view.gps else "GPS", 4),
         ("?", "help", 0),
         ("q", "end" if tape.live else "quit", 0),
     ]
@@ -1170,6 +1248,7 @@ HELP = (
     ("- +", "Slower, or faster"),
     ("Tab", "The map, or a table of the scans"),
     ("z Z", "Nearer, or farther: twice, four times, and back"),
+    ("c", "What this scan by itself is like, or the trails"),
     ("g", "With the GPS, or without it"),
     ("q", "Leave"),
 )
@@ -1304,10 +1383,26 @@ def _draw_head(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: Vi
     for mark, ink in [*marks, ("● Enodia", DARK_HERE)]:
         canvas.put_right(x, y, mark, ink)
         x -= len(mark) + 2
+    if view.matches:
+        _draw_widths(canvas, box.x + 5, y, x)
+        return
     many = [counted(len(plan.blocks), "block")]
     many += [] if view.zoom == 1 else [f"{view.zoom:g}x"]
     many += ["this walk left out"] if tape.itself else []
     canvas.put(box.x + 5, y, ", ".join(many), MUTED, width=x - box.x - 5)
+
+
+def _draw_widths(canvas: Canvas, x: int, y: int, end: int) -> None:
+    """How alike each width of a block is, the ones there is room for before a cell."""
+    for tenths, one in enumerate(WIDTHS):
+        hundredths = round(100 * (SIMILARITY_FLOOR + tenths * TENTH))
+        least = f"{hundredths}%"
+        if x + 2 + len(least) <= end:
+            canvas.put(x, y, one, _so_alike(hundredths))
+            canvas.put(x + 2, y, least, MUTED)
+        x += len(least) + 3
+    like = "like this scan"
+    canvas.put(x, y, like if x + len(like) <= end else "", MUTED)
 
 
 # --- Going through it ---------------------------------------------------------------

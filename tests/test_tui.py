@@ -16,7 +16,14 @@ from test_geotag import START, also, at, gps, jsonl, route
 from test_replay import BEFORE, fingerprints, in_view, spot
 
 from enodia import cli, netlog, tui
-from enodia.draw import DARK_GPS, DARK_HERE, DARK_LOST, DARK_PAPER, DARK_UNSURE
+from enodia.draw import (
+    DARK_FINGERPRINT,
+    DARK_GPS,
+    DARK_HERE,
+    DARK_LOST,
+    DARK_PAPER,
+    DARK_UNSURE,
+)
 from enodia.fingerprint import (
     Fingerprint,
     InView,
@@ -49,11 +56,13 @@ from enodia.tui import (
     GAP_S,
     INKS,
     LEAST,
+    LIKE,
     PAGE,
     ROAD,
     SPEEDS,
     SURE,
     TRAIL,
+    WHITE,
     ZOOMS,
     Dots,
     Live,
@@ -351,6 +360,10 @@ def test_the_other_keys_change_how_it_is_seen(tape):
     assert pressing(tape, "-").speed == 0.5
     assert pressing(tape, *["-"] * 9).speed == SPEEDS[0]
     assert pressing(tape, *["+"] * 9).speed == SPEEDS[-1]
+    assert pressing(tape, "c").matches and not pressing(tape, "c", "c").matches
+    # It is seen on the map, so from the table that is where it goes, painted before or not.
+    for keys in (["tab", "c"], ["c", "tab", "c"]):
+        assert (pressing(tape, *keys).matches, pressing(tape, *keys).table) == (True, False)
     assert not press("q", View(), tape, 0.0)
 
 
@@ -667,6 +680,142 @@ def test_the_trail_is_of_what_was_walked_and_not_of_a_jump(tape):
         assert here < begins < ends and walked == set(range(begins, ends + 1))
 
 
+def on_the_map(canvas, ink=None):
+    """The braille on the map, by column and line, and how many dots down the left half of each
+    cell has: what is painted on it, or what is of one colour."""
+    left = tui.Dots.MASKS[0]
+    return {
+        (x, y): sum(bool(ord(one) & dot) for dot in left)
+        for y, row in enumerate(canvas.rows[2:22], 2)
+        for x, (one, of, _, _) in enumerate(row[:62])
+        if "\u2801" <= one <= "\u28ff" and (of == ink if ink else of not in INKS.values())
+    }
+
+
+def test_what_a_scan_is_like_is_painted_on_the_blocks(tape):
+    # The first block of the street and one three hundred metres south hear the same, and the
+    # scan is as like the one as the other, whichever of them it was put on.
+    canvas = canvas_of(tape, 4, matches=True)
+    lines = canvas.text()
+    at = {
+        one: (x, y)
+        for y, row in enumerate(lines[2:22], 2)
+        for x, one in enumerate(row[:62])
+        if one in "●○"
+    }
+    north, south = (y for _, y in at.values())
+    white, all_of_it = on_the_map(canvas, WHITE), on_the_map(canvas)
+    for x, y in at.values():
+        assert {(x - 1, y), (x + 1, y)} & {*white}
+    assert south - north > 3 and white
+    assert all(min(abs(y - north), abs(y - south)) <= 1 for _, y in all_of_it)
+    # Two hundred metres down the street it hears none of what is heard there.
+    plan = Plan(tape.rerun.blocks)
+    (further, _), _ = plan.window(62, 21, 1).cell(plan.metres(spot(200)))
+    assert max(x for x, _ in all_of_it) + 1 < further < 62
+    # A block with no coordinates is as alike as any, and there is nowhere to paint it.
+    bare = max(score for (ends, _), score in tape.alike(23).items() if ends[0] == "real y 04")
+    assert bare > 0.35 and on_the_map(canvas_of(tape, 24, matches=True))
+    # Where it has been and where it may be are not drawn with it.
+    without, band = canvas_of(tape, 4), blend(DARK_UNSURE, DARK_PAPER, 0.3)
+    assert dotted(without, FRESH) and band in {cell[2] for row in without.rows for cell in row}
+    assert not dotted(canvas, FRESH) and not dotted(canvas, TRAIL)
+    assert band not in {cell[2] for row in canvas.rows for cell in row}
+
+
+@pytest.mark.parametrize(
+    ("score", "wide"),
+    [(0.0, 1), (0.14, 1), (0.15, 2), (0.24, 2), (0.25, 3), (0.34, 3), (0.35, 4), (0.6, 4), (1, 4)],
+)
+def test_how_alike_is_in_the_width_and_in_the_colour(tape, monkeypatch, score, wide):
+    every = dict.fromkeys(Plan(tape.rerun.blocks).tenths, score)
+    monkeypatch.setattr(tape, "alike", lambda index: every)
+    canvas = canvas_of(tape, 13, matches=True)
+    # Down the middle of a block of the street, and of nothing else.
+    column = [cell for row in canvas.rows[2:22] if "\u2801" <= (cell := row[41])[0] <= "\u28ff"]
+    assert sum(sum(bool(ord(one) & dot) for dot in Dots.MASKS[0]) for one, *_ in column) == wide
+    ((_, ink, _, _),) = {(None, *cell[1:]) for cell in column}
+    assert (ink == DARK_FINGERPRINT, ink == WHITE) == (wide == 1, wide == 4)
+    # What is no match is left as it was, and not painted in the colour it has.
+    plan, over = Plan(tape.rerun.blocks), Dots(62, 21, {})
+    tui._paint(over, plan.window(62, 21, 1), plan, every)
+    assert bool(over.cells) == (wide > 1)
+    # And the line over the map says so, with a sample of each as wide and in its colour.
+    said = canvas.text()[1]
+    assert said.startswith(" MAP  ⣤ 15% ⣶ 25% ⣿ 35% like this scan  ")
+    if score in (0.15, 0.25, 0.35):
+        one, of, *_ = canvas.rows[1][said.index(f" {score:.0%}") - 1]
+        assert of == ink and sum(bool(ord(one) & dot) for dot in Dots.MASKS[0]) == wide
+
+
+def test_the_brighter_the_more_alike():
+    # In red, green and blue alike, from lighter than a block to white.
+    inks = [DARK_FINGERPRINT, *(tui._so_alike(one) for one in range(15, 36))]
+    assert inks[-1] == WHITE == tui._so_alike(100)
+    for part in (slice(1, 3), slice(3, 5), slice(5, 7)):
+        levels = [int(ink[part], 16) for ink in inks]
+        assert all(one < other for one, other in pairwise(levels))
+
+
+def test_a_scan_that_is_like_nothing_paints_nothing(tape):
+    # Not on the map, held, and with no radio.
+    for cycle in (1, 12, 13):
+        canvas = canvas_of(tape, cycle, matches=True)
+        assert not on_the_map(canvas) and set(on_the_map(canvas, INKS[BLOCK]).values()) <= {0, 1}
+        assert tape.alike(cycle - 1).keys() == (set() if cycle == 13 else tape.alike(3).keys())
+
+
+def test_a_tenth_of_a_block_is_as_alike_as_the_place_in_it_that_is_most_so(tape):
+    several = 0
+    for index in (3, 7, 20):
+        inside = {}
+        scores = tape.run.alike(tape.moments[index].look)
+        for one, score in zip(tape.run.fingerprints, scores, strict=True):
+            inside.setdefault((one.place.key, int(one.place.fraction * 10)), []).append(score)
+        assert tape.alike(index) == {where: max(those) for where, those in inside.items()}
+        several += sum(those[-1] < max(those) for those in inside.values())
+    assert several
+
+
+def test_a_scan_is_compared_once_for_as_long_as_it_is_looked_at(tape, monkeypatch):
+    asked, alike = [], tape.run.alike
+    monkeypatch.setattr(tape.run, "alike", lambda look: asked.append(look) or alike(look))
+    for cycle, times in ((4, 1), (4, 1), (5, 2), (4, 3)):
+        canvas_of(tape, cycle, matches=True)
+        assert len(asked) == times and asked[-1] is tape.moments[cycle - 1].look
+    # And not at all for whoever has not asked for it.
+    canvas_of(tape, 6)
+    canvas_of(tape, 6, matches=True, table=True)
+    assert len(asked) == 3
+
+
+def test_a_block_is_painted_from_end_to_end_with_nothing_missing(tape):
+    # One that was walked by where it bends, one with two scans on it, and a stop, where every
+    # scan is in one place.
+    bent = lambda metres: spot(metres, -40 if metres > 50 else 0)  # noqa: E731
+    few = [
+        Fingerprint(Place(*ends, fraction, *spot(100 * fraction + 300), 100.0), (), "")
+        for ends, fraction in ((("A", "B"), 0.02), (("A", "B"), 0.71), (("C", "C"), 0.0))
+    ]
+    few.append(Fingerprint(Place("A", "B", 0.35, None, None, 100.0), (), ""))  # and one nowhere
+    blocks = Blocks([*fingerprints(blocks=1, where=bent), *few])
+    plan = Plan(blocks)
+    for (key, tenths), line in zip(blocks.tenths.items(), plan.blocks, strict=True):
+        pieces = [plan.tenths[key, one] for one in tenths]
+        assert pieces[0][0] == line[0] and pieces[-1][-1] == line[-1]
+        assert [middle for _, middle, _ in pieces] == line[1:-1]
+        for (_, middle, ends), (starts, after, _) in pairwise(pieces):
+            # Halfway from the one to the other.
+            assert (
+                ends
+                == starts
+                == pytest.approx(
+                    [(one + other) / 2 for one, other in zip(middle, after, strict=True)]
+                )
+            )
+    assert [len(one) for one in blocks.tenths.values()] == [10, 2, 1]
+
+
 def test_a_map_is_drawn_on_the_streets_around_it(tape):
     blocks = tape.rerun.blocks
     line = (spot(-50, 100), spot(1600, 100))
@@ -759,6 +908,14 @@ def test_a_street_that_goes_on_for_a_country_is_only_drawn_where_it_is_seen():
     dots.line((2, -(10**12)), (2, 10**12), BLOCK)
     dots.line((900, 900), (901, 900), BLOCK)
     assert dots.cells == {(0, 0): (ROAD, 0x09), (1, 0): (BLOCK, 0x47), (2, 0): (ROAD, 0x09)}
+    # What a scan is like is one line, whatever there is of it: it has all of its dots, in the
+    # brightest of its colours, whichever of them came first.
+    for layers in ((LIKE + 20, LIKE + 40), (LIKE + 40, LIKE + 20)):
+        over = Dots(1, 1, {(0, 0): (BLOCK, 0x09)})
+        over.line((0, 1), (1, 1), layers[0])
+        over.line((0, 2), (1, 2), layers[1], 1)
+        over.line((0, 0), (1, 0), FRESH)
+        assert over.cells == {(0, 0): (LIKE + 40, 0x36)}
     # What is under another is not mixed with it, and does not come back over it.
     dots.line((2, 0), (3, 0), ROAD)
     assert dots.cells[1, 0] == (BLOCK, 0x47)
@@ -898,13 +1055,33 @@ def test_a_log_that_numbers_nothing_is_gone_through_all_the_same(tmp_path):
 
 
 def test_the_keys_that_matter_least_go_first_where_there_is_no_room(tape):
-    wide, middle, narrow = (shown(tape, 8, width=width)[-1] for width in (100, 86, 66))
+    lines = {width: shown(tape, 8, width=width)[-1] for width in (110, 100, 86, 80, 66)}
     for key in ("Space play", "← → scan", "n p mistakes", "Tab scans", "? help", "q quit"):
-        assert all(key in line for line in (wide, middle, narrow))
-    assert "g no GPS" in wide and "g no GPS" not in middle and "- + speed" in middle
-    assert "- + speed" not in narrow and "zoom" not in narrow
-    assert "z Z zoom" in wide and "z Z zoom" in middle
+        assert all(key in line for line in lines.values())
+    # And how far each of the others is there to.
+    for key, least in (("g no GPS", 110), ("- + speed", 100), ("z Z zoom", 86), ("c matches", 80)):
+        assert {width for width, line in lines.items() if key in line} == {
+            width for width in lines if width >= least
+        }
     assert "Tab map" in shown(tape, 8, table=True)[-1]
+
+
+def test_the_line_over_the_map_says_as_much_as_there_is_room_for(tape):
+    for size, says in (
+        ((100, 30), " MAP  ⣤ 15% ⣶ 25% ⣿ 35% like this scan "),
+        ((80, 24), " MAP  ⣤ 15% ⣶ 25% ⣿ 35%  "),
+        ((69, 20), " MAP  ⣤ 15% ⣶ 25%  "),
+        (LEAST, " MAP  ⣤ 15% ⣶ 25%  "),
+    ):
+        line = shown(tape, 8, *size, matches=True)[1]
+        assert line.startswith(says) and " ● Enodia  ◆ GPS  PLACED" in line
+        assert "like" not in line[len(says) :] and "%" not in line[len(says) :]
+
+
+def test_the_key_that_paints_says_what_comes_of_it(tape):
+    assert "c trails" in shown(tape, 8, matches=True)[-1]
+    # From the table it goes to what is painted, though it was asked for before.
+    assert "c matches" in shown(tape, 8, table=True, matches=True)[-1]
 
 
 # --- all of it --------------------------------------------------------------------
@@ -915,6 +1092,7 @@ def test_the_help_says_the_keys_and_the_marks(tape, alone):
     for one in ("THE KEYS, AND THE MARKS", "Play, or stop", "With the GPS, or without it"):
         assert one in said
     assert "Nearer, or farther: twice, four times, and back" in said
+    assert "What this scan by itself is like, or the trails" in said
     assert "Where it had you: amber in doubt, grey once lost" in said
     assert "grey once lost " in "\n".join(canvas_of(tape, 8, *LEAST, help=True).text())
     assert "Where the GPS was. It has no part in the answers" in said
@@ -940,7 +1118,15 @@ def test_a_terminal_too_small_for_a_map_says_what_it_can(tape):
 def test_it_is_drawn_in_whatever_there_is(tape):
     for width, height in (LEAST, (67, 21), (80, 24), (120, 27), (120, 28), (133, 34), (250, 70)):
         for cycle in (1, 5, 12, 13, 26):
-            for how in ({}, {"zoom": 4}, {"zoom": 0.25}, {"table": True}, {"help": True}):
+            for how in (
+                {},
+                {"zoom": 4},
+                {"zoom": 0.25},
+                {"matches": True},
+                {"matches": True, "zoom": 4},
+                {"table": True},
+                {"help": True},
+            ):
                 lines = shown(tape, cycle, width, height, **how)
                 assert len(lines) == height and {len(line) for line in lines} == {width}
                 assert "Space" in lines[-1] and lines[-1].rstrip().endswith("q quit")
@@ -1261,9 +1447,9 @@ def test_what_is_seen_of_a_run_as_it_goes_is_what_is_seen_of_its_log(going, tape
     unmeasured = going(295.0, against=False)
     assert unmeasured.moments == alone.moments and unmeasured.averages == []
     # And so is what is drawn of it, but for the time and the keys, which are other ones.
-    back = View(4, gps=True)
-    for one, other in zip(looking(live, back).text()[2:-6], shown(tape, 5)[2:-6], strict=True):
-        assert one == other
+    for how in ({}, {"matches": True}):
+        seen, logged = looking(live, View(4, gps=True, **how)), canvas_of(tape, 5, **how)
+        assert seen.rows[2:-6] == logged.rows[2:-6]
 
 
 def test_the_map_is_there_before_the_first_scan(going):
@@ -1275,6 +1461,8 @@ def test_the_map_is_there_before_the_first_scan(going):
     assert " The first scan is of every channel, which takes a card about five seconds" in lines[-7]
     assert lines[-2].split("  ")[0] == " ▶ live" and "waiting for the first scan, 4 s" in lines[-2]
     assert dotted(looking(live), BLOCK)
+    # There is nothing yet to say what it is like.
+    assert not on_the_map(looking(live, View(playing=True, gps=True, matches=True)))
     # Whoever holds it at once has the first one there when it comes, and no other.
     view = View(playing=True, gps=True)
     assert press("space", view, live, 4.0) and not view.playing

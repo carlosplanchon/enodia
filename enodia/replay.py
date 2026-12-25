@@ -233,6 +233,12 @@ class RunCheck:
         return Trailing(behind, doubt, mean(speeds))
 
 
+def tenth(fraction: float) -> int:
+    """Which tenth of a block something is in, by how far along it that is. Its end is an
+    eleventh."""
+    return int(fraction * 10)
+
+
 def _drawn(places: Sequence[Place]) -> Line | None:
     """A block as the map has it: its two ends, and the middle of each tenth in between.
 
@@ -245,10 +251,10 @@ def _drawn(places: Sequence[Place]) -> Line | None:
         return None
     tenths: dict[int, list[tuple[float, float]]] = {}
     for fraction, where in known:
-        tenths.setdefault(int(fraction * 10), []).append(where)
+        tenths.setdefault(tenth(fraction), []).append(where)
     middles = [
-        (mean(lat for lat, _ in tenth), mean(lon for _, lon in tenth))
-        for _, tenth in sorted(tenths.items())
+        (mean(lat for lat, _ in taken), mean(lon for _, lon in taken))
+        for _, taken in sorted(tenths.items())
     ]
     return known[0][1], *middles, known[-1][1]
 
@@ -269,6 +275,11 @@ class Blocks:
         }
         if not self.lines:
             raise RunCheckError("the map has no coordinates to set against a GPS")
+        # The tenths that the points of each are the middles of, but for its two ends.
+        self.tenths = {
+            key: sorted({tenth(one.fraction) for one in places[key] if one.coordinates})
+            for key in self.lines
+        }
         self.unplaced = len(drawn) - len(self.lines)
         self.summary = map_summary(fingerprints)
 
@@ -357,7 +368,7 @@ class Moment:
     its last scans, and cannot be asked afterwards what it knew some scans ago.
     """
 
-    scan: LogRecord  # without its networks, which are most of it and no longer needed
+    scan: LogRecord  # without its networks, which `look` has as they were compared
     found: Location | None = None  # what it matched, kept to the pace
     shown: Location | None = None  # where the run says somebody is after it
     heard: int = 0  # the networks there were to go by
@@ -367,6 +378,7 @@ class Moment:
     speed_ms: float | None = None  # how fast the pace has somebody going, once it knows
     why: str | None = None  # an answer is held, or there is none (`map_state`)
     compared: Compared | str | None = None  # with the GPS, or why not, or None without one
+    look: InView | None = None  # what was set against the map, to ask what else is like it
 
     @property
     def blocked(self) -> bool:
@@ -405,6 +417,7 @@ def moment_of(
         None if pace is None else abs(pace.speed),
         map_state(run.standing),
         compared,
+        run.look,
     )
 
 

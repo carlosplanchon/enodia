@@ -958,6 +958,27 @@ the broken line where the run was uncertain or held its answer, the diamond that
 goes with the colours is which of two trails is whose and the shade on the streets an answer may be
 on, and how far those go is in the panel as a figure.
 
+**What else a scan is like is painted, and flat.** An answer is one place, and the line under the
+map names one more at the most. On the maps of the other two outings, together and each alone, 395
+answers of the third were on the wrong block, and that line named the right one of 111. So `c`
+paints each block by how alike it and the scan are, from the least that is a match on, and the
+right one is painted for 333 of them.
+
+What is painted is what the matching ranks the blocks on, which is the mean of what a walk heard
+around each place, and not the best single scan there, which is the similarity that the panel has.
+So the brightest block is the one it put first. When the answer is on another, the levels or the
+scans before have put it there. For every one of the 4,226 scans that were given a place on those
+maps, the line under the map says so, or the answer is at the corner where the two blocks meet. It
+is a similarity all the same, and not how likely it is that somebody was there.
+
+It could have been hills, in perspective, and that was drawn and left out. A hill hides what is
+behind it, whichever side it is looked at from. And there is hardly a landscape: a block with no
+corner in common with the brightest is nearly as alike in 1 to 3 scans of a hundred. What a scan
+cannot tell apart are blocks that meet at a corner, and the right one was next to the one given 394
+times of the 395. On the streets that is seen at once, and nothing has to be said of the inside of a
+block, of which the map knows nothing. The script is `check_matches.py`, in
+[`samples/dolores_gps/`](../samples/dolores_gps/README.md).
+
 **There is more to see than the map.** What is off it is an arrow at the edge, which says which
 way and not how far. With the whole map in view that was all there was of the GPS for some twenty
 seconds of the third outing, and from twice as far out it is never lost sight of. So `Z` goes

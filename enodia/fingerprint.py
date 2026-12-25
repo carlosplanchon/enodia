@@ -825,6 +825,20 @@ class Look:
     outing: str
 
 
+def _looks_around(stamps: Sequence[float]) -> list[tuple[int, int]]:
+    """Which scans of a walk are one look with each of them, from the first one to before the
+    last: the ones within `ONE_LOOK_S` of it, by when they were taken, in order."""
+    reach = []
+    low = high = 0
+    for stamp in stamps:
+        while stamps[low] < stamp - ONE_LOOK_S:
+            low += 1
+        while high < len(stamps) and stamps[high] <= stamp + ONE_LOOK_S:
+            high += 1
+        reach.append((low, high))
+    return reach
+
+
 def _look(scored: Sequence[tuple[float, Fingerprint]], floor: float) -> Look | None:
     """The neighbourhood of one walk that matched best, or None when none is evidence.
 
@@ -855,14 +869,7 @@ def _look(scored: Sequence[tuple[float, Fingerprint]], floor: float) -> Look | N
         ((one.time.timestamp(), score, one) for score, one in scored if one.time is not None),
         key=lambda stamped: stamped[0],
     )
-    reach = []
-    low = high = 0
-    for stamp, _, _ in timed:
-        while timed[low][0] < stamp - ONE_LOOK_S:
-            low += 1
-        while high < len(timed) and timed[high][0] <= stamp + ONE_LOOK_S:
-            high += 1
-        reach.append((low, high))
+    reach = _looks_around([stamp for stamp, _, _ in timed])
     # Each neighbourhood's mean from a running total, one pass down the walk
     # instead of a sum for every scan in it, which on a map of one scan a second
     # was half of what a lookup cost. A running total rounds differently, and
@@ -912,6 +919,14 @@ class Candidate:
     apart: float | None
 
 
+def _asked(
+    networks: Iterable[SeenNetwork],
+) -> tuple[dict[str, float | None], frozenset[int] | None]:
+    """A scan as `similarity` takes one: the level of each network, and what it listened on."""
+    query = {n.key: (n.strength if n.has_signal else None) for n in networks if n.identified}
+    return query, listened(networks)
+
+
 def _candidates(
     fingerprints: Sequence[Fingerprint],
     networks: Iterable[SeenNetwork],
@@ -940,8 +955,7 @@ def _candidates(
     Asked of the rest of a map that `check_map` holds a part of out (`Lookups`),
     a question asked before is answered as it was the first time.
     """
-    heard_on = listened(networks)
-    query = {n.key: (n.strength if n.has_signal else None) for n in networks if n.identified}
+    query, heard_on = _asked(networks)
     if not query:
         return []
     if isinstance(by_rarity, Rarity):
@@ -2366,6 +2380,42 @@ class LiveRun:
     def blocked(self) -> None:
         """The radio was off for a cycle, and what the run knew says nothing of where it is now."""
         self.standing.forget()
+
+    @cached_property
+    def _around(self) -> list[tuple[list[int], list[tuple[int, int]]]]:
+        """Each walk of the map as which of the fingerprints are its own, in the order they were
+        taken, and which of those are one look with each (`_looks_around`)."""
+        walks: dict[object, list[tuple[float, int]]] = {}
+        for at, one in enumerate(self.fingerprints):
+            if one.walk and one.time is not None:
+                walks.setdefault(one.walk, []).append((one.time.timestamp(), at))
+            else:
+                walks[at] = [(0.0, at)]  # a look by itself
+        return [
+            ([at for _, at in walk], _looks_around([stamp for stamp, _ in walk]))
+            for walk in map(sorted, walks.values())
+        ]
+
+    def alike(self, look: InView) -> list[float]:
+        """How alike a scan and what the map heard around each of its fingerprints are.
+
+        `look` is that of one of the run's scans, which is how the scan was set against the
+        map. Around a fingerprint are the ones of the same walk that are one look with it, and
+        this is the mean of them, which is what the matching ranks the stretches on (`Look`):
+        the stretch that has the highest of these is the one it puts first. What the levels
+        and the scans before settle comes after that, and is no part of this.
+        """
+        query, heard_on = _asked(look)
+        weights = self.weigh if isinstance(self.weigh, Rarity) else None
+        alone = [
+            similarity(query, one, self.by_signal, weights, heard_on) for one in self.fingerprints
+        ]
+        around = [0.0] * len(alone)
+        for walk, reach in self._around:
+            running = list(accumulate((alone[at] for at in walk), initial=0.0))
+            for at, (low, high) in zip(walk, reach, strict=True):
+                around[at] = (running[high] - running[low]) / (high - low)
+        return around
 
 
 def scans_from_log(

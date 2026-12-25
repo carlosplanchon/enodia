@@ -107,6 +107,15 @@ was every second of it. The walker chose that.
   uv run python samples/dolores_gps/check_held.py > samples/dolores_gps/dolores-gps-held.txt
   ```
 
+- `dolores-gps-matches.txt`: what else each scan of this outing is like than the block it was placed
+  on, whether the screen says why that is not the one it is most like, and how alike the right one
+  was when it was another. It is what `c` paints on the screen of `--tui`, on the maps of the other
+  two, together and each alone. Under a minute.
+
+  ```bash
+  uv run python samples/dolores_gps/check_matches.py > samples/dolores_gps/dolores-gps-matches.txt
+  ```
+
 - `dolores-gps-run-check.txt`: the outing as `--locate --watch` would have run on a map of the other
   two, set against its GPS: how often it gave a place on their streets and off them, how far off and
   how far behind. Under half a minute.
