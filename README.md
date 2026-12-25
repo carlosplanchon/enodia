@@ -38,33 +38,6 @@ enodia --sweep all                         # every channel each scan, every five
 
 Standalone wpa_supplicant and iwd in developer mode (`iwd -E`) let Enodia choose channels. With NetworkManager or standard iwd, each scan still covers every channel, every five seconds. [Wi-Fi daemon setup](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md#a-daemon-that-can-be-told-which-channels-to-sweep).
 
-## SLAM from Wi-Fi alone
-
-Finding yourself takes a map that somebody walked first. Drawing the way you went takes only the walk: `--shape` works it out from which networks were heard and when. No map, no GPS, no corners noted, no compass or step counter, and not even how strong each network was.
-
-![Two lines over the streets of Dolores, Uruguay, that go up and down the same blocks together: in blue the way an outing went by its Wi-Fi scans alone, and in red the way its GPS says that it went. Rings on the blue line mark the 17 times that it heard somewhere it had been.](https://raw.githubusercontent.com/carlosplanchon/enodia/main/samples/dolores_gps/dolores-gps-shape.svg)
-
-*28 minutes and 4.9 km through Dolores, Uruguay, on 23 December 2026. In blue, the way it went by its Wi-Fi scans alone. In red, the GPS of a phone that went along, which is there only to compare. The blue line has no north and no metres of its own, so once it was drawn it was turned, scaled and laid over the red one, as near as it goes. Half of it is within 20 m of where the GPS was at that moment, and nine tenths within 45 m.*
-
-This is graph SLAM (simultaneous localisation and mapping) with a Wi-Fi card for its only sensor:
-
-- **The walk is a chain.** How soon the networks in view change says how far each step went. Standing still adds nothing, and a stretch by bicycle is as long as it was (the odometry of a pose graph, with no heading).
-- **Coming back ties it to itself.** The same networks again, minutes later, are a place it had been (loop closures). It found 17 here. One is false, two corners that sound alike, and the rest of the walk outvotes it (a robust loss): that is the long dashed line.
-- **Let go, it finds its shape**, the one that pulls least on every step and every return (multidimensional scaling to begin with, then L-BFGS). It takes a few seconds in plain Python, with no numerical library.
-- **It says when it cannot tell.** Each return is hidden in turn, to see whether the rest of the walk finds it. When it does not, nothing is drawn: 20 minutes of this same outing were not enough.
-
-With four corners or more that have coordinates, `--corners` puts it on the streets. By five of them taken at random it is 24 m off, against 148 m for straight lines from one to the next.
-
-It has its limits. It takes a long walk that crosses itself, and draws it afterwards, not as you go. It gives the path and stops there, where SLAM usually gives a map as well: Enodia's own is still made from corners or a GPS, since a map cannot tell a guess from a corner somebody stood at. And its constants were chosen on this same outing, the only one so far with a GPS beside it, so another has yet to confirm these figures.
-
-Try it on [that outing](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores_gps/README.md), published with every network pseudonymised, from [a clone](#try-it-now) and with no Wi-Fi card involved:
-
-```bash
-uv run enodia --shape samples/dolores_gps/dolores-gps-outing.jsonl --svg shape.svg
-```
-
-`--shape` came after Enodia 0.14.0, so until the next release it is only in the repository. [How it works, and what was measured](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md#the-way-a-walk-went-from-its-scans-alone). [The command](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#drawing-a-walk-from-its-scans-alone).
-
 ## Install
 
 You need Linux, Python 3.11 or newer, and a Wi-Fi interface run by iwd, NetworkManager or wpa_supplicant that you may scan with over D-Bus. For the voice, `espeak-ng`. Without it, Enodia prints what it would have said.
@@ -180,6 +153,33 @@ Open `live.html` in a browser once and leave it open. Or leave the browser out o
 **Saying what it does not know.** If nothing sounds alike enough, the answer is "not on the map" (a similarity floor), and while you walk it takes more than one scan to say so, and more than one to take it back (misses in a row, and an average over fifteen seconds). If two blocks sound about as alike, it says so, and the scans just before it decide, since nobody jumps a block in five seconds (a softmax share of the evidence, and a vote of the last three scans). While you walk, the dot moves at a walking pace, or with `--travel` at a bicycle's or a car's (a one-dimensional Kalman filter), and the streets you may be on, two times in three, are shaded around it: the worse the match, the wider the shade (an error band measured between two real outings).
 
 **Checking itself.** Enodia can hide a marked corner and place it from the other marks, or hold out a whole walk and locate its scans from another day's map. On a map built from a single walk, it can hold out one pass down a block at a time. With a GPS that goes along (`--gps gps.jsonl`), it can say how far each answer is from where you really are, on the map as you go or afterwards from the log of the run, all of it in a report or scan by scan (`--tui`).
+
+## SLAM from Wi-Fi alone
+
+Finding yourself takes a map that somebody walked first. Drawing the way you went takes only the walk: `--shape` works it out from which networks were heard and when. No map, no GPS, no corners noted, no compass or step counter, and not even how strong each network was.
+
+![Two lines over the streets of Dolores, Uruguay, that go up and down the same blocks together: in blue the way an outing went by its Wi-Fi scans alone, and in red the way its GPS says that it went. Rings on the blue line mark the 17 times that it heard somewhere it had been.](https://raw.githubusercontent.com/carlosplanchon/enodia/main/samples/dolores_gps/dolores-gps-shape.svg)
+
+*28 minutes and 4.9 km through Dolores, Uruguay, on 23 December 2026. In blue, the way it went by its Wi-Fi scans alone. In red, the GPS of a phone that went along, which is there only to compare. The blue line has no north and no metres of its own, so once it was drawn it was turned, scaled and laid over the red one, as near as it goes. Half of it is within 20 m of where the GPS was at that moment, and nine tenths within 45 m.*
+
+This is graph SLAM (simultaneous localisation and mapping) with a Wi-Fi card for its only sensor:
+
+- **The walk is a chain.** How soon the networks in view change says how far each step went. Standing still adds nothing, and a stretch by bicycle is as long as it was (the odometry of a pose graph, with no heading).
+- **Coming back ties it to itself.** The same networks again, minutes later, are a place it had been (loop closures). It found 17 here. One is false, two corners that sound alike, and the rest of the walk outvotes it (a robust loss): that is the long dashed line.
+- **Let go, it finds its shape**, the one that pulls least on every step and every return (multidimensional scaling to begin with, then L-BFGS). It takes a few seconds in plain Python, with no numerical library.
+- **It says when it cannot tell.** Each return is hidden in turn, to see whether the rest of the walk finds it. When it does not, nothing is drawn: 20 minutes of this same outing were not enough.
+
+With four corners or more that have coordinates, `--corners` puts it on the streets. By five of them taken at random it is 24 m off, against 148 m for straight lines from one to the next.
+
+It has its limits. It takes a long walk that crosses itself, and draws it afterwards, not as you go. It gives the path and stops there, where SLAM usually gives a map as well: Enodia's own is still made from corners or a GPS, since a map cannot tell a guess from a corner somebody stood at. And its constants were chosen on this same outing, the only one so far with a GPS beside it, so another has yet to confirm these figures.
+
+Try it on [that outing](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores_gps/README.md), published with every network pseudonymised, from [a clone](#try-it-now) and with no Wi-Fi card involved:
+
+```bash
+uv run enodia --shape samples/dolores_gps/dolores-gps-outing.jsonl --svg shape.svg
+```
+
+`--shape` came after Enodia 0.14.0, so until the next release it is only in the repository. [How it works, and what was measured](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md#the-way-a-walk-went-from-its-scans-alone). [The command](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#drawing-a-walk-from-its-scans-alone).
 
 ## How good is it?
 
