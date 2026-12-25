@@ -3,8 +3,9 @@
     uv run python samples/dolores_gps/check_revisits.py \\
       > samples/dolores_gps/dolores-gps-revisits.txt
 
-Nothing in Enodia does this yet. The networks heard in each ten seconds of the walk are set
-against the ones heard in every ten seconds of it from its start to two minutes before. How
+Nothing in Enodia says so as the walk goes. `--shape` does afterwards, in another way. The
+networks heard in each ten seconds of the walk are set against the ones heard in every ten
+seconds of it from its start to two minutes before. How
 alike two of those are is how many of the networks of either are in both. If the most alike of
 the earlier ones is alike enough, the walk has been here before, and that was when.
 

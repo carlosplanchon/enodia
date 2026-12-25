@@ -22,7 +22,7 @@ from enodia.anonymize import ExportError, export_outing, format_export, key_path
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
 from enodia.channels import INTERVAL, ChannelPlanner
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
-from enodia.draw import LATE_S, live_map, mapped_places, svg_map
+from enodia.draw import LATE_S, live_map, mapped_places, svg_map, svg_shape
 from enodia.fingerprint import (
     AUTO,
     CALIBRATION_PAIRS,
@@ -96,6 +96,7 @@ from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
     LastHeard,
     NotebookError,
+    button_marks,
     check_pace,
     check_passes,
     checked_path_loss,
@@ -104,6 +105,7 @@ from enodia.reconcile import (
     format_pace_check,
     format_pass_check,
     format_report,
+    read_notebook,
     reconcile,
 )
 from enodia.replay import (
@@ -117,6 +119,7 @@ from enodia.replay import (
     format_run_check,
     moment_of,
 )
+from enodia.shape import ShapeError, format_shape, placed, shape_of
 from enodia.streets import StreetMap, read_streets, write_streets
 from enodia.system import data_dir, map_path, session_log_path
 from enodia.track import GpsTrack
@@ -528,6 +531,21 @@ def build_parser() -> argparse.ArgumentParser:
         "they have in it, so that a map joins the blocks of both outings",
     )
     parser.add_argument(
+        "--shape",
+        metavar="LOG",
+        help="say where a walk was back somewhere it had been, and draw the way it went with "
+        "--svg, from nothing but which networks were heard and when: no notebook, GPS, map or "
+        "levels. The shape has no north and no metres until --corners puts it on the ground. "
+        "Says so instead of drawing when the walk was too short or hardly ever back",
+    )
+    parser.add_argument(
+        "--corners",
+        metavar="NOTEBOOK",
+        help="with --shape: a notebook with the coordinates of four crossings or more, not all "
+        "of them along one line, to put the shape on the ground by, and to see how far off each "
+        "of them it is",
+    )
+    parser.add_argument(
         "--trust-clock",
         action="store_true",
         help="with --geotag, --notebook-from-gps or --gps: place what the clocks leave the moment "
@@ -599,7 +617,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="the blocks as OpenStreetMap draws them. With --geocode it is written, from the "
         "same one request the crossings came out of. With --reconcile or --map-add it is "
         "read, and every scan is placed along the street instead of on the straight line "
-        "between two crossings, which is what happens without it",
+        "between two crossings, which is what happens without it. With --shape --corners it is "
+        "what the shape is drawn on",
     )
     parser.add_argument(
         "--surroundings",
@@ -614,7 +633,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="with --reconcile: draw the walk as a plan, from the OpenStreetMap geometry in "
         "--streets. No tiles: it is written once and opens with nothing fetched. Needs "
-        "coordinates on the crossings",
+        "coordinates on the crossings. With --shape: draw the way the walk went, on that same "
+        "geometry when it has --corners",
     )
     parser.add_argument(
         "--svg-names",
@@ -1599,6 +1619,37 @@ def run_notebook(args: argparse.Namespace) -> int:
     return 0 if written else 1
 
 
+def run_shape(args: argparse.Namespace) -> int:
+    """Draw the way a walk went from its scans alone, or say that they do not tell."""
+    asked = args.shape
+    try:
+        drawn = streets_behind(args.streets)
+        records = records_for_outing(read_log(args.shape), say_which_walk(args.shape, args.outing))
+        shape = shape_of(records)
+        ground = None
+        if args.corners is not None and shape.holds:
+            asked, first = args.corners, shape.began
+            crossings = read_notebook(asked, first.date(), first.tzinfo, button_marks(records))
+            ground = placed(shape, crossings)
+    except ShapeError as exc:
+        print(f"error: {asked}: {exc}", file=sys.stderr)
+        return 1
+    except (NotebookError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(format_shape(shape, ground))
+    if not shape.holds:
+        return 1
+    if args.svg:
+        try:
+            Path(args.svg).write_text(svg_shape(shape, ground, drawn), encoding="utf-8")
+        except OSError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"\nShape drawn into {args.svg}")
+    return 0
+
+
 def gps_track(args: argparse.Namespace) -> GpsTrack | None:
     """The GPS log `--gps` names, read, or None without one."""
     return GpsTrack(args.gps, trust_clock=args.trust_clock) if args.gps is not None else None
@@ -2029,6 +2080,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.names_from is not None and not from_gps:
         parser.error("--names-from: only meaningful together with --notebook-from-gps")
+    if args.corners is not None and args.shape is None:
+        parser.error("--corners: only meaningful together with --shape")
     if from_gps and args.streets is None:
         parser.error("--notebook-from-gps: --streets is needed, to say where the corners are")
     export_only = [
@@ -2051,11 +2104,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.live_map
         or args.tui
         or from_gps
+        or args.corners
         or args.assistant
     ):
         parser.error(
             "--streets: only meaningful together with --geocode, --reconcile, --map-add, "
-            "--notebook-from-gps, --live-map, --tui or --assistant"
+            "--notebook-from-gps, --shape --corners, --live-map, --tui or --assistant"
         )
     if args.tui and not (args.locate or args.watch):
         parser.error(
@@ -2093,17 +2147,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.export_public
         or args.geotag
         or from_gps
+        or args.shape
         or (args.geocode and args.marks)
     ) or bool(args.locate)
     if args.outing is not None and not reads_a_log:
         parser.error(
             "--outing: only meaningful together with --reconcile, --map-add, "
-            "--export-public, --geotag, --notebook-from-gps, --locate LOG or --geocode --marks"
+            "--export-public, --geotag, --notebook-from-gps, --shape, --locate LOG or "
+            "--geocode --marks"
         )
-    if args.svg is not None and not args.reconcile:
-        parser.error("--svg: only meaningful together with --reconcile")
+    if args.svg is not None and not (args.reconcile or args.shape):
+        parser.error("--svg: only meaningful together with --reconcile or --shape")
     if args.svg_names and args.svg is None:
         parser.error("--svg-names: only meaningful together with --svg")
+    if args.svg_names and args.shape:
+        parser.error("--svg-names: not meaningful with --shape, which draws no networks")
     if args.watch and args.locate != "":
         parser.error(
             "--watch: only meaningful together with --locate and a live scan, not --locate LOG"
@@ -2173,6 +2231,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ("--geocode", args.geocode is not None),
             ("--geotag", args.geotag is not None),
             ("--notebook-from-gps", from_gps is not None),
+            ("--shape", args.shape is not None),
             ("--reconcile", args.reconcile is not None),
             ("--map-add", args.map_add is not None),
             ("--locate", args.locate is not None),
@@ -2255,6 +2314,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_geotag(args)
     if args.notebook_from_gps:
         return run_notebook(args)
+    if args.shape:
+        return run_shape(args)
 
     if args.reconcile:
         return run_reconcile(args)

@@ -137,13 +137,23 @@ was every second of it. The walker chose that.
   ```
 
 - `dolores-gps-revisits.txt`: whether the walk could tell that it was somewhere it had already been,
-  by its scans alone and with no map, which Enodia does not do yet. What it finds and what it gets
-  wrong by how alike is enough, which way it was going each time, and how many times it would have
-  said so. A few seconds.
+  by its scans alone and with no map, which Enodia does not say on the way. What it finds and what
+  it gets wrong by how alike is enough, which way it was going each time, and how many times it
+  would have said so. A few seconds.
 
   ```bash
   uv run python samples/dolores_gps/check_revisits.py \
     > samples/dolores_gps/dolores-gps-revisits.txt
+  ```
+
+- `dolores-gps-shape.txt`: how far from its GPS `--shape` draws the outing by its scans alone. All
+  of it and pieces of it, and whether it says that it can tell. With fewer scans or networks,
+  stopped, shut or faster, and with its constants moved. How far the times it was back are from
+  where it had been, and how near a few corners of the notebook put it. A minute or two.
+
+  ```bash
+  uv run python samples/dolores_gps/check_shape.py \
+    > samples/dolores_gps/dolores-gps-shape.txt
   ```
 
 - `dolores-gps-run-check.txt`: the outing as `--locate --watch` would have run on December's map, set

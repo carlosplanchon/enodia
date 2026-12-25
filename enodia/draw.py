@@ -18,12 +18,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import pairwise
+from datetime import datetime, timedelta
+from itertools import groupby, pairwise
 from math import atan2, cos, degrees, log10, radians
 from typing import Self
 
 from enodia.fingerprint import Band, Fingerprint, Location
 from enodia.reconcile import Reconciliation
+from enodia.shape import Placed, Shape
 from enodia.streets import (
     SURROUNDINGS_M,
     Area,
@@ -77,6 +79,14 @@ BAND_OPACITY = 0.25
 # label.
 LABEL_EVERY_M = 250.0
 LABEL_SIZE = 9.0
+# The shape of a walk that is nowhere yet is drawn as if it was on the equator, where a
+# degree is as long one way as the other, and a reach as if it was this long. More than it
+# is, so that the air around it is not most of the picture.
+NOWHERE_M = 200.0
+NOWHERE = NOWHERE_M / 111_320
+GUESS = ' stroke-dasharray="1 8"'
+BACK = f'stroke="{NETWORK}" stroke-width="10" stroke-linecap="round" opacity="0.5"'
+TIMES_MIN = 5  # its clock is written along it this often
 
 # The live map at night: a dark counterpart for every colour it draws with, so
 # that nothing on the page is left light. The drawing carries the light ones as
@@ -263,15 +273,7 @@ def _escape(text: str) -> str:
     return plain.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _scale_bar(frame: Frame) -> list[str]:
-    """A bar of a round number of metres, so the picture can be measured."""
-    across = distance_metres(frame.south, frame.west, frame.south, frame.east)
-    if across <= 0:
-        return []
-    rough = across / 5
-    step = 10 ** int(log10(rough))
-    metres = max(int(rough / step) * step, 10)
-    length = (metres / across) * (frame.width - 2 * frame.margin)
+def _bar(frame: Frame, length: float, said: str) -> list[str]:
     bottom = frame.height - frame.margin / 2
     return [
         (
@@ -281,9 +283,20 @@ def _scale_bar(frame: Frame) -> list[str]:
         ),
         (
             f'<text class="scale" x="{frame.margin:.1f}" y="{bottom - 6:.1f}" font-size="12" '
-            f'fill="{CROSSING}">{metres:.0f} m</text>'
+            f'fill="{CROSSING}">{said}</text>'
         ),
     ]
+
+
+def _scale_bar(frame: Frame) -> list[str]:
+    """A bar of a round number of metres, so the picture can be measured."""
+    across = distance_metres(frame.south, frame.west, frame.south, frame.east)
+    if across <= 0:
+        return []
+    rough = across / 5
+    step = 10 ** int(log10(rough))
+    metres = max(int(rough / step) * step, 10)
+    return _bar(frame, (metres / across) * (frame.width - 2 * frame.margin), f"{metres:.0f} m")
 
 
 def _legend(frame: Frame, loose: int) -> list[str]:
@@ -406,13 +419,16 @@ def _background(frame: Frame, drawn: StreetMap) -> list[str]:
     return out
 
 
-def _attribution(frame: Frame) -> str:
-    """The credit the Open Database License asks of anything drawn from its data."""
+def _corner_note(frame: Frame, words: str) -> str:
     return (
         f'<text x="{frame.width - frame.margin:.1f}" y="{frame.height - frame.margin / 2:.1f}" '
-        f'font-size="10" fill="{LABEL}" text-anchor="end">'
-        "\u00a9 OpenStreetMap contributors</text>"
+        f'font-size="10" fill="{LABEL}" text-anchor="end">{words}</text>'
     )
+
+
+def _attribution(frame: Frame) -> str:
+    """The credit the Open Database License asks of anything drawn from its data."""
+    return _corner_note(frame, "\u00a9 OpenStreetMap contributors")
 
 
 def svg_map(
@@ -511,6 +527,129 @@ def svg_map(
         out.append(_attribution(frame))
     out.append("</svg>")
     return "\n".join(out)
+
+
+def svg_shape(
+    shape: Shape,
+    ground: Placed | None = None,
+    streets: StreetMap | None = None,
+    width: float = WIDTH,
+) -> str:
+    """The shape of a walk as one SVG: on the streets once it is placed, on nothing until then.
+
+    Solid where the walk was back near enough to hold it, and dashed where it was not and
+    the way it went is more of a guess. A shape that is nowhere yet has a bar of a minute's
+    walk in place of the metres, and says what it does not know where the credit would go.
+    """
+    corners = ground.corners if ground is not None else ()
+
+    def on_the_ground(point: tuple[float, float]) -> Place:
+        return ground.place(point) if ground else (point[1] * NOWHERE, point[0] * NOWHERE)
+
+    points = tuple(on_the_ground(one) for one in shape.points)
+    frame = Frame.around([*points, *(one.place for one in corners)], width)
+    out = [
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {frame.width:.0f} '
+            f'{frame.height:.0f}" width="{frame.width:.0f}" height="{frame.height:.0f}">'
+        ),
+        f'<rect width="100%" height="100%" fill="{LAND if ground else PAPER}"/>',
+    ]
+    if ground and streets is not None:
+        out += _background(frame, streets)
+
+    held = shape.held
+    for sure, steps in groupby(range(len(points) - 1), lambda one: held[one] and held[one + 1]):
+        walked = list(steps)
+        out.append(
+            f'<path class="{"held" if sure else "guess"}" '
+            f'd="{_path(frame, points[walked[0] : walked[-1] + 2])}" fill="none" stroke="{ROUTE}" '
+            f'stroke-width="3" stroke-linecap="round" stroke-linejoin="round"'
+            f"{'' if sure else GUESS}/>"
+        )
+
+    def where(when: datetime) -> tuple[float, float]:
+        lat, lon = on_the_ground(shape.at(when))
+        return frame.x(lon), frame.y(lat)
+
+    # From where it is drawn now to where it is drawn then: a dot, if they came out together.
+    for one in shape.returns:
+        (x, y), (x2, y2) = where(one.now), where(one.then)
+        out.append(
+            f'<line class="back" x1="{x:.1f}" y1="{y:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" {BACK}/>'
+        )
+    said = [(shape.began, f"start {shape.began:%H:%M}"), (shape.ended, f"end {shape.ended:%H:%M}")]
+    every = timedelta(minutes=TIMES_MIN)
+    when = shape.began.replace(minute=0, second=0, microsecond=0)
+    while (when := when + every) < shape.ended:
+        if when > shape.began:
+            said.append((when, f"{when:%H:%M}"))
+    for moment, words in said:
+        end = moment in (shape.began, shape.ended)
+        x, y = where(moment)
+        out.append(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{5 if end else 2.5}" '
+            f'fill="{CROSSING if end else ROUTE}"/>'
+        )
+        out += _beside(x, y, words)
+    for corner in corners:
+        x, y = frame.x(corner.place[1]), frame.y(corner.place[0])
+        out.append(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" fill="{PAPER}" stroke="{CROSSING}" '
+            'stroke-width="2"/>'
+        )
+        out += _beside(x, y, corner.name)
+
+    out += _shape_legend(frame)
+    if ground:
+        out += _scale_bar(frame)
+        if streets is not None and (streets.streets or streets.surroundings):
+            out.append(_attribution(frame))
+    else:
+        minute = frame.pixels(60 / shape.reach_s * NOWHERE_M)
+        out += _bar(frame, minute, "a minute at its usual pace")
+        out.append(_corner_note(frame, "no north, no metres, and maybe in a mirror"))
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+def _beside(x: float, y: float, words: str) -> list[str]:
+    """Some words beside a point, on a halo, to be read over whatever they cross."""
+    where = f'x="{x + 8:.1f}" y="{y - 6:.1f}" font-size="12"'
+    return [
+        (
+            f'<text {where} fill="none" stroke="{PAPER}" stroke-width="3" '
+            f'stroke-linejoin="round">{_escape(words)}</text>'
+        ),
+        f'<text {where} fill="{CROSSING}">{_escape(words)}</text>',
+    ]
+
+
+def _shape_legend(frame: Frame) -> list[str]:
+    left, top = frame.width - frame.margin - 210, frame.margin / 2
+    out = []
+    for index, (dashes, label) in enumerate(
+        (("", "held by a return near it"), (GUESS, "more of a guess"))
+    ):
+        y = top + index * 16
+        out.append(
+            f'<line x1="{left:.1f}" y1="{y:.1f}" x2="{left + 28:.1f}" y2="{y:.1f}" '
+            f'stroke="{ROUTE}" stroke-width="3" stroke-linecap="round"{dashes}/>'
+        )
+        out.append(_legend_words(left, y, label))
+    y = top + 32
+    out.append(
+        f'<line x1="{left + 14:.1f}" y1="{y:.1f}" x2="{left + 14:.1f}" y2="{y:.1f}" {BACK}/>'
+    )
+    out.append(_legend_words(left, y, "back where it had been"))
+    return out
+
+
+def _legend_words(left: float, y: float, label: str) -> str:
+    return (
+        f'<text x="{left + 38:.1f}" y="{y + 4:.1f}" font-size="11" fill="{CROSSING}">'
+        f"{_escape(label)}</text>"
+    )
 
 
 # In the head, before any of the page is drawn: what the page is to show, its

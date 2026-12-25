@@ -32,6 +32,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | what going through a run again shows of each scan, and where `n` stops | *A run gone through again* |
 | why a stalled terminal does not stop a run, and why `q` asks | *A run looked at while it goes on* |
 | whether a walk with no map can tell that it was here before | *A walk can tell where it has been* |
+| how `--shape` draws a walk with no map, notebook or GPS, and why it often will not | *The way a walk went, from its scans alone* |
 | why the clock says how far along a block each scan was, and not the networks | *The clock shares out a block* |
 | what `--sequence path` does, and what it costs | *The path or the point, and why it is a flag* |
 | what `--check-map` holds out, and what a scan placed across a mark is | *A scan at a mark is on two stretches* |
@@ -1144,8 +1145,8 @@ goes to a file, and it comes out afterwards, each line of it once.
 
 Every answer above is a place on a map, and a map takes an earlier walk down the same streets. One
 thing does not: that you are somewhere you already passed on this same walk, because the networks
-are the ones you heard then. Enodia does not say so. Whether it could was measured on the third
-outing, whose GPS knows when it was so.
+are the ones you heard then. Enodia does not say so on the way. Whether it could was measured on the
+third outing, whose GPS knows when it was so.
 
 **The networks are enough to find it.** The outing was cut into windows of ten seconds, and what was
 heard in each was set against what was heard in every ten seconds of the walk from its start to two
@@ -1166,13 +1167,67 @@ in 28 minutes, 10 of them at a crossing and 3 somewhere new. Said once two windo
 they are along a street, it would have been 12: 7 along a street again, 5 at a crossing, and none
 somewhere new.
 
-**It is not in the program yet.** What it would be good for is going back the way you came with no
+**On the way it is not said yet.** What it would be good for is going back the way you came with no
 map, and this outing has 70 seconds of that. The half has been tried on no other, and there is
 little room around it: at four in ten it says so of 16 of the 104, and at six in ten it misses a
 third of the windows along a street again. The phone's hotspot had been taken out of this log, and
 with six networks that went along all the way those 6 would have been 14. So it waits for a walk out
 and back by the same streets with a GPS beside it. The script is `check_revisits.py`, in
-[`samples/dolores_gps/`](../samples/dolores_gps/README.md).
+[`samples/dolores_gps/`](../samples/dolores_gps/README.md). After the walk is another matter, since
+by then all of its returns can be set against each other, which is the next section.
+
+## The way a walk went, from its scans alone
+
+`--shape` draws the way a walk went from which networks were heard and when, with no map, no
+notebook and no GPS. Each time the walk is back somewhere it had been, two far parts of it are tied
+together, and with enough of those ties there is only one way to lay it out.
+
+**The walk says how far is far.** Two moments a few metres apart hear nearly the same networks, and
+the farther apart the fewer, by the same share for every so many metres. How many metres depends on
+the town and on the card, and nobody has to say it: how alike the moments are that are ten seconds
+apart, and twenty, and so on, shows how fast it falls off as the walk goes. That gives the one
+length there is here, a reach, at which two moments are alike by a bit over a third, some 64 m on
+the third outing. The walk is cut into steps of half a reach, however long each took, so a wait at a
+traffic light adds nothing to it and a stretch by bicycle is as long as it was. No level, channel or
+name has any part in it.
+
+**It says when it cannot tell.** A walk that never comes back says how long it was and nothing of
+where it turned, and one that was back twice can be laid out in several ways, each of which would
+look like an answer. So the returns are hidden one at a time, up to ten of them, and the walk is
+laid out without each, to see how far from there it comes out. If half of them come out within a
+reach the rest of the walk knew, and the shape is drawn. If not it is not, and the report says that.
+Cut into 20 pieces, the outing could be told in the two of 24 minutes, which the GPS has 17 and 22 m
+off, and in none of the shorter ones, which would have been up to 146 m off.
+
+**What it needs is networks.** Laid over its GPS as near as it goes, half of the outing is within 20
+metres of it, and nine in ten within 45. With one scan in five it is 21 to 27 m, by which of the
+five are taken, and with half of the networks 26 to 38. With fewer than that it goes wrong, and at
+first it did not notice: with a fifth of them it was up to 102 m off, and said each time that it
+could tell, since the few returns that were left to hide came out right and the rest of it did not.
+What gives those away is that fewer than five networks are heard at a time for a third of the walk
+or so. So with that few for more than a quarter of it, it says that it cannot tell. That takes in
+all of those, and one in four of the ones with a quarter of the networks, the rest of which are 36
+to 45 m off.
+
+**Standing, silence and speed cost it little.** Having stood three times for three minutes it is 25
+metres off, after an hour in one place before leaving 20, shut for forty minutes on the way 25, and
+twice as fast from the middle on 22. With six networks that go along all the way it is 20 again,
+since a network heard over nearly all of it is left out.
+
+**Four corners put it on the ground.** A shape has no north and no metres, and it may be in a
+mirror, since a walk seen in one hears the same. The corners of `--corners` say all three, and do
+not bend it. By five of them at random the outing is 24 m off, where straight lines between the same
+five, at the pace of the clock, are 148 m off. Corners along one street cannot tell its two sides
+apart, and are refused, as 16 in a hundred of the times with four were. A notebook with every corner
+is far better, some 4 m off, so this is for the walk whose corners nobody noted and not a reason to
+stop noting them.
+
+**It was made on the walk that it is measured on.** The 15 constants that it is drawn by were chosen
+on the only outing with a GPS, and so were the ones that say when to believe it. Moved all at once
+and at random by up to two fifths, those 15 leave it 21 to 31 m off, so not much of this is theirs,
+but another town, another card or a walk with fewer crossings has not been tried. Nor does any of it
+go into a map: a map cannot tell a guess from a corner somebody stood at. The script is
+`check_shape.py`, in [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
 ## The clock shares out a block
 

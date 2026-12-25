@@ -440,6 +440,24 @@ def test_whether_a_walk_knows_where_it_has_been_is_what_its_script_reports(monke
     assert out.getvalue() == beside.read_text(encoding="utf-8")
 
 
+@slow
+def test_how_near_a_walk_is_drawn_by_its_scans_alone_is_what_its_script_reports(monkeypatch):
+    # Another processor may round the last digit another way, and by the time the shape has come
+    # to rest that has moved it by up to a metre. So the words have to be the same, and the
+    # numbers about the same.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_shape").report(out)
+    kept = (DOLORES_GPS / "dolores-gps-shape.txt").read_text(encoding="utf-8")
+    now, then = (re.sub(r"\d+", "#", " ".join(text.split())) for text in (out.getvalue(), kept))
+    assert now == then
+    numbers, before = (
+        [int(one) for one in re.findall(r"\d+", text)] for text in (out.getvalue(), kept)
+    )
+    for one, other in zip(numbers, before, strict=True):
+        assert abs(one - other) <= max(3, other / 10), (one, other)
+
+
 # --- Busy against all, simulated ----------------------------------------------------
 
 SWEEP = SAMPLES / "sweep_simulation"

@@ -750,6 +750,40 @@ it they are shared out by the clock, which put them 4 m from the GPS on average 
 was tried on](../samples/dolores_gps/README.md), a steady one. A phone that shares its connection is
 a network that walks with you, and is worth turning off before you leave.
 
+## Drawing a walk from its scans alone
+
+```bash
+enodia --shape walk.jsonl --svg shape.svg                                     # the way it went
+enodia --shape walk.jsonl --corners corners.txt --streets streets.jsonl --svg shape.svg
+```
+
+For a walk with neither a notebook nor a GPS. From which networks were heard and when, it says each
+time that the walk was back somewhere it had been, and `--svg` draws the way it went. [How that is
+enough](design.md#the-way-a-walk-went-from-its-scans-alone). Nothing goes online, and nothing goes
+into the map.
+
+It takes a walk that crosses itself, round some blocks and back between them, and a long one: of the
+third outing, which went at some 10 km/h, 24 minutes were enough and 20 were not. One that goes
+somewhere and stays there, or is back once, does not say where it turned: the report says so,
+nothing is drawn, and the exit status is 1. The same goes for one with fewer than five networks at a
+time for more than a quarter of it, or with a silence of over three minutes that ends somewhere
+else, as when the laptop was shut on a bus.
+
+In the drawing:
+
+- The line is solid near a return, which holds it where it is, and dotted where there was none and
+  the way it went is more of a guess.
+- A red dot is where it was back. A long red bar joins two moments that sound like one place and
+  that the rest of the walk has in two, most often two corners that hear alike.
+- The bar at the bottom is a minute of the walk at its usual pace, since nothing says how long a
+  metre is, or which way is north, or whether it is all in a mirror.
+
+`--corners` says all of that, from a notebook with the coordinates of four crossings or more,
+written as any other and not all of them along one street. The drawing has metres then and, with
+`--streets`, the streets under it. The report leaves each corner out in turn and says how far off
+the others put it. Half of them is about how far off the rest of the walk is, and one that is much
+farther off than the others is probably written down wrong.
+
 ## Placing the scans by a GPS
 
 ```bash
@@ -887,8 +921,8 @@ enodia --assistant --gps gps.jsonl --streets streets.jsonl  # and it uses these 
 
 `--assistant` takes the configuration flags and refuses the command ones: `--preflight`,
 `--reconcile`, `--map-add`, `--locate`, `--check-map`, `--geocode`, `--geotag`,
-`--notebook-from-gps`, `--open-networks`, `--export-public` and `--button list` are each a
-command of their own, and the assistant is the menu that runs them.
+`--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and `--button list` are
+each a command of their own, and the assistant is the menu that runs them.
 Asking for both at once exits with status 2, the way any other contradiction on the command
 line does.
 
@@ -963,27 +997,29 @@ says which flag is the odd one.
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps` or `--export-public` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
+| `--corners` | `--shape` |
 | `--ssid`, `--mac-shaped`, `--key-file`, `--keep-places`, `--keep-time` | `--export-public` |
-| `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--live-map`, `--tui` or `--assistant` |
+| `--streets` | `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--shape` with `--corners`, `--live-map`, `--tui` or `--assistant` |
 | `--surroundings` | `--geocode` and `--streets` |
 | `--live-map` | `--locate --watch` or `--assistant` |
 | `--tui` | `--locate LOG` or `--locate --watch` |
 | `--no-walking-pace` | `--locate --watch`, or `--locate LOG` with `--gps` or `--tui` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
-| `--svg`, `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
-| `--svg-names` | `--svg` |
+| `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
+| `--svg` | `--reconcile` or `--shape` |
+| `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |
 | `--pace` | `--reconcile` or `--map-add` |
 | `--gps` | `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch` or `--assistant`, and not with `--check-pace` |
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
-| `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--locate LOG` or `--geocode --marks` |
+| `--outing` | `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--sweep busy` | the walk, `--locate --watch` or `--preflight`, and not with `--no-fresh`, which asks for no sweep to choose channels for. A `--locate` of one scan is a first round, which sweeps every channel. Left out, `--sweep` is `busy` for those three and `all` with `--no-fresh`, and asks nothing of the other commands |
 
 Each of those exits with status 2, the way a bad command line does.
 
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
-`--locate`, `--check-map`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--open-networks`, `--export-public` and
+`--locate`, `--check-map`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and
 `--button list` are each a whole run, so two of them on one line are refused the same way, instead of one of
 them running and the other being dropped without a word. And a number that cannot be used is
 refused there too, before anything is read: `--path-loss` has to be above zero, and

@@ -123,6 +123,8 @@ enodia --map-add walk.jsonl notebook.geo.txt --streets streets.jsonl
 
 With a GPS logging beside the walk, `enodia --geotag walk.jsonl notebook.txt gps.jsonl` writes `notebook.gps.txt` instead, each corner where the GPS was as you passed it, and nothing goes online. [How it reads the GPS](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#putting-the-notebook-on-the-map-from-a-gps). And if you noted no corners at all, `enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl` writes the whole notebook, a line for each corner the GPS went past, with the button's marks for those it missed. [How it finds them](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#writing-the-notebook-from-a-gps). Either way, add `--gps gps.jsonl` to `--reconcile` or `--map-add` and the scans between the corners go where the GPS was, stops included. [How it places them](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#placing-the-scans-by-a-gps).
 
+With neither corners nor a GPS, `enodia --shape walk.jsonl --svg shape.svg` can still draw the way you went, if the walk was long enough and crossed itself often enough, and says so if it was not. [What it takes](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#drawing-a-walk-from-its-scans-alone).
+
 The lookup is the one command that goes online. To keep it apart from your own address, send it through Tor: install the `socks` extra (`uv tool install "enodia[socks]"`), start the Tor daemon (on Arch Linux, `sudo pacman -S tor` and `sudo systemctl start tor`), and add `--proxy socks5://127.0.0.1:9050`. [Through Tor](https://github.com/carlosplanchon/enodia/blob/main/docs/methodology.md#through-tor-if-you-want) says what that hides and what it does not.
 
 **4. Come back, and find yourself.**
@@ -142,6 +144,8 @@ Open `live.html` in a browser once and leave it open. Or leave the browser out o
 **Every spot sounds different.** From any point on a street you hear a particular set of Wi-Fi networks, some loud and some faint. That set is the spot's fingerprint (Wi-Fi fingerprinting), and a walk records one every five seconds by default.
 
 **Placing the walk.** You press the button at each corner, and Enodia spreads the scans between two corners along the block at a steady pace (linear interpolation on the clock). A wait at a corner stays at the corner if you marked it twice, when you got there and when you went on. With a GPS log of the walk (`--gps`), each scan goes where the GPS was instead.
+
+**Drawing a walk nobody noted.** Coming back to somewhere, you hear the same networks again. Each return ties two far parts of the walk together, and with enough of them there is only one way to lay it out, with no corner, GPS or map (a graph of the walk, laid out by multidimensional scaling and settled by robust least squares). Enodia hides each return to see if the rest of the walk finds it, and draws nothing when it does not. A few corners with coordinates put the drawing on the streets.
 
 **Placing the routers.** Each router goes in the middle of where it was heard, leaning towards where it was loudest (a weighted centroid, with weights from the log-distance path loss model). One heard all along the walk gets a ring instead of a dot, because the walk never pinned it down.
 

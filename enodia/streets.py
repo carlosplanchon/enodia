@@ -23,7 +23,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from math import cos, hypot, radians
+from math import cos, degrees, hypot, radians
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +57,14 @@ def east_north(here: Place, there: Place) -> tuple[float, float]:
     """How far east of one place another is, and how far north, in metres."""
     east = EARTH_RADIUS_M * radians(there[1] - here[1]) * cos(radians(here[0]))
     return east, EARTH_RADIUS_M * radians(there[0] - here[0])
+
+
+def place_at(here: Place, east: float, north: float) -> Place:
+    """The place that many metres east and north of another: `east_north`, the other way."""
+    return (
+        here[0] + degrees(north / EARTH_RADIUS_M),
+        here[1] + degrees(east / (EARTH_RADIUS_M * cos(radians(here[0])))),
+    )
 
 
 def line_length_m(line: Sequence[Place]) -> float:

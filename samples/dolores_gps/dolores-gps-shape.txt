@@ -1,0 +1,43 @@
+How far from the GPS the third outing is drawn by its scans alone, once it is laid
+over it as near as it goes. Half of its moments are within what each figure says.
+
+The whole walk and pieces of it, by how long they are
+                           pieces   it can tell       off by   it cannot      would be   never back
+all of it, 28 min               1             1         20 m           0             -            0
+24 min                          2             2   17 to 22 m           0             -            0
+20 min                          3             0            -           3    up to 32 m            0
+16 min                          4             0            -           4    up to 72 m            0
+12 min                          5             0            -           4   up to 146 m            1
+8 min                           6             0            -           3    up to 66 m            3
+
+The whole walk with something changed
+                           it can tell       off by   nine in ten   it cannot      would be
+as it was                            1         20 m          45 m           0             -
+one scan in five                     3   21 to 27 m    49 to 58 m           0             -
+half of its networks                 4   26 to 38 m    52 to 62 m           0             -
+a quarter of them                    3   36 to 45 m    77 to 89 m           1    up to 36 m
+a fifth of them                      0            -             -           4   up to 102 m
+stood 3 min, 3 times                 1         25 m          66 m           0             -
+an hour before leaving               1         20 m          43 m           0             -
+shut for 40 min                      1         25 m          58 m           0             -
+twice as fast from 14                1         22 m          48 m           0             -
+6 networks go along                  1         20 m          45 m           0             -
+
+In 5 of them it hears too few networks to say that it can tell. By the
+returns that it hides, and nothing else, it would have said so in 5.
+
+With its 15 constants moved, all of them at once
+                           times   off by   from the best to the worst
+by up to a fifth              10     23 m                   20 to 28 m
+by up to two fifths           10     24 m                   21 to 31 m
+
+It was back 17 times by its scans. By the GPS half of those were within 10 m
+of where it had been, and the farthest were 23 and 115 m away.
+
+Laid by a few of its corners, 300 times at random
+                           not enough   off by   nine in ten   by the others   straight lines
+4 corners                         16%     25 m          40 m            37 m            160 m
+5 corners                          2%     24 m          36 m            32 m            148 m
+6 corners                          0%     24 m          34 m            30 m            132 m
+8 corners                          0%     23 m          30 m            28 m            108 m
+12 corners                         0%     22 m          27 m            25 m             71 m

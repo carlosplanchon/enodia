@@ -2945,7 +2945,7 @@ def test_streets_without_a_command_that_uses_them_is_an_error(capsys):
     err = capsys.readouterr().err
     assert (
         "--streets: only meaningful together with --geocode, --reconcile, --map-add, "
-        "--notebook-from-gps, --live-map, --tui or --assistant" in err
+        "--notebook-from-gps, --shape --corners, --live-map, --tui or --assistant" in err
     )
 
 
@@ -3177,7 +3177,7 @@ def test_outing_without_a_command_that_reads_a_log_is_an_error(capsys):
     assert stopped.value.code == 2
     assert (
         "--outing: only meaningful together with --reconcile, --map-add, --export-public, "
-        "--geotag, --notebook-from-gps, --locate LOG or --geocode --marks"
+        "--geotag, --notebook-from-gps, --shape, --locate LOG or --geocode --marks"
         in capsys.readouterr().err
     )
 
