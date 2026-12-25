@@ -197,11 +197,15 @@ def drawn_from(walk):
     return measured(shape, walk, refused)
 
 
+def over_the_gps(shape, walk):
+    """The shape turned, to scale and moved until it is as near the GPS as it goes."""
+    return placed(shape, [Waypoint(one.scan.time, "", *one.place) for one in moments(walk)])
+
+
 def measured(shape, walk, refused=False):
     some = moments(walk)
     places, points = [one.place for one in some], [shape.at(one.scan.time) for one in some]
-    over_the_gps = placed(shape, [Waypoint(one.scan.time, "", *one.place) for one in some])
-    errors = off_by(places, points, over_the_gps)
+    errors = off_by(places, points, over_the_gps(shape, walk))
     knows = shape.holds and not refused
     return Drawn(knows, shape.holds, median(errors), nine_in_ten(errors))
 

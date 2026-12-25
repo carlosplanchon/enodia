@@ -24,6 +24,7 @@ It all runs on your machine. The one command that goes online looks your corners
 - **Places everything along your route.** It joins the log with the corners you noted, places each scan between two of them, and estimates where each router stands. Out come a plan in SVG, a table in CSV and the walk in GeoJSON.
 - **Builds a map from your walks** and tells you where a scan was taken: `between "Rivera y Brito del Pino" and "Rivera y Simón Bolívar", 66% of the way`, or `at the corner of "Rivera y Brito del Pino"`.
 - **Follows you live.** `--locate --watch` scans as you walk, says where you are when it changes, and draws you on a page that reloads itself, over the streets, the water and the parks, or on the terminal itself (`--tui`). Neither needs a connection. On a bicycle or in a car, `--travel` has the answers keep up with you, and `--travel auto` works out by itself which of them it is.
+- **Draws a walk nobody noted.** With no map, GPS or corners, `--shape` works out the way you went from the networks you heard: [SLAM from Wi-Fi alone](#slam-from-wi-fi-alone).
 - **Checks itself.** Each estimate has a command that measures it against the walk: a corner held out and placed again, a block walked twice set against itself, a pass held out and found again from the rest of the map.
 
 ### Faster scans, a third of the channels at a time
@@ -36,6 +37,33 @@ enodia --sweep all                         # every channel each scan, every five
 ```
 
 Standalone wpa_supplicant and iwd in developer mode (`iwd -E`) let Enodia choose channels. With NetworkManager or standard iwd, each scan still covers every channel, every five seconds. [Wi-Fi daemon setup](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md#a-daemon-that-can-be-told-which-channels-to-sweep).
+
+## SLAM from Wi-Fi alone
+
+Finding yourself takes a map that somebody walked first. Drawing the way you went takes only the walk: `--shape` works it out from which networks were heard and when. No map, no GPS, no corners noted, no compass or step counter, and not even how strong each network was.
+
+![Two lines over the streets of Dolores, Uruguay, that go up and down the same blocks together: in blue the way an outing went by its Wi-Fi scans alone, and in red the way its GPS says that it went. Rings on the blue line mark the 17 times that it heard somewhere it had been.](https://raw.githubusercontent.com/carlosplanchon/enodia/main/samples/dolores_gps/dolores-gps-shape.svg)
+
+*28 minutes and 4.9 km through Dolores, Uruguay, on 23 December 2026. In blue, the way it went by its Wi-Fi scans alone. In red, the GPS of a phone that went along, which is there only to compare. The blue line has no north and no metres of its own, so once it was drawn it was turned, scaled and laid over the red one, as near as it goes. Half of it is within 20 m of where the GPS was at that moment, and nine tenths within 45 m.*
+
+This is graph SLAM (simultaneous localisation and mapping) with a Wi-Fi card for its only sensor:
+
+- **The walk is a chain.** How soon the networks in view change says how far each step went. Standing still adds nothing, and a stretch by bicycle is as long as it was (the odometry of a pose graph, with no heading).
+- **Coming back ties it to itself.** The same networks again, minutes later, are a place it had been (loop closures). It found 17 here. One is false, two corners that sound alike, and the rest of the walk outvotes it (a robust loss): that is the long dashed line.
+- **Let go, it finds its shape**, the one that pulls least on every step and every return (multidimensional scaling to begin with, then L-BFGS). It takes a few seconds in plain Python, with no numerical library.
+- **It says when it cannot tell.** Each return is hidden in turn, to see whether the rest of the walk finds it. When it does not, nothing is drawn: 20 minutes of this same outing were not enough.
+
+With four corners or more that have coordinates, `--corners` puts it on the streets. By five of them taken at random it is 24 m off, against 148 m for straight lines from one to the next.
+
+It has its limits. It takes a long walk that crosses itself, and draws it afterwards, not as you go. It gives the path and stops there, where SLAM usually gives a map as well: Enodia's own is still made from corners or a GPS, since a map cannot tell a guess from a corner somebody stood at. And its constants were chosen on this same outing, the only one so far with a GPS beside it, so another has yet to confirm these figures.
+
+Try it on [that outing](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores_gps/README.md), published with every network pseudonymised, from [a clone](#try-it-now) and with no Wi-Fi card involved:
+
+```bash
+uv run enodia --shape samples/dolores_gps/dolores-gps-outing.jsonl --svg shape.svg
+```
+
+`--shape` came after Enodia 0.14.0, so until the next release it is only in the repository. [How it works, and what was measured](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md#the-way-a-walk-went-from-its-scans-alone). [The command](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#drawing-a-walk-from-its-scans-alone).
 
 ## Install
 
@@ -144,8 +172,6 @@ Open `live.html` in a browser once and leave it open. Or leave the browser out o
 **Every spot sounds different.** From any point on a street you hear a particular set of Wi-Fi networks, some loud and some faint. That set is the spot's fingerprint (Wi-Fi fingerprinting), and a walk records one every five seconds by default.
 
 **Placing the walk.** You press the button at each corner, and Enodia spreads the scans between two corners along the block at a steady pace (linear interpolation on the clock). A wait at a corner stays at the corner if you marked it twice, when you got there and when you went on. With a GPS log of the walk (`--gps`), each scan goes where the GPS was instead.
-
-**Drawing a walk nobody noted.** Coming back to somewhere, you hear the same networks again. Each return ties two far parts of the walk together, and with enough of them there is only one way to lay it out, with no corner, GPS or map (a graph of the walk, laid out by multidimensional scaling and settled by robust least squares). Enodia hides each return to see if the rest of the walk finds it, and draws nothing when it does not. A few corners with coordinates put the drawing on the streets.
 
 **Placing the routers.** Each router goes in the middle of where it was heard, leaning towards where it was loudest (a weighted centroid, with weights from the log-distance path loss model). One heard all along the walk gets a ring instead of a dot, because the walk never pinned it down.
 

@@ -1180,7 +1180,9 @@ by then all of its returns can be set against each other, which is the next sect
 
 `--shape` draws the way a walk went from which networks were heard and when, with no map, no
 notebook and no GPS. Each time the walk is back somewhere it had been, two far parts of it are tied
-together, and with enough of those ties there is only one way to lay it out.
+together, and with enough of those ties there is only one way to lay it out. It is graph SLAM with
+the radio for its only sensor: the steps are its odometry, with no heading to them, and the returns
+its loop closures.
 
 **The walk says how far is far.** Two moments a few metres apart hear nearly the same networks, and
 the farther apart the fewer, by the same share for every so many metres. How many metres depends on

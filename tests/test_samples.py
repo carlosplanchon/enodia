@@ -440,22 +440,35 @@ def test_whether_a_walk_knows_where_it_has_been_is_what_its_script_reports(monke
     assert out.getvalue() == beside.read_text(encoding="utf-8")
 
 
+def about_the_same(now, kept, share=0.0):
+    """The same words, and every number within 3 of what it was, or within that share of it.
+
+    Another processor may round the last digit another way, and by the time the shape of a walk
+    has come to rest that has moved it by up to a metre.
+    """
+    number = r"-?\d+(?:\.\d+)?"
+    said, before = (re.sub(number, "#", " ".join(text.split())) for text in (now, kept))
+    assert said == before
+    for one, other in zip(re.findall(number, now), re.findall(number, kept), strict=True):
+        assert abs(float(one) - float(other)) <= max(3, share * float(other)), (one, other)
+
+
 @slow
 def test_how_near_a_walk_is_drawn_by_its_scans_alone_is_what_its_script_reports(monkeypatch):
-    # Another processor may round the last digit another way, and by the time the shape has come
-    # to rest that has moved it by up to a metre. So the words have to be the same, and the
-    # numbers about the same.
     out = io.StringIO()
     monkeypatch.syspath_prepend(str(DOLORES_GPS))
     importlib.import_module("check_shape").report(out)
     kept = (DOLORES_GPS / "dolores-gps-shape.txt").read_text(encoding="utf-8")
-    now, then = (re.sub(r"\d+", "#", " ".join(text.split())) for text in (out.getvalue(), kept))
-    assert now == then
-    numbers, before = (
-        [int(one) for one in re.findall(r"\d+", text)] for text in (out.getvalue(), kept)
-    )
-    for one, other in zip(numbers, before, strict=True):
-        assert abs(one - other) <= max(3, other / 10), (one, other)
+    about_the_same(out.getvalue(), kept, share=0.1)
+
+
+@slow
+def test_the_picture_of_it_is_what_its_script_draws(monkeypatch):
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("draw_shape").report(out)
+    kept = (DOLORES_GPS / "dolores-gps-shape.svg").read_text(encoding="utf-8")
+    about_the_same(out.getvalue(), kept)
 
 
 # --- Busy against all, simulated ----------------------------------------------------

@@ -156,6 +156,14 @@ was every second of it. The walker chose that.
     > samples/dolores_gps/dolores-gps-shape.txt
   ```
 
+- `dolores-gps-shape.svg`: the picture of it that the project's own page shows. In blue the outing by
+  its scans alone, laid over the GPS in red as near as it goes. A few seconds.
+
+  ```bash
+  uv run python samples/dolores_gps/draw_shape.py \
+    > samples/dolores_gps/dolores-gps-shape.svg
+  ```
+
 - `dolores-gps-run-check.txt`: the outing as `--locate --watch` would have run on December's map, set
   against its GPS: how often it gave a place on the streets of that map and off them, how far off and
   how far behind, and how many of the answers the band held. Under half a minute.
