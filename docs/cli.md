@@ -127,10 +127,12 @@ hear it, which is what another card costs each column and what calibrating wins 
 "pulled in, near a corner" is how far the answers to scans taken near a corner land towards the
 middle of the block, on average, and negative past the corner, the answers that went into the
 block next door counted too. Its row "within the band" is how many answers were no further from
-where the scan was taken, in a straight line, than the band `--live-map` draws around them, 20 m
-and 60 m more for all the similarity short of a perfect match. It is given only for matching by
-networks weighed by rarity, the one way it was measured. [The methodology notes](methodology.md)
-say what each of the three can and cannot tell you.
+where the scan was taken, in a straight line, than the band `--live-map` draws around them on foot,
+10 m and 15 m more for all the similarity short of a perfect match. It promises two in three on a
+block the map has. One walked only once is not in the rest of the map, and its scans land on the
+block next door, so a map of a single outing holds fewer. It is given only for matching by networks
+weighed by rarity, the one way it was measured. [The methodology notes](methodology.md) say what
+each of the three can and cannot tell you.
 
 Those three go by your own walks. With the log of a GPS that went along there is a fourth, which
 goes by where you really were: [checking a run against a GPS](#checking-a-run-against-a-gps).
@@ -145,6 +147,7 @@ enodia --locate LOG                                            # or a log's last
 enodia --locate LOG --sequence path                            # experimental: let the scans before it choose the path
 enodia --locate --watch                                        # keep scanning: where am I, as it changes
 enodia --locate --watch --sweep all                            # every channel each scan, every 5 s
+enodia --locate --watch --travel bicycle                       # the answers keep up with a bicycle, or a car
 enodia --locate --watch --tui                                  # on a map that takes the whole terminal
 enodia --locate --match signal                                 # experimental: score on signal strength too
 enodia --locate --weigh alike                                  # legacy: count every network the same
@@ -238,15 +241,25 @@ scan a second the dot strayed from the walker's own step by less than half of wh
 `--no-walking-pace`, which takes each scan's place as it comes, and the answers were half a metre
 nearer. `--check-map` measures both on your own map, in its last column.
 
-On a bicycle there is nothing to change. On a ride at 18 km/h, made out of the scans of a slower
-one, the answers were 15 m off with the pace as it is, with `--max-speed 7` and with
-`--no-walking-pace`, and the last was the least steady. In a car, between 11 and 43 km/h, they were
-18 m off, and 16 m with `--no-walking-pace`, which is the one to use there. `--max-speed` is the
-most the pace takes your speed for, 2.5 m/s unless you say otherwise, and hardly moves the answers.
-What it does change is the speed the live map gives, which never says more than that: raise it to
-read a bicycle's or a car's. A map built on foot and used from a bicycle matches a little worse
-whatever the pace, since a scan of every channel takes about five seconds and a bicycle covers a
-quarter of a block in that time.
+On a bicycle or in a car, say so with `--travel bicycle` or `--travel car`. The pace of a walk does
+not keep up with them. Rides were made out of the scans of two real outings, and each located from
+the map of the other. In a car going at over 27 km/h, a walk's pace left half of the answers more
+than 37 m behind on one and 26 m on the other, and a car's left them 26 m and 15 m behind. On
+average they were 31.4 and 22.2 m off, and 24.7 and 18.6 m with `--travel car`. On a bicycle they
+were 24.6 and 16.4 m off, and 21.5 and 15.6 m with `--travel bicycle`.
+
+How far off an answer may be goes by it too, since a car is further on than a walker by the time its
+scan has been matched. Forgetting `--travel car` after getting off costs little, some half a metre
+at the most, and forgetting it in the car costs all of the above. The rides had speeds that were
+made up, and no car's body around the laptop, so a real one may do worse: [a bicycle and a car have
+a pace of their own](design.md#a-bicycle-and-a-car-have-a-pace-of-their-own).
+
+`--max-speed` is the most your speed is taken for, where the one of `--travel` is not yours: 2.5 m/s
+on foot, 8 on a bicycle and 17 in a car. The speed the live map gives never says more than that.
+`--no-walking-pace` is as near as `--travel car` in a car, and jumps nearly half as much again from
+one scan to the next. A map built on foot and used from a bicycle matches a little worse whatever
+the pace, since a scan of every channel takes about five seconds and a bicycle covers a quarter of a
+block in that time.
 
 With `--match signal` the run also calibrates the card against the map. Two cards hear the same
 network several dB apart, and comparing levels takes that for a poorer match. So wherever
@@ -274,27 +287,27 @@ locates is not an outing, and does not belong among them.
 enodia --locate --watch --live-map live.html --streets streets.jsonl
 ```
 
-`--live-map FILE` draws the same run: every cycle it writes a page with the map's own
-fingerprints as violet dots, where you are as a large one with your last few answers fading
-behind it, and the line the terminal printed on top. Open it once in a browser and leave it
-open, since the page reloads itself every interval. An answer in doubt is drawn in amber: one
-the scans could not settle, or one held over scans that match nothing. When the map loses you
-the last place it knew stays, greyed, and the panel says how old it is. Around where you are,
-the page shades every mapped street within the distance the answer may be off by, 20 m and 60 m
-more for all the similarity it lacks, which on the first real outing held two answers in three.
-An answer the scans could not settle marks the other stretch it could be on with a hollow dot.
-The band is not drawn under `--match signal` or `--weigh alike`, where that distance was never
-measured. `--streets` adds the streets, and whatever `--surroundings` brought: the water, the
-parks and every named street. It needs a map whose fingerprints carry coordinates, which is one
-built from a notebook that `--geocode` has been through. A `--streets` file that is not there is
-an error, as a missing map is, and not a page quietly drawn with no streets. The mouse wheel
-zooms where the pointer is, a drag moves the view, and the buttons zoom in, out, back to the
-whole map, or follow you: zoomed in, each reload keeps you in the middle until you drag the map
-away. The keys `+`, `-`, `0` and `f` do the same. The page is light or dark as the system is.
-The Dark or Light button, or the key `t`, turns it to the other and keeps it there. The zoom and
-the theme are kept in the page's address, `live.html#view=x,y,width&follow&theme=dark`, which is
-how they last from one reload to the next. A copy is kept in the browser tab as well, so that a
-button pressed in the instant a reload sets out is not lost with it. The buttons and the keys
+`--live-map FILE` draws the same run: every cycle it writes a page with the map's own fingerprints
+as violet dots, where you are as a large one with your last few answers fading behind it, and the
+line the terminal printed on top. Open it once in a browser and leave it open, since the page
+reloads itself every interval. An answer in doubt is drawn in amber: one the scans could not settle,
+or one held over scans that match nothing. When the map loses you the last place it knew stays,
+greyed, and the panel says how old it is. Around where you are, the page shades every mapped street
+within the distance the answer may be off by, two times in three: 10 m on foot, 15 m on a bicycle
+and 20 m in a car, and 15 m more for all the similarity it lacks. While an answer is held it grows
+by the second, as you go on meanwhile. An answer the scans could not settle marks the other stretch
+it could be on with a hollow dot. The band is not drawn under `--match signal` or `--weigh alike`,
+where that distance was never measured. `--streets` adds the streets, and whatever `--surroundings`
+brought: the water, the parks and every named street. It needs a map whose fingerprints carry
+coordinates, which is one built from a notebook that `--geocode` has been through. A `--streets`
+file that is not there is an error, as a missing map is, and not a page quietly drawn with no
+streets. The mouse wheel zooms where the pointer is, a drag moves the view, and the buttons zoom in,
+out, back to the whole map, or follow you: zoomed in, each reload keeps you in the middle until you
+drag the map away. The keys `+`, `-`, `0` and `f` do the same. The page is light or dark as the
+system is. The Dark or Light button, or the key `t`, turns it to the other and keeps it there. The
+zoom and the theme are kept in the page's address, `live.html#view=x,y,width&follow&theme=dark`,
+which is how they last from one reload to the next. A copy is kept in the browser tab as well, so
+that a button pressed in the instant a reload sets out is not lost with it. The buttons and the keys
 answer from the moment the page appears, even while it is still reading the map.
 
 A panel at the top left says what the run is doing: how long ago the page was written, the scan by
@@ -302,13 +315,13 @@ its cycle number with how many networks it heard and how many of them the map kn
 the channels it swept itself when the scans before it filled in the rest, how many scans in a row
 have matched nothing while an answer is held over them, how well the last seconds match the map when
 that is too little for an answer, how old the grey dot is, how sure the answer is and what settled a
-tie, in the words `--locate` prints, how far off it may be, the pace once two answers have measured
-it, what the run has learned about the card under `--match signal`, how far off it was by the GPS
-with [`--gps`](#checking-a-run-against-a-gps), and the log it is recording to. A page that has
-stopped changing looks just like a live one, so when no new page has come for three intervals, and
-never less than half a minute, the first line turns amber and asks whether Enodia is still running.
-When the radio is blocked the page is still written, with the last place greyed and the panel saying
-since when.
+tie, in the words `--locate` prints, how far off it may be, how you are taken to be going and how
+fast once two answers have measured it, what the run has learned about the card under `--match
+signal`, how far off it was by the GPS with [`--gps`](#checking-a-run-against-a-gps), and the log it
+is recording to. A page that has stopped changing looks just like a live one, so when no new page
+has come for three intervals, and never less than half a minute, the first line turns amber and asks
+whether Enodia is still running. When the radio is blocked the page is still written, with the last
+place greyed and the panel saying since when.
 
 ```bash
 enodia --locate --watch --tui --streets streets.jsonl
@@ -359,30 +372,30 @@ or `--cycles`, it prints the report below, without the last scan or two, which w
 either there is only the report.
 
 With the log of a run it is done afterwards: every scan is located again as `--locate --watch`
-located it, and set against the whole log of the GPS. This is the third Dolores outing on a map of
-the other two, a little over twenty seconds of work:
+located it, and set against the whole log of the GPS. This is the third Dolores outing on the map of
+the second, some twenty seconds of work:
 
 ```text
-Map: 3025 fingerprints, 76 walks over 31 stretches, 2 outings.
+Map: 2507 fingerprints, 38 walks over 31 stretches, 1 outing.
 
 1783 scans from 02:06:04 to 02:34:25 on 2026-12-23, each located as --locate --watch
 locates it, and set against where the GPS was as it was taken:
 
                           on the map       near it        off it
   scans                         1448            94           241
-  given a place           1430 (99%)      61 (65%)      35 (15%)
-  on the right block      1319 (92%)             -             -
-  mean error                    14 m          39 m         100 m
-  median error                  13 m          39 m          69 m
-  nine in ten within            25 m          54 m         237 m
+  given a place           1411 (97%)      61 (65%)        8 (3%)
+  on the right block      1316 (93%)             -             -
+  mean error                    13 m          53 m          64 m
+  median error                  12 m          39 m          65 m
+  nine in ten within            24 m          68 m          74 m
 
   On the map is within 15 m of a block it has, by the GPS, and off it is over 50 m from
   every one, where the right answer is no place at all. The right block is one the GPS was
   within 15 m of. An error is the straight line from where the GPS was to where the run
   had you.
 
-  It ran 3 m behind you, give or take 4: 1 s at the 10 km/h you were going.
-  The band that the live map shades around an answer held 1425 of the 1430 given on the
+  It ran 3 m behind you, give or take 3: 1 s at the 10 km/h you were going.
+  The band that the live map shades around an answer held 1092 of the 1411 given on the
   map. It promises two in three.
   The GPS put its own error at 8 m in the middle, and that is in every distance here.
   Timed by the laptop's time of day, which agreed with GNSS time.
@@ -412,9 +425,9 @@ outing, a run on the first one's map gave a place to 94% of the scans taken on i
 98%. `asterpipe` reaches the laptop by Bluetooth or a cable, so the phone's Wi-Fi hotspot can stay
 off.
 
-`--match`, `--weigh`, `--along`, `--sequence`, `--no-walking-pace` and `--max-speed` do what they do
-with `--watch`, so one log can be set against the GPS each way. The logs that the menu's FOLLOW
-ALONG keeps are in `watch`, a directory beside the outings.
+`--match`, `--weigh`, `--along`, `--sequence`, `--travel`, `--no-walking-pace` and `--max-speed` do
+what they do with `--watch`, so one log can be set against the GPS each way. The logs that the
+menu's FOLLOW ALONG keeps are in `watch`, a directory beside the outings.
 
 ## Going through a run on the terminal
 
@@ -465,8 +478,9 @@ GPS that was on for an hour and a half.
   scan there, and they are not how likely it is that you were there.
 - **The panel** has the answer, with how old it is when it is held, what the GPS says of it, and
   what it was given on: how well the scan matched and the last fifteen seconds of them, how many of
-  the networks it heard the map knows, how many channels it swept itself, and the pace. Every line
-  is where it was at the scan before, so going from one to the next shows what changed.
+  the networks it heard the map knows, how many channels it swept itself, and how you are taken to
+  be going, with how fast. Every line is where it was at the scan before, so going from one to the
+  next shows what changed.
 - **Under the map** is what there is to say of that scan, in the words of the live map: the other
   place, an answer held over scans that match nothing, how far short the match is, a radio that was
   blocked.
@@ -900,11 +914,12 @@ and not by its name.
 - **FOLLOW ALONG** is `--locate --watch`. Enter draws the live map, opens it in the browser where
   there is a desktop to open it on, and keeps a log of the scans. Both go in `watch`, a directory
   beside the outings, and `--live-map FILE` puts the page anywhere else. `4` keeps the log too, and
-  has the map [on the whole terminal](#following-a-run-on-the-terminal) instead of a page. With
-  `asterpipe up --log` running, or a GPS writing the file `--gps` names, the run is [set against
-  it](#checking-a-run-against-a-gps) as well, on the page or the terminal and in a report when it
-  ends, and `g` leaves it out. To work with one of those logs as with any outing, start the menu
-  with `--dir` on that directory.
+  has the map [on the whole terminal](#following-a-run-on-the-terminal) instead of a page. `t` is
+  `--travel`: it changes how you are going, on foot, by bicycle or by car, and that stays for the
+  session. With `asterpipe up --log` running, or a GPS writing the file `--gps` names, the run is
+  [set against it](#checking-a-run-against-a-gps) as well, on the page or the terminal and in a
+  report when it ends, and `g` leaves it out. To work with one of those logs as with any outing,
+  start the menu with `--dir` on that directory.
 - **Going through a walk again** is `--locate LOG --tui`, [on the whole
   terminal](#going-through-a-run-on-the-terminal). It asks which walk, the outings and the runs that
   FOLLOW ALONG kept alike, and which GPS to set it against when one was on. A run that a GPS
@@ -930,6 +945,7 @@ says which flag is the odd one.
 |---|---|
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
 | `--max-speed` | `--geocode`, `--locate --watch`, or `--locate LOG` with `--gps` or `--tui`, and not with `--no-walking-pace` |
+| `--travel` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, or `--assistant` |
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps` or `--export-public` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |

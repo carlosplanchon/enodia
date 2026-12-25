@@ -397,10 +397,10 @@ and two outings have been walked at a scan a second since. The pace was measured
 minute of walk five seconds apart and three seconds of it one second apart, and scans filled in a
 second apart share most of what they hold, so they settle less: with a pass held out at a time,
 656 of 2507 scans of one outing and 474 of 1783 of the other were on the right stretch with them,
-and as many without. The band says two answers in three and held 93% and 97% of the ones those two
-gave, so at a scan a second it is wider than it need be. Any walk taken with `--sweep busy` and
-added to the map measures it, since `--check-map` holds its scans out filled in, and its last
-column runs them as the watch does.
+and as many without. The band of the time said two answers in three and held 93% and 97% of the ones
+those two gave, so it was [measured again](#how-far-off-an-answer-may-be) as well. Any walk taken
+with `--sweep busy` and added to the map measures it, since `--check-map` holds its scans out filled
+in, and its last column runs them as the watch does.
 
 ## A tie is settled by the walk, not by the scan
 
@@ -477,10 +477,64 @@ and what is left of a slower one is that it is late.
 
 The most the speed is taken for, 2.5 m/s, hardly matters to where the answer is. The bicycle's were
 15.1 m off with it and 15.2 m with `--max-speed 7`, and the car's 18.4 m and 18.6 m. It does cap the
-speed the live map gives. Nearest in the car was no filter at all, which is what `--no-walking-pace`
-is for. The rides leave out the ground a scan covers while it sweeps, some ten metres at the car's
-fastest, so a real one may do worse. The script and its numbers are in
-[`samples/dolores_gps/`](../samples/dolores_gps/README.md).
+speed the live map gives. Nearest in the car was no filter at all, and a stronger step after it,
+which it [has now](#a-bicycle-and-a-car-have-a-pace-of-their-own). These rides leave out the ground
+a scan covers while it sweeps, some ten metres at the car's fastest. The script and its numbers are
+in [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
+
+## A bicycle and a car have a pace of their own
+
+What ails the pace of a walk in a car is not the speed it is capped at. It is how soon the answer
+gives way to the scans, which goes by how hard whoever carries it speeds up and slows down. 1 m/s²
+is somebody walking, and a car that pulls away from a corner leaves that behind. So a run is told
+how somebody goes, with `--travel`, and three things go by it:
+
+| `--travel` | speeds up or slows down by | at the most | an answer may be off by | and by each second it is held |
+|---|---|---|---|---|
+| `foot`, the default | 1 m/s² | 2.5 m/s | 10 m | 2.5 m more |
+| `bicycle` | 3 m/s² | 8 m/s | 15 m | 5 m more |
+| `car` | 5 m/s² | 17 m/s | 20 m | 10 m more |
+
+The last two are [how far off an answer may be](#how-far-off-an-answer-may-be), and up to 15 m more
+the worse it matches, for all three.
+
+Nobody has ridden with Enodia and a GPS yet, so the rides are made. They are made out of the two
+outings with a scan a second: December's, which was walked, and the third, which went at some
+10 km/h. A ride takes the streets of its outing at a speed for each block, slows down for the
+corners where it turns, and waits at some. Its scans are put together channel by channel, each as
+the outing heard it nearest to where the ride is by then, since a scan takes half a second to sweep
+its channels and a car is five metres further on at the end of it. What a scan did not sweep is
+filled in from the ones before it, as on any run, which is how a car goes on hearing a street it has
+left. Then each ride is located from the map of the other outing. An outing made again in this way
+at the pace it really had came out nearly as it was: 16.7 m off against 16.8 m in December, and
+14.9 m against 14.5 m on the third.
+
+How far off the answers were, on average, on one walk and seven rides out of each outing:
+
+| | December, foot | the third, foot | December, bicycle | the third, bicycle | December, car | the third, car |
+|---|---|---|---|---|---|---|
+| each scan as it comes | 16.5 m | 14.3 m | 21.3 m | 16.4 m | 24.4 m | 18.3 m |
+| `--travel foot` | 16.3 m | 13.4 m | 24.6 m | 16.4 m | 31.4 m | 22.2 m |
+| `--travel bicycle` | 16.2 m | 13.9 m | 21.5 m | 15.6 m | 26.2 m | 19.1 m |
+| `--travel car` | 16.3 m | 14.1 m | 21.2 m | 15.8 m | 24.7 m | 18.6 m |
+
+In a car, its own pace takes 6.6 and 3.6 m off what a walk's was wrong by, and on a bicycle 3.1 and
+0.9 m, the last of which may be nothing: 0.0 to 1.6 m in 95 of 100 resamplings by the block. What it
+takes off is lateness. At over 27 km/h a walk's pace had half of the answers over 37 and 26 m behind
+the car, and a car's 26 and 15 m. No filter at all is as near as that, and less steady: from one
+scan to the next the answer moved 9.6 and 8.8 m more or less than the car did, and 6.7 and 6.1 m
+with it.
+
+**It is told, and not worked out.** A car in a queue goes at the pace of a walk, and an answer that
+said so would be late again as soon as the queue moved. And to be wrong about it is no great matter
+in the way that is easiest to forget: somebody who gets off and goes on with `--travel car` is 0.0
+and 0.6 m further off than with a walk's pace. That is why the menu keeps it for the session, and
+the panel says how you are taken to be going, which nothing else on the page does.
+
+**The rides leave out the car.** Its body is in the way of every signal, and the speeds were made
+up, for streets with a corner every hundred metres. A ride with `--log` and a GPS beside it is what
+would say, and `--locate LOG --gps` sets it against each `--travel` in turn. The script and its
+numbers are in [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
 ## One scan does not say whether you are on the map
 
@@ -533,11 +587,11 @@ five seconds of them the run says "Not on the map" while on it a quarter as ofte
 What it costs is a place shown less often on the map, by up to 1%, by 1 to 3% on the old one and by
 2% in the car, and a few seconds more to say that you have left it, fourteen at the most where it
 was six. And between 15 and 50 m from the nearest mapped block, where the answers were 31 and 49 m
-off and most of them no further than they said, it gives one two times in three, where it was nine
-in ten. What is still shown off the map is near it: past 100 m, where a place was given 19% of the
-time, there is none. The values were chosen on these same outings, and all that is really off the
-map in them is three stretches of one. The script and its numbers, with other values of each, are in
-[`samples/dolores_gps/`](../samples/dolores_gps/README.md).
+off and most of them no further than the band of the time said, it gives one two times in three,
+where it was nine in ten. What is still shown off the map is near it: past 100 m, where a place was
+given 19% of the time, there is none. The values were chosen on these same outings, and all that is
+really off the map in them is three stretches of one. The script and its numbers, with other values
+of each, are in [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
 A held answer is not as good as one the scan gave, and the longer it is held the worse it is. So it
 is drawn in amber, like an uncertain one, on the page and on the terminal, where up to 0.14.0 it was
@@ -568,42 +622,70 @@ scan that matched nothing is still one that matched nothing, in the terminal and
 
 ## How far off an answer may be
 
-A dot says where, and nothing about how far off. The first answer at hand was the walking pace's
-own: the filter that keeps an answer to a pace carries a variance of where along the stretch you
-are, and a band that wide was one line of code. Measured on the walks held out of the real
-outing, it was worse than nothing. The answers the filter was surest of were the most wrong, 59
-m off at the median against 26 m for the ones it doubted, a correlation of -0.37, because a pass
-placed on the block next door is placed there consistently, scan after scan, and consistency is
-what the filter measures. It knows that it agrees with itself, not that it is right. That was at
-the pace of the time. At the one it has now it says nothing either way, 28 m against 27 and a
-correlation of 0.01.
+A dot says where, and nothing about how far off. So the streets around it are shaded as far as the
+answer may be off by, two times in three. On foot that is 10 m, and 15 m more for all the similarity
+short of a perfect match.
 
-What follows the error is how well the answer matched. On the same held-out walks the similarity
-goes with the error at -0.74, and about as strongly on the blocks the map knows as on the ones
-it does not. Two answers in three were within:
+Up to Enodia 0.14.0 it was 20 m and 60 m more, chosen on the first real outing alone. It promised
+two in three and held nearly all, and a band that takes in most of the block and its corners says
+little that the dot did not. So it was measured again, on the two outings with a scan a second, each
+located from the map of the other as the watch runs it, and on [the rides made out of
+them](#a-bicycle-and-a-car-have-a-pace-of-their-own). How many of the answers it held, and how wide
+it was on average:
 
-| similarity | 0.8 and up | 0.7 to 0.8 | 0.6 to 0.7 | 0.5 to 0.6 | under 0.5 |
+| | December, foot | the third, foot | December, bicycle | the third, bicycle | December, car | the third, car |
+|---|---|---|---|---|---|---|
+| up to 0.14.0 | 98%, 54 m | 99%, 53 m | 97%, 54 m | 99%, 54 m | 94%, 55 m | 98%, 55 m |
+| as it is | 69%, 19 m | 76%, 18 m | 67%, 24 m | 79%, 24 m | 68%, 30 m | 81%, 29 m |
+
+Each is the narrowest, in steps of 5 m, that held two in three on both outings. With 5 m less it
+held 51 and 58% on foot, 53 and 67% on a bicycle, and 56 and 70% in a car. It is wider on wheels
+because the answers are later, whatever the pace, and it holds about as many with
+`--no-walking-pace`.
+
+**What there is to go by is little.** A match that is more alike is nearer, but not by much. This is
+how far off two in three of the answers that a scan gave were on foot:
+
+| similarity | under 30% | 30% to 40% | 40% to 50% | 50% to 60% | 60% and up |
 |---|---|---|---|---|---|
-| error | 18 m | 22 m | 35 m | 46 m | about 70 m |
+| December | 26 m | 20 m | 16 m | 14 m | 11 m |
+| the third | 19 m | 16 m | 15 m | 14 m | 13 m |
 
-The narrowest straight line under two in three of them was 20 m, and 60 m more for all the
-similarity short of a perfect match. At the pace it has now that holds 352 of the 518, 72% and
-64% of the even and the odd walks apart, and 386 with the place taken by the levels, as it is by
-default. One outing is a first measurement and not a law, which is why `--check-map` counts it on
-every map, in a row of its own. The synthetic sample holds less than half, because its noise is its
-generator's and follows nothing.
+That is where the 15 m come from, and why they are not 60. The first answer at hand was another one,
+the walking pace's own: the filter that keeps an answer to a pace carries a variance of where along
+the stretch you are, and a band that wide was one line of code. It says less still. Of December's
+answers, two in three were within 14 m where it was surest, within 15 m in the middle, and within
+21 m where it doubted most, a third of them each. Of the other outing's they were within 15 m in all
+three. A pass placed on the block next door is placed there consistently, scan after scan, and
+consistency is what the filter measures. It knows that it agrees with itself, not that it is right.
 
-It is for an answer on the map, and off the map it is wrong. Of the third Dolores outing's scans
-taken 50 to 100 m from the nearest block the map knew, and given a place on it all the same up to
-Enodia 0.12.0, one in five was within its band, and of those further off none was.
+**An answer gets worse while it is held**, since whoever it is of goes on meanwhile. So the band
+grows by each second of it: 2.5 m on foot, 5 m on a bicycle and 10 m in a car. On foot it held 65 of
+128 such answers in December and 48 of 67 on the third, and would have held 51 and 41 if it did not
+grow. The first is short of two in three, and so are the rides made out of December's, with 76 of
+134 and 70 of 122. They are few, and they are drawn in amber.
 
-The band is drawn on every mapped street within that distance of the dot, in a straight line,
-because a straight line is how the check measures when there are coordinates: a band along the
-street alone, round a corner, would claim more than the check counts. It is not drawn for the
-signal, whose similarities are on another scale, nor for networks weighed alike, since it was
-measured for neither. And the spread the report gives, of the walks behind an answer, is given
-only when there are two of them. With one walk it was always nought, and a nought reads as
-certainty.
+**It is for a block the map has.** Off the map it is wrong. Of the third outing's scans taken 15 to
+50 m from the nearest block that December's map had, 61 were given a place on it, 53 m off on
+average, and the band held one of them, where the one up to 0.14.0 held 48. Nothing in the scan says
+that it is one of those. A band wide enough for them is one that is too wide for the rest, and the
+rest are twenty times as many.
+
+`--check-map` counts it on every map, in a row of its own, and on a map of one outing it comes out
+low for that same reason. A block that was walked once is not in the rest of the map while that walk
+is held out, and its scans land on the block next door, 29 m off in December and 25 m on the third.
+The band holds 33 and 40% of those. Of the ones on the blocks that the rest of the map still has it
+holds 55 and 91%, 69% between the two. The synthetic sample holds a quarter, because its noise is
+its generator's and follows nothing. Both outings were made in one town, and the values were chosen
+on them, so the next one is the first to test it: the report of a run set against a GPS counts how
+many it held.
+
+The band is drawn on every mapped street as far from the dot as the answer may be off by, in a
+straight line, because a straight line is how the check measures when there are coordinates: a band
+along the street alone, round a corner, would claim more than the check counts. It is not drawn for
+the signal, whose similarities are on another scale, nor for networks weighed alike, since it was
+measured for neither. And the spread the report gives, of the walks behind an answer, is given only
+when there are two of them. With one walk it was always nought, and a nought reads as certainty.
 
 ## A corner is somewhere too
 
@@ -923,12 +1005,12 @@ as it was put, to within a metre. But the answers of one block are off together,
 second is not a measurement a second. The report takes each minute as one, says how much they leave
 in doubt, and says nothing with under ten of them.
 
-Of the third outing, on a map of the other two, it says that a scan taken on a mapped block was
-given a place 99 times in a hundred, on the right block 92 times in a hundred, 14 m off on average
-and 3 m behind, give or take 4. More than 50 m from any mapped block it still gave a place to 15 in
-a hundred. The band held all but 5 of 1,430 answers and promises two in three, so with a scan a
-second it is far wider than it need be, as [the busy channels](#the-busy-channels-more-often) had
-it already. The GPS put its own error at 8 m, and no figure here is better than that.
+Of the third outing, on December's map, it says that a scan taken on a mapped block was given a
+place 97 times in a hundred, on the right block 93 times in a hundred, 13 m off on average and 3 m
+behind, give or take 3. More than 50 m from any mapped block it still gave a place to 3 in a
+hundred. The band held 1,092 of 1,411 answers, 77 in a hundred, and [promises two in
+three](#how-far-off-an-answer-may-be). The GPS put its own error at 8 m, and no figure here is
+better than that.
 
 ## A run gone through again
 

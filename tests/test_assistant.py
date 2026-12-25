@@ -1389,6 +1389,28 @@ def test_following_along_draws_a_page_and_keeps_a_log_of_its_own(capsys, tmp_pat
     assert "  4      On the whole terminal, scan by scan, and keep a log of them\n" in out
 
 
+def test_how_you_are_going_is_said_once_and_holds_for_the_session(capsys, tmp_path, monkeypatch):
+    tracked(tmp_path)
+    on_the_map(tmp_path, lat=NORTH, lon=WEST)
+    seen = follows(monkeypatch)
+    # On foot, then by car, twice, and round again to on foot.
+    keys = ("2", "", "", "2", "t", "t", "1", "2", "1", "2", "t", "1")
+    started(tmp_path, "5", *keys, "m", "q", monkeypatch=monkeypatch)
+    assert [built.travel for built, _ in seen] == ["foot", "car", "car", "foot"]
+    out = capsys.readouterr().out
+    for going, after in (
+        ("on foot", "by bicycle"),
+        ("by bicycle", "by car"),
+        ("by car", "on foot"),
+    ):
+        assert f"  Going    {going}\n" in out and f"  t      Follow me {after}\n" in out
+    # Or on the command line, for all of it.
+    started(
+        tmp_path, "5", "2", "", "1", "m", "q", extra=("--travel", "car"), monkeypatch=monkeypatch
+    )
+    assert seen[-1][0].travel == "car"
+
+
 def test_a_gps_that_is_on_measures_the_run_unless_it_is_left_out(capsys, tmp_path, monkeypatch):
     tracked(tmp_path)
     on_the_map(tmp_path, lat=NORTH, lon=WEST)

@@ -18,6 +18,8 @@ from enodia.channels import INTERVAL, SHARE
 from enodia.draw import BLOCK
 from enodia.fingerprint import (
     CALIBRATION_PAIRS,
+    ON_FOOT,
+    TRAVELS,
     Calibration,
     LiveRun,
     Location,
@@ -595,7 +597,8 @@ def test_the_library_does_by_default_what_the_command_does():
             asked.match == "signal",
         ),
         ((locate_sequence, follow, LiveRun, Rerun, check_run), "sequence", asked.sequence),
-        ((Rerun, check_run), "max_speed_ms", asked.max_speed),
+        ((LiveRun, Rerun, check_run), "travel", cli.travel_of(asked)),
+        ((Rerun, check_run), "paced", asked.walking_pace),
     ):
         for function in functions:
             assert inspect.signature(function).parameters[name].default == default, function
@@ -1589,16 +1592,36 @@ def test_the_live_map_draws_how_far_off_the_answer_may_be_and_the_panel_says_it(
 ):
     # On the stretches' lines, the pace's own or the map's without it, and in the
     # panel rounded to five metres.
-    from enodia.fingerprint import band_m
-
     paced = [flag for flag in WATCH if flag != "--no-walking-pace"]
-    for flags in (WATCH, paced):
+    for flags, travel in (
+        (WATCH, ON_FOOT),
+        (paced, ON_FOOT),
+        ([*paced, "--travel", "car"], TRAVELS["car"]),
+        ([*WATCH, "--travel", "bicycle"], TRAVELS["bicycle"]),
+    ):
         drawn, page = banded(monkeypatch, [heard("Casa", "Kiosco")], *flags, tmp_path=tmp_path)
         ((found, band, notes),) = drawn
-        assert band is not None and band.radius_m == band_m(found.score) and band.pieces
-        assert f"Within about {5 * round(band_m(found.score) / 5)} m, 2 times in 3" in notes
+        off = travel.band_m(found.score)
+        assert band is not None and band.radius_m == off and band.pieces
+        assert f"Within about {5 * round(off / 5)} m, 2 times in 3" in notes
         assert '<path class="band here"' in page
         capsys.readouterr()
+
+
+def test_the_band_of_an_answer_that_is_held_grows_as_it_gets_old(monkeypatch, tmp_path, capsys):
+    # Two seconds from one scan to the next, and by car as far as one goes in them.
+    mapa = placed_streets(tmp_path)
+    watching(monkeypatch, [heard("Casa", "Kiosco"), [], []], every=2.0)
+    drawn, real = [], cli.live_map
+    monkeypatch.setattr(
+        cli, "live_map", lambda *a, **k: drawn.append((k["band"], k["held"])) or real(*a, **k)
+    )
+    flags = ["--map", str(mapa), "--cycles", "3", "--live-map", str(tmp_path / "vivo.html")]
+    assert cli.main([*WATCH, *flags, "--travel", "car"]) == 0
+    assert [held for _, held in drawn] == [False, True, True]
+    first, *later = [band.radius_m for band, _ in drawn]
+    assert [one - first for one in later] == pytest.approx([20.0, 40.0], abs=1.0)
+    capsys.readouterr()
 
 
 def test_no_band_is_drawn_or_promised_under_match_signal_or_weigh_alike(
@@ -1653,7 +1676,7 @@ def test_the_live_map_carries_the_run_in_its_panel(monkeypatch, tmp_path, capsys
     page = live.read_text(encoding="utf-8")
     assert 'data-written="1700000000000"' in page
     assert "<div>Scan 2: 2 networks heard, 2 of them in the map</div>" in page
-    assert "best similarity" in page and "<div>Walking at " in page
+    assert "best similarity" in page and "<div>Going on foot at " in page
     assert f"<div>Recording scans to {log}</div>" in page
     capsys.readouterr()
 
@@ -1718,15 +1741,19 @@ def test_the_panel_gives_the_pace_only_once_it_has_measured_one():
     def at(fraction):
         return Location(Place("Alfa", "Bravo", fraction, length_m=100.0), 0.9, 1, 0.0)
 
-    def paced(found, pace):
-        return [line for line in cli.telemetry(1, [], frozenset(), found, pace) if "m/s" in line]
+    def paced(found, pace, **how):
+        said = cli.telemetry(1, [], frozenset(), found, pace, **how)
+        return [line for line in said if "m/s" in line]
 
     pace = Pace({})
     first = pace.keep(at(0.5), 0.0)
     assert paced(first, pace) == []
     back = pace.keep(at(0.4), 5.0)
     assert pace.walking is not None and pace.walking.speed < 0
-    assert paced(back, pace) == [f"Walking at {-pace.walking.speed:.1f} m/s"]
+    speed = f"{-pace.walking.speed:.1f} m/s"
+    assert paced(back, pace) == [f"Going on foot at {speed}"]
+    # And how somebody is taken to be going, which nothing else on the page says.
+    assert paced(back, pace, travel=TRAVELS["car"]) == [f"Going by car at {speed}"]
     # Lost, the walk is kept for when it is found again, and there is no pace.
     assert pace.keep(None, 10.0) is None and pace.carried
     assert paced(None, pace) == []
@@ -1840,21 +1867,27 @@ def test_locate_watch_keeps_the_answers_to_a_walking_pace(monkeypatch, tmp_path,
     assert answers("--no-walking-pace")[1] == 'between "Alfa" and "Bravo", 80% of the way'
 
 
-def test_the_speed_the_answers_are_kept_to_is_the_one_asked_for(monkeypatch, tmp_path, capsys):
-    # On a bicycle the answers are kept to a bicycle's speed, not a walk's.
+def test_the_pace_the_answers_are_kept_to_is_that_of_how_somebody_goes(
+    monkeypatch, tmp_path, capsys
+):
+    # On a bicycle the answers are kept to a bicycle's pace, not a walk's, and no faster
+    # than somebody says they go.
     mapa = two_streets(tmp_path)
     paces = []
     real = cli.Pace.of
-    monkeypatch.setattr(
-        cli.Pace, "of", lambda known, speed: paces.append(speed) or real(known, speed)
-    )
-    watching(monkeypatch, [heard("Bar")])
+    monkeypatch.setattr(cli.Pace, "of", lambda known, *how: paces.append(how) or real(known, *how))
     flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "-t", "0", "--cycles", "1"]
     flags += ["--sweep", "all"]  # every channel, which is what `watching` sweeps
-    assert cli.main([*flags, "--map", str(mapa), "--max-speed", "7"]) == 0
-    watching(monkeypatch, [heard("Bar")])
-    assert cli.main([*flags, "--map", str(mapa)]) == 0
-    assert paces == [7.0, 2.5]
+    for how in (
+        [],
+        ["--max-speed", "7"],
+        ["--travel", "bicycle"],
+        ["--travel", "car"],
+        ["--travel", "car", "--max-speed", "30"],
+    ):
+        watching(monkeypatch, [heard("Bar")])
+        assert cli.main([*flags, "--map", str(mapa), *how]) == 0
+    assert paces == [(2.5, 1.0), (7.0, 1.0), (8.0, 3.0), (17.0, 5.0), (30.0, 5.0)]
 
 
 @pytest.mark.parametrize(
@@ -1869,9 +1902,15 @@ def test_the_speed_the_answers_are_kept_to_is_the_one_asked_for(monkeypatch, tmp
             ["--locate", "--watch", "--max-speed", "7", "--no-walking-pace"],
             "--max-speed and --no-walking-pace contradict each other",
         ),
+        (
+            ["--travel", "car"],
+            "--travel: only meaningful together with --locate --watch, --locate LOG with --gps",
+        ),
+        (["--locate", "--travel", "bicycle"], "--travel: only meaningful together with"),
+        (["--check-map", "--travel", "car"], "or --tui, or --assistant"),
     ],
 )
-def test_a_speed_needs_something_to_keep_to_it(flags, says, capsys):
+def test_a_speed_or_a_way_of_going_needs_something_to_keep_to_it(flags, says, capsys):
     with pytest.raises(SystemExit) as stopped:
         cli.main(["--voice", "none", "--button", "off", *flags])
     assert stopped.value.code == 2

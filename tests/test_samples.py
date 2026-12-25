@@ -346,13 +346,11 @@ def test_the_gps_check_is_what_its_script_reports(monkeypatch):
 
 
 @slow
-def test_the_run_set_against_the_gps_is_what_the_command_reports(tmp_path, capsys):
+def test_the_run_set_against_the_gps_is_what_the_command_reports(capsys):
     # What the manual shows of the report, and the numbers the README gives.
-    mapa = tmp_path / "two.jsonl"
-    older = (DOLORES / "dolores-map.jsonl", DOLORES_BUSY / "dolores-busy-map.jsonl")
-    mapa.write_text("".join(one.read_text(encoding="utf-8") for one in older), encoding="utf-8")
     log, track = (str(DOLORES_GPS / f"dolores-gps-{one}.jsonl") for one in ("outing", "track"))
-    assert cli.main(["--locate", log, "--gps", track, "--map", str(mapa)]) == 0
+    mapa = str(DOLORES_BUSY / "dolores-busy-map.jsonl")
+    assert cli.main(["--locate", log, "--gps", track, "--map", mapa]) == 0
     kept = (DOLORES_GPS / "dolores-gps-run-check.txt").read_text(encoding="utf-8")
     assert capsys.readouterr().out == kept
 
@@ -381,6 +379,16 @@ def test_the_walking_pace_of_the_outings_is_what_its_script_reports(monkeypatch)
     importlib.import_module("check_walking_pace").report(out)
     beside = DOLORES_GPS / "dolores-gps-walking-pace.txt"
     assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
+@slow
+def test_what_travel_makes_of_a_ride_is_what_its_script_reports(monkeypatch):
+    # The numbers the manual and the design notes give for the pace and the band on foot, on
+    # a bicycle and in a car.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_travel").report(out)
+    assert out.getvalue() == (DOLORES_GPS / "dolores-gps-travel.txt").read_text(encoding="utf-8")
 
 
 @slow

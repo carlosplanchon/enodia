@@ -719,6 +719,10 @@ class Location:
     scattered_m: float | None = None
     settled: int = 0
     alone: Place | None = None
+    # How far off it may be, two times in three, as a live run says of its answers
+    # (`Travel.band_m`). None where that was never measured, which is matching by the
+    # signal or with the networks weighed alike, and where there is no place to be off from.
+    within_m: float | None = None
     # The answer as it would be on the other stretch of a tie nothing settled,
     # with the evidence of that stretch and not of this one, for `Levels` to
     # settle the tie with. What else the answer could be is `alternative`; this
@@ -1484,20 +1488,45 @@ class Pace:
         return replace(found, place=replace(place, fraction=fraction, lat=lat, lon=lon))
 
 
-# How far off an answer may be: 20 m, and 60 m more for all the similarity short of a
-# perfect match. Measured on the walks held out of the real outing, tied and kept to a pace as
-# `--watch` runs them, matching by networks weighed by rarity: there the similarity follows the
-# error, a rank correlation of -0.74, and this was the narrowest straight line under which two
-# answers in three fell. At the pace it has now that is 352 of 518, 72% and 64% of the even and
-# the odd walks apart. The variance the pace carries was measured first, and says nothing of the
-# error: a pass placed on the block next door is placed there consistently.
-BAND_BASE_M = 20.0
-BAND_SLOPE_M = 60.0
+# How many metres more an answer may be off for all the similarity short of a perfect match.
+BAND_SLOPE_M = 15.0
 
 
-def band_m(score: float) -> float:
-    """How far from where an answer puts you it may be off, two times in three."""
-    return BAND_BASE_M + BAND_SLOPE_M * (1.0 - score)
+@dataclass(frozen=True)
+class Travel:
+    """How somebody goes about the map (`--travel`), which a run needs to know twice.
+
+    To keep its answers to their pace (`Pace`): how fast they go at the most, and how hard
+    they speed up and slow down. And to say how far off an answer may be (`band_m`): by the
+    time a street has been heard, a car is further from where it was heard than a walker is.
+    """
+
+    said: str
+    max_speed_ms: float
+    acceleration_ms2: float
+    band_base_m: float
+    band_grows_ms: float  # metres a second, while the answer is held (`OnTheMap`)
+
+    def band_m(self, score: float, held_s: float = 0.0) -> float:
+        """How far from where an answer puts you it may be off, two times in three.
+
+        By how well it matched, and by how long it has been held over scans that match
+        nothing, since whoever it is of has gone on meanwhile.
+        """
+        return self.band_base_m + BAND_SLOPE_M * (1.0 - score) + self.band_grows_ms * held_s
+
+
+# The three there are, on two real outings with a scan a second, one of them walked, and on
+# rides made out of them, each located from the other's map (`samples/dolores_gps/check_travel.py`).
+# With the pace of a walk the answers run some thirty metres behind a car. Each band is the
+# narrowest in steps of five metres under which two answers in three fell on both outings.
+# Up to Enodia 0.14.0 it was 20 m and 60 more, for everybody, and held nearly all of them.
+TRAVELS = {
+    "foot": Travel("on foot", MAX_WALKING_SPEED_MS, PACE_ACCELERATION, 10.0, 2.5),
+    "bicycle": Travel("by bicycle", 8.0, 3.0, 15.0, 5.0),
+    "car": Travel("by car", 17.0, 5.0, 20.0, 10.0),
+}
+ON_FOOT = TRAVELS["foot"]
 
 
 @dataclass(frozen=True)
@@ -1552,16 +1581,16 @@ def _reach(
 
 
 def band_of(found: Location, lines: Mapping[tuple[str, str], StretchLine]) -> Band | None:
-    """Where an answer may be: every stretch of the map within `band_m` of it.
+    """Where an answer may be: every stretch of the map within `Location.within_m` of it.
 
-    None when the answer has no coordinates, which keeps the withheld ones
-    withheld, or when its own stretch has no line to draw on, unless it is a
-    stop (`is_stop`), which is a corner and the streets around it are the band.
+    None when nothing says how far off it may be, when it has no coordinates, which
+    keeps the withheld ones withheld, or when its own stretch has no line to draw on,
+    unless it is a stop (`is_stop`), which is a corner and the streets around it are
+    the band.
     """
-    centre, own = found.place.coordinates, found.place.key
-    if centre is None or (own not in lines and not is_stop(*own)):
+    centre, own, radius = found.place.coordinates, found.place.key, found.within_m
+    if centre is None or radius is None or (own not in lines and not is_stop(*own)):
         return None
-    radius = band_m(found.score)
     pieces = []
     for line in lines.values():
         reach = _reach(line, centre, radius)
@@ -2320,8 +2349,9 @@ class LiveRun:
 
     Each is placed with the ones before it (`follow`), along its stretch by the
     levels (`Levels`), and kept to a pace (`Pace`), and the run goes by it while it
-    is on the map (`OnTheMap`). Matching by the signal, the card is calibrated as it
-    goes (`Calibration`), and the levels corrected before they are compared.
+    is on the map (`OnTheMap`). It comes with how far off it may be, for somebody going
+    by `travel`. Matching by the signal, the card is calibrated as it goes
+    (`Calibration`), and the levels corrected before they are compared.
 
     It has no radio, no clock, no voice and no page, which are the command's: the
     scans come from outside, and so does the time each answer is given at. So a log
@@ -2337,9 +2367,11 @@ class LiveRun:
         by_signal: bool = False,
         by_rarity: bool = True,
         along: str = "levels",
+        travel: Travel = ON_FOOT,
     ) -> None:
         self.fingerprints = fingerprints
         self.pace = pace
+        self.travel = travel
         self.sequence = sequence
         self.by_signal = by_signal
         # What the networks weigh, worked out once for the whole run.
@@ -2383,11 +2415,24 @@ class LiveRun:
                 answer = self.levels.place(answer, self.look)
             now = clock()
             found = answer if self.pace is None else self.pace.keep(answer, now)
+            if found is not None:
+                found = self._within(found)
             if not self.standing.keep(found, now):
                 self._last = None
             elif found is not None:
                 self._last = found
-            yield Step(found, self._last)
+            shown = self._last
+            if found is None and shown is not None:
+                shown = self._within(shown, now - self.standing.matched)
+            yield Step(found, shown)
+
+    def _within(self, answer: Location, held_s: float = 0.0) -> Location:
+        """An answer with how far off it may be, where it has a place to be off from and the
+        run matches the one way that was measured in, by networks weighed by rarity."""
+        if self.by_signal or self.weigh is False or answer.place.coordinates is None:
+            return answer
+        # The clock of a log can go back, and nobody was ever nearer for that.
+        return replace(answer, within_m=self.travel.band_m(answer.score, max(held_s, 0.0)))
 
     def blocked(self) -> None:
         """The radio was off for a cycle, and what the run knew says nothing of where it is now."""
@@ -2925,7 +2970,7 @@ def _within_band(results: Sequence[HeldOutScan]) -> str:
             judged += 1
         elif one.error_m is not None:
             judged += 1
-            held += one.error_m <= band_m(one.found.score)
+            held += one.error_m <= ON_FOOT.band_m(one.found.score)
     return f"{held} of {judged}" if judged else "-"
 
 
@@ -3059,10 +3104,13 @@ def format_map_check(
         "walk counts the steps between two answers in a row on the right stretch that nobody "
         "walks in the seconds between them. Within the band counts the answers no further from "
         "where the scan was taken, in a straight line, than the band the live map draws around "
-        f"them: {BAND_BASE_M:g} m, and {BAND_SLOPE_M:g} m more for all the similarity short of "
-        "a perfect match. An answer on the wrong stretch counts as outside it, and one with "
-        "nothing measured in metres is left out. The band was measured matching by networks "
-        "weighed by rarity, and is not given for the signal or for networks weighed alike."
+        f"them on foot: {ON_FOOT.band_base_m:g} m, and {BAND_SLOPE_M:g} m more for all the "
+        "similarity short of a perfect match. It promises two in three on a block the map has. "
+        "One walked only once is not in the rest of the map, and its scans land on the block "
+        "next door, further off than that. An answer on the wrong stretch counts as outside it, "
+        "and one with nothing measured in metres is left out. The band was measured matching by "
+        "networks weighed by rarity, and is not given for the signal or for networks weighed "
+        "alike."
     )
     lines.append(textwrap.fill(explained, 90, initial_indent="  ", subsequent_indent="  "))
     names = [name for one in fingerprints for name in one.place.stretch]

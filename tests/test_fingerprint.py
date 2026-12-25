@@ -3647,8 +3647,20 @@ def test_the_lines_of_a_map_are_the_ones_the_pace_keeps_its_answers_to():
     assert fingerprint.Pace.of(known).lines == lines
 
 
-def test_an_answer_may_be_off_by_twenty_metres_and_sixty_more_for_all_the_similarity_it_lacks():
-    assert [fingerprint.band_m(score) for score in (1.0, 0.5, 0.0)] == [20.0, 50.0, 80.0]
+def test_how_far_off_an_answer_may_be_goes_by_how_it_matched_how_old_it_is_and_whose_it_is():
+    foot, bicycle, car = (fingerprint.TRAVELS[one] for one in ("foot", "bicycle", "car"))
+    assert [foot.band_m(score) for score in (1.0, 0.5, 0.0)] == [10.0, 17.5, 25.0]
+    assert [one.band_m(1.0) for one in (foot, bicycle, car)] == [10.0, 15.0, 20.0]
+    # Held for four seconds, as far as each of them may have gone meanwhile.
+    assert [one.band_m(1.0, 4.0) for one in (foot, bicycle, car)] == [20.0, 35.0, 60.0]
+
+
+def test_the_pace_somebody_goes_at_is_a_walk_unless_it_is_said_to_be_another():
+    walk = fingerprint.Pace({})
+    assert (walk.max_speed_ms, walk.acceleration_ms2) == (
+        fingerprint.ON_FOOT.max_speed_ms,
+        fingerprint.ON_FOOT.acceleration_ms2,
+    )
 
 
 def test_the_band_is_every_stretch_the_map_knows_within_it_round_the_corner_as_well():
@@ -3656,7 +3668,6 @@ def test_the_band_is_every_stretch_the_map_knows_within_it_round_the_corner_as_w
     # the corner, the side street as far as the straight distance reaches, and
     # the block straight on for what is left of it.
     centre = point(-20, 0)
-    assert fingerprint.band_m(0.75) == 35.0
     reach = fingerprint._reach
     assert reach(straight((-100, 0), (0, 0)), centre, 35.0) == pytest.approx((0.45, 1.0))
     assert reach(straight((0, 0), (0, 100)), centre, 35.0) == pytest.approx((0.0, 0.2872), abs=1e-4)
@@ -3673,8 +3684,8 @@ def test_the_band_is_every_stretch_the_map_knows_within_it_round_the_corner_as_w
         Place("Esquina", "Este", 0.5).key: straight((0, 0), (100, 0)),
         Place("Lejos", "Mas lejos", 0.5).key: straight((0, 300), (100, 300)),
     }
-    found = fingerprint.Location(Place("Oeste", "Esquina", 0.8, *centre, 100.0), 0.75, 1, 0.0)
-    band = fingerprint.band_of(found, lines)
+    here = Place("Oeste", "Esquina", 0.8, *centre, 100.0)
+    band = fingerprint.band_of(fingerprint.Location(here, 0.75, 1, 0.0, within_m=35.0), lines)
     assert band is not None and band.radius_m == 35.0 and len(band.pieces) == 3
     (start, end), *_ = band.pieces
     assert distance_metres(*start, *point(-55, 0)) < 0.01 and distance_metres(*end, *corner) < 0.01
@@ -3692,10 +3703,16 @@ def test_the_scan_lies_on_the_band_exactly_when_its_error_is_within_it():
 
 def test_an_answer_with_its_coordinates_withheld_or_no_line_to_draw_on_has_no_band():
     lines = {Place("Oeste", "Esquina", 0.5).key: straight((-100, 0), (0, 0))}
-    withheld = fingerprint.Location(Place("Oeste", "Esquina", 0.8), 0.75, 1, 0.0)
-    assert fingerprint.band_of(withheld, lines) is None
-    unlined = fingerprint.Location(Place("Norte", "Sur", 0.5, *point(0, 50), 100.0), 0.75, 1, 0.0)
-    assert fingerprint.band_of(unlined, lines) is None
+
+    def band(place, within_m=35.0):
+        answer = fingerprint.Location(place, 0.75, 1, 0.0, within_m=within_m)
+        return fingerprint.band_of(answer, lines)
+
+    assert band(Place("Oeste", "Esquina", 0.8)) is None
+    assert band(Place("Norte", "Sur", 0.5, *point(0, 50), 100.0)) is None
+    # Nor has one that nothing says how far off may be, as a scan by itself is.
+    here = Place("Oeste", "Esquina", 0.8, *point(-20, 0), 100.0)
+    assert band(here) is not None and band(here, None) is None
 
 
 def test_the_band_of_a_stop_is_the_streets_that_meet_at_its_corner():
@@ -3705,8 +3722,8 @@ def test_the_band_of_a_stop_is_the_streets_that_meet_at_its_corner():
         Place("Oeste", "Esquina", 0.5).key: straight((-100, 0), (0, 0)),
         Place("Esquina", "Este", 0.5).key: straight((0, 0), (100, 0)),
     }
-    stop = fingerprint.Location(Place("Esquina", "esquina", 0.0, *point(0, 0), 0.0), 0.75, 1, 0.0)
-    band = fingerprint.band_of(stop, lines)
+    corner = Place("Esquina", "esquina", 0.0, *point(0, 0), 0.0)
+    band = fingerprint.band_of(fingerprint.Location(corner, 0.75, 1, 0.0, within_m=35.0), lines)
     assert band is not None and band.radius_m == 35.0
     ends = [distance_metres(*start, *end) for start, end in band.pieces]
     assert ends == pytest.approx([35.0, 35.0], abs=0.01)
@@ -3723,10 +3740,10 @@ def test_the_check_counts_the_answers_the_band_held_and_a_different_street_as_ou
     # An abstention claims no band, and an answer with nothing measured in
     # metres cannot be judged. One on another street is an answer, and outside.
     here = Place("Alfa", "Bravo", 0.5, length_m=100.0)
-    sure = fingerprint.Location(here, 1.0, 1, 0.0)  # a band of twenty metres
+    sure = fingerprint.Location(here, 1.0, 1, 0.0)  # a band of ten metres, on foot
     elsewhere = fingerprint.Location(Place("Charlie", "Delta", 0.5), 1.0, 1, 0.0)
     results = [
-        HeldOutScan(here, sure, 12.0, 0.12),
+        HeldOutScan(here, sure, 9.0, 0.09),
         HeldOutScan(here, sure, 30.0, 0.30),
         HeldOutScan(here, elsewhere, None, None),
         HeldOutScan(here, None, None, None),

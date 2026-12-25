@@ -1,0 +1,87 @@
+What --travel makes of somebody on foot, on a bicycle and in a car
+
+The rides, each located from the map of the other outing
+                           December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
+rides                                   1                 1                   3                    3               4                4
+scans, in all                        2962              3896                2600                 3521            2295             3261
+on average                         5 km/h            5 km/h             16 km/h              16 km/h         24 km/h          22 km/h
+half the time under                5 km/h            5 km/h             17 km/h              17 km/h         31 km/h          29 km/h
+at the most                        5 km/h            5 km/h             20 km/h              20 km/h         44 km/h          44 km/h
+
+An outing made again this way at its own pace, how far off on average
+                           December, made again   December, as it was   the third, made again   the third, as it was
+each scan as it comes                    16.7 m                16.8 m                  14.9 m                 14.5 m
+--travel foot                            16.1 m                16.2 m                  13.4 m                 13.1 m
+
+How far off, on average
+                           December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
+each scan as it comes              16.5 m            14.3 m              21.3 m               16.4 m          24.4 m           18.3 m
+--travel foot                      16.3 m            13.4 m              24.6 m               16.4 m          31.4 m           22.2 m
+--travel bicycle                   16.2 m            13.9 m              21.5 m               15.6 m          26.2 m           19.1 m
+--travel car                       16.3 m            14.1 m              21.2 m               15.8 m          24.7 m           18.6 m
+
+How much nearer than with --travel foot, and in 95 of 100 resamplings by the block
+                                 December, foot         the third, foot    December, bicycle    the third, bicycle        December, car       the third, car
+each scan as it comes      -0.2 m (-0.6 to 0.2)   -0.9 m (-1.2 to -0.6)   3.4 m (2.9 to 3.9)   0.0 m (-1.2 to 1.2)   6.9 m (5.9 to 7.8)   3.9 m (2.5 to 5.2)
+--travel bicycle            0.1 m (-0.1 to 0.3)   -0.5 m (-0.7 to -0.3)   3.1 m (2.7 to 3.5)    0.9 m (0.0 to 1.6)   5.1 m (4.3 to 6.0)   3.1 m (2.0 to 4.4)
+--travel car                0.0 m (-0.2 to 0.3)   -0.6 m (-0.9 to -0.4)   3.4 m (3.0 to 3.9)   0.6 m (-0.4 to 1.5)   6.6 m (5.6 to 7.7)   3.6 m (2.3 to 5.0)
+
+How far behind them, half the time, going at over 4, 14, 27 km/h
+                           December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
+each scan as it comes                11 m               1 m                17 m                  6 m            23 m             12 m
+--travel foot                        12 m               2 m                23 m                 12 m            37 m             26 m
+--travel bicycle                     11 m               1 m                18 m                  8 m            28 m             18 m
+--travel car                         11 m               1 m                17 m                  7 m            26 m             15 m
+
+How much more or less than them the answer moved, from one scan to the next
+                           December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
+each scan as it comes               6.3 m             4.5 m               8.4 m                8.0 m           9.6 m            8.8 m
+--travel foot                       3.2 m             2.7 m               4.6 m                4.2 m           6.3 m            6.1 m
+--travel bicycle                    4.0 m             3.2 m               5.5 m                4.9 m           6.3 m            5.7 m
+--travel car                        4.4 m             3.5 m               6.0 m                5.4 m           6.7 m            6.1 m
+
+On foot, as they were, how far off two in three of the answers that a scan gave were
+                           December, answers   within   the third, answers   within
+all of them                             2269     17 m                 1359     15 m
+under 30% alike                          189     26 m                   97     19 m
+30% to 40%                               648     20 m                  403     16 m
+40% to 50%                               753     16 m                  420     15 m
+50% to 60%                               420     14 m                  256     14 m
+60% and up                               259     11 m                  183     13 m
+the pace's surest third                  756     14 m                  453     15 m
+its middle third                         757     15 m                  453     15 m
+the third it doubts most                 756     21 m                  453     15 m
+
+How many answers the band holds, which promises two in three
+                             December, foot     the third, foot   December, bicycle   the third, bicycle      December, car     the third, car
+up to 0.14.0               98% (95% to 99%)   99% (99% to 100%)    97% (94% to 99%)    99% (99% to 100%)   94% (92% to 97%)   98% (96% to 99%)
+from 5 m                   51% (45% to 57%)    58% (50% to 65%)    34% (29% to 38%)     49% (42% to 57%)   30% (24% to 36%)   44% (36% to 51%)
+from 10 m                  69% (63% to 75%)    76% (70% to 82%)    53% (47% to 58%)     67% (60% to 74%)   44% (38% to 50%)   58% (49% to 66%)
+from 15 m                  79% (73% to 84%)    87% (82% to 91%)    67% (61% to 73%)     79% (73% to 85%)   56% (50% to 62%)   70% (61% to 78%)
+from 20 m                  86% (81% to 91%)    92% (88% to 96%)    77% (71% to 83%)     88% (84% to 92%)   68% (63% to 73%)   81% (74% to 87%)
+from 25 m                  91% (85% to 95%)    96% (93% to 98%)    85% (79% to 89%)     94% (92% to 97%)   79% (74% to 82%)   89% (85% to 93%)
+as it is                   69% (63% to 75%)    76% (70% to 82%)    67% (61% to 73%)     79% (73% to 85%)   68% (63% to 73%)   81% (74% to 87%)
+with --no-walking-pace     70% (64% to 74%)    73% (67% to 79%)    68% (63% to 73%)     76% (70% to 82%)   70% (65% to 74%)   82% (76% to 87%)
+
+How far off it says they may be, on average
+                           December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
+up to 0.14.0                         54 m              53 m                54 m                 54 m            55 m             55 m
+as it is                             19 m              18 m                24 m                 24 m            30 m             29 m
+
+The answers held over scans that match nothing
+                           December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
+answers                               128                67                 134                   72             122               74
+in the band                            65                48                  76                   48              70               50
+if it did not grow                     51                41                  43                   36              39               29
+
+Each pass held out of the map of its own outing, as --check-map does, at a walking pace
+                           December, blocks it still has   December, blocks walked once   the third, blocks it still has   the third, blocks walked once
+answers                                              889                           1214                              578                             801
+on the block next door                               230                           1213                              100                             798
+how far off, on average                             18 m                           29 m                              7 m                            25 m
+in the band                                          488                            403                              526                             321
+
+The third as it was, where its scans were taken off the map and given a place on it
+                           answers   how far off   in the band up to 0.14.0   as it is
+15 to 50 m off                  61          53 m                         48          1
+over 50 m off                    8          64 m                          3          0

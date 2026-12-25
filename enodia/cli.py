@@ -25,6 +25,8 @@ from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, 
 from enodia.draw import LATE_S, live_map, mapped_places, svg_map
 from enodia.fingerprint import (
     CALIBRATION_PAIRS,
+    ON_FOOT,
+    TRAVELS,
     Band,
     Calibration,
     Fingerprint,
@@ -36,8 +38,8 @@ from enodia.fingerprint import (
     OnTheMap,
     Pace,
     RadioBlocked,
+    Travel,
     add_outing,
-    band_m,
     band_of,
     check_map,
     format_location,
@@ -194,6 +196,12 @@ RELEGATED = (
 def replays(args: argparse.Namespace) -> bool:
     """Whether every scan of a log is to be located, and not only the last."""
     return bool(args.locate) and (args.gps is not None or args.tui)
+
+
+def travel_of(args: argparse.Namespace) -> Travel:
+    """How somebody goes, by `--travel`, and how fast at the most where `--max-speed` says it."""
+    travel = TRAVELS[args.travel]
+    return travel if args.max_speed is None else replace(travel, max_speed_ms=args.max_speed)
 
 
 def notes_on(args: argparse.Namespace, walking: bool) -> list[str]:
@@ -618,12 +626,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-speed",
         type=float,
-        default=MAX_WALKING_SPEED_MS,
+        default=None,
         metavar="M_PER_S",
         help="how fast you move, at most, in metres per second: with --geocode the pace above "
         "which a stretch is taken for a wrong lookup rather than a fast walk, to raise for an "
         "outing on a bicycle; with --locate --watch, or --locate LOG --gps, the most your speed "
-        "is taken for, which hardly moves the answers (default: %(default)s)",
+        "is taken for, when --travel has it wrong (default: "
+        f"{MAX_WALKING_SPEED_MS:g}, and with --travel {TRAVELS['bicycle'].max_speed_ms:g} "
+        f"{TRAVELS['bicycle'].said} and {TRAVELS['car'].max_speed_ms:g} {TRAVELS['car'].said})",
     )
     parser.add_argument(
         "--map",
@@ -666,13 +676,21 @@ def build_parser() -> argparse.ArgumentParser:
         "was, and with --streets, on the streets around the map",
     )
     parser.add_argument(
+        "--travel",
+        choices=[*TRAVELS],
+        default="foot",
+        help="with --locate --watch, --locate LOG --gps or --assistant: how you are going. The "
+        "pace of a walk leaves the answers some thirty metres behind a car, so in one, and on a "
+        "bicycle, they give way to the scans sooner, and are said to be further off "
+        "(default: foot)",
+    )
+    parser.add_argument(
         "--no-walking-pace",
         dest="walking_pace",
         action="store_false",
         help="with --locate --watch, or --locate LOG --gps: take each scan's place along the "
-        "stretch as it comes, "
-        "which is nearer in a car, instead of keeping the answers to the pace somebody walks "
-        "at (default: kept)",
+        "stretch as it comes, instead of keeping the answers to the pace of --travel "
+        "(default: kept)",
     )
     parser.add_argument(
         "--live-map",
@@ -883,8 +901,8 @@ def run_watch(
 
     Each answer's place along its stretch is kept to a walking pace by `Pace`,
     so the dot moves the way somebody walks and not the way one scan after
-    another lands; `--no-walking-pace` takes each scan as it comes. It keeps up
-    with a bicycle as it is, and less well with a car.
+    another lands; `--no-walking-pace` takes each scan as it comes. `--travel`
+    has it a bicycle's pace or a car's, and the answers further off.
 
     With `--match signal` the card is calibrated against the map on the run
     (`Calibration`): each scan teaches it where the level-free matching is sure,
@@ -894,8 +912,7 @@ def run_watch(
     `--live-map FILE` is the same run drawn: every cycle the page is written
     again, beside the target and renamed onto it, with the last `TRAIL`
     answers behind the current one, the streets it may be on around it
-    (`band_of`), and a panel of what the run is doing (`telemetry`). The band
-    only matching by networks weighed by rarity, the one way it was measured.
+    (`band_of`), and a panel of what the run is doing (`telemetry`).
     A cycle whose radio was blocked is drawn too, the last place
     greyed and the panel saying since when, rather than left showing the last
     answer as the current one. A map without coordinates has nothing to draw
@@ -915,7 +932,6 @@ def run_watch(
     """
     by_signal = args.match == "signal"
     by_rarity = args.weigh == "rarity"
-    banded = not by_signal and by_rarity
     blocked_since: str | None = None
     cycle = 0
     planner = (
@@ -936,8 +952,10 @@ def run_watch(
     # How many channels the last scan swept, and how many its look covers once
     # filled in, for the panel; None when there was nothing to fill in.
     filled: tuple[int, int] | None = None
-    pace = Pace.of(known, args.max_speed) if args.walking_pace else None
-    run = LiveRun(known, pace, args.sequence, by_signal, by_rarity, args.along)
+    travel, pace = travel_of(args), None
+    if args.walking_pace:
+        pace = Pace.of(known, travel.max_speed_ms, travel.acceleration_ms2)
+    run = LiveRun(known, pace, args.sequence, by_signal, by_rarity, args.along, travel)
     live = None if args.live_map is None else Path(args.live_map)
     drawn = None
     trail: deque[tuple[float, float]] = deque(maxlen=TRAIL)
@@ -954,9 +972,7 @@ def run_watch(
     beside = None
     if args.gps is not None:
         try:
-            beside = LiveCheck(
-                Blocks(known), LiveGps(args.gps), time.monotonic(), args.trust_clock, banded
-            )
+            beside = LiveCheck(Blocks(known), LiveGps(args.gps), time.monotonic(), args.trust_clock)
         except (GeotagError, OSError, RunCheckError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -971,10 +987,8 @@ def run_watch(
     # What is said is on the screen where there is one.
     voice.prints = not args.tui
     # The stretches' lines, for the band to be drawn on: the pace's own when it
-    # keeps the answers to them, and only where the band was measured.
-    lines = None
-    if live is not None and banded:
-        lines = pace.lines if pace is not None else stretch_lines(known)
+    # keeps the answers to them.
+    lines = pace.lines if pace is not None else stretch_lines(known)
 
     def draw(
         target: Path,
@@ -1134,7 +1148,6 @@ def run_watch(
             title if log is None else f"{title}, into {log.path.name}",
             drawn,
             beside,
-            banded,
             lambda: max(3 * interval(), LATE_S),
         )
     try:
@@ -1169,7 +1182,6 @@ def run_watch(
                     # answer and says why, until a scan matches again or the run
                     # is no longer on the map.
                     if live is not None:
-                        band = None if lines is None else band_of(here, lines)
                         told = telemetry(
                             cycle,
                             run.look.networks,
@@ -1177,17 +1189,17 @@ def run_watch(
                             here,
                             pace,
                             run.calibration,
-                            banded=banded,
+                            travel=travel,
                             filled=filled,
                             standing=run.standing,
                         )
-                        draw(live, here, headline, told, band, held=True)
+                        draw(live, here, headline, told, band_of(here, lines), held=True)
                     continue
                 if here is None:
                     found, said = None, "not on the map"
                 headline = f"{stamp}  {said}"
                 if live is not None:
-                    band = None if lines is None or found is None else band_of(found, lines)
+                    band = None if found is None else band_of(found, lines)
                     told = telemetry(
                         cycle,
                         run.look.networks,
@@ -1195,7 +1207,7 @@ def run_watch(
                         found,
                         pace,
                         run.calibration,
-                        banded=banded,
+                        travel=travel,
                         filled=filled,
                         standing=run.standing,
                     )
@@ -1237,7 +1249,6 @@ def on_the_terminal(
     title: str,
     streets: StreetMap | None,
     beside: LiveCheck | None,
-    banded: bool,
     late_s: Callable[[], float],
 ) -> Iterator[Watching]:
     """A run on the whole terminal while it goes on, which is given back at the end of it.
@@ -1263,7 +1274,7 @@ def on_the_terminal(
         # Two is what a program started from here writes its errors to, whatever `sys.stderr` is.
         with aside(2), full_screen(keys, screen, colours) as drawn_on, redirect_stdout(told):
             now = time.monotonic()
-            tape = Live(run, title, beside, banded, now=now, told=told.lines, late_s=late_s)
+            tape = Live(run, title, beside, now=now, told=told.lines, late_s=late_s)
             yield Watching(tape, plan, drawn_on, time.monotonic)
     finally:
         with suppress(OSError):  # of a terminal that is gone
@@ -1279,7 +1290,7 @@ def telemetry(
     pace: Pace | None = None,
     calibration: Calibration | None = None,
     *,
-    banded: bool = False,
+    travel: Travel = ON_FOOT,
     filled: tuple[int, int] | None = None,
     standing: OnTheMap | None = None,
 ) -> list[str]:
@@ -1287,11 +1298,11 @@ def telemetry(
 
     The networks counted are the ones with an address, the only ones a map can
     know. How sure the answer is, and what else it could have been, are in the
-    words `--locate` prints them in. How far off it may be only when `banded`,
-    matching the way the band was measured, and only for an answer with a
-    place to be off from. The pace is given only once two answers have
-    measured one: a walk started again stands still, which is an assumption
-    and not a speed.
+    words `--locate` prints them in, and how far off it may be is there when the
+    run says it (`Location.within_m`). The pace is given only once two answers
+    have measured one: a walk started again stands still, which is an assumption
+    and not a speed. It is given with how somebody is taken to be going, since
+    nothing else on the page says that `--travel` was left out.
 
     `filled` is how many channels the scan swept and how many its look covers,
     for a scan that was filled in from the ones before it: its networks are
@@ -1323,13 +1334,13 @@ def telemetry(
         lines.append(state)
     if found is not None:
         lines.append(how_sure(found))
-        if banded and found.place.coordinates is not None:
-            lines.append(f"Within about {5 * round(band_m(found.score) / 5)} m, 2 times in 3")
+        if found.within_m is not None:
+            lines.append(f"Within about {5 * round(found.within_m / 5)} m, 2 times in 3")
         if (sentence := otherwise(found)) is not None:
             lines.append(sentence)
         walking = pace.walking if pace is not None and pace.carried else None
         if walking is not None:
-            lines.append(f"Walking at {abs(walking.speed):.1f} m/s")
+            lines.append(f"Going {travel.said} at {abs(walking.speed):.1f} m/s")
     if calibration is not None:
         lines.append(card_state(calibration))
     return lines
@@ -1478,7 +1489,7 @@ def run_geocode(args: argparse.Namespace) -> int:
             url=args.overpass_url,
             marks=notebook_marks(args.marks, say_which_walk(args.marks, args.outing)),
             surroundings=args.surroundings,
-            max_speed_ms=args.max_speed,
+            max_speed_ms=MAX_WALKING_SPEED_MS if args.max_speed is None else args.max_speed,
             drawing=args.streets is not None,
             target=target,
         )
@@ -1590,7 +1601,8 @@ def run_again(args: argparse.Namespace, map_file: Path) -> int:
             read_map(map_file),
             records_for_outing(read_log(args.locate), say_which_walk(args.locate, args.outing)),
             gps_track(args),
-            max_speed_ms=args.max_speed if args.walking_pace else None,
+            travel=travel_of(args),
+            paced=args.walking_pace,
             sequence=args.sequence,
             by_signal=args.match == "signal",
             by_rarity=args.weigh == "rarity",
@@ -2037,12 +2049,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     # The runs that keep their answers to a pace, one as it happens and one from its log.
     paced = args.watch or replays(args)
-    if args.max_speed != MAX_WALKING_SPEED_MS and not (args.geocode or paced):
+    if args.travel != "foot" and not (paced or args.assistant):
+        parser.error(
+            "--travel: only meaningful together with --locate --watch, --locate LOG with --gps "
+            "or --tui, or --assistant"
+        )
+    if args.max_speed is not None and not (args.geocode or paced):
         parser.error(
             "--max-speed: only meaningful together with --geocode, --locate --watch, "
             "or --locate LOG with --gps or --tui"
         )
-    if args.max_speed != MAX_WALKING_SPEED_MS and paced and not args.walking_pace:
+    if args.max_speed is not None and paced and not args.walking_pace:
         parser.error("--max-speed and --no-walking-pace contradict each other")
     if not args.walking_pace and not paced:
         parser.error(

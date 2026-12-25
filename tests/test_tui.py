@@ -25,6 +25,8 @@ from enodia.draw import (
     DARK_UNSURE,
 )
 from enodia.fingerprint import (
+    ON_FOOT,
+    TRAVELS,
     Fingerprint,
     InView,
     LiveRun,
@@ -491,10 +493,10 @@ def test_what_is_known_of_a_scan_is_beside_the_map(tape):
         "Similarity": "100%",
         "Over 15 seconds": "100%",
         "Walks that agree": "1",
-        "2 times in 3 within": "20 m",
+        "2 times in 3 within": "10 m",
         "Networks it knows": "4 of 4",
         "Channels swept": "3 of 3",
-        "Going": "1.7 m/s",
+        "Going on foot": "1.7 m/s",
     }
 
 
@@ -508,7 +510,7 @@ def test_what_is_known_of_a_scan_is_beside_the_map(tape):
         (13, {"BY THE GPS": "no saying", "Networks it knows": "—", "Over 15 seconds": "—"}),
         (18, {"BY THE GPS": "no saying", "Distance": "—", "GPS to the map": "—"}),
         (21, {"BY THE GPS": "no saying", "GPS to the map": "5 m", "Distance": "—"}),
-        (22, {"BY THE GPS": "beside the map", "GPS to the map": "25 m", "Going": "—"}),
+        (22, {"BY THE GPS": "beside the map", "GPS to the map": "25 m", "Going on foot": "—"}),
         (26, {"BY THE GPS": "x off the map", "GPS to the map": "83 m"}),
         (30, {"BY THE GPS": "off the map", "Distance": "—", "Average so far": "3 m"}),
     ],
@@ -545,6 +547,18 @@ def test_what_is_not_of_the_scan_says_how_old_it_is(tape, size):
     assert "for 0 s" in shown(tape, 12, *size)[1]
 
 
+def test_somebody_in_a_car_is_said_to_be_in_one_and_further_off(log, track, tape):
+    # Cycle 12 is held, ten seconds after the scan that gave it.
+    riding = worked_out(rerun_of(log, track, travel=TRAVELS["car"]))
+    said = {
+        going: [panel(shown(one, cycle))["2 times in 3 within"] for cycle in (5, 12)]
+        for one in (tape, riding)
+        for going in panel(shown(one, 5))
+        if going.startswith("Going")
+    }
+    assert said == {"Going on foot": ["10 m", "35 m"], "Going by car": ["20 m", "120 m"]}
+
+
 def test_a_figure_is_on_the_same_line_at_every_scan(tape):
     for height in (22, 30, 36, 50):
         where = set()
@@ -566,7 +580,8 @@ def test_what_there_is_no_room_for_is_left_out_whole(tape):
     assert "▇" in "".join(line[65:] for line in tall[20:30]) or "█" in "".join(tall[20:30])
     assert not any("SIMILARITY" in line for line in middle)
     assert {"Distance", "Average so far", "Similarity"} <= set(panel(low))
-    assert "Going" not in panel(low) and "Channels swept" not in panel(low)
+    assert "Going on foot" in panel(tall)
+    assert "Going on foot" not in panel(low) and "Channels swept" not in panel(low)
 
 
 def test_each_bar_is_as_tall_as_its_scan_matched_and_of_its_own_colour(tape):
@@ -594,9 +609,9 @@ def test_without_a_gps_there_is_nothing_of_it(alone, tape):
 
 
 def test_the_band_is_only_said_the_way_it_was_measured(log, track):
-    by_signal = worked_out(rerun_of(log, track, by_signal=True, max_speed_ms=None))
+    by_signal = worked_out(rerun_of(log, track, by_signal=True, paced=False))
     known = panel(shown(by_signal, 8))
-    assert known["2 times in 3 within"] == "—" and known["Going"] == "—"
+    assert known["2 times in 3 within"] == "—" and known["Going on foot"] == "—"
     # By the signal any match finds you, so there is nothing for the average to be short of.
     assert "<" not in panel(shown(by_signal, 1))["Over 15 seconds"]
     band = blend(DARK_HERE, DARK_PAPER, 0.3)
@@ -1346,10 +1361,15 @@ def test_the_run_goes_the_way_it_is_told_to(desk, command, track, monkeypatch, c
 
     monkeypatch.setattr(cli, "Rerun", stands_in)
     ways = {"sequence": "tie", "by_signal": False, "by_rarity": True, "along": "levels"}
+    ways |= {"travel": ON_FOOT, "paced": True}
     for flags, options in (
-        ([], {"max_speed_ms": 2.5}),
-        (["--max-speed", "7", "--along", "matches"], {"max_speed_ms": 7.0, "along": "matches"}),
-        (["--no-walking-pace", "--weigh", "alike"], {"max_speed_ms": None, "by_rarity": False}),
+        ([], {}),
+        (
+            ["--max-speed", "7", "--along", "matches"],
+            {"travel": replace(ON_FOOT, max_speed_ms=7.0), "along": "matches"},
+        ),
+        (["--no-walking-pace", "--weigh", "alike"], {"paced": False, "by_rarity": False}),
+        (["--travel", "car"], {"travel": TRAVELS["car"]}),
     ):
         for beside in ([], ["--gps", str(track)]):
             assert desk([*command, *flags, *beside])[0] == 1

@@ -87,6 +87,16 @@ was every second of it. The walker chose that.
     > samples/dolores_gps/dolores-gps-walking-pace.txt
   ```
 
+- `dolores-gps-travel.txt`: what `--travel` makes of somebody on foot, on a bicycle and in a car, and
+  how far off it says that an answer may be. Rides made out of this outing and out of December's,
+  each located from the map of the other, with the answers kept to the pace of each way of going and
+  to none: how far off they were, how far behind and how steady, and how many of them the band held.
+  A minute and a half.
+
+  ```bash
+  uv run python samples/dolores_gps/check_travel.py > samples/dolores_gps/dolores-gps-travel.txt
+  ```
+
 - `dolores-gps-off-the-map.txt`: when `--locate --watch` says it is not on the map, on it and off it.
   How often it shows a place the way it decides that now, the way it did up to Enodia 0.12.0 and
   eight others: with each of the three outings located from the maps of the other two, and the car
@@ -116,14 +126,14 @@ was every second of it. The walker chose that.
   uv run python samples/dolores_gps/check_matches.py > samples/dolores_gps/dolores-gps-matches.txt
   ```
 
-- `dolores-gps-run-check.txt`: the outing as `--locate --watch` would have run on a map of the other
-  two, set against its GPS: how often it gave a place on their streets and off them, how far off and
-  how far behind. Under half a minute.
+- `dolores-gps-run-check.txt`: the outing as `--locate --watch` would have run on December's map, set
+  against its GPS: how often it gave a place on the streets of that map and off them, how far off and
+  how far behind, and how many of the answers the band held. Under half a minute.
 
   ```bash
-  cat samples/dolores/dolores-map.jsonl samples/dolores_busy/dolores-busy-map.jsonl > two.jsonl
   enodia --locate samples/dolores_gps/dolores-gps-outing.jsonl \
-    --gps samples/dolores_gps/dolores-gps-track.jsonl --map two.jsonl \
+    --gps samples/dolores_gps/dolores-gps-track.jsonl \
+    --map samples/dolores_busy/dolores-busy-map.jsonl \
     > samples/dolores_gps/dolores-gps-run-check.txt
   ```
 
@@ -172,8 +182,10 @@ was every second of it. The walker chose that.
 
 What the numbers say and do not say is in
 [the design notes](../../docs/design.md#the-third-outing-against-a-gps), which have a section of its
-own for [the walking pace](../../docs/design.md#a-walk-has-a-pace) and another for
-[being off the map](../../docs/design.md#one-scan-does-not-say-whether-you-are-on-the-map).
+own for [the walking pace](../../docs/design.md#a-walk-has-a-pace), another for
+[a bicycle's and a car's](../../docs/design.md#a-bicycle-and-a-car-have-a-pace-of-their-own), and
+others for [being off the map](../../docs/design.md#one-scan-does-not-say-whether-you-are-on-the-map)
+and for [how far off an answer may be](../../docs/design.md#how-far-off-an-answer-may-be).
 `tests/test_samples.py` rebuilds every one of these files but the track and the outing, and compares
 it byte for byte. The slower ones run when asked for, as one job of the CI does on every push:
 

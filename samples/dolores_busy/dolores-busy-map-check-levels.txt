@@ -14,7 +14,7 @@ nothing else settled:
   median error, of a stretch            22%            15%                 15%            22%               22%                21%
   mean error in metres                 26 m           16 m                16 m           25 m              25 m               25 m
   median error in metres               21 m           15 m                15 m           21 m              21 m               20 m
-  within the band              1927 of 2103              -                   -   1934 of 2103      1932 of 2103       1949 of 2103
+  within the band               853 of 2103              -                   -    853 of 2103       853 of 2103        891 of 2103
   pulled in, near a corner            -11 m           -9 m                -9 m          -11 m             -11 m              -10 m
   moved faster than a walk       122 of 601      57 of 267           54 of 264     122 of 601        131 of 615          24 of 601
 
@@ -32,10 +32,13 @@ nothing else settled:
   into the block next door. Moved faster than a walk counts the steps between two answers
   in a row on the right stretch that nobody walks in the seconds between them. Within the
   band counts the answers no further from where the scan was taken, in a straight line,
-  than the band the live map draws around them: 20 m, and 60 m more for all the similarity
-  short of a perfect match. An answer on the wrong stretch counts as outside it, and one
-  with nothing measured in metres is left out. The band was measured matching by networks
-  weighed by rarity, and is not given for the signal or for networks weighed alike.
+  than the band the live map draws around them on foot: 10 m, and 15 m more for all the
+  similarity short of a perfect match. It promises two in three on a block the map has.
+  One walked only once is not in the rest of the map, and its scans land on the block next
+  door, further off than that. An answer on the wrong stretch counts as outside it, and
+  one with nothing measured in metres is left out. The band was measured matching by
+  networks weighed by rarity, and is not given for the signal or for networks weighed
+  alike.
 
   2103 of 2103 answers were backed only by the outing the scan came from,
   which flatters this result: that is the map recognising a walk, not a place.

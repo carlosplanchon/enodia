@@ -51,7 +51,6 @@ from enodia.fingerprint import (
     InView,
     LiveRun,
     Location,
-    band_m,
     band_of,
     otherwise,
     rounded_down,
@@ -254,11 +253,10 @@ class Tape:
     live = False
     itself = False  # whether the walk is in the map too, and was left out of it
 
-    def __init__(self, run: LiveRun, title: str, gps: bool, banded: bool) -> None:
+    def __init__(self, run: LiveRun, title: str, gps: bool) -> None:
         self.run = run
         self.title = title
         self.gps = gps  # whether there is one that went along
-        self.banded = banded  # whether it matches the way the band was measured in
         # The lines of the blocks that a band is laid along. The pace has them already.
         self.lines = stretch_lines(run.fingerprints) if run.pace is None else run.pace.lines
         self.moments: list[Moment] = []
@@ -383,7 +381,7 @@ class Recorded(Tape):
     """A run from its log, as far as it has been worked out, and the rest of it to come."""
 
     def __init__(self, rerun: Rerun, title: str) -> None:
-        super().__init__(rerun.run, title, rerun.beside is not None, rerun.banded)
+        super().__init__(rerun.run, title, rerun.beside is not None)
         self.rerun = rerun
         self.itself = bool(rerun.itself)
         self._coming = rerun.moments()
@@ -419,13 +417,12 @@ class Live(Tape):
         run: LiveRun,
         title: str,
         beside: LiveCheck | None = None,
-        banded: bool = True,
         *,
         now: float = 0.0,
         told: Sequence[str] = (),
         late_s: Callable[[], float] = lambda: LATE_S,
     ) -> None:
-        super().__init__(run, title, beside is not None, banded)
+        super().__init__(run, title, beside is not None)
         self.beside = beside
         self.began = self.now = now
         self.moments, self.at = [NOT_YET], [now]
@@ -863,7 +860,7 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         went = [(tape.at[at], _placed(tape.moments[at])) for at in tape.lately(view.index)]
         for start, end, fresh in _trail(went):
             dots.line(dot(start), dot(end), FRESH if fresh else TRAIL)
-        band = band_of(shown, tape.lines) if shown is not None and tape.banded else None
+        band = band_of(shown, tape.lines) if shown is not None else None
     for (x, y), (layer, mask) in dots.cells.items():
         ink = _so_alike(layer - LIKE) if layer >= LIKE else INKS[layer]
         canvas.mark(box.x + x, box.y + y, chr(0x2800 + mask), ink)
@@ -986,14 +983,18 @@ def _panel(tape: Tape, view: View, width: int) -> list[Row]:
         Row("Similarity", "—" if found is None else f"{found.score:.0%}"),
         Row(f"Over {tape.run.standing.seconds:.0f} seconds", _over_a_while(tape, moment)),
         Row("Walks that agree", "—" if shown is None else str(shown.matches), spare=3),
-        Row("2 times in 3 within", _within(tape, shown), spare=4),
+        Row("2 times in 3 within", _within(shown), spare=4),
         Row("Networks it knows", "—" if moment.blocked else f"{moment.known} of {moment.heard}"),
         Row(
             "Channels swept",
             "—" if swept is None or moment.covered is None else f"{swept} of {moment.covered}",
             spare=8,
         ),
-        Row("Going", "—" if moment.speed_ms is None else f"{moment.speed_ms:.1f} m/s", spare=7),
+        Row(
+            f"Going {tape.run.travel.said}",
+            "—" if moment.speed_ms is None else f"{moment.speed_ms:.1f} m/s",
+            spare=7,
+        ),
         replace(RULED, spare=9),
         Row("SIMILARITY", f"last {counted(width, 'scan')}", figure=MUTED, spare=9),
         Row(spare=9, bars=tape.moments[max(view.index + 1 - width, 0) : view.index + 1]),
@@ -1034,11 +1035,11 @@ def _over_a_while(tape: Tape, moment: Moment) -> str:
     return f"{match} < {needed:.0%}" if short else match
 
 
-def _within(tape: Tape, shown: Location | None) -> str:
-    """How far off an answer may be, as the page has it, where that was measured."""
-    if shown is None or not tape.banded or shown.place.coordinates is None:
+def _within(shown: Location | None) -> str:
+    """How far off an answer may be, as the page has it, where the run says it."""
+    if shown is None or shown.within_m is None:
         return "—"
-    return f"{5 * round(band_m(shown.score) / 5)} m"
+    return f"{5 * round(shown.within_m / 5)} m"
 
 
 def _fitted(rows: Sequence[Row], height: int) -> list[Row]:

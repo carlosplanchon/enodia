@@ -30,6 +30,7 @@ from math import hypot, inf, sqrt
 from statistics import mean, median
 
 from enodia.fingerprint import (
+    ON_FOOT,
     Fingerprint,
     InView,
     LiveRun,
@@ -38,12 +39,11 @@ from enodia.fingerprint import (
     Pace,
     Place,
     Step,
-    band_m,
+    Travel,
     map_state,
     map_summary,
     without_walk,
 )
-from enodia.geocode import MAX_WALKING_SPEED_MS
 from enodia.geotag import Fix, LiveGps
 from enodia.netlog import SCAN_FAILED_EVENT, LogRecord, counted
 from enodia.reconcile import LastHeard, merged_scans
@@ -209,7 +209,6 @@ class RunCheck:
     summary: MapSummary
     itself: Sequence[str] = ()  # what the map had this walk as, before it was left out
     unplaced: int = 0  # stretches of the map with no coordinates
-    banded: bool = True  # whether the band was measured for this way of matching
 
     @property
     def trailing(self) -> Trailing | None:
@@ -333,7 +332,6 @@ class Blocks:
         said: Sequence[tuple[LogRecord, Location | None]],
         beside: Beside,
         itself: Sequence[str] = (),
-        banded: bool = True,
     ) -> RunCheck:
         """Every scan of a run set against the GPS, each with where the run said it was."""
         found = [self.compare(beside, scan, shown) for scan, shown in said]
@@ -356,7 +354,6 @@ class Blocks:
             self.summary,
             itself,
             self.unplaced,
-            banded,
         )
 
 
@@ -430,8 +427,9 @@ class Rerun:
     and whoever is going through them starts with the first. It is gone through once, by
     `moments` or by `check`, since a run goes by what it has heard and does not unlearn it.
 
-    `max_speed_ms` is the most the run takes the speed for, and None takes each scan as
-    it comes (`--no-walking-pace`). The rest are the run's own ways of matching.
+    `travel` is how somebody went, and the answers are kept to its pace unless `paced` is
+    false, which takes each scan as it comes (`--no-walking-pace`). The rest are the run's
+    own ways of matching.
     """
 
     def __init__(
@@ -440,7 +438,8 @@ class Rerun:
         records: Sequence[LogRecord],
         track: GpsTrack | None = None,
         *,
-        max_speed_ms: float | None = MAX_WALKING_SPEED_MS,
+        travel: Travel = ON_FOOT,
+        paced: bool = True,
         sequence: str = "tie",
         by_signal: bool = False,
         by_rarity: bool = True,
@@ -456,9 +455,8 @@ class Rerun:
         # and nothing to set against a GPS.
         placed = any(one.place.coordinates is not None for one in rest)
         self.blocks = Blocks(rest) if placed or track is not None or not rest else None
-        pace = None if max_speed_ms is None else Pace.of(rest, max_speed_ms)
-        self.run = LiveRun(rest, pace, sequence, by_signal, by_rarity, along)
-        self.banded = by_rarity and not by_signal  # the way of matching the band was measured in
+        pace = Pace.of(rest, travel.max_speed_ms, travel.acceleration_ms2) if paced else None
+        self.run = LiveRun(rest, pace, sequence, by_signal, by_rarity, along, travel)
         self.beside = None if track is None else Beside(track.fixes, records, track.trust_clock)
         self.cycles = cycles_of(records)
         if not any(one.is_scan for one in self.cycles):
@@ -478,7 +476,7 @@ class Rerun:
         assert self.beside is not None and self.blocks is not None  # as there is with a track
         steps = zip(self.cycles, go_through(self.run, self.cycles), strict=True)
         said = [(scan, step.shown) for scan, step in steps if step is not None]
-        return self.blocks.check(said, self.beside, self.itself, self.banded)
+        return self.blocks.check(said, self.beside, self.itself)
 
 
 def check_run(
@@ -486,7 +484,8 @@ def check_run(
     records: Sequence[LogRecord],
     track: GpsTrack,
     *,
-    max_speed_ms: float | None = MAX_WALKING_SPEED_MS,
+    travel: Travel = ON_FOOT,
+    paced: bool = True,
     sequence: str = "tie",
     by_signal: bool = False,
     by_rarity: bool = True,
@@ -497,7 +496,8 @@ def check_run(
         fingerprints,
         records,
         track,
-        max_speed_ms=max_speed_ms,
+        travel=travel,
+        paced=paced,
         sequence=sequence,
         by_signal=by_signal,
         by_rarity=by_rarity,
@@ -522,12 +522,10 @@ class LiveCheck:
         gps: LiveGps,
         now: float,
         trust_clock: bool = False,
-        banded: bool = True,
     ) -> None:
         self.blocks = blocks
         self.gps = gps
         self.trust_clock = trust_clock
-        self.banded = banded
         # Every cycle, without its networks, which are no longer needed and are most of it, and
         # how each came out, as far as the last one a position has arrived from after.
         self.said: list[tuple[LogRecord, Location | None]] = []
@@ -585,7 +583,7 @@ class LiveCheck:
         said = scans if self.here is None else ready or scans
         beside = Beside(self.gps.fixes, [scan for scan, _ in said], self.trust_clock)
         try:
-            return format_run_check(self.blocks.check(said, beside, banded=self.banded))
+            return format_run_check(self.blocks.check(said, beside))
         except RunCheckError as exc:
             why = str(exc)
             return f"{why[0].upper()}{why[1:]}."
@@ -661,12 +659,15 @@ def format_run_check(check: RunCheck) -> str:
             f"How far behind you it ran takes {MINUTES_TO_TELL} minutes of going somewhere on "
             "the map to tell."
         )
-    measured = [(one.off_m, one.shown.score) for one in on if one.shown and one.off_m is not None]
-    if check.banded and measured:
-        held = sum(metres <= band_m(score) for metres, score in measured)
+    held = [
+        one.off_m <= one.shown.within_m
+        for one in on
+        if one.shown and one.shown.within_m is not None and one.off_m is not None
+    ]
+    if held:
         told.append(
-            f"The band that the live map shades around an answer held {held} of the "
-            f"{len(measured)} given on the map. It promises two in three."
+            f"The band that the live map shades around an answer held {sum(held)} of the "
+            f"{len(held)} given on the map. It promises two in three."
         )
     own = [one.eph for one in check.compared if one.eph is not None]
     if own:

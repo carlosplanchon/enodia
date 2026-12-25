@@ -43,7 +43,6 @@ from enodia.fingerprint import (
     PACE_ACCELERATION,
     InView,
     OnTheMap,
-    band_m,
     locate_scan,
 )
 from enodia.streets import distance_metres, nearest_point
@@ -87,6 +86,11 @@ RULES = {
     "found by 20 s": lambda: OnTheMap(seconds=20.0),
 }
 FAR = ((0, 15), (15, 30), (30, 50), (50, 100), (100, 200))  # metres from the nearest block
+
+
+def band_then(score):
+    """How far off an answer was said to be at most, two times in three, up to 0.14.0."""
+    return 20 + 60 * (1 - score)
 
 
 @cache
@@ -303,7 +307,7 @@ def report(out):
         far = beyond(*CASES["the third"])
         those = [index for index in range(len(far)) if low <= far[index] < high]
         answered = [
-            (distance_metres(*was[one].place.coordinates, *where[one]), band_m(was[one].score))
+            (distance_metres(*was[one].place.coordinates, *where[one]), band_then(was[one].score))
             for one in those
             if was[one] is not None
         ]

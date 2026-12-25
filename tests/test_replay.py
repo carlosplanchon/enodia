@@ -9,6 +9,7 @@ from test_geotag import UP, also, arriving, at, gps, jsonl, route
 
 from enodia import cli, fingerprint, netlog
 from enodia.fingerprint import (
+    TRAVELS,
     Fingerprint,
     InView,
     LiveRun,
@@ -352,8 +353,52 @@ def test_a_block_without_coordinates_is_said_to_be_one(tmp_path):
 
 
 def test_the_band_is_only_judged_the_way_it_was_measured(tmp_path):
-    check = checked(tmp_path, two_a_second, WALKED, by_signal=True, max_speed_ms=None)
+    check = checked(tmp_path, two_a_second, WALKED, by_signal=True, paced=False)
     assert len(check.compared) == 72 and "The band" not in format_run_check(check)
+
+
+@pytest.mark.parametrize("by", TRAVELS)
+def test_a_run_goes_by_how_somebody_went(tmp_path, by):
+    records, travel = records_for_outing(read_log(run_log(tmp_path, two_a_second))), TRAVELS[by]
+    run = Rerun(fingerprints(), records, travel=travel).run
+    assert run.travel is travel and run.pace is not None
+    assert (run.pace.max_speed_ms, run.pace.acceleration_ms2) == (
+        travel.max_speed_ms,
+        travel.acceleration_ms2,
+    )
+    # And with no pace the answers are as far off as they were said to be for them.
+    run = Rerun(fingerprints(), records, travel=travel, paced=False).run
+    assert run.travel is travel and run.pace is None
+
+
+@pytest.mark.parametrize("by", TRAVELS)
+def test_an_answer_says_how_far_off_it_may_be_and_more_the_longer_it_is_held(by):
+    # Over scans that match nothing, by a clock that goes back an hour in the end, as that of a
+    # log can: nobody was ever nearer for that.
+    travel, looks = TRAVELS[by], [in_view(105), [], [], []]
+    clock = iter((0.0, 2.0, 4.0, -3600.0))
+    run = LiveRun(fingerprints(), travel=travel)
+    scans = [InView(list(map(network_from_json, one))) for one in looks]
+    first, *held = run.follow(scans, lambda: next(clock))
+    assert first.found is first.shown
+    assert first.shown.within_m == travel.band_m(first.shown.score) < travel.band_m(0.5)
+    assert [one.found for one in held] == [None] * 3
+    grown = [one.shown.within_m - first.shown.within_m for one in held]
+    assert grown == pytest.approx([2 * travel.band_grows_ms, 4 * travel.band_grows_ms, 0.0])
+    # It is the same answer but for that.
+    same = [replace(one.shown, within_m=first.shown.within_m) for one in held]
+    assert same == [first.shown] * 3
+
+
+@pytest.mark.parametrize("how", [{"by_signal": True}, {"by_rarity": False}, {"bare": (1,)}])
+def test_how_far_off_an_answer_may_be_is_only_said_where_it_was_measured(how):
+    # Which was by networks weighed by rarity. And one with no place has none to be off from.
+    known = fingerprints(bare=how.get("bare", ()))
+    run = LiveRun(known, **{name: value for name, value in how.items() if name != "bare"})
+    scans = [InView(list(map(network_from_json, one))) for one in (in_view(150), [])]
+    first, held = run.follow(scans, lambda: 0.0)
+    assert first.shown is not None and first.shown.within_m is None
+    assert held.shown == first.shown
 
 
 def test_a_walk_that_is_in_the_map_is_left_out_of_it(tmp_path):
