@@ -1567,6 +1567,35 @@ def test_following_a_run_places_each_scan_with_the_ones_before_it():
     assert list(follow(lookalike_map(), [])) == []
 
 
+@BOTH
+@pytest.mark.parametrize("how", [{}, {"by_signal": True}, {"by_rarity": False}], ids=str)
+def test_a_run_sets_each_scan_against_the_map_once(monkeypatch, sequence, how):
+    # What a scan could be is kept for the three after it, and the answers are the ones
+    # `locate_sequence` gives, which looks all four up. The run has ties that the scans before
+    # settle and that they do not, a scan the map does not know, one that leans the wrong way,
+    # and the corner at other levels, which only the signal tells from the corner.
+    known, unknown, louder = lookalike_map(), [net("Z")], [net("A", -45), net("B", -80)]
+    run = [WALKED, CORNER, unknown, LEANS_RIGHT, CORNER, LEANS_WRONG]
+    run += [CORNER, CORNER, CORNER, CORNER, louder, WALKED, CORNER]
+    one_by_one = [locate_sequence(known, run[: at + 1], sequence, **how) for at in range(len(run))]
+    looked_up, candidates = [], fingerprint._candidates
+
+    def counted(known, networks, *args, **named):
+        looked_up.append(networks)
+        return candidates(known, networks, *args, **named)
+
+    monkeypatch.setattr(fingerprint, "_candidates", counted)
+    placed = list(follow(known, run, sequence, **how))
+    assert placed == one_by_one and looked_up == run
+    # The other side of a tie is no part of what makes two answers equal.
+    assert [one and one.rival for one in placed] == [one and one.rival for one in one_by_one]
+    assert {one and (one.uncertain, one.settled > 0) for one in placed} >= {None, (True, False)}
+    # Asked of one scan and not of a run, those before it are looked up only for their say.
+    looked_up.clear()
+    locate_sequence(known, [CORNER, WALKED], sequence, **how)
+    assert looked_up == ([WALKED] if sequence == "tie" else [WALKED, CORNER])
+
+
 def test_a_sequence_that_is_neither_tie_nor_path_is_refused():
     with pytest.raises(ValueError, match="'tie' or 'path'"):
         locate_sequence(lookalike_map(), [CORNER], "vote")

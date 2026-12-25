@@ -1175,19 +1175,35 @@ def locate_sequence(
     the scans before it were, and a tie they cannot break, because they were
     unknown too or torn the same way, stays a tie and is reported as one.
     """
-    if sequence == "path":
-        return _along_the_path(fingerprints, scans, by_signal, neighbours, floor, by_rarity)
-    if sequence != "tie":
-        raise ValueError(f"sequence is 'tie' or 'path', not {sequence!r}")
     *before, last = scans
     ranked = _candidates(fingerprints, last, by_signal, neighbours, floor, by_rarity)
+    earlier = (
+        _candidates(fingerprints, networks, by_signal, neighbours, floor, by_rarity)
+        for networks in before[-LOOK_BACK:]
+    )
+    return _in_sequence(ranked, earlier, sequence)
+
+
+def _in_sequence(
+    ranked: Sequence[Candidate], before: Iterable[Sequence[Candidate]], sequence: str
+) -> Location | None:
+    """`locate_sequence` once the scans have been set against the map: the last one, as
+    `_candidates` ranked it, and up to `LOOK_BACK` of the ones before it.
+
+    Those are taken one by one and only when they have a say, which for `"tie"` is only in
+    a tie. So `locate_sequence` looks them up no sooner than that, and a run, which looked
+    them up as they came (`follow`), hands in what it kept.
+    """
+    if sequence == "path":
+        return _along_the_path(ranked, before)
+    if sequence != "tie":
+        raise ValueError(f"sequence is 'tie' or 'path', not {sequence!r}")
     if not ranked:
         return None
     if not _tied(ranked):
         return _location(ranked[0], None)
     votes = [0, 0]
-    for networks in before[-LOOK_BACK:]:
-        earlier = _candidates(fingerprints, networks, by_signal, neighbours, floor, by_rarity)
+    for earlier in before:
         if not earlier:
             continue
         named = [one.place for one in earlier[: 2 if _tied(earlier) else 1]]
@@ -1232,12 +1248,7 @@ def _step_cost(here: Place, there: Place) -> float:
 
 
 def _along_the_path(
-    fingerprints: Sequence[Fingerprint],
-    scans: Sequence[Iterable[SeenNetwork]],
-    by_signal: bool,
-    neighbours: int,
-    floor: float,
-    by_rarity: bool | Rarity = True,
+    ranked: Sequence[Candidate], before: Iterable[Sequence[Candidate]]
 ) -> Location | None:
     """Where the last of a run of scans puts you, on the likeliest path through all of them.
 
@@ -1258,15 +1269,9 @@ def _along_the_path(
     wrong way. That second half is the bet, and the report says so: `alone`
     names where the scan by itself would have gone.
     """
-    *before, last = scans
-    ranked = _candidates(fingerprints, last, by_signal, neighbours, floor, by_rarity)
     if not ranked:
         return None
-    layers = []
-    for networks in before[-LOOK_BACK:]:
-        earlier = _candidates(fingerprints, networks, by_signal, neighbours, floor, by_rarity)
-        if earlier:
-            layers.append(earlier)
+    layers = [earlier for earlier in before if earlier]
     if not layers:
         return _unsettled(ranked[0], ranked[1]) if _tied(ranked) else _location(ranked[0], None)
     layers.append(ranked)
@@ -1842,15 +1847,22 @@ def follow(
     from outside rather than being taken here so that a cycle whose scan
     failed is simply not handed in: the run keeps what the cycles before it
     knew, and one cycle without a radio does not throw away the walk.
+
+    What it keeps of them is what each could have been, so each is set against
+    the map once. Up to Enodia 0.14.0 it kept the scans, and every tie looked the
+    three before it up again: on three real outings, more than half of what
+    `--locate --watch` looked up, for the same answers. Going through a log again
+    never paid for that, since its map (`_Rest`) remembers what it was asked.
     """
-    run: deque[list[SeenNetwork] | InView] = deque(maxlen=LOOK_BACK + 1)
+    before: deque[list[Candidate]] = deque(maxlen=LOOK_BACK)
     # The map is the same one for the whole run, so what its networks weigh is
     # worked out here and not again for every scan handed in.
     weigh = key_weights(fingerprints) if by_rarity is True else by_rarity
     for scan in scans:
-        # A look keeps what it swept, which the matching reads (`listened`).
-        run.append(scan if isinstance(scan, InView) else list(scan))
-        yield locate_sequence(fingerprints, list(run), sequence, by_signal, by_rarity=weigh)
+        ranked = _candidates(fingerprints, scan, by_signal, by_rarity=weigh)
+        found = _in_sequence(ranked, before, sequence)
+        before.append(ranked)
+        yield found
 
 
 # --- On the map or off it ------------------------------------------------

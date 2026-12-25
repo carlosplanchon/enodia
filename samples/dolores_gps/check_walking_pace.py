@@ -28,12 +28,10 @@ from datetime import timedelta
 from functools import cache
 from itertools import pairwise
 from statistics import mean
-from unittest.mock import patch
 
 from check_gps import HALF, HERE, OLDER, ON_THE_MAP_M, OUTING, Track, blocks_of, by_the_minute
 from check_pace import OLD_OUTINGS, STREETS, TRACK
 
-from enodia import fingerprint
 from enodia.fingerprint import (
     LOOK_BACK,
     MAX_WALKING_SPEED_MS,
@@ -151,16 +149,7 @@ def answers(task):
     there for the ones after them to look back on."""
     maps, looks, before = task
     weigh, levels = looked_up_in(maps)
-    candidates, looked_up = fingerprint._candidates, {}
-
-    def once(known, look, *how):
-        # A tie looks the scans before it up again, and they were looked up already.
-        if id(look) not in looked_up:
-            looked_up[id(look)] = candidates(known, look, *how)
-        return looked_up[id(look)]
-
-    with patch.object(fingerprint, "_candidates", once):
-        placed = list(follow(known_by(maps), looks, by_rarity=weigh))
+    placed = list(follow(known_by(maps), looks, by_rarity=weigh))
     return [levels.place(*one) for one in zip(placed[before:], looks[before:], strict=True)]
 
 
