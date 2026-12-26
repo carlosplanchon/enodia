@@ -1,10 +1,36 @@
 # Setting up the machine
 
 Five things about the laptop have to be settled before an outing, and `enodia --preflight`
-tells you whether they are, and under `Next steps` the commands to put right what it can. It shows
-them and runs none, and this page is what is behind them. Everything here is shown for Arch Linux
-with systemd. The lid, the radio and the voice usually need nothing. The button usually does. The
-clock needs a network once, before you leave it behind.
+tells you whether they are, and under `Next steps` the commands to put right what it can. This page
+is what is behind them. Everything here is shown for Arch Linux with systemd. The lid, the radio and
+the voice usually need nothing. The button usually does. The clock needs a network once, before you
+leave it behind.
+
+## Having Enodia run the commands
+
+On its own the preflight runs none of them. With `--fix` it asks about each thing and runs what you
+say yes to:
+
+```bash
+enodia --preflight --fix
+```
+
+The commands are on the screen before the question, and what runs is what they say. Only `y` or
+`yes` is a yes: Enter leaves that thing as it is and goes on to the next. `sudo` asks for your
+password as it always does, and Enodia never sees it. After that every check is made again.
+
+| What it asks about | How long it lasts |
+|---|---|
+| a Wi-Fi radio that is switched off | until you switch it off again |
+| [the headset's button](#reading-the-headset-button) | until the laptop restarts |
+| [the lid](#the-lid), where systemd does not let Enodia see to it | until the laptop restarts |
+| [the clock](#the-clock) | for good: the laptop keeps it right from then on |
+| [iwd in developer mode](#a-daemon-that-can-be-told-which-channels-to-sweep) | until the laptop restarts |
+
+iwd comes last, because starting it again drops the connection. Over SSH it is not asked about.
+
+`--fix` installs nothing and puts you in no group. Those stay on the laptop, so they are shown for
+you to type. And it never offers to let you read the keyboard.
 
 ## The lid
 
@@ -21,9 +47,9 @@ told to do about the lid, and says `FAIL` when that ends the walk. Starting the 
 itself settles it.
 
 To start one over SSH and shut the lid afterwards, logind has to be told to leave the lid alone.
-What the preflight proposes is the drop-in below in `/run/systemd/logind.conf.d`, which is emptied
-when the laptop restarts. In `/etc` it is for good, and survives package updates where editing
-`/etc/systemd/logind.conf` might not:
+What the preflight proposes, and `--fix` asks about, is the drop-in below in
+`/run/systemd/logind.conf.d`, which is emptied when the laptop restarts. In `/etc` it is for good,
+and survives package updates where editing `/etc/systemd/logind.conf` might not:
 
 ```bash
 sudo mkdir -p /etc/systemd/logind.conf.d
@@ -113,12 +139,12 @@ sudo systemctl daemon-reload
 sudo systemctl restart iwd     # drops the connection you are on
 ```
 
-In `/run` it lasts until the laptop restarts, which is what the preflight proposes too. The same file
-in `/etc/systemd/system/iwd.service.d` is for good, and then the laptop starts without Wi-Fi every
-time, for the reason below.
+In `/run` it lasts until the laptop restarts, which is what the preflight proposes too, and what
+`--fix` asks about. The same file in `/etc/systemd/system/iwd.service.d` is for good, and then the
+laptop starts without Wi-Fi every time, for the reason below.
 
 Do not do that over SSH on the same connection: iwd does not join a network by itself afterwards, and
-there is no way back in but the laptop's own keyboard.
+there is no way back in but the laptop's own keyboard. `--fix` does not ask about it there.
 
 The preflight's `channels` line then says that iwd in developer mode sweeps the channels it is
 asked for.
@@ -166,33 +192,55 @@ espeak-ng -v es "preflight"        # in Spanish? Enodia asks it for es when told
 ## Reading the headset button
 
 Reading `/dev/input` is what the button needs, and the devices there belong to `root` and the
-`input` group, mode `crw-rw----`. The preflight names the devices it could not read, and proposes to
-let you read the headset's alone, at once and until it is connected again:
+`input` group, mode `crw-rw----`. The preflight names the devices it could not read, and proposes a
+[udev](https://wiki.archlinux.org/title/Udev) rule that lets you read the headset's alone. `--fix`
+asks and puts it there. This is the one for a headset called `JBL TUNE760NC (AVRCP)` and a user
+whose number is 1000, in `/run/udev/rules.d/70-enodia-JBL-TUNE760NC-AVRCP.rules`:
 
-```bash
-sudo setfacl -m "u:$USER:r" /dev/input/event13     # the number the preflight gives
+```
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="JBL TUNE760NC (AVRCP)", ENV{ID_INPUT_KEYBOARD}!="1", RUN+="/usr/bin/setfacl -m u:1000:r $devnode"
 ```
 
-It never proposes the keyboard. A laptop's keyboard has a play key, so with no headset connected it is
-the one device found, and being let read it lets whatever you run read all that you type. If that is
-all it found, connect the headset first.
+A rule, and not a permission given once: a headset that is connected again is a new device, often
+with another number, and what was allowed on the old one is gone with it. The rule lasts until the
+laptop restarts. For good, run the same commands with `/etc/udev/rules.d` in place of
+`/run/udev/rules.d`.
 
-To make it last there are two ways. One is to join the group:
+It never proposes the keyboard. A laptop's keyboard has a play key, so with no headset connected it
+is among the devices found, and being let read it lets whatever you run read all that you type. If
+the laptop's own keys are all it found, connect the headset first. The rule leaves out whatever udev
+takes for a keyboard, even one that is called the same as the headset.
+
+The preflight's `button` line says `WARN` when no button can be read, because a walk can do without
+one: the crossings go in the notebook by the spoken time, or come from a GPS. It says `FAIL` only
+for a device you named with `--button /dev/input/eventN`.
+
+If it still cannot be read afterwards, two commands say why. udev runs `setfacl`, of the `acl`
+package, which Arch always has:
+
+```bash
+getfacl /dev/input/event13         # is your user there, with an r? the number the preflight gives
+journalctl -b -u systemd-udevd     # what udev could not do
+```
+
+### Joining the `input` group instead
+
+The group is the wider way, and nothing here needs it:
 
 ```bash
 sudo usermod -aG input "$USER"
 ```
+
+Being in `input` means being able to read every input device, the keyboard included, from any
+process that runs as you. It is the usual arrangement on Arch and what `evtest` needs anyway,
+but it is a real widening.
 
 The `-a` matters here too. Without it, `-G` replaces your supplementary groups and you lose
 `wheel`. Group membership is read when a session starts, so log out and back in, or reboot.
 Opening a new terminal is not enough. To try it right away in one shell, `newgrp input` starts a
 shell that already has the group.
 
-The preflight's `button` line says `WARN` when no button can be read, because a walk can do without
-one: the crossings go in the notebook by the spoken time, or come from a GPS. It says `FAIL` only for
-a device you named with `--button /dev/input/eventN`.
-
-If it still cannot be read afterwards, three commands say why:
+If the button still cannot be read, three commands say why:
 
 ```bash
 id                          # does this session have the group? look for "input"
@@ -202,28 +250,11 @@ ls -l /dev/input/event3     # is the device readable by the group? "root input",
 
 If `getent` lists you and `id` does not, the session predates the `usermod`: log out and back
 in. If `getent` does not list you, the `usermod` did not run for this user. If the device is not
-owned by the `input` group, the group cannot help, and a udev rule can.
-
-Being in `input` means being able to read every input device, the keyboard included, from any
-process that runs as you. It is the usual arrangement on Arch and what `evtest` needs anyway,
-but it is a real widening. The narrower alternative is a udev rule for the headset's device
-alone. `udevadm info /dev/input/eventN` shows its `ATTRS{name}` and, for USB or Bluetooth, its
-`ID_VENDOR_ID` and `ID_MODEL_ID`. With that:
-
-```bash
-sudo tee /etc/udev/rules.d/70-enodia-button.rules <<'EOF'
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="<the device's exact name>", TAG+="uaccess"
-EOF
-sudo udevadm control --reload                    # new rules, for new events
-sudo udevadm trigger --subsystem-match=input     # and for the devices already plugged in
-```
-
-`uaccess` has logind grant an ACL on that one device to the user of the active session, for as
-long as the session lasts, with no group involved. `getfacl /dev/input/eventN` shows the entry.
-`enodia --button list` names the devices without needing any of this, since it reads
-`/sys`, and is how to find out which one is the headset before writing the rule.
+owned by the `input` group, the group cannot help, and the rule can.
 
 ### Which device is the headset
+
+`enodia --button list` names them all without needing any permission, since it reads `/sys`.
 
 The devices are read straight from `/dev/input`, with no library in between: the kernel's
 `struct input_event` is a stable interface, and `/sys/class/input` says which devices have media
@@ -257,6 +288,7 @@ and a walk has none, so the time to set it is before leaving. The preflight's `c
 whether the kernel holds it to be synchronized and, with systemd-timesyncd, how long ago it last
 was. It is a warning at most: a walk whose clock is off still reconciles, because its times agree
 with each other. What needs it right is comparing them with somebody else's, a GPS log above all.
+When it is not synchronized the preflight proposes this, and `--fix` asks about it:
 
 ```bash
 sudo timedatectl set-ntp true     # keep it synchronized from now on

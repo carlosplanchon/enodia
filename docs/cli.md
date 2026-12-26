@@ -45,7 +45,13 @@ suspend it. The run says so in its `Lid:` line, or [why it cannot](setup.md#the-
 ```bash
 enodia --preflight                        # check everything an outing needs and exit, the channels included
 enodia --preflight --aloud                # ...and hear the voice, in each language of the walk
+enodia --preflight --fix                  # ...and put right what it can, asking before each thing
 ```
+
+`--fix` shows the commands for each thing and runs them if you answer `y` or `yes`. Then it makes
+every check again. [What it asks about, and how long each
+lasts](setup.md#having-enodia-run-the-commands). The exit status is that of the last checks, 0 to go
+and 1 not to, and 2 where there is no terminal to ask on.
 
 ## Reading a log back
 
@@ -958,7 +964,7 @@ ENODIA                       the machine, the suggested step, and eight ways on
                              or go through a walk again, scan by scan
   6  Measure the map     ->  --check-map, or why there is nothing to measure yet
   7  Look at the outings ->  OUTINGS
-  8  Preflight           ->  every check
+  8  Preflight           ->  every check, and f does what --fix does
   q  Quit
 
 NOTEBOOK FOR ...             the one written for this walk, or the ones that could be
@@ -1028,6 +1034,7 @@ says which flag is the odd one.
 | `--no-walking-pace` | `--locate --watch`, or `--locate LOG` with `--gps` or `--tui` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
+| `--fix` | `--preflight` |
 | `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
 | `--svg` | `--reconcile` or `--shape` |
 | `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |

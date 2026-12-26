@@ -33,7 +33,8 @@ with WifiMonitor(
 | `enodia.terminal` | `Canvas(width, height, ink, paper)`, a grid of cells to write on, and `full_screen(keys, screen, colours)`, which has the terminal to draw one on and gives it back as it was. `Told()` is what `sys.stdout` can be meanwhile, to keep what is printed, and `aside(stream)` keeps what other programs write there |
 | `enodia.draw` | `svg_map(result, streets)`, `svg_shape(shape, ground, streets)`, `live_map(fingerprints, found, trail, said, streets, notes=lines, written=when, band=band, gps=(place, error_m), held=held)`, `Frame.around(places)` |
 | `enodia.streets` | `read_streets(path)`, `write_streets(path, drawn)`, `StreetMap.between(here, there)`, `point_along(line, fraction)` |
-| `enodia.preflight` | `run_preflight(...)`, `format_preflight(checks, color)` |
+| `enodia.preflight` | `run_preflight(...)`, `format_preflight(checks, color, hint)` |
+| `enodia.repair` | `put_right(checks, look, ask)`, which asks with `ask` about each thing that can be put right from here and runs what gets a yes. It gives the checks that `look()` makes afterwards, and it prints as it goes |
 | `enodia.awake` | `kept_awake()`, which in a `with` keeps the laptop awake until the block ends, its lid shut or not. It gives `None`, or why systemd did not let it. The command line does this around a walk, and a `WifiMonitor` of your own does not. `desktop_may_suspend()`, asked inside the block, says whether a desktop environment can suspend it all the same |
 | `enodia.system` | `session_log_path(directory)`, `data_dir()`, `map_path()`, `battery()`, `lid_switch_setting()` and `scan_mac_setting()`, each answering with what it read and with the files it could not |
 

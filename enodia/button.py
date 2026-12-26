@@ -74,6 +74,11 @@ MEDIA_KEYS = frozenset(
 # Q, A and Z, which a keyboard has and no headset does.
 LETTER_KEYS = frozenset({16, 30, 44})
 
+# What a device hangs from, from linux/input.h. These two are inside the laptop: its
+# keyboard's controller, and the firmware, which has the volume keys on many of them.
+BUS_I8042 = 0x11
+BUS_HOST = 0x19
+
 SYSFS_INPUT = Path("/sys/class/input")
 DEV_INPUT = Path("/dev/input")
 DEBOUNCE_SECONDS = 1.0
@@ -98,6 +103,7 @@ class InputDevice:
     path: Path
     name: str
     keys: frozenset[int]
+    bus: int = 0
 
     @property
     def has_media_keys(self) -> bool:
@@ -108,6 +114,11 @@ class InputDevice:
         """Whether somebody types on it: what reads this device reads passwords."""
         return self.keys >= LETTER_KEYS
 
+    @property
+    def is_built_in(self) -> bool:
+        """Whether it is a part of the laptop, so that it is nobody's headset."""
+        return self.bus in (BUS_I8042, BUS_HOST)
+
 
 def list_input_devices(sysfs: Path = SYSFS_INPUT, devices: Path = DEV_INPUT) -> list[InputDevice]:
     """Every input device the kernel lists, with its name and key capabilities."""
@@ -115,9 +126,11 @@ def list_input_devices(sysfs: Path = SYSFS_INPUT, devices: Path = DEV_INPUT) -> 
     for entry in sorted(sysfs.glob("event*"), key=lambda p: (len(p.name), p.name)):
         name_file = entry / "device" / "name"
         caps_file = entry / "device" / "capabilities" / "key"
+        bus_file = entry / "device" / "id" / "bustype"
         name = name_file.read_text(errors="replace").strip() if name_file.exists() else entry.name
         keys = parse_key_capabilities(caps_file.read_text()) if caps_file.exists() else frozenset()
-        found.append(InputDevice(devices / entry.name, name, keys))
+        bus = int(bus_file.read_text(), 16) if bus_file.exists() else 0
+        found.append(InputDevice(devices / entry.name, name, keys, bus))
     return found
 
 

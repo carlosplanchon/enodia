@@ -46,7 +46,7 @@ You need Linux, Python 3.11 or newer, and a Wi-Fi interface run by iwd, NetworkM
 uv tool install enodia
 ```
 
-`uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md) so that it may scan and hears the headset button. The lid needs nothing, since Enodia keeps the laptop awake while a walk goes on. That came after Enodia 0.14.0, so until the next release do what `enodia --preflight` says of the lid.
+`uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md) so that it may scan and hears the headset button. `enodia --preflight` says what is missing, and with `--fix` it puts most of that right, asking before each thing. The lid needs nothing, since Enodia keeps the laptop awake while a walk goes on. `--fix` and the lid came after Enodia 0.14.0, so until the next release run the commands that `enodia --preflight` shows.
 
 To work on Enodia itself, run `uv sync` in a clone and `uv run enodia` instead. The `main` branch only takes signed commits: [how to sign yours](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).
 

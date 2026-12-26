@@ -1921,6 +1921,45 @@ What the lock does not stop is UPower putting the laptop to sleep when the batte
 out, which it asks for over any lock (read in its 1.91.5). That is as it should be: by then there is
 no more walk to save, and what there was of it is in the log.
 
+## What the preflight puts right, if you say so
+
+The preflight gave the commands for what it found wrong, and they were there to be copied. Before
+one outing there were twenty-three minutes between the first preflight and the one that said to go,
+over two things, the lid and the headset. `--fix` shows each thing with its commands, asks, and runs
+them. There is one list of commands, the one on the screen, so what runs cannot be anything else.
+
+It asks about each one, and no flag says yes to them all, since they are for root on a machine that
+is not Enodia's. What it offers is what a restart undoes: the headset's rule, the lid and iwd's
+developer mode are files in `/run`. A package, a group or a file in `/etc` would still be there next
+year, so those are shown and left to be typed. Two things do last, a clock that is kept right and a
+radio that is switched on, and both are switches a desktop has in its settings as well.
+
+The headset was first a `setfacl` on its device. But a headset that is connected again is a new
+device, and that is what happened on the way out to that walk. So it is a rule for udev, which runs
+`setfacl` each time. There were three other ways. The `input` group is every device there is, the
+keyboard included. `OWNER=` is shorter, but for a user who is not one of the system's systemd 258
+takes no notice of it, and 260 does and says it will stop. `uaccess` is for whoever is at the
+laptop's screen, and does nothing for somebody who starts the walk over SSH.
+
+The keyboard is never offered, nor are the laptop's other keys, and the rule leaves out whatever
+udev takes for a keyboard, whatever it is called. A walk has no use for it, and being let read it
+lets any program of yours read all that is typed.
+
+The rule goes by the headset's name, and a headset calls itself what it likes. The name goes through
+a shell and into a file that root follows, so of it go only the letters, the digits and a few signs.
+Anything else becomes a `*`, which for udev is any text. In a virtual machine, a device called
+`x", RUN+="/bin/touch /run/entro` had its button read, and `/run/entro` was not there. The file has
+the name too, because one in `/etc/udev/rules.d` hides the one in `/run` that is called the same.
+With one name for all, a headset with its rule in `/etc` would have left the next one with none.
+
+iwd comes last, since starting it again drops the connection, and the clock is set from it. Over SSH
+it is not offered: that connection may be the way in, and in developer mode iwd does not join it
+again.
+
+Then every check is made again, since a command that ended well is not yet a laptop that is ready. A
+card is some seconds coming back, and a clock some seconds being set. So it goes on looking, for up
+to twenty seconds, until nothing asks for what was just done and nothing is worse than it was.
+
 ## What a closed screen cannot tell you
 
 Some things go wrong in a backpack that nothing on a closed screen can tell you about, so

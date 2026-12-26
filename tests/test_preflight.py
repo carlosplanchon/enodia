@@ -846,8 +846,8 @@ class TestScanMacFalseGreens:
 # --- what to do about it ---------------------------------------------------------
 
 
-def device(path, name, *keys):
-    return InputDevice(path, name, frozenset({164, *keys}))
+def device(path, name, *keys, bus=5):
+    return InputDevice(path, name, frozenset({164, *keys}), bus)
 
 
 KEYBOARD = (16, 30, 44)
@@ -866,18 +866,79 @@ def denied(monkeypatch):
 def test_the_headset_is_named_and_the_keyboard_is_never_to_be_opened(denied):
     typed = device(Path("/dev/input/event3"), "AT Translated Set 2 keyboard", *KEYBOARD)
     headset = device(Path("/dev/input/event13"), "JBL TUNE760NC (AVRCP)")
-    both = check_button(ButtonMarker([typed, headset]), "auto")
-    assert "/dev/input/event13 (JBL TUNE760NC (AVRCP))" in both.detail
-    assert both.step.run == ('sudo setfacl -m "u:$USER:r" /dev/input/event13',)
-    # With no headset connected the keyboard is all there is, and is left alone.
-    alone = check_button(ButtonMarker([typed]), "auto")
-    assert "leave it as it is" in alone.step.do
-    assert alone.step.run == ("enodia --button list",)
-    hotkeys = device(Path("/dev/input/event6"), "Intel HID events")
-    several = check_button(ButtonMarker([typed, hotkeys, headset]), "auto").step
-    assert "the one that is the headset" in several.do and len(several.run) == 2
-    # One asked for by its path came with no description, and was chosen.
-    assert "event3" in check_button(ButtonMarker(["/dev/input/event3"]), "x").step.run[0]
+    hotkeys = device(Path("/dev/input/event6"), "Intel HID events", bus=0x19)
+    found = check_button(ButtonMarker([typed, hotkeys, headset]), "auto")
+    assert "/dev/input/event13 (JBL TUNE760NC (AVRCP))" in found.detail
+    assert found.step.fixes and not found.step.drops
+    made, written, *read_again = found.step.run
+    assert made == "sudo mkdir -p /run/udev/rules.d"
+    assert written.endswith(" | sudo tee -a /run/udev/rules.d/70-enodia-JBL-TUNE760NC-AVRCP.rules")
+    assert 'ATTRS{name}=="JBL TUNE760NC (AVRCP)"' in written
+    # A keyboard that calls itself the same is still a keyboard.
+    assert 'ENV{ID_INPUT_KEYBOARD}!="1"' in written
+    assert read_again == [
+        "sudo udevadm control --reload",
+        "sudo udevadm trigger --settle /dev/input/event13",
+    ]
+    # With no headset connected what is there is the laptop's own, and is left alone. And so is
+    # one that says nothing of itself: a rule for it would be a rule for all of them.
+    unnamed = device(Path("/dev/input/event9"), "...")
+    for others in ([typed], [hotkeys], [unnamed], [typed, hotkeys, unnamed]):
+        alone = check_button(ButtonMarker(others), "auto").step
+        assert "leave them as they are" in alone.do and not alone.fixes
+        assert alone.run == ("enodia --button list",)
+    # The same of a path that the kernel says nothing about.
+    assert not check_button(ButtonMarker(["/dev/hidraw3"]), "/dev/hidraw3").step.fixes
+
+
+def test_two_headsets_are_two_rules_and_two_of_one_name_are_one(denied):
+    one = device(Path("/dev/input/event13"), "Buds (AVRCP)")
+    same = device(Path("/dev/input/event14"), "Buds (AVRCP)")
+    other = device(Path("/dev/input/event15"), "USB DAC", bus=3)
+    step = check_button(ButtonMarker([one, same, other]), "auto").step
+    # Each in a file of its own: one in /etc hides the one in /run that is called the same.
+    assert [line.split("/")[-1] for line in step.run if line.startswith("printf")] == [
+        "70-enodia-Buds-AVRCP.rules",
+        "70-enodia-USB-DAC.rules",
+    ]
+    assert len(step.run) == 5
+    assert step.run[-1].endswith(" /dev/input/event13 /dev/input/event14 /dev/input/event15")
+
+
+@pytest.mark.parametrize(
+    ("name", "written", "file"),
+    [
+        ("JBL TUNE760NC (AVRCP)", "JBL TUNE760NC (AVRCP)", "JBL-TUNE760NC-AVRCP"),
+        ("Auriculares de José", "Auriculares de José", "Auriculares-de-José"),
+        # The end of the name and the start of something else, for udev and then for the shell.
+        (
+            'x", RUN+="/bin/touch /tmp/owned',
+            "x* RUN+*bin*touch *tmp*owned",
+            "x-RUN-bin-touch-tmp-owned",
+        ),
+        ("x'; touch owned; echo '", "x* touch owned* echo *", "x-touch-owned-echo"),
+        ("50% %s\\n $HOME `id`", "50* *s*n *HOME *id*", "50-s-n-HOME-id"),
+        ("one\ntwo|three?[a]", "one*two*three*a*", "one-two-three-a"),
+        ("../../etc/passwd", "..*..*etc*passwd", "etc-passwd"),
+        ("-_- x", "-_- x", "x"),
+    ],
+)
+def test_what_a_headset_calls_itself_cannot_write_a_rule_of_its_own(
+    denied, tmp_path, name, written, file
+):
+    step = check_button(ButtonMarker([device(Path("/dev/input/event13"), name)]), "auto").step
+    # What the shell makes of the line is the file udev has to read.
+    wrote, kept = step.run[1].split(" | ")
+    assert kept == f"sudo tee -a /run/udev/rules.d/70-enodia-{file}.rules"
+    made = subprocess.run(
+        ["sh", "-c", wrote], capture_output=True, text=True, check=True, cwd=tmp_path
+    ).stdout
+    assert made == (
+        'ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", '
+        f'ATTRS{{name}}=="{written}", ENV{{ID_INPUT_KEYBOARD}}!="1", '
+        f'RUN+="/usr/bin/setfacl -m u:{os.getuid()}:r $devnode"\n'
+    )
+    assert not list(tmp_path.iterdir())
 
 
 def test_a_device_cannot_write_on_the_terminal_by_its_name(denied):
@@ -937,6 +998,50 @@ def test_what_the_lid_step_writes_is_what_the_lid_check_reads(tmp_path, refused)
     (dropin / "zz-enodia.conf").write_text(made)
     assert check_lid(main, (dropin,)).status == OK
     assert Path("/run/systemd/logind.conf.d") in system.LOGIND_DROPINS
+
+
+def test_only_what_puts_it_right_by_itself_is_for_fix_to_run(monkeypatch, tmp_path, refused):
+    """Nothing that installs, that joins a group or that only looks."""
+    Radio(("wlan0",), ("soft",)).install(monkeypatch)
+    assert check_interfaces().step.fixes
+    Radio(("wlan0",), ("hard",)).install(monkeypatch)
+    assert not check_interfaces().step.fixes
+    for error in (PermissionError("no"), RuntimeError("no Wi-Fi daemon on D-Bus")):
+        Radio(error=error).install(monkeypatch)
+        assert not check_scan().step.fixes
+    monkeypatch.setattr(preflight, "clock_synchronized", lambda: False)
+    assert check_clock().step.fixes
+    assert check_lid(tmp_path / "none.conf", ()).step.fixes
+    monkeypatch.setattr(preflight, "IWD", (tmp_path,))
+    daemons(monkeypatch, wlan0=preflight.ifpeek.WifiDaemon("iwd", "wlan0", False))
+    assert preflight.check_channels().step.fixes and preflight.check_channels().step.drops
+    others = (preflight.INSTALL_VOICE, preflight.CONNECT_HEADSET, preflight.CHARGE)
+    assert not any(step.fixes for step in (*others, preflight.WRITABLE))
+
+
+def test_the_plain_preflight_says_which_steps_fix_would_run(monkeypatch):
+    def step(what, **kind):
+        return preflight.Step(what, ("run",), **kind)
+
+    checks = [
+        Check("channels", WARN, "x", step("Restart it.", fixes=True, drops=True)),
+        Check("voice", WARN, "x", step("Install it.")),
+        Check("button", WARN, "x", step("Let it be read.", fixes=True)),
+        Check("clock", WARN, "x", step("Set it.", fixes=True)),
+    ]
+
+    def hint(checks):
+        return format_preflight(checks, hint=True).split("\n\n")[-2]
+
+    asks = "With --fix, Enodia asks about {}, and runs what you say yes to."
+    # The one that drops the connection is the last of the list, for whoever copies it in order.
+    assert "  4. Restart it.\n" in format_preflight(checks)
+    assert hint(checks) == asks.format("2, 3 and 4")
+    assert hint(checks[:2]) == asks.format("2")
+    assert hint(checks[1:2]).startswith("Next steps:")
+    assert "--fix" not in format_preflight(checks)
+    monkeypatch.setenv("SSH_CONNECTION", "192.0.2.7 50000 192.0.2.8 22")
+    assert hint(checks) == asks.format("2 and 3")
 
 
 def test_the_steps_come_once_each_and_first_what_keeps_the_walk_at_home():

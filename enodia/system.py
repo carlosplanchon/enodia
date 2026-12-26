@@ -598,6 +598,15 @@ def asterpipe_log() -> Path | None:
         return None
 
 
+def over_ssh() -> bool:
+    """Whether whoever is typing came in over SSH, by what its server leaves in the environment.
+
+    tmux and screen have the environment they were started with, so inside one that was
+    started at the laptop this can say no to somebody who joined it over SSH.
+    """
+    return bool(os.environ.get("SSH_CONNECTION"))
+
+
 def open_page(page: Path) -> bool:
     """Open a page in the desktop's browser, and whether there was one to ask.
 

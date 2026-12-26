@@ -10,7 +10,7 @@ from conftest import as_root
 from test_crossings import ALONG, EAST, NORTH, TOWN, WEST
 from test_geotag import at, gps, jsonl, route, walk_records
 
-from enodia import assistant, cli, preflight
+from enodia import assistant, cli, preflight, repair
 from enodia.assistant import (
     Outing,
     count,
@@ -21,7 +21,7 @@ from enodia.assistant import (
     run_assistant,
     with_flags,
 )
-from enodia.preflight import NO_GPS, Check
+from enodia.preflight import NO_GPS, Check, Step
 from enodia.streets import Street, StreetMap, write_streets
 
 TZ = timezone(timedelta(hours=-3))
@@ -498,6 +498,19 @@ def test_the_preflight_screen_runs_all_eight_checks(capsys, tmp_path, monkeypatc
     seen = taken(monkeypatch, "run_preflight_command")
     started(tmp_path, "8", "", "q", monkeypatch=monkeypatch)
     assert len(seen) == 1
+
+
+def test_the_preflight_screen_puts_right_what_can_be_asking_here(capsys, tmp_path, monkeypatch):
+    ran = []
+    adrift = Check("clock", "WARN", "adrift", Step("Set it:", ("set clock",), fixes=True))
+    right = Check("clock", "OK", "right")
+    monkeypatch.setattr(cli, "run_preflight", lambda *a, **kw: [right] if ran else [adrift])
+    monkeypatch.setattr(repair, "run_line", lambda line: ran.append(line) or 0)
+    started(tmp_path, "8", "f", "y", "", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert ran == ["set clock"] and "OK    clock       right\n\nReady to go.\n" in out
+    # Here it is one of the options, and not something else to type.
+    assert "  f      Put right what can be from here" in out and "--fix" not in out
 
 
 def test_picking_an_outing_where_there_are_none_says_so(capsys, tmp_path, monkeypatch):

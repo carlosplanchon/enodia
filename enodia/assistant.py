@@ -1478,7 +1478,12 @@ def preflight_screen(session: Session) -> Screen | None:
 
     session.say("")
     run_preflight_command(session.args)
-    choose(session, "", [], [("m", "Main menu")], default="m", back=False)
+    leave = ("m", "Main menu")
+    offer = ("f", "Put right what can be from here, asking before each thing")
+    if choose(session, "", [], [offer, leave], default="m", back=False) == "f":
+        session.say("")
+        run_preflight_command(with_flags(session.args, fix=True), session.ask)
+        choose(session, "", [], [leave], default="m", back=False)
     return main_menu
 
 

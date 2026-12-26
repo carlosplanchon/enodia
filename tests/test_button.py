@@ -53,7 +53,7 @@ def wait_for(condition, timeout=5.0):
         time.sleep(0.01)
 
 
-def fake_sysfs(root, devices):
+def fake_sysfs(root, devices, buses=None):
     """devices: {eventN: (name, codes)}; a name of None means no device directory."""
     sysfs, dev = root / "sys", root / "dev"
     dev.mkdir()
@@ -64,6 +64,9 @@ def fake_sysfs(root, devices):
         (sysfs / entry / "device" / "capabilities").mkdir(parents=True)
         (sysfs / entry / "device" / "name").write_text(name + "\n")
         (sysfs / entry / "device" / "capabilities" / "key").write_text(bitmap_for(codes) + "\n")
+    for entry, bus in (buses or {}).items():
+        (sysfs / entry / "device" / "id").mkdir()
+        (sysfs / entry / "device" / "id" / "bustype").write_text(bus + "\n")
     return sysfs, dev
 
 
@@ -106,6 +109,16 @@ def test_find_button_devices_keeps_those_with_media_keys(tmp_path):
     )
     assert [d.name for d in find_button_devices(sysfs, dev)] == ["Keyboard", "Headset"]
     assert all(d.has_media_keys for d in find_button_devices(sysfs, dev))
+
+
+def test_what_hangs_from_the_laptop_itself_is_nobodys_headset(tmp_path):
+    names = ("AT Translated Set 2 keyboard", "Intel HID events", "Buds (AVRCP)", "USB DAC", "Jack")
+    buses = {"event0": "0011", "event1": "0019", "event2": "0005", "event3": "0003"}
+    sysfs, dev = fake_sysfs(
+        tmp_path, {f"event{i}": (name, {KEY_PLAYPAUSE}) for i, name in enumerate(names)}, buses
+    )
+    built_in = [one.name for one in list_input_devices(sysfs, dev) if one.is_built_in]
+    assert built_in == ["AT Translated Set 2 keyboard", "Intel HID events"]
 
 
 # --- listening --------------------------------------------------------------------

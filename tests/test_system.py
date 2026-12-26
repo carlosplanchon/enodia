@@ -13,6 +13,7 @@ from enodia.system import (
     kind_of,
     lid_switch_setting,
     open_page,
+    over_ssh,
     scan_mac_setting,
     session_log_path,
     session_logs,
@@ -354,6 +355,12 @@ def test_where_asterpipe_is_writing_is_told_from_the_directory_it_was_started_in
     assert writing(None) is None and writing({}) is None
     assert writing({"pid": os.getpid(), "log": None}) is None
     assert writing({"pid": None, "log": "gps.jsonl"}) is None
+
+
+def test_over_ssh_is_what_its_server_says(monkeypatch):
+    assert not over_ssh()
+    monkeypatch.setenv("SSH_CONNECTION", "192.0.2.7 50000 192.0.2.8 22")
+    assert over_ssh()
 
 
 def test_a_page_is_opened_only_where_there_is_a_desktop_to_open_it_on(tmp_path, monkeypatch):

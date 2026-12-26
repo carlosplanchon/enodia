@@ -87,7 +87,9 @@ def _refusal(holder: subprocess.Popen[bytes]) -> str | None:
     if holder.stdout.read(1):
         return None
     said = " ".join(holder.stderr.read().decode(errors="replace").split())
-    return said.removeprefix("Failed to inhibit: ") or f"{LOCK} ended and did not say why"
+    # Its first sentence. To somebody over SSH it adds one about programs, which is no help.
+    reason = said.removeprefix("Failed to inhibit: ").partition(". ")[0].rstrip(".")
+    return reason or f"{LOCK} ended and did not say why"
 
 
 def desktop_may_suspend() -> bool:

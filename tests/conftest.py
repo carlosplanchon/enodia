@@ -15,7 +15,7 @@ from contextlib import nullcontext
 import ifpeek
 import pytest
 
-from enodia import assistant, button, cli, geocode, netlog, preflight
+from enodia import assistant, button, cli, geocode, netlog, preflight, repair
 
 # Every callable ifpeek exposes, minus its types (AccessPoint and friends, which
 # the tests build stand-in data with).
@@ -71,6 +71,21 @@ def no_lock(monkeypatch):
     for module in (cli, preflight):
         monkeypatch.setattr(module, "kept_awake", nullcontext)
     monkeypatch.setattr(preflight, "desktop_may_suspend", lambda: False)
+
+
+def _run_nothing(line):
+    """`repair.run_line`, refusing to change the machine of whoever is running the suite."""
+    raise RealRadioCall(
+        f"{line!r} was about to be run for real. Stand in enodia.repair.run_line: what --fix runs "
+        "restarts daemons and writes for root, and no test may do that to the machine it is on."
+    )
+
+
+@pytest.fixture(autouse=True)
+def nothing_put_right(monkeypatch):
+    """No command that `--fix` offers is run, and nobody came in over SSH unless a test says so."""
+    monkeypatch.setattr(repair, "run_line", _run_nothing)
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
 
 
 _real_now_iso, _real_boottime = netlog.now_iso, netlog.boottime
@@ -148,22 +163,23 @@ def no_input_devices(monkeypatch):
 def _only_scripted_answers(prompt=""):
     """`input`, refusing the real keyboard.
 
-    The assistant is the first thing here that asks questions, and a test that
+    The assistant and `--preflight --fix` ask questions, and a test that
     reached this would not fail: it would sit waiting for a key that is never
     coming, in a suite nobody is watching. Every test hands `run_assistant` its
-    own `ask`.
+    own `ask`, and stands in `cli.input` for `--fix`.
     """
     raise RealRadioCall(
         "a test asked the real keyboard a question. Pass `ask=` to "
-        "enodia.assistant.run_assistant: a suite that waits for a keystroke hangs "
-        "instead of failing."
+        "enodia.assistant.run_assistant, or stand in enodia.cli.input: a suite that waits for a "
+        "keystroke hangs instead of failing."
     )
 
 
 @pytest.fixture(autouse=True)
 def no_keyboard(monkeypatch):
     """Refuse to read the real keyboard unless a test scripts the answers."""
-    monkeypatch.setattr(assistant, "input", _only_scripted_answers, raising=False)
+    for module in (assistant, cli):
+        monkeypatch.setattr(module, "input", _only_scripted_answers, raising=False)
 
 
 def _open_no_page(page):

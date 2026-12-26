@@ -92,7 +92,7 @@ from enodia.netlog import (
     records_for_outing,
     shown,
 )
-from enodia.preflight import OK, format_preflight, run_preflight, shutting_the_lid
+from enodia.preflight import OK, Check, format_preflight, run_preflight, shutting_the_lid
 from enodia.provenance import capture_settings
 from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
@@ -110,6 +110,7 @@ from enodia.reconcile import (
     read_notebook,
     reconcile,
 )
+from enodia.repair import put_right
 from enodia.replay import (
     ON_THE_MAP_M,
     QUIET_S,
@@ -400,6 +401,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="with --preflight: say which voice is being tried, in each language of the walk, to "
         "hear that the sound comes out of the headphones. Without it the voice is tried in silence",
+    )
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="with --preflight: put right what can be from here, showing each thing and its "
+        "commands and asking before it runs them, and then check everything again. It installs "
+        "nothing, and never lets anybody read the keyboard",
     )
     parser.add_argument(
         "--open-networks",
@@ -820,7 +828,9 @@ def make_button(choice: str) -> ButtonMarker | None:
             print("No headset button found: no input device with media keys. Marking is off.")
             return None
         return ButtonMarker(devices)
-    return ButtonMarker([choice], keys=None)
+    # With what the kernel says it is, where it says so: the preflight goes by that.
+    known = {str(device.path): device for device in list_input_devices()}
+    return ButtonMarker([known.get(os.path.realpath(choice), choice)], keys=None)
 
 
 def sweep_of(args: argparse.Namespace) -> str:
@@ -1853,32 +1863,56 @@ def run_map(
         voice.close()
 
 
-def run_preflight_command(args: argparse.Namespace) -> int:
-    """Every check an outing needs, and whether to go.
+def run_preflight_command(args: argparse.Namespace, ask: Callable[[str], str] | None = None) -> int:
+    """Every check an outing needs, and whether to go. With `--fix`, putting right what can be.
 
     The voice is built here only to be tried by `check_voice`, and it is
     closed again on the way out: it queues its speech on a thread of its own, and
     leaving that thread behind is invisible in a command that exits straight
     afterwards and is not in one that comes back to a menu.
     """
+    if args.fix and ask is None and not sys.stdin.isatty():
+        print(
+            "error: --fix asks before it runs anything, and there is no terminal here to ask on",
+            file=sys.stderr,
+        )
+        return 2
     speaking = None if args.voice == "none" else make_voice(args.voice)
     try:
-        checks = run_preflight(
-            None if speaking is None else speaking.controller,
-            make_button(args.button),
-            args.button,
-            None if args.log is None else Path(args.log),
-            log_dir=None if args.dir is None else Path(args.dir),
-            resume=args.resume,
-            interfaces=args.interface,
-            langs=(args.lang, args.ssid_lang),
-            sweep=sweep_of(args),
-            aloud=args.aloud,
-        )
+        button = make_button(args.button)
+
+        def look(aloud: bool = False) -> list[Check]:
+            return run_preflight(
+                None if speaking is None else speaking.controller,
+                button,
+                args.button,
+                None if args.log is None else Path(args.log),
+                log_dir=None if args.dir is None else Path(args.dir),
+                resume=args.resume,
+                interfaces=args.interface,
+                langs=(args.lang, args.ssid_lang),
+                sweep=sweep_of(args),
+                aloud=aloud,
+            )
+
+        checks = look(args.aloud)
+        if args.fix:
+            voice = next((one for one in checks if one.name == "voice"), None)
+
+            def look_again() -> list[Check]:
+                # Nothing that is run touches the voice, which may have been heard already.
+                return [voice if voice and one.name == "voice" else one for one in look()]
+
+            checks = put_right(checks, look_again, input if ask is None else ask, use_color())
+        else:
+            # The menu has the same offer to make, as one of its own options.
+            print(format_preflight(checks, color=use_color(), hint=not args.assistant))
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        return 130
     finally:
         if speaking is not None:
             speaking.close()
-    print(format_preflight(checks, color=use_color()))
     return 1 if any(check.failed for check in checks) else 0
 
 
@@ -2196,6 +2230,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.aloud and not (args.preflight or args.assistant):
         parser.error("--aloud: only meaningful together with --preflight or --assistant")
+    if args.fix and not args.preflight:
+        parser.error("--fix: only meaningful together with --preflight")
     if args.card_offset and not args.check_map:
         parser.error("--card-offset: only meaningful together with --check-map")
     if args.watch and args.dir is not None:

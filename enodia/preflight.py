@@ -8,11 +8,14 @@ positions nobody is writing down, a clock that is off, a battery that will not
 last. Each check answers in one line, and the exit status says whether
 to go. What can be put right from a terminal comes after them, as the commands
 to do it with: shown and never run, since most of them change the machine and
-that is for whoever owns it to decide.
+that is for whoever owns it to decide. `--fix` asks for that decision, and then
+runs them (`enodia.repair`).
 """
 
 from __future__ import annotations
 
+import os
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -34,6 +37,7 @@ from enodia.system import (
     clock_synchronized,
     data_dir,
     lid_switch_setting,
+    over_ssh,
     scan_mac_setting,
     session_log_path,
     since_last_sync,
@@ -56,16 +60,22 @@ NO_GPS = "not in use: asterpipe is not running"
 
 # Where distributions put iwd: Arch, and then Debian and Fedora.
 IWD = (Path("/usr/lib/iwd/iwd"), Path("/usr/libexec/iwd"))
-SETUP_GUIDE = "https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md"
 
 
 @dataclass(frozen=True)
 class Step:
-    """What to do about a check that found something wrong."""
+    """What to do about a check that found something wrong.
+
+    `fixes` is for commands that put it right by themselves, which `--fix` offers to run.
+    Not for those that only look, nor for installing something or joining a group, which are
+    for the owner of the laptop to type.
+    """
 
     do: str
     run: tuple[str, ...] = ()  # commands, each to be pasted as it is
     then: str = ""  # what they leave behind, or what else has to happen
+    fixes: bool = False
+    drops: bool = False  # whether they drop the connection the laptop is on
 
 
 @dataclass(frozen=True)
@@ -134,7 +144,7 @@ def _switch_on(blocked: dict[str, str]) -> Step | None:
         return None
     if "hard" in blocked.values():
         return Step("Switch the Wi-Fi on with the laptop's own switch or key: software cannot.")
-    return Step("Switch the Wi-Fi radio on:", ("rfkill unblock wifi",))
+    return Step("Switch the Wi-Fi radio on:", ("rfkill unblock wifi",), fixes=True)
 
 
 def check_scan(interfaces: Sequence[str] | None = None) -> Check:
@@ -259,6 +269,8 @@ def _developer_mode(card: str) -> Step | None:
         "Meanwhile iwd joins no network by itself. To have it join one: "
         f"iwctl debug {card} autoconnect on. With /etc in place of /run it is for good, and the "
         "laptop then starts without Wi-Fi every time.",
+        fixes=True,
+        drops=True,
     )
 
 
@@ -336,6 +348,7 @@ KEEP_AWAKE = Step(
         "sudo systemctl kill -s HUP systemd-logind",
     ),
     "With /etc in place of /run it is for good, in any bag and not only on a walk.",
+    fixes=True,
 )
 DESKTOP = " (a desktop environment may handle the lid itself; check its power settings too)"
 
@@ -656,6 +669,10 @@ def _device(button: ButtonMarker, path: Path) -> str:
     return str(path) if described is None else f"{path} ({shown(described.name)})"
 
 
+UDEV_RULES = Path("/run/udev/rules.d")  # what is told to udev here lasts until a restart
+SETFACL = "/usr/bin/setfacl"  # in full, since udev looks for it nowhere else, and as root
+
+
 def _let_read(button: ButtonMarker) -> Step:
     """How to be let read the headset, and never the keyboard.
 
@@ -664,22 +681,66 @@ def _let_read(button: ButtonMarker) -> Step:
     read it is no use to a walk, and lets whatever runs as this user read all
     that is typed. For the same reason not the `input` group, which is every
     device there is, but one at a time.
+
+    By a rule for udev and not on the device itself, because a headset that is
+    connected again is a new device, which nobody was let read. That happened
+    between a preflight and its walk. The rule goes by the device's name, so one
+    with no letter in it has none: its rule would be for every device there is.
     """
-    known = button.described
-    paths = [one for one in button.paths if one not in known or not known[one].is_keyboard]
-    if not paths:
+    known = [button.described[path] for path in button.paths if path in button.described]
+    headsets = [
+        one
+        for one in known
+        if not (one.is_keyboard or one.is_built_in) and any(map(str.isalnum, one.name))
+    ]
+    if not headsets:
         return replace(
             CONNECT_HEADSET,
-            do="Connect the headset, if it has a button, and run this again. What was found is "
-            "the keyboard, which a walk does not need: leave it as it is. What there is to read:",
+            do="Connect the headset, if it has a button, and run this again. What was found is the "
+            "keyboard, or other keys of the laptop, which a walk does not need: leave them as they "
+            "are. What there is to read:",
         )
     return Step(
-        "Let your user read the headset's button"
-        + (", with the line of the one that is the headset:" if len(paths) > 1 else ":"),
-        tuple(f'sudo setfacl -m "u:$USER:r" {path}' for path in paths),
-        "It lasts until the headset is connected again. To make it last, see "
-        f"{SETUP_GUIDE}#reading-the-headset-button",
+        "Let your user read the headset's button, each time it is connected and until the laptop "
+        "restarts:",
+        (
+            f"sudo mkdir -p {UDEV_RULES}",
+            *(
+                f"printf '{rule}\\n' | sudo tee -a {file}"
+                for file, rule in dict.fromkeys(_rule(one.name) for one in headsets)
+            ),
+            "sudo udevadm control --reload",
+            f"sudo udevadm trigger --settle {' '.join(str(one.path) for one in headsets)}",
+        ),
+        "With /etc in place of /run it is for good.",
+        fixes=True,
     )
+
+
+def _rule(name: str) -> tuple[Path, str]:
+    """The rule that lets this user read the devices called this, and the file it goes in.
+
+    A headset calls itself what it likes, and this is for root to follow. So of its name go
+    the letters, the digits and what cannot end the quotes it is in, for udev or for the
+    shell, and in place of the rest a `*`, which is anything at all. A keyboard is left out
+    whatever it is called.
+
+    The file has the headset's name as well. One in `/etc/udev/rules.d` hides the one in `/run`
+    that is called the same, so with one name for all of them, a headset that was given its
+    rule for good would have left the next one with none. And 70 is after 60-input-id.rules,
+    which is what tells udev that a device is a keyboard.
+
+    With `setfacl`, by the user's number. `OWNER=` would be shorter, but for a user who is not
+    one of the system's systemd 258 takes no notice of it, and 260 does and says it will stop.
+    `uaccess` is for whoever is at the laptop's screen, and not for somebody over SSH.
+    """
+    safe = re.sub(r"\*+", "*", "".join(c if c.isalnum() or c in " ._()+-" else "*" for c in name))
+    words = "-".join(re.findall(r"[^\W_]+", name))
+    rule = (
+        f'ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{{name}}=="{safe}", '
+        f'ENV{{ID_INPUT_KEYBOARD}}!="1", RUN+="{SETFACL} -m u:{os.getuid()}:r $devnode"'
+    )
+    return UDEV_RULES / f"70-enodia-{words}.rules", rule
 
 
 def check_clock() -> Check:
@@ -700,6 +761,7 @@ def check_clock() -> Check:
             Step(
                 "Connect to a network before leaving, and have the clock set from it:",
                 ("sudo timedatectl set-ntp true",),
+                fixes=True,
             ),
         )
     age = since_last_sync()
@@ -789,32 +851,65 @@ def run_preflight(
 
 
 def next_steps(checks: Sequence[Check]) -> list[Step]:
-    """What to do, each once: first what keeps the walk at home, then what it can do without."""
+    """What to do, each once: first what keeps the walk at home, then what it can do without.
+
+    And last of all what drops the connection, since the clock is set from it.
+    """
     steps: list[Step] = []
     for one in sorted(checks, key=lambda check: not check.failed):
         if one.step is not None and one.status != OK and one.step not in steps:
             steps.append(one.step)
-    return steps
+    return sorted(steps, key=lambda step: step.drops)
 
 
-def format_preflight(checks: Sequence[Check], color: bool = False) -> str:
-    """One line per check, what to do, and the verdict. With `color`, green, yellow and red."""
+def for_fix(steps: Sequence[Step]) -> list[Step]:
+    """The steps `--fix` offers to run, in their order.
 
-    def paint(status: str, text: str) -> str:
-        return f"{COLORS[status]}{text}{RESET}" if color else text
+    Over SSH, not the one that drops the connection: there it is also the way back in.
+    """
+    return [one for one in steps if one.fixes and not (one.drops and over_ssh())]
 
-    lines = [f"{paint(c.status, f'{c.status:<5}')} {c.name:<11} {c.detail}" for c in checks]
+
+def _paint(status: str, text: str, color: bool) -> str:
+    return f"{COLORS[status]}{text}{RESET}" if color else text
+
+
+def check_lines(checks: Sequence[Check], color: bool = False) -> list[str]:
+    """One line per check."""
+    return [
+        f"{_paint(one.status, f'{one.status:<5}', color)} {one.name:<11} {one.detail}"
+        for one in checks
+    ]
+
+
+def step_lines(place: int, step: Step, color: bool = False) -> list[str]:
+    """One step under its number: what it is for, its commands, and what they leave behind."""
+    lines = [f"  {place}. {step.do}"]
+    lines += [f"       {BOLD}{line}{RESET}" if color else f"       {line}" for line in step.run]
+    return [*lines, f"     {step.then}"] if step.then else lines
+
+
+def verdict(checks: Sequence[Check], color: bool = False) -> str:
+    """Whether to go, and what it is that says no."""
+    failed = [check.name for check in checks if check.failed]
+    said = f"Do not go: {', '.join(failed)}." if failed else "Ready to go."
+    return f"{BOLD}{_paint(FAIL if failed else OK, said, color)}" if color else said
+
+
+def format_preflight(checks: Sequence[Check], color: bool = False, hint: bool = False) -> str:
+    """One line per check, what to do, and the verdict. With `color`, green, yellow and red.
+
+    With `hint` it also says which of the steps `--fix` would run.
+    """
+    lines = check_lines(checks, color)
     steps = next_steps(checks)
     if steps:
         lines += ["", "Next steps:"]
     for place, step in enumerate(steps, 1):
-        lines.append(f"  {place}. {step.do}")
-        lines += [f"       {BOLD}{line}{RESET}" if color else f"       {line}" for line in step.run]
-        if step.then:
-            lines.append(f"     {step.then}")
-    failed = [check.name for check in checks if check.failed]
-    verdict = f"Do not go: {', '.join(failed)}." if failed else "Ready to go."
-    if color:
-        verdict = f"{BOLD}{paint(FAIL if failed else OK, verdict)}"
-    lines += ["", verdict]
-    return "\n".join(lines)
+        lines += step_lines(place, step, color)
+    offered = for_fix(steps)
+    if hint and offered:
+        places = [str(place) for place, step in enumerate(steps, 1) if step in offered]
+        several = f"{', '.join(places[:-1])} and {places[-1]}" if places[1:] else places[0]
+        lines += ["", f"With --fix, Enodia asks about {several}, and runs what you say yes to."]
+    return "\n".join([*lines, "", verdict(checks, color)])

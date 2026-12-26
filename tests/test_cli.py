@@ -8,12 +8,13 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from ifpeek import AccessPoint, WifiScan
 
 import enodia
-from enodia import cli
+from enodia import cli, repair
 from enodia import voice as voice_module
 from enodia.channels import INTERVAL, SHARE
 from enodia.draw import BLOCK
@@ -37,6 +38,7 @@ from enodia.fingerprint import (
     read_map,
 )
 from enodia.netlog import SeenNetwork, read_log
+from enodia.preflight import OK, WARN, Check, Step
 from enodia.reconcile import check_passes, reconcile
 from enodia.replay import Rerun, check_run
 from enodia.voice import ESpeak
@@ -719,6 +721,7 @@ def test_button_path_takes_any_key(monkeypatch, capsys, tmp_path):
     os.mkfifo(fifo)
     ButtonFakeMonitor.used = None
     monkeypatch.setattr(cli, "WifiMonitor", ButtonFakeMonitor)
+    monkeypatch.setattr(cli, "list_input_devices", list)
     assert cli.main(["--voice", "none", "--button", str(fifo)]) == 0
     assert ButtonFakeMonitor.used.keys is None
     ButtonFakeMonitor.used.close()
@@ -733,6 +736,7 @@ def test_button_without_permission_is_announced(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(button_module.os, "open", refuse)
     ButtonFakeMonitor.used = None
     monkeypatch.setattr(cli, "WifiMonitor", ButtonFakeMonitor)
+    monkeypatch.setattr(cli, "list_input_devices", list)
     assert cli.main(["--voice", "none", "--button", str(tmp_path / "event0")]) == 0
     out = capsys.readouterr().out
     assert "Button unavailable: no permission" in out and "'input' group" in out
@@ -742,9 +746,25 @@ def test_button_without_permission_is_announced(monkeypatch, capsys, tmp_path):
 def test_button_path_that_does_not_exist_is_announced(monkeypatch, capsys, tmp_path):
     ButtonFakeMonitor.used = None
     monkeypatch.setattr(cli, "WifiMonitor", ButtonFakeMonitor)
+    monkeypatch.setattr(cli, "list_input_devices", list)
     assert cli.main(["--voice", "none", "--button", str(tmp_path / "nope")]) == 0
     out = capsys.readouterr().out
     assert "Could not open" in out and "Button unavailable" in out
+
+
+def test_a_button_named_by_its_path_is_known_for_what_it_is(monkeypatch, tmp_path):
+    from enodia.button import InputDevice
+
+    # As the preflight goes by, which never has the keyboard read, whoever names it.
+    device = InputDevice(tmp_path / "event13", "JBL TUNE760NC (AVRCP)", frozenset({164}), 5)
+    device.path.touch()
+    (tmp_path / "headset").symlink_to(device.path)
+    monkeypatch.setattr(cli, "list_input_devices", lambda: [device])
+    for name in ("event13", "headset"):
+        button = cli.make_button(str(tmp_path / name))
+        assert button.described == {device.path: device} and button.keys is None
+    other = cli.make_button(str(tmp_path / "hidraw3"))
+    assert other.paths == [tmp_path / "hidraw3"] and other.described == {}
 
 
 @pytest.fixture
@@ -3371,6 +3391,74 @@ def test_aloud_without_a_preflight_is_an_error(capsys):
         cli.main(["--aloud"])
     assert stopped.value.code == 2
     assert "--aloud: only meaningful together with --preflight" in capsys.readouterr().err
+
+
+@pytest.fixture
+def looks(monkeypatch):
+    """How each look of the preflight was made. The clock is adrift until it has been set."""
+    looks = SimpleNamespace(aloud=[], ran=[])
+
+    def run_preflight(voice, *args, **kwargs):
+        looks.aloud.append(kwargs["aloud"])
+        voice = Check("voice", OK, "spoke" if kwargs["aloud"] else "can speak. To hear it: --aloud")
+        if looks.ran:
+            return [voice, Check("clock", OK, "right")]
+        return [voice, Check("clock", WARN, "adrift", Step("Set it:", ("set clock",), fixes=True))]
+
+    def run_line(line):
+        looks.ran.append(line)
+        return 0
+
+    monkeypatch.setattr(cli, "run_preflight", run_preflight)
+    monkeypatch.setattr(repair, "run_line", run_line)
+    monkeypatch.setattr(cli.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    return looks
+
+
+FIXING = ["--preflight", "--fix", "--voice", "none", "--button", "off"]
+
+
+def test_fix_asks_runs_and_checks_again_without_speaking_twice(monkeypatch, capsys, looks):
+    asked = []
+    monkeypatch.setattr(cli, "input", lambda prompt: asked.append(prompt) or "y", raising=False)
+    assert cli.main([*FIXING, "--aloud"]) == 0
+    assert len(asked) == 1 and looks.ran == ["set clock"] and looks.aloud == [True, False]
+    out = capsys.readouterr().out
+    assert out.startswith("OK    voice       spoke\nWARN  clock       adrift\n")
+    # It was heard, so the second list does not say how to hear it.
+    assert out.endswith("OK    voice       spoke\nOK    clock       right\n\nReady to go.\n")
+
+
+def test_without_fix_nothing_is_asked_and_the_way_to_ask_is_said(capsys, looks):
+    assert cli.main([one for one in FIXING if one != "--fix"]) == 0
+    assert "With --fix, Enodia asks about 1, and runs what you say yes to." in (
+        capsys.readouterr().out
+    )
+    assert looks.ran == []
+
+
+def test_fix_needs_somebody_to_ask(monkeypatch, capsys, looks):
+    monkeypatch.setattr(cli.sys, "stdin", SimpleNamespace(isatty=lambda: False))
+    assert cli.main(FIXING) == 2
+    assert "there is no terminal here to ask on" in capsys.readouterr().err
+    assert looks.aloud == []
+
+
+def test_ctrl_c_leaves_the_preflight_with_nothing_more_run(monkeypatch, capsys, looks):
+    def leave(prompt):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "input", leave, raising=False)
+    assert cli.main(FIXING) == 130
+    assert capsys.readouterr().out.endswith("\nStopped.\n") and looks.ran == []
+
+
+def test_fix_without_a_preflight_is_an_error(capsys):
+    for argv in (["--fix"], ["--fix", "--assistant"]):
+        with pytest.raises(SystemExit) as stopped:
+            cli.main(argv)
+        assert stopped.value.code == 2
+        assert "--fix: only meaningful together with --preflight" in capsys.readouterr().err
 
 
 def test_the_preflight_checks_the_channels_of_a_walk_that_chooses_them(monkeypatch):

@@ -77,6 +77,15 @@ def test_it_goes_with_an_enodia_that_is_killed(systemd):
     ("script", "why"),
     [
         (NO, "Access denied"),
+        # What it says to somebody who came in over SSH, but for the part about programs.
+        (
+            (
+                'echo "Failed to inhibit: Access denied as the requested operation requires '
+                "interactive authentication. However, interactive authentication has not been "
+                'enabled by the calling program." >&2; exit 1'
+            ),
+            "Access denied as the requested operation requires interactive authentication",
+        ),
         ("exit 1", "systemd-inhibit ended and did not say why"),
         # What it says is one line of the preflight, however many it says it in.
         ("echo one >&2; echo two >&2; exit 1", "one two"),
