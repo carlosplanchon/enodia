@@ -57,26 +57,32 @@ from enodia.tui import (
     BLOCK,
     FIELD_GROUNDS,
     FIELD_INKS,
+    FIELD_NAMES,
     FRESH,
     GAP_S,
     GROUND,
     GROUNDS,
     GROUNDS_256,
+    HELP,
     INKS,
     LEAST,
     LIKE,
+    MUTED,
+    NAME_WITHIN,
     PAGE,
     PARK,
     QUARTERS,
     ROAD,
     SPEEDS,
     SURE,
+    TEXT,
     TRAIL,
     WATER,
     WHITE,
     ZOOMS,
     Dots,
     Live,
+    Name,
     Plan,
     Recorded,
     View,
@@ -377,6 +383,9 @@ def test_the_other_keys_change_how_it_is_seen(tape):
     # It is seen on the map, so from the table that is where it goes, painted before or not.
     for keys in (["tab", "c"], ["c", "tab", "c"]):
         assert (pressing(tape, *keys).matches, pressing(tape, *keys).table) == (True, False)
+    assert pressing(tape).names and not pressing(tape, "s").names
+    for keys in (["s", "s"], ["tab", "s"], ["s", "tab", "s"]):
+        assert (pressing(tape, *keys).names, pressing(tape, *keys).table) == (True, False)
     assert not press("q", View(), tape, 0.0)
 
 
@@ -982,6 +991,315 @@ def test_whoever_drew_the_river_is_credited_with_no_street_beside_it(tape, detai
     assert "© OpenStreetMap contributors" in "".join(lines)
 
 
+# --- the names of the streets -------------------------------------------------------
+
+
+def walked(*blocks):
+    """The blocks of a map: the corners at the two ends of each, and where these are."""
+    return Blocks(
+        [
+            Fingerprint(
+                Place(*corners, tenth / 10, *spot(*midway(*ends, tenth / 10)), 100.0),
+                (),
+                BEFORE,
+                f"{BEFORE}#{number}",
+                at(0),
+            )
+            for number, (corners, ends) in enumerate(blocks)
+            for tenth in range(11)
+        ]
+    )
+
+
+def midway(start, end, share):
+    return tuple(one + (other - one) * share for one, other in zip(start, end, strict=True))
+
+
+def straight(name, *places):
+    return Street(name, tuple(spot(*place) for place in places))
+
+
+# Three blocks of one street that goes east and three of one that goes south, from one corner.
+CORNER = walked(
+    *(
+        ((f"Artigas y {one}", f"Artigas y {one + 1}"), ((100 * one, 0), (100 * one + 100, 0)))
+        for one in range(3)
+    ),
+    *(
+        ((f"Ituzaingó y {one}", f"Ituzaingó y {one + 1}"), ((0, 100 * one), (0, 100 * one + 100)))
+        for one in range(3)
+    ),
+)
+
+
+def names_of(plan, width=90, height=36, zoom=1.0, near=None):
+    """Where the names are in a window of a plan, and the window."""
+    window = plan.window(width, height, zoom, near)
+    return {one.text.strip(): one for one in plan.names(window)}, window
+
+
+def middle_of(name):
+    return name.x + len(name.text) // 2, name.y
+
+
+def covered(name):
+    """The cells that a name is written over."""
+    return {(at, name.y) for at in range(name.x, name.x + len(name.text))}
+
+
+def under(plan, window, *places):
+    """The cells of the map that a line goes over."""
+    dots = Dots(window.width, window.height, {})
+    dots.path([window.dot(plan.metres(spot(*place))) for place in places], ROAD)
+    return set(dots.cells)
+
+
+def beside(cells):
+    """Some cells and all that are around them."""
+    return {(x + right, y + down) for x, y in cells for right in (-1, 0, 1) for down in (-1, 0, 1)}
+
+
+def test_each_street_has_its_name_past_the_last_of_its_blocks():
+    names, window = names_of(plan := Plan(CORNER))
+    corner, south = (window.cell(plan.metres(spot(0, metres)))[0] for metres in (0, 300))
+    along, down = names["Artigas"], names["Ituzaingó"]
+    # At the end of the one that goes along the line, and over or under that of the other.
+    assert along.y == corner[1] and along.x + len(along.text) == corner[0]
+    assert middle_of(down)[0] == corner[0] and down.y in (corner[1] - 1, south[1] + 1)
+    assert along.walked and down.walked
+    # Where it is known how the street goes on it is over it, and not straight on.
+    streets = StreetMap(roads=(straight("Artigas", (0, 0), (300, 0), (400, 100)),))
+    names, window = names_of(plan := Plan(CORNER, streets))
+    assert middle_of(names["Artigas"]) in under(plan, window, (300, 0), (400, 100))
+
+
+@pytest.mark.parametrize("details", [True, False])
+def test_the_names_are_on_the_map_until_they_are_taken_off(tape, details):
+    streets = StreetMap(
+        roads=(
+            straight("Real", (-200, 0), (1700, 0)),
+            straight("Colón", (700, -300), (700, 600)),
+            straight("La que dobla", (300, 100), (300, 500), (600, 500)),
+        )
+    )
+    known, other = (TEXT, MUTED) if details else FIELD_NAMES
+
+    def inks(**view):
+        canvas = canvas_of(tape, 8, 140, 40, streets, details=details, **view)
+        found = {}
+        for one in ("Real", "Otra", "Colón", "La que dobla"):
+            for line, row in zip(canvas.text(), canvas.rows, strict=True):
+                # Not in the panel, which has the name of the street the answer is on.
+                at = line[:90].find(f" {one} ")
+                if at >= 0:
+                    found[one] = {row[at + 1][1], row[at + len(one)][1]}
+        return found
+
+    # Of the streets that the map has blocks of, and of the rest.
+    each = {"Real": {known}, "Otra": {known}, "Colón": {other}, "La que dobla": {other}}
+    assert inks() == inks(matches=True) == each
+    assert inks(names=False) == {}
+    # Without the streets around, the map still knows the ones it has.
+    streets = None
+    assert inks() == {"Real": {known}, "Otra": {known}}
+
+
+def test_a_street_is_called_as_the_notebook_calls_it():
+    # The file has what the notebook calls the street and what OpenStreetMap does, over the same
+    # line, and another one that only crosses it.
+    line = (-200, 0), (0, 0), (200, 0), (400, 0)
+    streets = StreetMap(
+        streets=(straight("artigas", *line),),
+        roads=(
+            straight("General José Artigas", *line),
+            straight("Colón", (200, -200), (200, 0), (200, 400)),
+        ),
+    )
+    plan = Plan(CORNER, streets)
+    assert [one.name for one in plan.called] == ["Artigas", "Ituzaingó", "Colón"]
+    assert [(len(one.walked), len(one.whole)) for one in plan.called] == [(3, 2), (3, 0), (0, 1)]
+    # One corner is where it was twice, and not a block of it. And a mark that is no corner is of
+    # no street.
+    marks = (("Colón y 1", "colón y 1"), ("La plaza", "El puente"))
+    blocks = walked(*((one, ((0, 0), (100, 0))) for one in marks))
+    assert Plan(blocks).called == [] and names_of(Plan(blocks))[0] == {}
+
+
+def test_a_street_that_ends_leaves_the_next_one_its_place():
+    # The same line goes on under other names, to the north and to the south.
+    streets = StreetMap(
+        roads=(
+            straight("Ituzaingó", (0, 0), (0, 300)),
+            straight("Sarandí", (0, 0), (0, -100)),
+            straight("Solís", (0, 300), (0, 400)),
+        )
+    )
+    names, window = names_of(plan := Plan(CORNER, streets))
+    for one, where in {"Ituzaingó": (0, 300), "Sarandí": (0, -100), "Solís": (300, 400)}.items():
+        on = under(plan, window, *((0, metres) for metres in where))
+        assert middle_of(names[one]) in on
+    assert names["Ituzaingó"].walked and not names["Sarandí"].walked
+
+
+def test_no_other_street_goes_through_the_middle_of_a_name():
+    # Two that end at one corner, each its own way, would go on from it under one name.
+    blocks = walked(
+        (("Artigas y 0", "Artigas y 1"), ((0, 0), (200, 100))),
+        (
+            ("Juan Zorrilla de San Martín y 0", "Juan Zorrilla de San Martín y 1"),
+            ((0, 0), (60, 200)),
+        ),
+    )
+    for width in range(50, 120, 7):
+        names, window = names_of(plan := Plan(blocks), width, width // 3)
+        ways = {
+            "Artigas": under(plan, window, (-400, -200), (400, 200)),
+            "Juan Zorrilla de San Martín": under(plan, window, (-120, -400), (120, 400)),
+        }
+        for one, way in ways.items():
+            (x, y), wide = middle_of(names[one]), len(names[one].text)
+            assert (x, y) in beside(way)
+            others = set().union(*(ways[other] for other in ways if other != one))
+            assert others.isdisjoint((x + away, y) for away in range(-(wide // 8), wide // 8 + 1))
+
+
+def test_a_street_that_goes_along_the_line_has_its_name_above_it():
+    streets = StreetMap(roads=(straight("Colón", (150, -300), (150, 300)),))
+    # So near that its ends are out of view, and it goes from one side to the other.
+    names, window = names_of(plan := Plan(CORNER, streets), 60, 24, 4, spot(150))
+    (x, y), wide = middle_of(names["Artigas"]), len(names["Artigas"].text)
+    on = under(plan, window, (0, 0), (300, 0))
+    assert {(at, y + 1) for at in range(x - wide // 2, x + wide // 2)} <= on
+    # The one that crosses it has its own over itself, and neither is over the other.
+    assert middle_of(names["Colón"]) in under(plan, window, (150, -300), (150, 300))
+    assert not names["Colón"].walked
+
+
+def test_a_street_beside_its_blocks_is_not_written_over_either():
+    # Four metres from where OpenStreetMap has it, which is where the GPS went.
+    streets = StreetMap(roads=(straight("Artigas", (0, 4), (300, 4)),))
+    names, window = names_of(plan := Plan(CORNER, streets), 90, 40, 2, spot(150))
+    lines = [under(plan, window, (0, south), (300, south)) for south in (0, 4)]
+    assert {y for _, y in lines[0]} != {y for _, y in lines[1]}
+    assert covered(names["Artigas"]).isdisjoint(lines[0] | lines[1])
+
+
+@pytest.mark.parametrize("name", ["Artigas", "Ituzaingó"])
+def test_a_street_along_the_blocks_of_another_is_not_named_over_them(name):
+    # In the very same cells, as two streets near each other are from far enough.
+    line = [(at, 0) if name == "Artigas" else (0, at) for at in (-900, 300)]
+    roads = tuple(straight(one, *line) for one in (name, "Pasaje Sur"))
+    names, window = names_of(plan := Plan(CORNER, StreetMap(roads=roads)), 120, 36, 0.5)
+    own, other = covered(names[name]), covered(names["Pasaje Sur"])
+    assert other.isdisjoint(own | under(plan, window, (300, 0), (0, 0), (0, 300)))
+    assert middle_of(names["Pasaje Sur"]) in under(plan, window, *line)
+
+
+@pytest.mark.parametrize(("apart", "written"), [(20, 2), (10, 1), (5, 0)])
+def test_a_name_that_would_hide_too_much_is_left_out(apart, written):
+    # Two long ones, of a street with a block and of one without, and on both sides of each some
+    # that go along with it, so many metres apart.
+    long = {"Juan Zorrilla de San Martín": 0, "Avenida Brigadier Lavalleja": 200}
+    first, _ = long
+    blocks = walked(((f"{first} y 0", f"{first} y 1"), ((0, 0), (0, 300))))
+    along = {
+        f"Camino {at}": at for at in range(-200, 401, apart) if abs(at) > 30 and abs(at - 200) > 30
+    }
+    roads = tuple(straight(name, (at, -900), (at, 900)) for name, at in (long | along).items())
+    names, _ = names_of(Plan(blocks, StreetMap(roads=roads)), 120)
+    assert [name for name in long if name in names] == list(long)[:written]
+
+
+@pytest.mark.parametrize(("last", "written"), [(600, True), (700, False)])
+def test_a_name_is_near_its_blocks_or_nowhere(last, written):
+    # So many streets across it that there is room for it only past the last of them.
+    across = (straight(f"Camino {at}", (-300, at), (300, at)) for at in range(-1200, last + 1, 10))
+    streets = StreetMap(roads=(straight("Ituzaingó", (0, -1200), (0, 3000)), *across))
+    names, window = names_of(plan := Plan(CORNER, streets), 90, 40, 0.25)
+    (_, end), (_, past) = (window.cell(plan.metres(spot(0, south)))[0] for south in (300, last))
+    assert past < window.height - 4 and (past - end > NAME_WITHIN) is not written
+    assert ("Ituzaingó" in names) is written
+    assert not written or middle_of(names["Ituzaingó"])[1] == past + 1
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "zoom"), [(40, 12, 1), (90, 36, 1), (90, 36, 0.5), (90, 36, 4)]
+)
+def test_the_names_leave_room_for_each_other_and_for_the_map(width, height, zoom):
+    # Streets close together, more of them than there is room for the names of.
+    ways = {"Artigas": ((0, 0), (300, 0)), "Ituzaingó": ((0, 0), (0, 300))}
+    for one in range(-9, 14):
+        ways[f"Avenida del número {one}"] = (-600, 40 * one + 9), (900, 40 * one + 29)
+        ways[f"Camino {one}"] = (60 * one + 9, -600), (60 * one + 39, 900)
+    roads = tuple(straight(name, *way) for name, way in list(ways.items())[2:])
+    names, window = names_of(
+        plan := Plan(CORNER, StreetMap(roads=roads)), width, height, zoom, spot(100, 20)
+    )
+    # Those that were walked are there with all of the map in view, and as many of the rest as
+    # there is room for.
+    assert 2 < len(names) < len(ways)
+    assert zoom > 1 or {"Artigas", "Ituzaingó"} < names.keys()
+    goes = {name: under(plan, window, *way) for name, way in ways.items()}
+    blocks = goes["Artigas"] | goes["Ituzaingó"]
+    taken = set()
+    for name, one in names.items():
+        # Not on the first line nor the last, and never one over another.
+        assert 0 < one.y < height - 1 and 0 <= one.x <= width - len(one.text)
+        assert taken.isdisjoint(covered(one))
+        taken |= covered(one)
+        # Nothing but its own street through the middle, and not much of the others to the sides.
+        others = set().union(*(way for other, way in goes.items() if other != name)) - goes[name]
+        (x, y), reach = middle_of(one), len(one.text) // 8
+        assert others.isdisjoint((x + away, y) for away in range(-reach, reach + 1))
+        hidden = covered(one) & others
+        assert len(hidden) + 3 * len(hidden & blocks) <= (12 if one.walked else 6)
+
+
+def test_a_name_there_is_no_room_for_is_left_out():
+    long = "Avenida " + "de los Treinta y Tres Orientales " * 3
+    blocks = walked(((f"{long}, 0", f"{long}, 1"), ((0, 0), (0, 100))))
+    assert names_of(Plan(blocks))[0] == {}
+    assert names_of(Plan(blocks), 200)[0].keys() == {long.strip()}
+
+
+def test_blocks_that_are_all_in_one_place_say_nothing_of_where_the_street_goes():
+    blocks = walked((("Artigas y 0", "Artigas y 1"), ((0, 0), (0, 0))))
+    plan = Plan(blocks)
+    assert plan.called[0].ahead(100.0) == []
+    # And the name would hide all that there is of it.
+    assert names_of(plan)[0] == {}
+
+
+def test_the_names_are_placed_once_for_as_long_as_the_map_stays(tape, monkeypatch):
+    plan, times = Plan(tape.rerun.blocks), []
+    monkeypatch.setattr(Plan, "_written", lambda self, window: times.append(window) or iter(()))
+    for cycle in (5, 6, 7):
+        draw(tape, plan, View(cycle), 100, 30)
+    assert len(times) == 1
+    draw(tape, plan, View(7), 120, 30)
+    draw(tape, plan, View(7, zoom=2), 120, 30)
+    assert len(times) == 3
+
+
+def test_the_answer_goes_over_a_name_and_a_name_over_the_trail(tape, monkeypatch):
+    def around_it():
+        # On the map, and not on the block that is drawn in the panel.
+        lines = [line[1:63] for line in canvas_of(tape, 8, gps=False).text()[2:23]]
+        return next(line[line.index("●") - 6 :][:12] for line in lines if "●" in line)
+
+    trail = around_it()[2:6]
+    assert "\u2801" <= min(trail) <= max(trail) <= "\u28ff"
+    plan = Plan(tape.rerun.blocks)
+    here = plan.metres(tape.moments[7].shown.place.coordinates)
+    (x, y), _ = plan.window(62, 21, 1).cell(here)
+    names = [Name(x - 6, y, " Calle Real ", True)]
+    monkeypatch.setattr(Plan, "names", lambda self, window: names)
+    assert around_it() == " Calle●Real "
+
+
+# --- how near it is seen ------------------------------------------------------------
+
+
 def test_nearer_the_window_goes_after_whoever_it_follows_without_going_with_every_step(tape):
     plan = Plan(tape.rerun.blocks)
     assert plan.window(60, 21, 1, spot(700)) == plan.window(60, 21, 1)
@@ -1230,10 +1548,16 @@ def test_the_line_over_the_map_says_as_much_as_there_is_room_for(tape):
         assert "like" not in line[len(says) :] and "%" not in line[len(says) :]
 
 
-def test_the_key_that_paints_says_what_comes_of_it(tape):
+def test_the_keys_that_change_the_map_say_what_comes_of_them(tape):
     assert "c trails" in shown(tape, 8, matches=True)[-1]
     # From the table it goes to what is painted, though it was asked for before.
     assert "c matches" in shown(tape, 8, table=True, matches=True)[-1]
+    # And so with the names, where there is room to say it.
+    assert "s no names" in shown(tape, 8, width=140)[-1]
+    assert "s names" in shown(tape, 8, width=140, names=False)[-1]
+    assert "s names" in shown(tape, 8, width=140, table=True)[-1]
+    for names in (True, False):
+        assert "s names" in shown(tape, 8, width=140, details=False, names=names)[-1]
 
 
 # --- all of it --------------------------------------------------------------------
@@ -1246,7 +1570,11 @@ def test_the_help_says_the_keys_and_the_marks(tape, alone):
     assert "Nearer, or farther: twice, four times, and back" in said
     assert "What this scan by itself is like, or the trails" in said
     assert "Where it had you: amber in doubt, grey once lost" in said
-    assert "grey once lost " in "\n".join(canvas_of(tape, 8, *LEAST, help=True).text())
+    assert "With the names of the streets, or without them" in said and "│ q  " in said
+    # In the least there is it loses the key to leave, which is on the line under it.
+    least = canvas_of(tape, 8, *LEAST, help=True).text()
+    assert [key for key, does in HELP if f"│ {key}  " not in "\n".join(least)] == ["q"]
+    assert "grey once lost " in "\n".join(least) and "q quit" in least[-1]
     assert "Where the GPS was. It has no part in the answers" in said
     assert "Wrong by the GPS, as the report counts it" in said
     without = "\n".join(shown(alone, 8, help=True))

@@ -277,6 +277,8 @@ class Blocks:
         }
         if not self.lines:
             raise RunCheckError("the map has no coordinates to set against a GPS")
+        # The two ends of each as they were written, which the keys are not (`Place.key`).
+        self.names = {key: places[key][0].stretch for key in self.lines}
         # The tenths that the points of each are the middles of, but for its two ends.
         self.tenths = {
             key: sorted({tenth(one.fraction) for one in places[key] if one.coordinates})

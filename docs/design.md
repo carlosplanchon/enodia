@@ -1117,6 +1117,18 @@ nearest to either is the same grey, so they have a blue and a green picked by ha
 at all there would be nothing to tell a river from a park, or either from the land, and they are
 left out. The view still opens on the map alone, and a river beyond its edge takes a `Z`.
 
+**A name is over its own street.** A terminal writes along its lines and no other way. One letter
+under the other down a street that goes askew cannot be read, and a name beside a street could be
+of any of those around. So it is written straight with its middle over its street, which goes in at
+one side of it and out at the other, and no other street may go through its middle. Of all the
+places like that it takes the one where it hides the least, and the blocks cost the most, since the
+trails are on them. That is mostly just past the last block that was walked, where the street goes
+on, or would. Where another street goes on from there with a name of its own, that place is left to
+it. With no room there, the name is over a block, and if the street goes along the lines it is on
+the one above, or it would hide all of it. The names are placed once for each view and not at each
+scan, or they would move about while somebody walks, and one that would hide too much of the map is
+left out.
+
 **The screen is text before it is a screen.** It is worked out whole, as lines, and only the ones
 that changed are sent to the terminal, which is what lets it be played over ssh. A test reads those
 lines, so what is on the screen at each scan is checked without a terminal. `curses`, which comes

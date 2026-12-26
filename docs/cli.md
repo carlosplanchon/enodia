@@ -498,6 +498,7 @@ GPS that was on for an hour and a half.
 | `z`, `Z` | nearer, or farther: twice, four times, and back to the whole map. Nearer, the view goes after the GPS, or after the answer. Farther, the map stays in the middle, with more around it |
 | `c` | what the scan by itself is like, painted on the blocks, or the trails |
 | `g` | with the GPS, or without it |
+| `s` | with the names of the streets, or without them |
 | `?` | the keys, and what the marks are |
 | `q`, or Ctrl+C | leave |
 
@@ -510,6 +511,12 @@ GPS that was on for an hour and a half.
   last was and turns grey, and the panel says for how long there has been no estimate. An arrow
   at the edge points to a position outside the view. Press `Z` to see more of the surrounding
   area, such as a river a few blocks off.
+- **The name of a street** is written over it, mostly past the end of the surveyed blocks, so as to
+  hide as little as it can. It is light when there are surveyed blocks of that street in view and
+  dimmer when there are none. Those that there is no room for are left out, more of them the
+  smaller the window, and going nearer or farther places them again. Without `--streets` there are
+  only the streets of the surveyed blocks, and only where the notebook calls its corners by the two
+  streets that meet there. `s` takes the names off and puts them back.
 - **Position** shows the street and progress from A to B. TRACKING means the run has a fresh
   estimate, and not that it is right. The dot is as amber when the run is in doubt, and then it
   is the panel that says so: UNCERTAIN, or HELD with how old the estimate is. With `--gps`, the

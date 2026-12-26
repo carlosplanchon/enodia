@@ -25,10 +25,10 @@ import threading
 import time
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
-from math import ceil, floor, hypot, inf
+from math import ceil, dist, floor, hypot, inf
 from statistics import mean
 from typing import NamedTuple, Protocol, TypeVar
 
@@ -62,7 +62,15 @@ from enodia.netlog import LogRecord, counted, how_long
 from enodia.reconcile import corner_streets, folded, is_stop
 from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun, tenth
 from enodia.streets import Line, StreetMap, east_north
-from enodia.terminal import COLORS_256, NO_COLOR, TRUE_COLOR, Canvas, blend, shortened
+from enodia.terminal import (
+    COLORS_256,
+    NO_COLOR,
+    TRUE_COLOR,
+    Canvas,
+    blend,
+    cells_of,
+    shortened,
+)
 
 T = TypeVar("T")
 Place = tuple[float, float]
@@ -164,6 +172,8 @@ NIGHT, GROUND, STRIP, SLATE = "#0a1015", "#0b1219", "#10171d", "#111a21"
 BRIGHT, LABEL, FAINT, HAIRLINE = "#edf3f7", "#c5d0d9", "#94a5b2", "#2a3943"
 AMBER, CYAN, MINT, CORAL = "#ffbd59", "#69d6e5", "#6adcb1", "#ff8679"
 FIELD_GROUNDS = {WATER: "#0d2b45", PARK: "#143322"}
+# The name of a street with blocks of the map in view, and of any other.
+FIELD_NAMES = LABEL, "#66798a"
 FIELD_INKS = {
     ROAD: "#293c48",
     BLOCK: "#879daa",
@@ -564,6 +574,7 @@ class View:
     table: bool = False
     gps: bool = False  # only where there is one
     matches: bool = False  # what else the scan is like, instead of where the run has been
+    names: bool = True  # of the streets
     help: bool = False
     # An answer to the last key, until the next one, or until so long in a run that goes on.
     said: str = ""
@@ -687,6 +698,8 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
     elif key == "c":
         # From the table it is asked for on the map, whether it was there before or not.
         view.matches, view.table = view.table or not view.matches, False
+    elif key == "s":
+        view.names, view.table = view.table or not view.names, False
     elif key == "g" and tape.gps:
         view.gps = not view.gps
     elif key == "?":
@@ -812,6 +825,106 @@ def _inside(window: Window, rings: Sequence[Sequence[tuple[float, float]]]) -> I
                 yield x, line
 
 
+def _under(window: Window, lines: Iterable[Sequence[tuple[float, float]]]) -> set[Dot]:
+    """The cells that some lines go over, as much of them as is in view."""
+    dots = Dots(window.width, window.height, {})
+    for line in lines:
+        dots.path([window.dot(place) for place in line], ROAD)
+    return set(dots.cells)
+
+
+def _around(cell: Dot) -> Iterator[Dot]:
+    """A cell and the eight around it."""
+    return ((cell[0] + right, cell[1] + down) for right in (-1, 0, 1) for down in (-1, 0, 1))
+
+
+class Called(NamedTuple):
+    """A street that has a name: the blocks of it that the map has, and all that is drawn of it."""
+
+    name: str
+    walked: list[list[tuple[float, float]]]
+    whole: list[list[tuple[float, float]]]
+
+    def ahead(self, metres: float) -> list[list[tuple[float, float]]]:
+        """Where it would go on past the last of its blocks, at each end, straight on from it."""
+        ends = [
+            (last, first)
+            for line in self.walked
+            for first, last in ((line[0], line[-1]), (line[-1], line[0]))
+            if first != last
+        ]
+        if not ends:
+            return []
+        # The two that are the farthest from each other.
+        one = max(ends, key=lambda end: dist(end[0], ends[0][0]))
+        other = max(ends, key=lambda end: dist(end[0], one[0]))
+        gone = []
+        for last, first in (one, other):
+            share = metres / dist(first, last)
+            east, north = last[0] - first[0], last[1] - first[1]
+            gone.append([last, (last[0] + east * share, last[1] + north * share)])
+        return gone
+
+
+class Name(NamedTuple):
+    """The name of a street where it is written, with a space at each end: from which cell on, and
+    whether there are blocks of it in view."""
+
+    x: int
+    y: int
+    text: str
+    walked: bool
+
+
+# How far from the blocks of its street a name may be, in lines of the map, with two columns to
+# a line.
+NAME_WITHIN = 9
+# What it costs a name to hide a cell of a block, which is where the trails go, of any other
+# street, and of the water or a park, which is seen behind it all the same.
+HIDES_BLOCK, HIDES_STREET, HIDES_GROUND = 4, 1, 0.25
+# The most that a name may hide of what is not its own street, when there are blocks of this in
+# view and when there are none.
+NAME_HIDES = 12, 6
+# What there is against a name that is past the end of its street, and on the line above it.
+PAST_THE_END, ABOVE = 2, 5
+
+
+class Spot(NamedTuple):
+    """Where a name could be written, and what there is against it, whatever it would hide."""
+
+    cost: float
+    y: int
+    x: int
+
+
+def _spots(
+    window: Window, wide: int, walked: set[Dot], whole: set[Dot], ahead: set[Dot]
+) -> Iterator[Spot]:
+    """Where a name so many cells wide could be written, from the cells that its street goes over:
+    its blocks, all of it, and where it would go on past its end.
+
+    Straight, since a terminal has no other way, and with its middle over the street, which goes
+    in at one side of the name and out at the other. Or on the line above, where the street goes
+    along under all of it and would be hidden. Near the blocks, or near the middle of the map if
+    there are none in view.
+    """
+    street = walked | whole
+    columns, lines = zip(*(walked or {(window.width // 2, window.height // 2)}), strict=True)
+    (west, east), (north, south) = (min(columns), max(columns)), (min(lines), max(lines))
+    for x, y in street | ahead:
+        away = max(west - x, x - east, 0) / 2 + max(north - y, y - south, 0)
+        left = x - wide // 2
+        if not 0 <= left <= window.width - wide or (walked and away > NAME_WITHIN):
+            continue
+        cost = away / (3 if walked else 10) + PAST_THE_END * ((x, y) in ahead)
+        # The first line and the last are for the north and for the scale.
+        if 0 < y < window.height - 1:
+            yield Spot(cost, y, left)
+        under = (((at, y), (at, y + 1)) for at in range(left, left + wide))
+        if y > 1 and all(one in street or lower in street for one, lower in under):
+            yield Spot(cost + ABOVE, y - 1, left)
+
+
 class Plan:
     """The map as it is drawn: its blocks and the streets around them, in metres.
 
@@ -840,6 +953,7 @@ class Plan:
             for area in areas
         ]
         self.rivers = [self._flat(line) for line in around.rivers]
+        self.called = self._by_name(blocks, around)
         # Whether any of it is from OpenStreetMap, which is to be credited then.
         self.credited = bool(around.streets) or around.surroundings
         # The tenths of each, from halfway to the one before to halfway to the one after.
@@ -853,6 +967,7 @@ class Plan:
             ):
                 self.tenths[key, at] = ends[0], middle, ends[1]
         self._last: tuple[Window, Ground, Drawn] | None = None
+        self._names: tuple[Window, list[Name]] | None = None
 
     def metres(self, place: tuple[float, float]) -> tuple[float, float]:
         """Where a place is, east and north of the middle."""
@@ -889,6 +1004,91 @@ class Plan:
                     dots.path([window.dot(place) for place in line], layer)
             self._last = window, self._ground(window), dots.cells
         return self._last[1:]
+
+    def _by_name(self, blocks: Blocks, around: StreetMap) -> list[Called]:
+        """The streets that have a name, each with all there is of it.
+
+        By the name in the notebook, which may be another than the one OpenStreetMap writes, and
+        then the street is in the file under both. It is the same one where two points of it
+        are, since two streets that cross each other share one.
+        """
+        found: dict[str, Called] = {}
+
+        def street(name: str) -> Called:
+            return found.setdefault(folded(name), Called(name, [], []))
+
+        for key, (line, _) in blocks.lines.items():
+            name, crossing, _ = named(*blocks.names[key])
+            if name and crossing:
+                street(name).walked.append(self._flat(line))
+        noted = [(one.name, set(one.line)) for one in around.streets]
+        for one in (*around.streets, *around.roads):
+            as_noted = (name for name, way in noted if len(way.intersection(one.line)) > 1)
+            street(next(as_noted, one.name)).whole.append(self._flat(one.line))
+        return list(found.values())
+
+    def names(self, window: Window) -> list[Name]:
+        """The names of the streets in a window, where each of them goes, kept like the rest."""
+        if self._names is None or self._names[0] != window:
+            self._names = window, list(self._written(window))
+        return self._names[1]
+
+    def _written(self, window: Window) -> Iterator[Name]:
+        """The names that there is room for, each where it hides the least.
+
+        Which is past the blocks of its street, where this goes on, or over one of them where
+        there is nowhere else, but over no more than a third of what there is of them. The ones
+        that were walked go first, and of them the longest. No other street goes through the
+        middle of a name, or it could be the name of that one.
+        """
+        ground, drawn = self.drawn(window)
+        hides: dict[Dot, float] = dict.fromkeys(ground, HIDES_GROUND)
+        for at, (layer, _) in drawn.items():
+            hides[at] = HIDES_BLOCK if layer == BLOCK else HIDES_STREET
+        streets = []
+        for one in self.called:
+            walked, whole = _under(window, one.walked), _under(window, one.whole)
+            # A block and its street are seldom the same line, and beside it this is the block.
+            walked |= {at for at in whole if not walked.isdisjoint(_around(at))}
+            # Over a block of another street it would be the name of that one, and past the end of
+            # its own over any other street.
+            whole = {at for at in whole if at in walked or drawn[at][0] != BLOCK}
+            ahead = _under(window, one.ahead(4 * NAME_WITHIN / window.scale)) - drawn.keys()
+            streets.append((one.name, walked, whole, ahead))
+            # Two streets that end at one corner would go on from it, each its own way.
+            hides.update((at, max(hides.get(at, 0), HIDES_STREET)) for at in ahead)
+        streets.sort(key=lambda each: (-len(each[1]), -len(each[2]), each[0]))
+        for name, walked, whole, ahead in streets:
+            text = f" {name} "
+            wide = len(cells_of(text))
+            # What it hides of its own street is not of the rest, unless there is a name over it.
+            own = {at for at in walked | whole | ahead if hides[at] < inf}
+            best, least = None, inf
+            for spot in sorted(_spots(window, wide, walked, whole, ahead)):
+                if spot.cost >= least:
+                    break
+                over = [(at, spot.y) for at in range(spot.x, spot.x + wide)]
+                rest = [0 if at in own else hides.get(at, 0) for at in over]
+                half, near = wide // 2, wide // 8
+                blocks = len(walked.intersection(over))
+                if (
+                    max(rest[half - near : half + near + 1]) >= HIDES_STREET
+                    or sum(rest) > NAME_HIDES[not walked]
+                    or 3 * blocks > len(walked)
+                ):
+                    continue
+                cost = spot.cost + sum(rest) + HIDES_BLOCK * blocks
+                if cost < least:
+                    best, least = spot, cost
+            if best is None:
+                continue
+            yield Name(best.x, best.y, text, bool(walked))
+            # The next one is not over it nor right beside it, and on the line above or below there
+            # is an end of that one at the most.
+            for at in range(best.x - 1, best.x + wide + 1):
+                hides[at, best.y] = inf
+                for beside in (best.y - 1, best.y + 1):
+                    hides[at, beside] = hides.get((at, beside), 0) + 1
 
     def _ground(self, window: Window) -> Ground:
         """The water and the parks in a window.
@@ -1008,6 +1208,11 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
             shade.line(dot(start), dot(end), ROAD)
         for x, y in shade.cells:
             canvas.tint(box.x + x, box.y + y, blend(here_ink, paper, 0.3))
+
+    if view.names:
+        inks_of = (TEXT, MUTED) if view.details else FIELD_NAMES
+        for name in plan.names(window):
+            canvas.put(box.x + name.x, box.y + name.y, name.text, inks_of[not name.walked])
 
     # Under the marks, since the last line is where the arrow to what is south of it goes.
     _draw_scale(canvas, box, window.scale / 2, paper)
@@ -1365,6 +1570,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             ("z Z", "zoom", 2),
             ("c", "trails" if view.matches and not view.table else "matches", 1),
             ("g", "no GPS" if view.gps else "GPS", 4),
+            ("s", "no names" if view.names and not view.table else "names", 6),
             ("d", "field", 5),
             ("?", "help", 0),
             ("q", "end" if tape.live else "quit", 0),
@@ -1381,6 +1587,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             ("c", "trails" if view.matches and not view.table else "matches", 6),
             ("g", "GPS", 3),
             ("z", "zoom", 2),
+            ("s", "names", 7),
             ("d", "details", 1),
             ("?", "help", 0),
             ("q", "end" if tape.live else "quit", 0),
@@ -1422,6 +1629,7 @@ HELP = (
     ("z Z", "Nearer, or farther: twice, four times, and back"),
     ("c", "What this scan by itself is like, or the trails"),
     ("g", "With the GPS, or without it"),
+    ("s", "With the names of the streets, or without them"),
     ("d", "Field view or full diagnostics"),
     ("J", "Jump to a scan by number, then Enter"),
     ("q", "Leave"),
@@ -1461,6 +1669,8 @@ def _draw_help(canvas: Canvas, tape: Tape, details: bool) -> None:
     if not details:
         keys = [("j J" if key == "J" else key, does) for key, does in keys]
     width = min(70, canvas.width - 2)
+    # Over all but the line of the keys. In the smallest there is, the marks take the place of the
+    # last one, the one to leave, which that line has.
     height = min(canvas.height - 1, len(keys) + len(marks) + 3)
     x, y = (canvas.width - width) // 2, max((canvas.height - height) // 2, 0)
     canvas.fill(x, y, width, height, PAPER if details else SLATE)
