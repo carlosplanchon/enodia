@@ -499,6 +499,7 @@ GPS that was on for an hour and a half.
 | `c` | what the scan by itself is like, painted on the blocks, or the trails |
 | `g` | with the GPS, or without it |
 | `s` | with the names of the streets, or without them |
+| `a` | with the access points, or without them |
 | `?` | the keys, and what the marks are |
 | `q`, or Ctrl+C | leave |
 
@@ -546,6 +547,14 @@ GPS that was on for an hour and a half.
   was not enough to say where, and the line says that. These are averages of what was heard around
   each place, so they are mostly less than the similarity in the panel, which is that of the best
   scan there, and they are not how likely it is that you were there.
+- **With `a`** a green triangle is an access point that the scan heard and the map knows, where the
+  walks of the map heard it best, and the stronger the scan heard it the lighter it is. That is on
+  the street or near it, and not where the access point is, which is most likely in a house. `▲` is
+  one that was heard best around one place. `△` is one that was heard about as well all along, or
+  fewer than three times, and could be anywhere around there. The green behind the streets is all
+  that the map has, brighter where there are more of them. Those that the map does not know have no
+  place to be drawn at, and "Known / in view" in the panel counts them. When an answer is in doubt,
+  look at where the triangles are: they are what it goes by.
 - **Diagnostics** (`d`) also show the speed, the travel mode, how many walks agree and
   the estimated distance within which two answers in three fall, where available. Of the GPS
   they have what it says of the answer, how far from it the answers were on average up to that

@@ -995,12 +995,12 @@ class Estimate:
 
         Many sightings are no guarantee either -- a straight street sees the
         access point from a line, which pins it down along the street and not
-        across it (see `_estimate_from`) -- but under three is not worth a map.
+        across it (see `estimate_from`) -- but under three is not worth a map.
         """
         return self.sightings < 3
 
 
-def _estimate_from(points: Sequence[tuple[float, float, float]]) -> Estimate | None:
+def estimate_from(points: Sequence[tuple[float, float, float]]) -> Estimate | None:
     """Weighted centroid of the places a network was seen from, and their spread.
 
     The spread is the weighted mean distance of the sightings from the centroid:
@@ -1166,7 +1166,7 @@ def _route_estimate_from(
     `RepeatedStretch.shift` measures.
 
     The spread is the weighted mean distance from the centroid, as a fraction of
-    the stretch, and carries the same warning as `_estimate_from`: it says how
+    the stretch, and carries the same warning as `estimate_from`: it says how
     much the walk pinned the access point down, not how accurate the centroid is.
     """
     if not by_stretch:
@@ -1179,7 +1179,7 @@ def _route_estimate_from(
         # point it is, once the exponent is small enough to push every sighting
         # under the smallest number there is, and then no sighting says more
         # than another and there is nothing to average. No estimate, which is
-        # what `_estimate_from` answers to the same weights, and the report
+        # what `estimate_from` answers to the same weights, and the report
         # still has where the network came in strongest.
         return None
     along = sum(place * weight for place, weight in points) / total
@@ -1649,7 +1649,7 @@ def reconcile(
     located = {
         key: replace(
             item,
-            estimate=_estimate_from(seen_from.get(key, [])),
+            estimate=estimate_from(seen_from.get(key, [])),
             route_estimate=_route_estimate_from(seen_along.get(key, {})),
         )
         for key, item in best.items()

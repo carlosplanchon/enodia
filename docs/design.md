@@ -1093,6 +1093,14 @@ scans before have put it there. For every one of the 4,226 scans that were given
 maps, the line under the map says so, or the answer is at the corner where the two blocks meet. It
 is a similarity all the same, and not how likely it is that somebody was there.
 
+**The access points are where they are heard best.** `a` draws the ones a scan heard, which is what
+the answer comes from, and it is not where they are: a walk hears both sides of a street from the
+middle of it. It is the estimate the report has, the middle of where each was heard weighed by how
+strong. Of the 781 networks of the map of the third outing it is around one place for 315, and the
+rest were heard about as well all along, or once or twice. So those have an empty triangle, or the
+map would say more than it knows. All the ones it has would be hundreds of marks over the streets
+and the trails, and they are a light behind them instead, which hides nothing.
+
 It could have been hills, in perspective, and that was drawn and left out. A hill hides what is
 behind it, whichever side it is looked at from. And there is hardly a landscape: a block with no
 corner in common with the brightest is nearly as alike in 1 to 3 scans of a hundred. What a scan

@@ -27,6 +27,7 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from itertools import pairwise
 from math import ceil, dist, floor, hypot, inf
 from statistics import mean
@@ -185,6 +186,14 @@ FIELD_INKS = {
     TRAIL: "#d89745",
     FRESH: AMBER,
 }
+
+# An access point that is heard at a scan, where the map has it heard best: whether that is one
+# place, or all along where it was heard. The stronger it is the lighter, between these.
+PINNED, LOOSE = "▲", "△"
+HEARD = f"{PINNED} APs heard"
+FAINT_DBM, LOUD_DBM = -90.0, -55.0
+# What there is behind a cell for each access point that the map has there, and the most.
+GLOW, GLOWS = 0.05, 0.3
 
 
 class State(NamedTuple):
@@ -579,6 +588,7 @@ class View:
     gps: bool = False  # only where there is one
     matches: bool = False  # what else the scan is like, instead of where the run has been
     names: bool = True  # of the streets
+    access: bool = False  # the access points, where each is heard best
     help: bool = False
     # An answer to the last key, until the next one, or until so long in a run that goes on.
     said: str = ""
@@ -704,6 +714,8 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
         view.matches, view.table = view.table or not view.matches, False
     elif key == "s":
         view.names, view.table = view.table or not view.names, False
+    elif key == "a":
+        view.access, view.table = view.table or not view.access, False
     elif key == "g" and tape.gps:
         view.gps = not view.gps
     elif key == "?":
@@ -1130,6 +1142,7 @@ class Plan:
         ]
         self.rivers = [self._flat(line) for line in around.rivers]
         self.called = self._by_name(blocks, around)
+        self._heard = blocks
         # Whether any of it is from OpenStreetMap, which is to be credited then.
         self.credited = bool(around.streets) or around.surroundings
         # The tenths of each, from halfway to the one before to halfway to the one after.
@@ -1143,6 +1156,7 @@ class Plan:
             ):
                 self.tenths[key, at] = ends[0], middle, ends[1]
         self._last: tuple[Window, Ground, Drawn] | None = None
+        self._glow: tuple[Window, Counter[Dot]] | None = None
         self._names: tuple[Window, list[Name]] | None = None
         self._by_block: dict[tuple[str, str], list[Name]] = {}  # in that same window
         self.block_of = dict(zip(blocks.lines, self.blocks, strict=True))
@@ -1182,6 +1196,29 @@ class Plan:
                     dots.path([window.dot(place) for place in line], layer)
             self._last = window, self._ground(window), dots.cells
         return self._last[1:]
+
+    @cached_property
+    def access(self) -> dict[str, tuple[tuple[float, float], bool]]:
+        """Where each access point of the map is heard best, and whether that is one place."""
+        return {
+            key: (self.metres((one.lat, one.lon)), not (one.few_sightings or one.barely_pinned))
+            for key, one in self._heard.heard_best.items()
+        }
+
+    def glow(self, window: Window) -> Counter[Dot]:
+        """How many access points are heard best in each cell of a window, kept like the rest."""
+        if self._glow is None or self._glow[0] != window:
+            dots = (window.dot(place) for place, _ in self.access.values())
+            cells = Counter((x // 2, y // 4) for x, y in dots)
+            inside = Counter(
+                {
+                    (x, y): many
+                    for (x, y), many in cells.items()
+                    if 0 <= x < window.width and 0 <= y < window.height
+                }
+            )
+            self._glow = window, inside
+        return self._glow[1]
 
     def _by_name(self, blocks: Blocks, around: StreetMap) -> list[Called]:
         """The streets that have a name, each with all there is of it.
@@ -1345,6 +1382,19 @@ def _so_alike(hundredths: int) -> str:
     return blend(WHITE, DARK_FINGERPRINT, 0.4 + 0.6 * min(max(share, 0.0), 1.0))
 
 
+def _heard_at(moment: Moment, plan: Plan, window: Window) -> dict[Dot, tuple[float, bool]]:
+    """The cells of the access points that a scan heard and the map has, each with how strong the
+    strongest of them is there, and whether it is that one place that it is heard best at."""
+    found: dict[Dot, tuple[float, bool]] = {}
+    for network in moment.look or ():
+        if network.identified and network.has_signal and network.key in plan.access:
+            place, pinned = plan.access[network.key]
+            cell, away = window.cell(place)
+            if away is None:
+                found[cell] = max(found.get(cell, (-inf, False)), (network.strength, pinned))
+    return found
+
+
 def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> None:
     """Where the run had somebody, on the blocks of the map, and where the GPS was."""
     moment = tape.moments[view.index]
@@ -1390,6 +1440,11 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
             ink = bridge
         canvas.mark(box.x + x, box.y + y, chr(0x2800 + mask), ink)
 
+    if view.access:
+        for (x, y), many in plan.glow(window).items():
+            behind = canvas.rows[box.y + y][box.x + x][2]
+            canvas.tint(box.x + x, box.y + y, blend(MINT, behind, min(GLOW * many, GLOWS)))
+
     if band is not None:
         # The streets it may be on, with the light of the answer behind them.
         shade = Dots(box.width, box.height, {})
@@ -1397,6 +1452,12 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
             shade.line(dot(start), dot(end), ROAD)
         for x, y in shade.cells:
             canvas.tint(box.x + x, box.y + y, blend(here_ink, paper, 0.3))
+
+    if view.access:
+        for (x, y), (level, pinned) in _heard_at(moment, plan, window).items():
+            share = (level - FAINT_DBM) / (LOUD_DBM - FAINT_DBM)
+            ink = blend(MINT, paper, 0.6 + 0.4 * min(max(share, 0.0), 1.0))
+            canvas.mark(box.x + x, box.y + y, PINNED if pinned else LOOSE, ink, bold=True)
 
     if view.names:
         # The street the answer is on has its name by it and in its colour. Lost, the name stays
@@ -1776,6 +1837,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             ("c", "trails" if view.matches and not view.table else "matches", 1),
             ("g", "no GPS" if view.gps else "GPS", 4),
             ("s", "no names" if view.names and not view.table else "names", 6),
+            ("a", "no APs" if view.access and not view.table else "APs", 7),
             ("d", "field", 5),
             ("?", "help", 0),
             ("q", "end" if tape.live else "quit", 0),
@@ -1793,6 +1855,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             ("g", "GPS", 3),
             ("z", "zoom", 2),
             ("s", "names", 7),
+            ("a", "APs", 8),
             ("d", "details", 1),
             ("?", "help", 0),
             ("q", "end" if tape.live else "quit", 0),
@@ -1834,7 +1897,7 @@ HELP = (
     ("z Z", "Nearer, or farther: twice, four times, and back"),
     ("c", "What this scan by itself is like, or the trails"),
     ("g", "With the GPS, or without it"),
-    ("s", "With the names of the streets, or without them"),
+    ("s a", "The names of the streets, or the access points heard"),
     ("d", "Field view or full diagnostics"),
     ("J", "Jump to a scan by number, then Enter"),
     ("q", "Leave"),
@@ -2091,6 +2154,9 @@ def _field_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: Vi
         end -= 7
     canvas.put_right(end, y, "● Enodia", AMBER)
     end -= 10
+    if view.access and end - x >= 30:
+        canvas.put_right(end, y, HEARD, MINT)
+        end -= len(HEARD) + 2
     if view.matches:
         _draw_widths(canvas, x + 12, y, end)
     elif end - x >= 22:
@@ -2241,7 +2307,9 @@ def _draw_head(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: Vi
         return
     x = box.x + box.width
     marks = [("◆ GPS", DARK_GPS)] if view.gps else []
-    for mark, ink in [*marks, ("● Enodia", DARK_HERE)]:
+    marks += [("● Enodia", DARK_HERE)]
+    marks += [(HEARD, MINT)] if view.access and box.width >= 50 else []
+    for mark, ink in marks:
         canvas.put_right(x, y, mark, ink)
         x -= len(mark) + 2
     if view.matches:

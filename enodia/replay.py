@@ -26,6 +26,7 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import cached_property
 from math import hypot, inf, sqrt
 from statistics import mean, median
 
@@ -47,7 +48,7 @@ from enodia.fingerprint import (
 )
 from enodia.geotag import Fix, LiveGps
 from enodia.netlog import SCAN_FAILED_EVENT, LogRecord, counted
-from enodia.reconcile import LastHeard, merged_scans
+from enodia.reconcile import Estimate, LastHeard, estimate_from, merged_scans, signal_weight
 from enodia.streets import Line, distance_metres, east_north, line_length_m, nearest_point
 from enodia.track import DOUBTFUL, Beside, GpsTrack
 
@@ -286,6 +287,25 @@ class Blocks:
         }
         self.unplaced = len(drawn) - len(self.lines)
         self.summary = map_summary(fingerprints)
+        self._fingerprints = fingerprints
+
+    @cached_property
+    def heard_best(self) -> dict[str, Estimate]:
+        """Where each network of the map is heard best, by its key, as a report has it.
+
+        That is on the streets that were walked or between them, and not where the access point
+        is: whoever goes down a street hears the ones on both sides of it from the middle.
+        """
+        heard: dict[str, list[tuple[float, float, float]]] = {}
+        for one in self._fingerprints:
+            if one.place.coordinates is None:
+                continue
+            for key, level in one.signals.items():
+                if level is not None:
+                    seen = (*one.place.coordinates, signal_weight(level))
+                    heard.setdefault(key, []).append(seen)
+        found = {key: estimate_from(points) for key, points in heard.items()}
+        return {key: estimate for key, estimate in found.items() if estimate is not None}
 
     def beyond(self, here: tuple[float, float]) -> float:
         """How far a place is from the nearest of them, in metres."""

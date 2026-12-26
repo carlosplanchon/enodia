@@ -8,7 +8,7 @@ import threading
 from collections import deque
 from dataclasses import replace
 from itertools import count, pairwise
-from math import inf
+from math import dist, inf
 from statistics import mean
 
 import pytest
@@ -38,11 +38,19 @@ from enodia.fingerprint import (
     write_map,
 )
 from enodia.geotag import LiveGps
-from enodia.netlog import NetworkLog, network_from_json, read_log, records_for_outing
+from enodia.netlog import (
+    LogRecord,
+    NetworkLog,
+    SeenNetwork,
+    network_from_json,
+    read_log,
+    records_for_outing,
+)
 from enodia.replay import (
     Blocks,
     Compared,
     LiveCheck,
+    Moment,
     Rerun,
     RunCheckError,
     check_run,
@@ -69,10 +77,12 @@ from enodia.tui import (
     LEADER,
     LEAST,
     LIKE,
+    LOOSE,
     NAME_WITHIN,
     NAMES,
     PAGE,
     PARK,
+    PINNED,
     PLACED,
     QUARTERS,
     ROAD,
@@ -1493,6 +1503,96 @@ def test_the_answer_goes_over_a_name_and_a_name_over_the_trail(tape, monkeypatch
     assert around_it() == " Calle●Real "
 
 
+# --- the access points --------------------------------------------------------------
+
+
+def level_of(name, dbm):
+    return SeenNetwork(name, f"02:00:00:00:00:{ord(name):02x}", None, 2412, dbm, None)
+
+
+def around_a_street():
+    """A block of three hundred metres and what is heard along it: one network in the middle and
+    no farther than sixty metres, one that is as strong all along, and one that was heard once."""
+    return Blocks(
+        [
+            Fingerprint(
+                Place("Artigas y 0", "Artigas y 1", along / 300, *spot(along), 300.0),
+                (
+                    level_of("B", -70),
+                    level_of("A", -40 - abs(along - 150)),
+                    *([level_of("C", -80)] if along == 300 else []),
+                ),
+                BEFORE,
+                f"{BEFORE}#0",
+                at(0),
+            )
+            for along in range(0, 301, 10)
+        ]
+    )
+
+
+def test_an_access_point_is_where_it_is_heard_best_and_says_whether_that_is_one_place():
+    plan = Plan(around_a_street())
+    middle, loose, once = (plan.access[level_of(one, -50).key] for one in "ABC")
+    assert dist(middle[0], plan.metres(spot(150))) < 5 and middle[1]
+    # As strong all along, it could be anywhere, and heard once it is only where that was.
+    assert not loose[1] and not once[1]
+    assert dist(once[0], plan.metres(spot(300))) < 1
+
+
+def test_the_access_points_a_scan_hears_are_on_the_map_the_stronger_the_lighter():
+    blocks = around_a_street()
+    plan, window = Plan(blocks), Plan(blocks).window(60, 21, 1)
+    stranger, no_level = level_of("Z", -30), level_of("A", None)
+    look = InView([level_of("A", -60), level_of("C", -88), stranger])
+    heard = tui._heard_at(Moment(LogRecord(event="scan"), look=look), plan, window)
+    middle, end = (window.cell(plan.access[level_of(one, 0).key][0])[0] for one in "AC")
+    assert heard == {middle: (-60.0, True), end: (-88.0, False)}
+    # Two in one cell are the strongest of them, and one with no level is not drawn, nor is there
+    # anything to draw of a cycle with no scan.
+    both = InView([level_of("A", -60), level_of("B", -50)])
+    cells = tui._heard_at(Moment(LogRecord(event="scan"), look=both), plan, window)
+    assert cells == {middle: (-50.0, False)}
+    for nothing in (InView([no_level]), None):
+        assert tui._heard_at(Moment(LogRecord(event=""), look=nothing), plan, window) == {}
+    # Nearer, there is only what is in view.
+    near = plan.window(60, 21, 4, spot(0))
+    assert tui._heard_at(Moment(LogRecord(event="scan"), look=look), plan, near) == {}
+    # And every one the map has is behind its cell.
+    assert plan.glow(window).total() == 3 and plan.glow(window) is plan.glow(window)
+
+
+@pytest.mark.parametrize("details", [True, False])
+def test_the_access_points_are_there_when_they_are_asked_for(tape, details):
+    assert not pressing(tape).access and pressing(tape, "a").access
+    for keys in (("tab", "a"), ("a", "tab", "a")):
+        assert (pressing(tape, *keys).access, pressing(tape, *keys).table) == (True, False)
+    options = {"details": details, "gps": False, "names": False}
+    bare = canvas_of(tape, 9, 140, 40, **options)
+    canvas = canvas_of(tape, 9, 140, 40, access=True, **options)
+
+    def marks(canvas):
+        return [
+            cell for row in canvas.rows[4:32] for cell in row[:88] if cell[0] in (PINNED, LOOSE)
+        ]
+
+    assert marks(canvas) and not marks(bare)
+    head = next(line for line in canvas.text()[:5] if "Enodia" in line and "MAP" in line)
+    assert "▲ APs heard  ● Enodia" in head
+    # What is behind them hides nothing: but for the marks, all that is written is the same.
+    for before, after in zip(bare.rows[4:32], canvas.rows[4:32], strict=True):
+        for one, other in zip(before[:88], after[:88], strict=True):
+            assert one[:2] == other[:2] or other[0] in (PINNED, LOOSE)
+    assert any(
+        one[2] != other[2]
+        for before, after in zip(bare.rows, canvas.rows, strict=True)
+        for one, other in zip(before, after, strict=True)
+    )
+    # With no answer there are none that the map knows, and before the first scan none at all.
+    assert not marks(canvas_of(tape, 1, 140, 40, access=True, **options))
+    assert not marks(canvas_of(tape, 13, 140, 40, access=True, **options))
+
+
 # --- how near it is seen ------------------------------------------------------------
 
 
@@ -1752,6 +1852,8 @@ def test_the_keys_that_change_the_map_say_what_comes_of_them(tape):
     assert "s no names" in shown(tape, 8, width=140)[-1]
     assert "s names" in shown(tape, 8, width=140, names=False)[-1]
     assert "s names" in shown(tape, 8, width=140, table=True)[-1]
+    assert "a APs" in shown(tape, 8, width=160)[-1]
+    assert "a no APs" in shown(tape, 8, width=160, access=True)[-1]
     for names in (True, False):
         assert "s names" in shown(tape, 8, width=140, details=False, names=names)[-1]
 
@@ -1766,7 +1868,7 @@ def test_the_help_says_the_keys_and_the_marks(tape, alone):
     assert "Nearer, or farther: twice, four times, and back" in said
     assert "What this scan by itself is like, or the trails" in said
     assert "Where it had you: amber in doubt, grey once lost" in said
-    assert "With the names of the streets, or without them" in said and "│ q  " in said
+    assert "The names of the streets, or the access points heard" in said and "│ q  " in said
     # In the least there is it loses the key to leave, which is on the line under it.
     least = canvas_of(tape, 8, *LEAST, help=True).text()
     assert [key for key, does in HELP if f"│ {key}  " not in "\n".join(least)] == ["q"]
