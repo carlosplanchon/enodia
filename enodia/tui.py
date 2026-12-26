@@ -30,7 +30,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import pairwise
 from math import ceil, dist, floor, hypot, inf
-from statistics import mean
+from statistics import mean, median
 from typing import NamedTuple, Protocol, TypeVar
 
 from enodia.draw import (
@@ -96,6 +96,9 @@ SURE = "q again ends the run. Any other key goes on with it."
 # way of going but a jump from one place to another, which leaves none.
 TRAIL_S = 90.0
 FRESH_S = 15.0
+# Over how long it is said how often there is a scan, and how many times what is usual is slow.
+RATE_S = 15.0
+SLOW = 2.0
 JUMP_MS = 25.0
 JUMP_M = 50.0
 # What there is around the blocks with the whole map in view, for a GPS that left it a little.
@@ -343,6 +346,34 @@ class Tape:
             self._off += against.off_m
             self._given += 1
         self.averages.append(self._off / self._given if self._given else None)
+
+    def every(self, index: int) -> tuple[float, float] | None:
+        """How many seconds there were between one scan and the next, as of a scan: over the last
+        `RATE_S`, or since the one before if that was longer ago, and what is usual in the run.
+
+        A radio that was blocked scanned nothing, and there is none to say of the first scan.
+        """
+        if self.moments[index].blocked:
+            return None
+        when = [
+            at
+            for at, one in zip(self.at, self.moments[: index + 1], strict=False)
+            if not one.blocked
+        ]
+        gaps = [after - before for before, after in pairwise(when)]
+        if not gaps or gaps[-1] < 0:
+            return None
+        # A log has whole seconds, so two scans can be at the same one, and what is usual is taken
+        # of stretches as long as the last and not of the gaps. A clock set back is in none.
+        stretches: list[tuple[int, float]] = [(0, 0.0)]
+        for gap in reversed([gap for gap in gaps if gap >= 0]):
+            many, seconds = stretches[-1]
+            if many and seconds + gap > RATE_S:
+                stretches.append((1, gap))
+            else:
+                stretches[-1] = (many + 1, seconds + gap)
+        lately, *_ = each = [seconds / many for many, seconds in stretches]
+        return (lately, median(each)) if lately else None
 
     def average(self, index: int) -> float | None:
         """How far off the answers given on the map had been on average, as of a scan."""
@@ -672,6 +703,7 @@ class View:
     said: str = ""
     until: float = field(default=0.0, compare=False)
     full: bool = False  # the map alone, with nothing beside it or under it
+    rate: bool = False  # how often there is a scan, among the readings
     bars: bool = True  # over the line of the run, how far off it was or how well it matched
     jump: str | None = None  # scan number being typed, one-based
 
@@ -806,6 +838,11 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
     elif key == "r":
         view.radio, view.table = view.full or view.table or not view.radio, False
         view.other = view.full = False
+    elif key == "i":
+        # Among the readings, so from anything that is in their place it is asked for.
+        away = view.full or view.table or view.other or view.radio
+        view.rate = away or not view.rate
+        view.full = view.table = view.other = view.radio = False
     elif key == "m" and isinstance(tape, Live):
         view.said = tape.flag(view.index)
     elif key in ("m", "M"):
@@ -2036,6 +2073,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
         ("a", "APs", 8),
         ("o", "other", 8),
         ("r", "radio", 8),
+        ("i", "interval", 9),
         ("b", "bars", 7),
         ("f", "panel" if view.full else "full map", 1),
         ("?", "help", 0),
@@ -2096,7 +2134,7 @@ HELP = (
     ("g", "With the GPS, or without it"),
     ("s a o r", "Street names, APs, the other block and why, the radio"),
     ("m M", "The next scan flagged as it went, or the one before"),
-    ("j f b", "Jump to a scan by number, the map alone, the bars"),
+    ("j f b i", "Jump to a scan, the map alone, bars, scan rate"),
     ("q", "Leave"),
 )
 # What some of them do to a run that is going on.
@@ -2211,6 +2249,20 @@ def _status(tape: Tape, view: View) -> tuple[str, str, str]:
     return state.word.upper(), note, state.ink
 
 
+def _how_often(tape: Tape, index: int) -> Row:
+    """How long there is between scans, and what is usual when it is a lot longer than that.
+
+    It was asked for, so it is not one of the lines to go where there is no room.
+    """
+    every = tape.every(index)
+    if every is None:
+        return Row("A scan every", "—")
+    lately, usual = every
+    if lately > SLOW * usual:
+        return Row("A scan every", f"{lately:.1f} s > {usual:.1f} s", figure=AMBER)
+    return Row("A scan every", f"{lately:.1f} s")
+
+
 def _readings(tape: Tape, view: View, width: int, height: int) -> list[Row]:
     """What is said of a scan, a line for each thing, and the same lines for every scan.
 
@@ -2263,6 +2315,7 @@ def _readings(tape: Tape, view: View, width: int, height: int) -> list[Row]:
             spare=1,
         ),
         Row("Channels swept", channels, spare=7),
+        *([_how_often(tape, view.index)] if view.rate else []),
         Row(
             f"Going {moment.travel.said}",
             "—" if moment.speed_ms is None else f"{moment.speed_ms:.1f} m/s",

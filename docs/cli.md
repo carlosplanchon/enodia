@@ -488,6 +488,7 @@ GPS that was on for an hour and a half.
 | Space | play it, at the pace of the walk, or stop. No scan waits for the next for over 5 seconds |
 | `←` `→` | a scan back, or on. `↑` `↓` and `h` `k` `l` also work |
 | `j`, or `J` | type a scan number, counting from 1, then Enter. Backspace edits and Esc cancels. |
+| `i` | with how often there is a scan among the readings, or without it |
 | `b` | with the bars over the line of the run, or the line by itself |
 | `f` | the map with all of the screen, or with the readings beside it |
 | PgUp, PgDn | 30 scans back, or on |
@@ -539,13 +540,19 @@ GPS that was on for an hour and a half.
   the chosen block, before the pace filter moves the estimate. A dash means the reading is
   unavailable, as with `--along matches`. Each bar is one recent match, through the selected
   scan, in the colour of its answer. A dot marks a missing match.
-- **The line of the run** has all of it, with a white dot at the scan you are looking at. Each cell is
-  a few scans and has the colour and the mark of the most common state among them: green for a
+- **With `i`** the panel also has how many seconds there are between one scan and the next, on average
+  over the last 15. When that is more than twice what is usual in the run up to there it is in
+  amber, with the usual after it: `3.1 s > 1.0 s`. A scan of more channels takes longer, and so does
+  a card that other programs are using. The time that the radio was blocked counts as time between
+  two scans.
+- **The line of the run** has all of it, with a white dot at the scan you are looking at. Each cell
+  is a few scans and has the colour and the mark of the most common state among them: green for a
   place, amber and broken where it was uncertain or held, grey where there was no answer and a red
   `x` where it was wrong. The dotted part covers scans still being worked out. From 28 lines up
   there are bars over it, of the distance to the GPS up to 50 m, or of the match when the GPS is
-  hidden. `b` takes them off, and the map has their place. The times above it give elapsed and total log time. The cycle number in the original
-  recording is given too where it differs from the scan number.
+  hidden. `b` takes them off, and the map has their place. The times above it give elapsed and total
+  log time. The cycle number in the original recording is given too where it differs from the scan
+  number.
 - **Over the keys** is what there is to say of that scan, in the words of the live map: the other
   place, an answer held over scans that match nothing, how far short the match is, a radio that was
   blocked. An answer that was wrong by the GPS has a red `x` in the panel and how it was wrong, or

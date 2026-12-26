@@ -2055,6 +2055,45 @@ def test_f_goes_to_the_map_alone_and_back(tape):
     assert pressing(tape, "o", "f", "a").other and pressing(tape, "f", "a", "c", "s").full
 
 
+def test_i_says_how_often_there_is_a_scan(tape):
+    # Ten seconds apart, and it has a line in the smallest there is.
+    for size in ((120, 40), (80, 24), LEAST):
+        for how in ({}, {"gps": False}):
+            lines = shown(tape, 8, *size, rate=True, **how)
+            assert "10.0 s" in next(line for line in lines if "A scan every" in line)
+            assert "A scan every" not in "".join(shown(tape, 8, *size, **how))
+    # Of the first there is nothing to say, nor of a radio that was blocked, and the next one
+    # that scans comes after all of the time that it was.
+    said = {at: panel(shown(tape, at, 120, 40, rate=True))["A scan every"] for at in (1, 13, 15)}
+    assert said == {1: "—", 13: "—", 15: "30.0 s > 10.0 s"}
+    canvas = canvas_of(tape, 15, 120, 40, rate=True)
+    line = next(y for y, one in enumerate(canvas.text()) if "A scan every" in one)
+    assert canvas.rows[line][canvas.text()[line].index("30.0 s")][1] == AMBER
+
+
+def test_how_often_is_of_the_last_seconds_and_not_of_the_whole_run(tape):
+    # A second apart up to the tenth, and four from there.
+    tape.at[:12] = [*range(10), 13, 17]
+    assert tape.every(9) == (1.0, 1.0)
+    assert tape.every(11) == pytest.approx(((4 + 4 + 7) / 9, (15 / 9 + 1) / 2))
+    # Two in each second of a log that has whole ones, and the second of them is a scan too.
+    tape.at[:12] = [at // 2 for at in range(12)]
+    assert tape.every(11) == pytest.approx((5 / 11, 5 / 11))
+    assert tape.every(10) == (0.5, 0.5) and tape.every(1) is None
+    # A clock that is set back says nothing of the scan it was set back at.
+    tape.at[11] = 2
+    assert tape.every(11) is None
+
+
+def test_i_goes_to_the_readings_from_whatever_is_in_their_place(tape):
+    assert pressing(tape, "i").rate and not pressing(tape, "i", "i").rate
+    for key in ("f", "tab", "o", "r"):
+        for keys in ((key, "i"), ("i", key, "i")):
+            seen = pressing(tape, *keys)
+            assert seen.rate and not (seen.full or seen.table or seen.other or seen.radio)
+    assert "i interval" in shown(tape, 8, 200)[-1]
+
+
 def test_b_takes_the_bars_off_the_line_of_the_run_and_puts_them_back(tape):
     assert not pressing(tape, "b").bars and pressing(tape, "b", "b").bars
     for size, lines_of_bars in (((120, 44), 3), ((120, 36), 2), ((100, 30), 1)):
