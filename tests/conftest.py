@@ -10,6 +10,7 @@ and the tests start depending on the machine they run on.
 import importlib
 import os
 import socket
+from contextlib import nullcontext
 
 import ifpeek
 import pytest
@@ -61,6 +62,15 @@ def no_gps(monkeypatch):
     """No asterpipe running, whatever this machine has, unless a test says how one is doing."""
     monkeypatch.setattr(preflight, "asterpipe_status", lambda: None)
     monkeypatch.setattr(assistant, "asterpipe_log", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def no_lock(monkeypatch):
+    """systemd is asked for nothing, and is taken to keep the laptop awake for all that ask,
+    unless a test says otherwise."""
+    for module in (cli, preflight):
+        monkeypatch.setattr(module, "kept_awake", nullcontext)
+    monkeypatch.setattr(preflight, "desktop_may_suspend", lambda: False)
 
 
 _real_now_iso, _real_boottime = netlog.now_iso, netlog.boottime

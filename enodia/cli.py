@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from enodia import __version__, dataset_cli
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
+from enodia.awake import kept_awake
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
 from enodia.channels import INTERVAL, ChannelPlanner
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
@@ -91,7 +92,7 @@ from enodia.netlog import (
     records_for_outing,
     shown,
 )
-from enodia.preflight import format_preflight, run_preflight
+from enodia.preflight import OK, format_preflight, run_preflight, shutting_the_lid
 from enodia.provenance import capture_settings
 from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
@@ -836,6 +837,21 @@ def recording_log(path: Path, args: argparse.Namespace) -> NetworkLog:
     return NetworkLog(path, capture=settings)
 
 
+@contextmanager
+def staying_awake(voice: BackgroundVoice, lang: str) -> Iterator[None]:
+    """Keep the laptop awake while a run goes on, and print what shutting its lid does.
+
+    Said aloud as well where that may put the laptop to sleep, which is to be known before
+    the lid is shut and not after.
+    """
+    with kept_awake() as refused:
+        lid = shutting_the_lid(refused)
+        print(f"Lid: {lid.detail}", flush=True)
+        if lid.status != OK:
+            voice.say("Closing the lid may suspend the laptop", lang=lang)
+        yield
+
+
 def say_location(voice: BackgroundVoice, found: Location | None, lang: str, names: str) -> None:
     """Say where you are, the crossing names in the language network names are read in.
 
@@ -1191,7 +1207,7 @@ def run_watch(
             lambda: max(3 * interval(), LATE_S),
         )
     try:
-        with looked_at as watching:
+        with staying_awake(voice, args.lang), looked_at as watching:
             # One answer for each scan handed in, which is what keeps `cycle`, `scan` and
             # `run.look` those of the scan each answer is for.
             for step in run.follow(fresh(watching), time.monotonic):
@@ -2007,7 +2023,8 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
                 voice.say("Button ready", lang=args.lang)
             else:
                 voice.say("Button unavailable", lang=args.lang)
-        monitor.scan_networks_loop(cycles=args.cycles)
+        with staying_awake(voice, args.lang):
+            monitor.scan_networks_loop(cycles=args.cycles)
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:

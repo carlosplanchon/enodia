@@ -501,8 +501,9 @@ def lid_switch_setting(
     search directory collected by filename and sorted by it, with the highest
     priority copy of each name kept, the last one winning. Only `[Login]`
     counts. None means systemd's own default applies, which is `suspend`: the
-    walk ends when the zip closes. A desktop environment may take the lid
-    switch over and ignore all of this, which nothing here can see.
+    walk ends when the zip closes, unless Enodia keeps the laptop awake
+    (`awake.kept_awake`). A desktop environment may take the lid switch over and
+    ignore all of this, which nothing here can see.
     """
     files = dropin_files(conf, dropins)
     return _last_setting(files, LID_SETTING, section="Login"), unreadable(files)

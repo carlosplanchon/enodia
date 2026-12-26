@@ -34,6 +34,7 @@ with WifiMonitor(
 | `enodia.draw` | `svg_map(result, streets)`, `svg_shape(shape, ground, streets)`, `live_map(fingerprints, found, trail, said, streets, notes=lines, written=when, band=band, gps=(place, error_m), held=held)`, `Frame.around(places)` |
 | `enodia.streets` | `read_streets(path)`, `write_streets(path, drawn)`, `StreetMap.between(here, there)`, `point_along(line, fraction)` |
 | `enodia.preflight` | `run_preflight(...)`, `format_preflight(checks, color)` |
+| `enodia.awake` | `kept_awake()`, which in a `with` keeps the laptop awake until the block ends, its lid shut or not. It gives `None`, or why systemd did not let it. The command line does this around a walk, and a `WifiMonitor` of your own does not. `desktop_may_suspend()`, asked inside the block, says whether a desktop environment can suspend it all the same |
 | `enodia.system` | `session_log_path(directory)`, `data_dir()`, `map_path()`, `battery()`, `lid_switch_setting()` and `scan_mac_setting()`, each answering with what it read and with the files it could not |
 
 See [the CLI reference](cli.md) for the same operations as commands, and [the formats](formats.md) for what the files these read and write look like.

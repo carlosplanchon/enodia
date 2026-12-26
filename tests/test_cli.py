@@ -4,6 +4,7 @@ import importlib.metadata
 import inspect
 import json
 import re
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -746,6 +747,53 @@ def test_button_path_that_does_not_exist_is_announced(monkeypatch, capsys, tmp_p
     assert "Could not open" in out and "Button unavailable" in out
 
 
+@pytest.fixture
+def went(monkeypatch):
+    """What becomes of a run and of the laptop meanwhile, in the order that it does."""
+    went = []
+
+    @contextmanager
+    def kept_awake():
+        went.append("kept awake")
+        try:
+            yield
+        finally:
+            went.append("let go")
+
+    monkeypatch.setattr(cli, "kept_awake", kept_awake)
+    return went
+
+
+def test_a_walk_keeps_the_laptop_awake_until_it_ends(monkeypatch, capsys, went):
+    class Walking(ButtonFakeMonitor):
+        def scan_networks_loop(self, cycles=0):
+            went.append("walked")
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "WifiMonitor", Walking)
+    assert cli.main(["--voice", "none", "--button", "off"]) == 0
+    assert went == ["kept awake", "walked", "let go"]
+    out = capsys.readouterr().out
+    assert "Lid: Enodia keeps the laptop awake while it runs, with its lid shut too\n" in out
+    assert "may suspend" not in out and "Stopped." in out
+
+
+@pytest.mark.parametrize(("setting", "aloud"), [(None, True), ("suspend", True), ("ignore", False)])
+def test_a_walk_that_cannot_keep_the_laptop_awake_says_what_its_lid_does(
+    monkeypatch, capsys, setting, aloud
+):
+    # Over SSH it cannot, and that matters only where logind was not told to leave the lid be.
+    from enodia import preflight
+
+    monkeypatch.setattr(cli, "kept_awake", lambda: nullcontext("Access denied"))
+    monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: (setting, ()))
+    monkeypatch.setattr(cli, "WifiMonitor", ButtonFakeMonitor)
+    assert cli.main(["--voice", "none", "--button", "off"]) == 0
+    out = capsys.readouterr().out
+    assert "Lid: " in out and ("(Access denied)" in out) is aloud
+    assert ("> Closing the lid may suspend the laptop\n" in out) is aloud
+
+
 def test_geojson_from_the_command_line(tmp_path, capsys):
     log, nb = reconcilable(tmp_path)
     out = tmp_path / "walk.geojson"
@@ -791,7 +839,6 @@ def test_preflight_from_the_command_line(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(
         preflight.ifpeek, "wifi_daemon", lambda card: preflight.ifpeek.WifiDaemon("iwd", card, True)
     )
-    monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: ("ignore", ()))
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
     code = cli.main(
         ["--preflight", "--voice", "none", "--button", "off", "--log", str(tmp_path / "l.jsonl")]
@@ -850,7 +897,6 @@ def test_preflight_checks_the_directory_asked_for(monkeypatch, capsys, tmp_path)
     monkeypatch.setattr(
         preflight.ifpeek, "wifi_daemon", lambda card: preflight.ifpeek.WifiDaemon("iwd", card, True)
     )
-    monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: ("ignore", ()))
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
     outings = tmp_path / "paseos"
     assert (
@@ -1186,6 +1232,23 @@ def test_locate_watch_prints_every_scan_and_speaks_what_changes(monkeypatch, tmp
         "50 percent",
     ]
     assert "Stopped." not in out
+
+
+def test_a_watch_keeps_the_laptop_awake_until_it_ends(monkeypatch, tmp_path, capsys, went):
+    from enodia import fingerprint
+
+    watching(monkeypatch, [heard("Casa")] * 2)
+    scan = fingerprint.ifpeek.wifi_scan
+    monkeypatch.setattr(
+        fingerprint.ifpeek, "wifi_scan", lambda *a, **kw: went.append("scanned") or scan(*a, **kw)
+    )
+    mapa = ["--map", str(two_streets(tmp_path))]
+    assert cli.main([*WATCH, *mapa, "--cycles", "1"]) == 0
+    assert went == ["kept awake", "scanned", "let go"]
+    assert "Lid: Enodia keeps the laptop awake" in capsys.readouterr().out
+    # A single scan is over before anybody could shut the lid.
+    assert cli.main(["--locate", "--voice", "none", "-i", "wlan0", *mapa]) == 0
+    assert went[3:] == ["scanned"] and "Lid:" not in capsys.readouterr().out
 
 
 def test_a_watch_holds_its_answer_over_a_scan_or_two_that_match_nothing(
@@ -3064,7 +3127,6 @@ def test_preflight_checks_the_radio_the_walk_will_actually_use(monkeypatch, caps
 
     monkeypatch.setattr(preflight.ifpeek, "scan_access_points", scan)
     monkeypatch.setattr(preflight.ifpeek, "wifi_daemon", daemon)
-    monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: ("ignore", ()))
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
     cli.main(
         [
@@ -3282,7 +3344,6 @@ def test_the_preflight_closes_the_voice_it_opened(monkeypatch, tmp_path):
     monkeypatch.setattr(
         preflight.ifpeek, "wifi_daemon", lambda card: preflight.ifpeek.WifiDaemon("iwd", card, True)
     )
-    monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: ("ignore", ()))
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
     monkeypatch.setattr(voice_module.shutil, "which", lambda name: None)
     cli.main(["--preflight", "--voice", "espeak", "--button", "off", "--log", str(tmp_path / "l")])

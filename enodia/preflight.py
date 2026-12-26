@@ -20,6 +20,7 @@ from typing import Any
 
 import ifpeek
 
+from enodia.awake import desktop_may_suspend, kept_awake
 from enodia.button import ButtonMarker
 from enodia.monitor import describe_duration
 from enodia.netlog import counted, number, shown, text
@@ -320,11 +321,12 @@ def check_voice(
     return Check("voice", OK, f"{name} can speak {langs_said}. To hear it: --preflight --aloud")
 
 
-# In /run, which is emptied when the laptop restarts: a laptop that never sleeps
-# with its lid shut is wanted for a walk, and not in every bag from then on. The
-# name sorts last, since that is the drop-in logind goes by.
+# For where Enodia may not do it by itself. In /run, which is emptied when the laptop
+# restarts: a laptop that never sleeps with its lid shut is wanted for a walk, and not in
+# every bag from then on. The name sorts last, since that is the drop-in logind goes by.
 KEEP_AWAKE = Step(
-    "Keep the laptop awake with the lid shut, until it restarts:",
+    "Start the walk at the laptop itself: over SSH, systemd does not let Enodia keep it awake. Or "
+    "have it stay awake with its lid shut, until it restarts:",
     (
         "sudo mkdir -p /run/systemd/logind.conf.d",
         (
@@ -335,16 +337,37 @@ KEEP_AWAKE = Step(
     ),
     "With /etc in place of /run it is for good, in any bag and not only on a walk.",
 )
+DESKTOP = " (a desktop environment may handle the lid itself; check its power settings too)"
 
 
 def check_lid(conf: Path | None = None, dropins: Sequence[Path] | None = None) -> Check:
+    """Whether a walk goes on with the lid shut, by keeping the laptop awake as a walk does.
+
+    For no longer than it takes to ask. What logind was told to do about the lid is read
+    only where systemd says no, since otherwise it does nothing about it during a walk.
+    """
+    with kept_awake() as refused:
+        return shutting_the_lid(refused, conf, dropins)
+
+
+def shutting_the_lid(
+    refused: str | None, conf: Path | None = None, dropins: Sequence[Path] | None = None
+) -> Check:
+    """What shutting the lid does at this moment, for the preflight and for the walk itself.
+
+    `refused` is what `kept_awake` says inside its block: None while it keeps the laptop
+    awake, or why systemd does not let it.
+    """
+    if refused is None:
+        awake = "Enodia keeps the laptop awake while it runs, with its lid shut too"
+        return Check("lid", OK, awake + (DESKTOP if desktop_may_suspend() else ""))
     kwargs: dict[str, Any] = {}
     if conf is not None:
         kwargs["conf"] = conf
     if dropins is not None:
         kwargs["dropins"] = tuple(dropins)
     setting, unread = lid_switch_setting(**kwargs)
-    caveat = " (a desktop environment may handle the lid itself; check its power settings too)"
+    no = f"systemd does not let Enodia keep the laptop awake from here ({refused}), and "
     if unread:
         # logind reads that file with its own privileges and this does not, so
         # reporting what the files it could read said is a verdict about a
@@ -352,27 +375,21 @@ def check_lid(conf: Path | None = None, dropins: Sequence[Path] | None = None) -
         return Check(
             "lid",
             WARN,
-            "cannot say: "
+            no
+            + "this cannot say what shutting the lid does: "
             + ", ".join(str(path) for path in unread)
             + " is there and cannot be read here, and logind reads it. "
             + (f"The rest of the files say HandleLidSwitch={setting}" if setting else "")
-            + caveat,
-        )
-    if setting is None:
-        return Check(
-            "lid",
-            FAIL,
-            "HandleLidSwitch is not set, so closing the lid suspends the laptop" + caveat,
-            KEEP_AWAKE,
+            + DESKTOP,
         )
     if setting in ("ignore", "lock"):
-        return Check("lid", OK, f"HandleLidSwitch={setting}" + caveat)
-    return Check(
-        "lid",
-        FAIL,
-        f"HandleLidSwitch={setting}: closing the lid ends the walk" + caveat,
-        KEEP_AWAKE,
+        return Check("lid", OK, f"HandleLidSwitch={setting}" + DESKTOP)
+    does = (
+        "HandleLidSwitch is not set, so closing the lid suspends it"
+        if setting is None
+        else f"HandleLidSwitch={setting}, so closing the lid ends the walk"
     )
+    return Check("lid", FAIL, no + does + DESKTOP, KEEP_AWAKE)
 
 
 def scanning_daemon(interfaces: Sequence[str] | None = None) -> str | None:

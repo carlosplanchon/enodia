@@ -48,7 +48,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | why a write to the map can fail without losing anything | the three sections from *The map is added to whole or not at all* |
 | what an export promises and what it cannot | [Publishing a walk](export.md) |
 | why a missing button press is written down | *The kernel saying it lost your input* |
-| why the preflight says FAIL about a lid that is fine | *The lid*, in [setting up the machine](setup.md) |
+| how the laptop stays awake with its lid shut, and why that goes with the walk | *Awake for as long as the walk* |
 | what a real walk changed | *What a real outing falsified* |
 
 The real outing the newer sections quote, a walk in Dolores on 2026-09-22, is in
@@ -1757,7 +1757,8 @@ related question and not this one.
 Enodia does not change it, on purpose: that needs root, which nothing else here does, and it
 fights the daemon that owns the interface and will be reverted. The daemons already have a
 supported way that survives reconnects and suspends, which matters when the laptop spends four
-hours in a bag. So this catches rather than corrects, the way the lid and the corner names do.
+hours in a bag. So this catches rather than corrects, the way the corner names do. The lid is the
+one thing about the machine that Enodia sees to, since that takes no root and is over with the walk.
 
 ## Suggesting a next step without pretending to know one
 
@@ -1887,6 +1888,38 @@ happens to end. A drop can arrive in one read and its `SYN_REPORT` in the next, 
 are still inside a broken packet is remembered between reads rather than worked out fresh each
 time, and forgotten when the device goes away and its file descriptor number is free for the
 kernel to hand to something else.
+
+## Awake for as long as the walk
+
+Closing the lid suspends most laptops, and this one works with its lid closed. That used to be the
+machine's to settle and not Enodia's. The preflight read what logind had been told to do about the
+lid, and gave the commands to tell it otherwise. They take root, they hold for every bag or only
+until the next restart, and they were one more thing to put right at the door.
+
+systemd has a way for a program to ask for it, an inhibitor lock, and Enodia holds one during a walk
+and during `--locate --watch`. It holds it through `systemd-inhibit`, which has the lock for as long
+as a program that it runs is running. That program is `cat`, reading from a pipe whose other end is
+Enodia's. The kernel closes the pipe of a process that ends, however it ends, so `cat` has nothing
+left to read, and the lock goes with it. A lock that outlived a crash would be a laptop awake in its
+bag until the battery was empty, which is worse than the suspend it was there to stop. And
+`systemd-inhibit` runs nothing until it has the lock, so a line sent through `cat` that comes back
+is a lock that is held, and not one that was only asked for.
+
+There are two parts to it. `handle-lid-switch` is what logind itself does about the lid. `sleep` is
+for everybody else: a desktop environment that sees to the lid by itself, or that suspends a laptop
+nobody has touched for a while, asks logind for the suspend, and is refused. Before systemd 257 a
+lock did not count against the user who held it, who is the desktop's own, so the preflight asks
+logind what it would answer that user, and says to look at the desktop's settings when it is a yes.
+
+The preflight takes the lock and lets go of it, by the rule that it tries what the walk will try.
+When it only read the configuration it said `FAIL` about a lid that was fine, to somebody who had
+started Enodia under `systemd-inhibit` by hand. The configuration is still read, and is what counts,
+where systemd says no. It does over SSH: the lock is for whoever is at the laptop. The walk prints
+that same line as it starts, and says it aloud where closing the lid may put the laptop to sleep.
+
+What the lock does not stop is UPower putting the laptop to sleep when the battery is about to run
+out, which it asks for over any lock (read in its 1.91.5). That is as it should be: by then there is
+no more walk to save, and what there was of it is in the log.
 
 ## What a closed screen cannot tell you
 

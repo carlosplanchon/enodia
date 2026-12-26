@@ -4,6 +4,7 @@ import ctypes
 import os
 import subprocess
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from typing import ClassVar
 
@@ -264,7 +265,44 @@ def test_a_voice_turned_off_is_not_a_missing_engine():
     assert "no speech engine" in check_voice(VoiceController()).detail
 
 
-def test_lid(tmp_path):
+@pytest.fixture
+def refused(monkeypatch):
+    """A systemd that does not let Enodia keep the laptop awake, as it does not over SSH."""
+    monkeypatch.setattr(preflight, "kept_awake", lambda: nullcontext("Access denied"))
+
+
+def test_the_lid_is_no_trouble_where_enodia_can_keep_the_laptop_awake(monkeypatch, tmp_path):
+    # Whatever logind was told to do about it, which it does not do meanwhile.
+    conf = tmp_path / "logind.conf"
+    conf.write_text("[Login]\nHandleLidSwitch=suspend\n")
+    kept = check_lid(conf, ())
+    assert kept == Check(
+        "lid", OK, "Enodia keeps the laptop awake while it runs, with its lid shut too"
+    )
+    # A systemd before 257 lets the desktop suspend it all the same.
+    monkeypatch.setattr(preflight, "desktop_may_suspend", lambda: True)
+    older = check_lid(conf, ())
+    assert older.status == OK and "check its power settings" in older.detail
+
+
+def test_the_laptop_is_let_go_of_once_the_lid_has_been_checked(monkeypatch):
+    went = []
+
+    class Held:
+        def __enter__(self):
+            went.append("held")
+
+        def __exit__(self, *exc_info):
+            went.append("let go")
+
+    monkeypatch.setattr(preflight, "kept_awake", Held)
+    # And what logind would answer a desktop is asked in between, or it is about nothing.
+    monkeypatch.setattr(preflight, "desktop_may_suspend", lambda: went.append("asked"))
+    check_lid()
+    assert went == ["held", "asked", "let go"]
+
+
+def test_lid(tmp_path, refused):
     conf = tmp_path / "logind.conf"
     conf.write_text("[Login]\nHandleLidSwitch=ignore\n")
     assert check_lid(conf, ()).status == OK
@@ -274,6 +312,8 @@ def test_lid(tmp_path):
     unset = check_lid(conf, ())
     assert unset.status == FAIL and "closing the lid suspends" in unset.detail
     assert "desktop environment" in unset.detail
+    assert "does not let Enodia keep the laptop awake from here (Access denied)" in unset.detail
+    assert "over SSH" in unset.step.do
 
 
 def test_button_off_none_ok_and_denied(tmp_path, monkeypatch):
@@ -449,7 +489,7 @@ def test_the_last_synchronization_is_when_its_file_was_touched(tmp_path):
     assert system.since_last_sync(mark) is None
 
 
-def test_run_and_format(tmp_path, monkeypatch):
+def test_run_and_format(tmp_path, monkeypatch, refused):
     monkeypatch.setattr(preflight, "clock_synchronized", lambda: True)
     Radio().install(monkeypatch)
     conf = tmp_path / "logind.conf"
@@ -731,7 +771,7 @@ def test_a_configuration_file_behind_a_predicate_is_said_and_not_assumed(tmp_pat
 
 
 @as_root
-def test_a_lid_file_that_cannot_be_read_is_not_a_lid_that_is_safe(tmp_path):
+def test_a_lid_file_that_cannot_be_read_is_not_a_lid_that_is_safe(tmp_path, refused):
     # logind reads that file with its own privileges and this does not, so
     # reporting what the readable files said is a green line about a
     # configuration that may not be the machine's.
@@ -886,7 +926,7 @@ def test_iwd_is_put_in_developer_mode_only_where_its_program_is_known(monkeypatc
     assert made == f"[Service]\nExecStart=\nExecStart={tmp_path / 'iwd'} -E\n"
 
 
-def test_what_the_lid_step_writes_is_what_the_lid_check_reads(tmp_path):
+def test_what_the_lid_step_writes_is_what_the_lid_check_reads(tmp_path, refused):
     main = tmp_path / "logind.conf"
     main.write_text("[Login]\n")
     step = check_lid(main, ()).step

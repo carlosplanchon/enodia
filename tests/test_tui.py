@@ -1951,6 +1951,9 @@ def on_screen(sent):
     return before, drawn, after
 
 
+LID = "Lid: Enodia keeps the laptop awake while it runs, with its lid shut too"
+
+
 def test_the_command_follows_a_run_on_the_terminal(desk, follow, tapes):
     before = termios.tcgetattr(desk.here)
     status, sent = desk([*follow.command, *follow.kept, "--cycles", "30"])
@@ -1959,6 +1962,7 @@ def test_the_command_follows_a_run_on_the_terminal(desk, follow, tapes):
     assert first.splitlines() == [
         f"Setting each answer against the GPS in {follow.gps}",
         f"Recording scans to {follow.log}",
+        LID,
     ]
     assert " live on mapa.jsonl, into corrida.jsonl " in drawn
     # Not a line for each scan, nor for each thing that is said, is written over it.
@@ -1978,7 +1982,7 @@ def test_the_command_follows_a_run_on_the_terminal(desk, follow, tapes):
 def test_the_same_of_a_run_that_keeps_nothing(desk, follow, tapes):
     status, sent = desk([*follow.command, "--voice", "none", "--cycles", "14"])
     before, drawn, after = on_screen(sent)
-    assert (status, before, after) == (0, "", "") and " live on mapa.jsonl " in drawn
+    assert (status, before, after) == (0, f"{LID}\r\n", "") and " live on mapa.jsonl " in drawn
     (live,) = tapes
     assert [state_of(one).word for one in live.moments] == [word for word, _ in WENT[:14]]
     assert live.moments[-1].scan.reason == "radio soft blocked (rfkill)" and not live.gps

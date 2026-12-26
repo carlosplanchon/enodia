@@ -37,6 +37,9 @@ enodia --cycles 3                         # stop after 3 scans instead of runnin
 A walk logged with `--no-log-every-scan` cannot be reconciled or added to a map, since the scans
 are what those place. Enodia says so before the walk starts.
 
+The laptop stays awake while a walk goes on, or `--locate --watch`, and closing its lid does not
+suspend it. The run says so in its `Lid:` line, or [why it cannot](setup.md#the-lid).
+
 ## Before the walk
 
 ```bash
@@ -828,6 +831,7 @@ is only printed unless you pass `--say-status`.
 | "Interface not found." | yes | yes |
 | "Radio blocked on wlan0", when rfkill has the Wi-Fi radio switched off, and then "Still no scan" and "Scanning again" as for any failed scan | yes | yes |
 | "Scan failed on wlan0", then "Still no scan on wlan0" once a minute while it lasts, then "Scanning again on wlan0" | yes | yes |
+| "Closing the lid may suspend the laptop", at the start of a run that [cannot keep it awake](setup.md#the-lid) | yes | yes |
 | "The laptop slept for 12 minutes", on waking from a suspend | yes | yes |
 | "Mark 7", on each press of the headset button. "Button ready", "Button unavailable", "Button lost" | yes | yes |
 | "Battery at 20 percent", then at 10, while discharging | yes | yes |

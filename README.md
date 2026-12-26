@@ -46,7 +46,7 @@ You need Linux, Python 3.11 or newer, and a Wi-Fi interface run by iwd, NetworkM
 uv tool install enodia
 ```
 
-`uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md) so that it keeps scanning with the lid closed and hears the headset button.
+`uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md) so that it may scan and hears the headset button. The lid needs nothing, since Enodia keeps the laptop awake while a walk goes on. That came after Enodia 0.14.0, so until the next release do what `enodia --preflight` says of the lid.
 
 To work on Enodia itself, run `uv sync` in a clone and `uv run enodia` instead. The `main` branch only takes signed commits: [how to sign yours](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).
 
@@ -101,7 +101,7 @@ enodia --preflight --aloud --log walk.jsonl
 enodia --log walk.jsonl
 ```
 
-Press the headset button at every corner, the first and the last included. Enodia answers "Mark 1", "Mark 2" and so on. If you wait at one, press again as you go on, and give both marks that corner's name in the next step. Two or three blocks are enough for a first try. Ctrl+C ends the walk.
+Shut the lid and walk: the laptop stays awake until the walk ends. Press the headset button at every corner, the first and the last included. Enodia answers "Mark 1", "Mark 2" and so on. If you wait at one, press again as you go on, and give both marks that corner's name in the next step. Two or three blocks are enough for a first try. Ctrl+C ends the walk.
 
 **2. Write the corners down** in `notebook.txt`, one line per mark:
 

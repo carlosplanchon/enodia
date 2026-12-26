@@ -2,29 +2,27 @@
 
 Five things about the laptop have to be settled before an outing, and `enodia --preflight`
 tells you whether they are, and under `Next steps` the commands to put right what it can. It shows
-them and runs none, and this page is what is behind them. Everything here is shown for Arch Linux with systemd. The radio and
-the voice usually work already. The lid and the button usually do not. The clock needs a network
-once, before you leave it behind.
+them and runs none, and this page is what is behind them. Everything here is shown for Arch Linux
+with systemd. The lid, the radio and the voice usually need nothing. The button usually does. The
+clock needs a network once, before you leave it behind.
 
 ## The lid
 
-Closing the lid suspends the laptop on any default systemd setup, and Enodia with it.
+Closing the lid suspends the laptop on any default systemd setup, and Enodia with it. So Enodia
+keeps the laptop awake for as long as a walk goes on, or `--locate --watch`, and there is nothing
+to set up. systemd has an [inhibitor lock](https://systemd.io/INHIBITOR_LOCKS/) for exactly this.
+It asks for no password, it changes nothing on the machine, and it is gone when Enodia ends, even
+one that is killed, so the lid goes back to doing what it did. Meanwhile `systemd-inhibit --list`
+has it under Enodia's name.
 
-The quickest answer needs no configuration at all, because systemd has an inhibitor lock for
-exactly this. It lifts the lid handling for one command and puts it back when that command ends:
+The preflight's `lid` line tries it the way the walk will, and says `OK` when systemd agrees. It
+agrees for whoever is at the laptop, **and not over SSH**. There the line goes by what logind was
+told to do about the lid, and says `FAIL` when that ends the walk. Starting the walk at the laptop
+itself settles it.
 
-```bash
-systemd-inhibit --what=handle-lid-switch --why="Enodia is walking" enodia --say-status
-```
-
-**The preflight will still say `FAIL` on its `lid` line while you do this, and the walk is safe
-anyway.** It reads the configuration, which has not changed, and not the inhibitor locks held
-right now. Worth knowing before it sends you looking for a problem that is not there.
-
-What the preflight proposes is in between: the drop-in below, in `/run/systemd/logind.conf.d`, which
-is emptied when the laptop restarts. The preflight reads it there, so its line turns to `OK`.
-
-The permanent answer is a drop-in for logind, which survives package updates where editing
+To start one over SSH and shut the lid afterwards, logind has to be told to leave the lid alone.
+What the preflight proposes is the drop-in below in `/run/systemd/logind.conf.d`, which is emptied
+when the laptop restarts. In `/etc` it is for good, and survives package updates where editing
 `/etc/systemd/logind.conf` might not:
 
 ```bash
@@ -37,13 +35,21 @@ sudo systemctl kill -s HUP systemd-logind      # logind rereads its configuratio
 ```
 
 With `ignore`, closing the lid does nothing, on battery or plugged in, and not only for Enodia:
-the laptop stays on inside any bag. That is the trade, and it is why the inhibitor is worth
-knowing about first.
+the laptop stays on inside any bag. That is the trade, and it is why Enodia does without it where
+it can.
 
-Either way, a desktop environment such as GNOME or KDE may take the lid over from logind and
-decide on its own. Then its power settings are the ones that count, and the preflight cannot see
-them. The test that settles it is the same in every case: with Enodia running, close the lid for
-a minute and open it. If it does not say "The laptop slept for one minute", the lid is done.
+Two things can still suspend a laptop that Enodia keeps awake:
+
+- A desktop environment such as GNOME or KDE, on a systemd older than 257. It may take the lid over
+  from logind and decide on its own, and there a lock does not count against the user who holds it,
+  who is also the desktop's. The preflight's line says so when it is the case, and then the
+  desktop's power settings are the ones that count. The same goes for a lid that logind was told to
+  `ignore`.
+- Another session on the screen. The lock counts for the lid while the session Enodia runs in is the
+  one being shown, and not after switching to another user or to another console.
+
+The test that settles it is the same in every case: with Enodia running, close the lid for a minute
+and open it. If it does not say "The laptop slept for one minute", the lid is done.
 
 ## The Wi-Fi daemon
 

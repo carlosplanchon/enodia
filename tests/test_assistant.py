@@ -706,7 +706,6 @@ def test_the_menu_header_runs_only_the_checks_that_cost_nothing(monkeypatch):
     monkeypatch.setattr(preflight.ifpeek, "get_wifi_interfaces", lambda: ["wlan0"])
     monkeypatch.setattr(assistant, "scanning_daemon", lambda cards: "iwd")
     monkeypatch.setattr(preflight.ifpeek, "interface_rfkill", lambda i: None)
-    monkeypatch.setattr(preflight, "lid_switch_setting", lambda **kw: ("ignore", ()))
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
     from enodia.system import ScanMac
 
