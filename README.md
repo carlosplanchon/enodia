@@ -46,7 +46,7 @@ You need Linux, Python 3.11 or newer, and a Wi-Fi interface run by iwd, NetworkM
 uv tool install enodia
 ```
 
-`uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md) so that it may scan and hears the headset button. `enodia --preflight` says what is missing, and with `--fix` it puts most of that right, asking before each thing. The lid needs nothing, since Enodia keeps the laptop awake while a walk goes on. `--fix` and the lid came after Enodia 0.14.0, so until the next release run the commands that `enodia --preflight` shows.
+`uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md) so that it may scan and hears the headset button. `enodia --preflight` says what is missing, and with `--fix` it puts most of that right, asking before each thing. The lid needs nothing, since Enodia keeps the laptop awake while a walk goes on.
 
 To work on Enodia itself, run `uv sync` in a clone and `uv run enodia` instead. The `main` branch only takes signed commits: [how to sign yours](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).
 
@@ -176,10 +176,10 @@ It has its limits. It takes a long walk that crosses itself, and draws it afterw
 Try it on [that outing](https://github.com/carlosplanchon/enodia/blob/main/samples/dolores_gps/README.md), published with every network pseudonymised, from [a clone](#try-it-now) and with no Wi-Fi card involved:
 
 ```bash
-uv run enodia --shape samples/dolores_gps/dolores-gps-outing.jsonl --svg shape.svg
+enodia --shape samples/dolores_gps/dolores-gps-outing.jsonl --svg shape.svg
 ```
 
-`--shape` came after Enodia 0.14.0, so until the next release it is only in the repository. [How it works, and what was measured](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md#the-way-a-walk-went-from-its-scans-alone). [The command](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#drawing-a-walk-from-its-scans-alone).
+[How it works, and what was measured](https://github.com/carlosplanchon/enodia/blob/main/docs/design.md#the-way-a-walk-went-from-its-scans-alone). [The command](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#drawing-a-walk-from-its-scans-alone).
 
 ## How good is it?
 
