@@ -728,6 +728,9 @@ class Location:
     # settle the tie with. What else the answer could be is `alternative`; this
     # is no part of the answer, nor of what makes two answers equal.
     rival: Location | None = field(default=None, compare=False, repr=False)
+    # Best signal fit along the chosen stretch, before the pace adjusts the fraction.
+    # Keep it for display so a replay need not fit a scan again.
+    rssi_cosine: float | None = field(default=None, compare=False, repr=False)
 
     @property
     def uncertain(self) -> bool:
@@ -1926,7 +1929,7 @@ class Levels:
             lon = profile.line[2] + profile.line[3] * fraction
         # The tie has had its say, and the other stretch is no longer this one's.
         moved = replace(place, fraction=fraction, lat=lat, lon=lon)
-        return replace(found, place=moved, rival=None)
+        return replace(found, place=moved, rival=None, rssi_cosine=fit[0])
 
 
 def follow(

@@ -624,9 +624,10 @@ really off the map in them is three stretches of one. The script and its numbers
 of each, are in [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
 A held answer is not as good as one the scan gave, and the longer it is held the worse it is. So it
-is drawn in amber, like an uncertain one, on the page and on the terminal, where up to 0.14.0 it was
-blue. And with no GPS to say what is wrong, `n` on the terminal stops at it too. This is the third
-outing on the maps of the other two, by its GPS:
+is drawn in amber, like an uncertain one, on the page and in the diagnostics of the terminal, where
+up to 0.14.0 it was blue. In the field view, where every answer is amber, the panel has HELD and how
+old it is. And with no GPS to say what is wrong, `n` on the terminal stops at it too. This is the
+third outing on the maps of the other two, by its GPS:
 
 | what the answer was given on | answers | wrong | how far off |
 |---|---|---|---|
@@ -1055,6 +1056,15 @@ code (`Rerun`), and each scan comes with what the run knew as of that scan and f
 one. The 1,783 scans of the third outing were set against its GPS both ways, on two maps, and each
 came out the same.
 
+**There are two views of a scan.** The one that opens, the field view, is for seeing where a walk
+went: the street and how far along it, the distance from the GPS, and how well the scan matched. The
+other is for finding out why an answer was wrong, and `d` goes to it and back. It has how fast the
+walk was going, how many walks agree, how far off the answer may be, and a graph of the whole run.
+Both are drawn from the same `Moment`. In the field view the dot has the colour of its trail
+whatever the run made of its answer, so that it is seen at once which of the two is whose, and what
+the run knew of the answer is a word in the panel. TRACKING there says that it had one, and not that
+it was right. That is for the GPS to say, and it is said over the keys, after an `x`.
+
 **Nobody waits for the end to see the beginning.** Half an hour of scans is some twenty seconds of
 work. It is done four hundredths of a second at a time, between one look at the keyboard and the
 next, with no threads, and whoever asks for the last scan is taken there as it comes.
@@ -1068,7 +1078,7 @@ run itself had doubts, and the key is not said to do the same.
 has asked for no colours, has it in a word or in the shape of a mark: the `x` before what is wrong,
 the broken line where the run was uncertain or held its answer, the diamond that is no dot. What
 goes with the colours is which of two trails is whose and the shade on the streets an answer may be
-on, and how far those go is in the panel as a figure.
+on, and how far those go is in the diagnostics as a figure.
 
 **What else a scan is like is painted, and flat.** An answer is one place, and the line under the
 map names one more at the most. On the maps of the other two outings, together and each alone, 395

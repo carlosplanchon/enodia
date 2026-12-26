@@ -462,8 +462,22 @@ enodia --locate watch.jsonl --gps gps.jsonl --streets streets.jsonl --tui  # on 
 
 The report says how many answers were wrong. `--tui` takes you to each of them, to see what the run
 had to go by. It locates every scan of the log as `--locate --watch` did, or would have, and shows
-them on the whole terminal, one at a time: the map with the answer on it, what the answer was given
-on beside it, and the whole run on the last lines.
+them on the whole terminal, one at a time. The field view puts the answer on the map and the
+readings beside it. Press `d` for the full diagnostics and the graph of the whole run, and again
+to return to the same scan.
+
+To try the field view on the December map of Dolores, run this from the checkout and press
+`j`, type `384` and press Enter. From there `n` goes to the next answer that was wrong. The
+heading comes from `--tui-title` when given, otherwise from the file name. The clock and date
+are the scan's.
+
+```bash
+enodia --map samples/dolores_busy/dolores-busy-map.jsonl \
+  --locate samples/dolores_gps/dolores-gps-outing.jsonl \
+  --gps samples/dolores_gps/dolores-gps-track.jsonl \
+  --streets samples/dolores/dolores-streets.jsonl \
+  --tui --tui-title "Dolores, Uruguay"
+```
 
 You look at the first scan while the rest are worked out, which takes some twenty seconds for half
 an hour of them. The files are read before that: a second or two, and three more for the log of a
@@ -472,7 +486,9 @@ GPS that was on for an hour and a half.
 | key | what it does |
 |---|---|
 | Space | play it, at the pace of the walk, or stop. No scan waits for the next for over 5 seconds |
-| `←` `→` | a scan back, or on. `↑` `↓` and `h` `j` `k` `l` do the same |
+| `←` `→` | a scan back, or on. `↑` `↓` and `h` `k` `l` also work |
+| `j`, or `J` | type a scan number, counting from 1, then Enter. Backspace edits and Esc cancels. In diagnostics use `J` as `j` still steps forward |
+| `d` | switch between the field view and diagnostics |
 | PgUp, PgDn | 30 scans back, or on |
 | Home, End | the first scan, or the last |
 | `n`, `p` | the next place something goes wrong, or the one before |
@@ -484,13 +500,29 @@ GPS that was on for an hour and a half.
 | `?` | the keys, and what the marks are |
 | `q`, or Ctrl+C | leave |
 
-- **On the map** the blocks are violet and the streets around them grey, with `--streets`. The dot
-  is where the run had you, blue, or amber when it was uncertain or held, with the last minute and a
-  half behind it and the streets it may be on shaded, as on the live map. An amber ring is the other
-  place it could as easily have been. The dot turns grey, where it last was, when the run no longer
-  says where you are, and the panel says for how long. The red diamond is where the GPS was at that
-  scan. An arrow at the edge is one of them further out, that way, and `Z` takes in more of what is
-  around the map.
+- **On the map** the lighter dots are the surveyed blocks. Fainter streets come from
+  `--streets`. The amber dot is Enodia's estimate and the cyan diamond is the GPS reference.
+  Each leaves a trail of the last minute and a half. The shaded streets show where the answer
+  may be and a ring marks an alternative. When the run loses its place, the dot stays where it
+  last was and turns grey, and the panel says for how long there has been no estimate. An arrow
+  at the edge points to a position outside the view. Press `Z` to see more of the surrounding
+  area.
+- **Position** shows the street and progress from A to B. TRACKING means the run has a fresh
+  estimate, and not that it is right. The dot is as amber when the run is in doubt, and then it
+  is the panel that says so: UNCERTAIN, or HELD with how old the estimate is. With `--gps`, the
+  gap is the distance between this estimate and the GPS position. The figure marked ± is the GPS
+  receiver's own reported horizontal error. Neither figure contributes to the Wi-Fi estimate.
+- **Wi-Fi evidence** shows the match, its running mean, the number of known networks in view
+  and how many channels the scan swept. RSSI cosine is the best fit of the signal levels along
+  the chosen block, before the pace filter moves the estimate. A dash means the reading is
+  unavailable, as with `--along matches`. Each bar is one recent match, through the selected
+  scan. A dot marks a missing match. Map entry gives the mean needed to start tracking.
+- **The progress line** follows the scan number. The times above it give elapsed and total
+  log time. The cycle number in the original recording can differ from the scan number.
+  The dotted part of the line covers scans still being worked out.
+- **Over the keys** is what there is to say of that scan, in the words of the live map: the other
+  place, an answer held over scans that match nothing, how far short the match is, a radio that was
+  blocked. An answer that was wrong by the GPS has a red `x` there first, and how it was wrong.
 - **With `c`** the blocks are painted by how alike each part of them and the scan are, the wider and
   the brighter the more, from the 15% that it takes to match. The brightest is the one that the scan
   was matched to first. When the answer is on another, the levels of the networks or the scans
@@ -499,29 +531,25 @@ GPS that was on for an hour and a half.
   was not enough to say where, and the line says that. These are averages of what was heard around
   each place, so they are mostly less than the similarity in the panel, which is that of the best
   scan there, and they are not how likely it is that you were there.
-- **The panel** has the answer, with how old it is when it is held, what the GPS says of it, and
-  what it was given on: how well the scan matched and the last fifteen seconds of them, how many of
-  the networks it heard the map knows, how many channels it swept itself, and how you are taken to
-  be going, with how fast. Every line is where it was at the scan before, so going from one to the
-  next shows what changed.
-- **Under the map** is what there is to say of that scan, in the words of the live map: the other
-  place, an answer held over scans that match nothing, how far short the match is, a radio that was
-  blocked.
-- **The whole run** is on one line, several scans to a cell and each cell what most of them are:
-  blue for a place, amber for one that was uncertain or held, grey for none, and a red `x` for a
-  wrong one. Over it is how far they were from the GPS, up to 50 m. Without a GPS it is how well
-  they matched.
+- **Diagnostics** (`d`) also show the speed, the travel mode, how many walks agree and
+  the estimated distance within which two answers in three fall, where available. Of the GPS
+  they have what it says of the answer, how far from it the answers were on average up to that
+  scan, and how far it was from the nearest block of the map.
+  The original map colours apply here. Blue is a place, amber is uncertain or held and
+  grey means no answer. The GPS is red. The graph below groups scans by column and shows
+  the most common state in each, with a red `x` for a wrong answer. Its bars show distance
+  to the GPS up to 50 m, or match strength when the GPS is hidden.
 
 What is wrong is what the report counts as wrong: another block, a place given off the map, or none
 given on it. The figures are the report's own. Without a GPS nothing says that an answer is wrong,
 and `n` goes to where the run was uncertain, held its answer or had none.
 
-It takes a terminal of 66 columns by 20 lines, is better in 100 by 30, and in a smaller one says
-only the answer. The map is drawn in braille dots, which any terminal in a window has and the text
-console of Linux may not: there Tab has the table. A map without coordinates has nothing to draw, so
-it opens on the table. `NO_COLOR` draws it all without colours. What each answer was and whether it
-was wrong are in words and marks too, and how alike a block is in its width. Which trail is whose,
-and the shaded streets, are not.
+At 120 columns by 36 lines in a true-colour terminal the full field view fits. Smaller
+windows omit some readings. Below 66 by 20 only a summary fits. The map is drawn in braille
+dots. Press Tab for a table if the terminal font lacks those characters. A map without
+coordinates opens on the table. `NO_COLOR` draws it all without colours. What each answer was and
+whether it was wrong are in words and marks too, and how alike a block is in its width. Which trail
+is whose, and the shaded streets, are not.
 
 A walk that is in the map is left out of it first, as in the report, and what the report takes this
 takes too: `--outing`, `--trust-clock` and the ways of matching.
@@ -534,10 +562,10 @@ enodia --locate --watch --log watch.jsonl --gps gps.jsonl --streets streets.json
 ```
 
 With `--watch`, `--tui` is the same screen of a run that is going on. It moves to each scan as it
-comes, and the line over the keys says how long ago that was:
+comes, and a line under the map says how long ago that was:
 
 ```text
-▶ live                       12:41 so far, the last scan 1 s ago                       scan 745
+▶ LIVE                       12:41 so far, the last scan 1 s ago                       scan 745
 ```
 
 What is said, what is logged, the live map and the report at the end are as they are without it.
@@ -549,7 +577,7 @@ something else here:
 | key | what it does |
 |---|---|
 | Space | stay at this scan, or go back to the run as it goes |
-| `←` `→`, PgUp, PgDn, Home, `n`, `p` | go to another scan and stay there. At the last one, which is where End goes, it follows the run again |
+| `←` `→`, PgUp, PgDn, Home, `j`, `n`, `p` | go to another scan and stay there. At the last one, which is where End goes, it follows the run again |
 | `-`, `+` | nothing, since a run goes at its own pace |
 | `q` | end the run, when it is pressed again within ten seconds |
 | Ctrl+C | end it at once |
@@ -563,8 +591,8 @@ something else here:
   from the GPS yet, is under the map for ten seconds, and is printed when the screen closes. What
   other programs write on the terminal meanwhile, as the sound system may each time the voice
   speaks, is kept off the map and comes out then too, each line once.
-- **When the scans stop coming**, that line over the keys turns amber: after three intervals, and
-  never less than half a minute. A radio that is blocked is said under the map.
+- **When the scans stop coming**, that line turns amber and the field view says STALE, after three
+  intervals and never less than half a minute. A blocked radio is reported under the map.
 - **A terminal that has stalled**, as when the connection under an ssh does, does not hold the run.
   It goes on scanning, speaking and writing its log, and the screen catches up. One that is gone
   ends the run, as it does without `--tui`, and the log has every scan up to then.
@@ -1032,6 +1060,7 @@ says which flag is the odd one.
 | `--surroundings` | `--geocode` and `--streets` |
 | `--live-map` | `--locate --watch` or `--assistant` |
 | `--tui` | `--locate LOG` or `--locate --watch` |
+| `--tui-title` | `--tui` |
 | `--no-walking-pace` | `--locate --watch`, or `--locate LOG` with `--gps` or `--tui` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |

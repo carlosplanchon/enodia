@@ -719,6 +719,11 @@ def build_parser() -> argparse.ArgumentParser:
         "was, and with --streets, on the streets around the map",
     )
     parser.add_argument(
+        "--tui-title",
+        metavar="TEXT",
+        help="with --tui, show this heading in place of the file name, for example a town",
+    )
+    parser.add_argument(
         "--travel",
         choices=[*TRAVELS, AUTO],
         default="foot",
@@ -1243,7 +1248,7 @@ def run_watch(
         title = f"live on {map_file.name}"
         looked_at = on_the_terminal(
             run,
-            title if log is None else f"{title}, into {log.path.name}",
+            args.tui_title or (title if log is None else f"{title}, into {log.path.name}"),
             drawn,
             beside,
             lambda: max(3 * interval(), LATE_S),
@@ -1750,7 +1755,7 @@ def run_again(args: argparse.Namespace, map_file: Path) -> int:
     except KeyboardInterrupt:
         print("\nStopped.")
         return 130
-    show_run(rerun, streets, Path(args.locate).name)
+    show_run(rerun, streets, args.tui_title or Path(args.locate).name)
     return 0
 
 
@@ -2192,6 +2197,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--streets: only meaningful together with --geocode, --reconcile, --map-add, "
             "--notebook-from-gps, --shape --corners, --live-map, --tui or --assistant"
         )
+    if args.tui_title is not None and not args.tui:
+        parser.error("--tui-title: only meaningful together with --tui")
     if args.tui and not (args.locate or args.watch):
         parser.error(
             "--tui: only meaningful together with --locate LOG, to go through it, or with "

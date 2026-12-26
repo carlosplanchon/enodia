@@ -188,9 +188,11 @@ def alone(log):
 
 
 def canvas_of(tape, cycle, width=100, height=30, streets=None, **view):
+    """Inspect the full diagnostics unless the field view was requested."""
     blocks = tape.rerun.blocks
     plan = None if blocks is None else Plan(blocks, streets)
-    return draw(tape, plan, View(cycle - 1, **{"gps": tape.gps, **view}), width, height)
+    options = {"gps": tape.gps, "details": True, **view}
+    return draw(tape, plan, View(cycle - 1, **options), width, height)
 
 
 def shown(tape, cycle, width=100, height=30, **view):
@@ -292,7 +294,7 @@ def pressing(tape, *keys, **view):
     ("keys", "cycle"),
     [
         (["right"], 2),
-        (["l", "j", "down"], 4),
+        (["d", "l", "j", "down"], 4),
         (["right", "right", "left"], 2),
         (["left"], 1),
         (["end"], 30),
@@ -1161,6 +1163,149 @@ def test_it_is_drawn_in_whatever_there_is(tape):
                 assert "scan" in lines[-2] or how == {"help": True}
 
 
+# --- the field view ---------------------------------------------------------------
+
+
+def test_field_replay_has_the_readings_of_the_selected_scan(tape):
+    plan = Plan(tape.rerun.blocks)
+    view = View(4, gps=True)
+    canvas = draw(tape, plan, view, 120, 36)
+    lines = canvas.text()
+    assert "E N O D I A  /  FIELD REPLAY" in lines[1] and "17:00:40" in lines[1]
+    assert all(s in lines[3] for s in ("SURVEY MAP", "15 blocks", "● Enodia", "◆ GPS"))
+    assert (2, 1) in cells(canvas, tui.AMBER) and (71, 3) in cells(canvas, tui.CYAN)
+    assert "N ↑" in lines[4] and "UNCERTAIN" in lines[4]
+    assert [row[79:].strip() for row in lines[7:10]] == ["Real", "A  00", "B  01"]
+    assert "A → B" in lines[10] and lines[10].rstrip().endswith("80%")
+    assert lines[13].rstrip().endswith("0 m") and lines[14].rstrip().endswith("4 m")
+    assert "WI-FI EVIDENCE" in lines[16]
+    for row, value in zip(lines[17:20], ("100%", "100%", "0.998"), strict=True):
+        assert row.rstrip().endswith(value)
+    assert lines[21].rstrip().endswith("4 / 4") and lines[22].rstrip().endswith("3")
+    assert "MATCH HISTORY" in lines[24] and lines[24].rstrip().endswith("5 scans")
+    assert lines[25].rstrip().endswith("·▄███") and "Map entry · 18% mean" in lines[27]
+    assert "reference only" in lines[29] and "OpenStreetMap" not in lines[29]
+    assert "00:40  /  04:50" in lines[30] and "Cycle 5   ·   5 / 30" in lines[30]
+    assert lines[31].count("●") == 1 and "Uncertain: it could" in lines[32]
+    assert press("d", view, tape, 0.0)
+    assert "BY THE WI-FI" in "\n".join(draw(tape, plan, view, 120, 36).text())
+    assert press("d", view, tape, 0.0)
+    assert draw(tape, plan, view, 120, 36).rows == canvas.rows
+
+
+def test_field_view_shows_gaps_and_never_reuses_the_previous_signal_fit(tape, log):
+    def screen(at):
+        return shown(tape, at, 120, 36, details=False)
+
+    assert "TRACKING" in screen(8)[4] and "Fresh estimate" in screen(8)[5]
+    assert "Last estimate 10 s ago" in screen(12)[5] and "x wrong block" in screen(12)[32]
+    assert "RADIO BLOCKED" in screen(13)[4] and "No card could scan" in screen(13)[32]
+    assert "No estimate for" in screen(30)[5]
+    for cycle in (1, 12, 13, 30):
+        assert screen(cycle)[19].rstrip().endswith("—")
+    legacy = worked_out(rerun_of(log, along="matches"))
+    lines = shown(legacy, 8, 120, 36, details=False)
+    assert lines[19].rstrip().endswith("—") and "GPS" not in "".join(lines)
+    assert "Walks that agree" in lines[13] and "2 in 3 within" in lines[14]
+
+
+def test_field_jump_accepts_a_scan_number_or_cancel_and_can_wait_for_more(tape, begun):
+    assert pressing(tape, "j", "1", "6", "\x7f", "2", "enter").index == 11
+    assert pressing(tape, "d", "J", "3", "0", "enter").index == 29
+    assert pressing(tape, "j", "8", "escape") == View(gps=True)
+    assert pressing(tape, "j", "0", "enter").said == "Enter a scan from 1 to 30."
+    assert pressing(tape, "j", "3", "1", "enter").index == 0
+    view = pressing(begun, "space", "j", "x", "1", "7")
+    assert not view.playing and "Jump to scan  17" in draw(begun, None, view, 80, 24).text()[-1]
+    assert press("enter", view, begun, 0.0) and view.goal == 16
+    assert "on the way to scan 17" in draw(begun, None, view, 100, 30).text()[-5]
+    finish(begun)
+    view.settle(begun)
+    assert view.goal is None and view.index == 16
+
+
+def test_field_layout_fits_and_keeps_the_keys_at_different_sizes(tape):
+    tape.title = "Árboles \x1b[2J" + "道" * 60
+    tape.itself = True
+    for width, height in (LEAST, (80, 24), (100, 30), (120, 36), (172, 52)):
+        for options in ({}, {"matches": True}, {"table": True}, {"help": True}, {"gps": False}):
+            canvas = canvas_of(tape, 8, width, height, details=False, **options)
+            lines = canvas.text()
+            assert len(lines) == height and all(len(row) == width for row in canvas.rows)
+            assert "\x1b" not in "".join(lines)
+            assert "Space" in lines[-1 - (height >= 34)]
+            assert "quit" in lines[-1 - (height >= 34)]
+            if options.get("help"):
+                assert "Jump to a scan" in "".join(lines) and "diagnostics" in "".join(lines)
+            if options.get("table"):
+                assert "SCANS" in "".join(lines) and "MATCH" in "".join(lines)
+            if options.get("gps") is False:
+                assert "reference only" not in "".join(lines)
+
+
+def test_field_view_keeps_the_time_of_a_delayed_gps_and_warns_when_live_scans_stop(going):
+    def screen(live):
+        view = View(live.total - 1, playing=True, gps=True)
+        return draw(live, Plan(Blocks(known())), view, 120, 36).text()
+
+    assert "WAITING" in screen(going(-1.0))[4]
+    assert "GPS gap 17:01:40" in screen(going(110.9))[13]
+    assert "no position yet" in screen(going(62.0, reports=[]))[13]
+    live = going(62.0, late_s=lambda: 15.0)
+    live.catch_up(75.3)
+    lines = screen(live)
+    assert "FIELD LIVE" in lines[1] and "STALE" in lines[4] and "No scan for 15 s" in lines[5]
+    assert lines[30].startswith("  ▶ LIVE") and lines[30].endswith("scan 7  ")
+    assert "speed" not in lines[34] and "Space hold" in lines[34]
+
+
+def test_field_keys_that_matter_least_go_first_where_there_is_no_room(tape):
+    sizes = (121, 120, 100, 80, 66)
+    lines = {width: shown(tape, 8, width=width, details=False)[-1] for width in sizes}
+    for key in ("Space play", "← → step", "n p mistakes", "Tab scans", "? help", "q quit"):
+        assert all(key in line for line in lines.values())
+    # The way to the diagnostics is the last of the others to go, and they have the way back.
+    others = {"c matches": 121, "j jump": 120, "- + speed": 120, "g GPS": 100, "d details": 80}
+    for key, least in others.items():
+        assert {width for width in sizes if key in lines[width]} == {
+            width for width in sizes if width >= least
+        }
+    assert "d field" in shown(tape, 8, width=120)[-1]
+    assert "n p doubts" in shown(tape, 8, details=False, gps=False)[-1]
+
+
+def test_field_view_names_all_of_the_other_block_where_there_are_two_lines_for_it(tape):
+    said = 'Uncertain: it could as easily be between "Otra y 00" and "Otra y 01", 82% of the way'
+    lines = shown(tape, 5, 66, 28, details=False)
+    assert " ".join(row.strip() for row in lines[-3:-1]) == said
+    # In fewer lines than that there is one, over the line of the run.
+    lines = shown(tape, 5, 66, 26, details=False)
+    assert lines[-2].rstrip().endswith("…") and "PAUSED" in lines[-3]
+
+
+def test_field_title_of_a_run_that_goes_on(desk, follow):
+    title = "--tui-title", "Dolores, Uruguay"
+    status, sent = desk([*follow.command, *follow.kept, *title, "--cycles", "2"])
+    drawn = on_screen(sent)[1]
+    assert status == 0 and " Dolores, Uruguay " in drawn and "live on" not in drawn
+
+
+def test_field_title_and_jump_at_the_terminal(desk, command):
+    status, sent = desk(
+        [*command, "--tui-title", "Dolores, Uruguay"],
+        (b" quit", b"j15\r"),
+        (b"15 / 30", b"d"),
+        (b"BY THE WI-FI", b"q"),
+    )
+    assert status == 0 and "Dolores, Uruguay" in sent and "scan 15 of 30" in sent
+
+
+def test_a_tui_title_needs_the_terminal_view(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--tui-title", "Dolores"])
+    assert "--tui-title: only meaningful together with --tui" in capsys.readouterr().err
+
+
 # --- somebody at it ---------------------------------------------------------------
 
 
@@ -1212,7 +1357,7 @@ def looked_at(rerun, *presses, **how):
 
 
 def scan_shown(lines):
-    return int(re.search(r"scan (\d+) of", lines[-2])[1])
+    return int(re.search(r"(\d+) / \d+", lines[-5])[1])
 
 
 def test_somebody_goes_through_a_run(log, track):
@@ -1229,8 +1374,8 @@ def test_nothing_is_drawn_again_until_there_is_something_to_see(log, track):
 def test_the_first_scan_is_seen_while_the_rest_are_worked_out(log, track):
     someone = looked_at(rerun_of(log, track), (0.0,), (9.0, "q"), tick=0.02)
     first, last = someone.seen[0][1], someone.seen[-1][1]
-    assert "% worked out" in first[-2] and "┈" in first[-3]
-    assert "worked out" not in last[-2] and "┈" not in last[-3]
+    assert "% worked out" in first[-5] and "┈" in first[-4]
+    assert "worked out" not in last[-5] and "┈" not in last[-4]
     # What comes of it is drawn ten times a second at the most.
     assert 3 <= len(someone.seen) <= 12
     times = [when for when, _ in someone.seen[:-1]]
@@ -1262,7 +1407,7 @@ def test_ctrl_l_draws_all_of_it_again(log, track):
 def test_a_map_with_nothing_to_draw_opens_on_the_table(log):
     bare = [replace(one, place=replace(one.place, lat=None, lon=None)) for one in known()]
     someone = looked_at(rerun_of(log, fingerprints=bare), (1.0, "q"))
-    assert someone.seen[0][1][1].startswith(" SCANS ")
+    assert someone.seen[0][1][2].startswith("  SCANS ")
 
 
 # --- the command ------------------------------------------------------------------
@@ -1342,7 +1487,7 @@ def test_the_command_goes_through_a_log_on_the_terminal(desk, command, log, trac
     told, _, rest = sent.partition("\x1b[?1049h")
     assert told.strip() == f"Reading {log} and {track}"
     assert "x wrong block" in rest and "No card could scan" in rest
-    assert "scan 13 of 30" in rest
+    assert "13 / 30" in rest
     assert rest.endswith("\x1b[?1049l") and termios.tcgetattr(desk.here) == before
 
 
@@ -1472,7 +1617,7 @@ def looking(live, view=None, width=100, height=30, streets=None):
     """What is on the screen of whoever follows it, or looks back at it, drawn whole."""
     view = View(playing=True, gps=live.gps) if view is None else view
     view.play(live, live.now)
-    return draw(live, Plan(Blocks(known()), streets), view, width, height)
+    return draw(live, Plan(Blocks(known()), streets), replace(view, details=True), width, height)
 
 
 def test_what_is_seen_of_a_run_as_it_goes_is_what_is_seen_of_its_log(going, tape, alone):
@@ -1813,7 +1958,7 @@ def test_the_screen_is_seen_to_while_the_radio_is_waited_for(going):
 
 
 def scan_shown_live(lines):
-    return int(re.search(r"scan (\d+)(?: of \d+)? $", lines[-2])[1])
+    return int(re.search(r"scan (\d+)(?: of \d+)? +$", lines[-5])[1])
 
 
 def test_what_goes_wrong_with_a_scan_is_raised_where_it_was_asked_for(going):
@@ -1861,7 +2006,7 @@ def test_a_terminal_that_takes_nothing_does_not_hold_the_run(going):
     assert someone.now == 65.0
     # What it gets then is what there is by then, once.
     assert [round(when, 2) for when, _ in someone.seen] == [64.0, 64.25]
-    assert "the last scan 4 s ago" in someone.seen[0][1][-2]
+    assert "the last scan 4 s ago" in someone.seen[0][1][-5]
 
 
 def test_ctrl_l_draws_a_run_that_goes_on_again_too(going):
