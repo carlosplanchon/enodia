@@ -12,7 +12,7 @@ one that is going on, and what is shown of a scan is what the run knew as of tha
 keyboard and the next, so nobody waits for the end of a walk to see how it began. A run that is
 going on is looked at while the radio is waited for (`Watching`), and is not held up by it.
 
-The field view and the detailed view share a map and a run. What a colour says of an answer is
+What a colour says of an answer is
 said by a word or by the shape of a mark as well, for whoever cannot tell them apart or has
 asked for none.
 """
@@ -34,19 +34,7 @@ from statistics import mean
 from typing import NamedTuple, Protocol, TypeVar
 
 from enodia.draw import (
-    DARK_BLOCK,
-    DARK_CROSSING,
-    DARK_FINGERPRINT,
-    DARK_GPS,
-    DARK_HERE,
-    DARK_LABEL,
     DARK_LOST,
-    DARK_PAPER,
-    DARK_PARK,
-    DARK_ROAD_EDGE,
-    DARK_STREET_EDGE,
-    DARK_UNSURE,
-    DARK_WATER,
     LATE_S,
 )
 from enodia.fingerprint import (
@@ -96,7 +84,7 @@ ZOOMS = (0.25, 0.5, 1.0, 2.0, 4.0)  # 1 is the whole map
 PAGE = 30  # scans, with Page Up and Page Down
 STEPS = {
     **dict.fromkeys(("left", "up", "h", "k"), -1),
-    **dict.fromkeys(("right", "down", "l", "j"), 1),
+    **dict.fromkeys(("right", "down", "l"), 1),
     "page up": -PAGE,
     "page down": PAGE,
 }
@@ -123,26 +111,28 @@ ALIKE = 0.6
 # The least it takes to draw a map with something beside it. In less there is a line or two.
 LEAST = (66, 20)
 
-WHITE = "#ffffff"
-TEXT, MUTED, RULE = DARK_CROSSING, DARK_LABEL, DARK_ROAD_EDGE
-PAPER, PANEL = DARK_PAPER, DARK_BLOCK
-KEY = DARK_HERE
-SELECTED = blend(DARK_HERE, DARK_PAPER, 0.25)
+# What the screen is of, what the map is, the strips at its two ends and the panel, and what is
+# written on them.
+PAPER, GROUND, STRIP, PANEL = "#0a1015", "#0b1219", "#10171d", "#111a21"
+WHITE, TEXT, MUTED, RULE = "#edf3f7", "#c5d0d9", "#94a5b2", "#2a3943"
+AMBER, CYAN, MINT, CORAL = "#ffbd59", "#69d6e5", "#6adcb1", "#ff8679"
+GREY = DARK_LOST
+SELECTED = blend(AMBER, PAPER, 0.2)
 
 # What is drawn in dots, each over the ones before it.
 ROAD, BLOCK, GPS_TRAIL, TRAIL, FRESH = range(5)
+# The two trails keep their own colours, even when the run loses its place.
 INKS = {
-    ROAD: DARK_STREET_EDGE,
-    BLOCK: DARK_FINGERPRINT,
-    GPS_TRAIL: blend(DARK_GPS, DARK_PAPER, 0.6),
-    TRAIL: blend(DARK_HERE, DARK_PAPER, 0.55),
-    FRESH: DARK_HERE,
+    ROAD: "#293c48",
+    BLOCK: "#879daa",
+    GPS_TRAIL: "#438f9f",
+    TRAIL: "#d89745",
+    FRESH: AMBER,
 }
 # What is under all of them, each over the one before it. It is there to know the place by, and is
-# darker than anything that is said of the run. The water is darker still in the detailed view,
-# where the streets an answer may be on are a blue as well.
+# darker than anything that is said of the run.
 BARE, WATER, PARK = range(3)
-GROUNDS = {WATER: blend(DARK_WATER, DARK_PAPER, 0.5), PARK: DARK_PARK}
+GROUNDS = {WATER: "#0d2b45", PARK: "#143322"}
 # The nearest of the 256 to the one and to the other is the same grey, so there it is these.
 GROUNDS_256 = {WATER: "#00005f", PARK: "#005f00"}
 # A cell with some of its quarters in another colour, by which: the upper two are 1 and 2, and
@@ -168,25 +158,10 @@ ARROWS = {
 }
 
 # The name of a street with blocks of the map in view, and of any other, and what ties each of
-# them to its street. They are of a colour that nothing else on the map of the field view has, or a
+# them to its street. They are of a colour that nothing else on the map has, or a
 # lighter piece of a street would be one that somebody chose.
 NAMES = "#c4b8d8", "#7f7594"
 TIES = "#ac9dc7", "#6a6180"
-
-
-# The field view keeps the two trails in their own colours, even when the run loses its
-# place. The status line says how recent the answer is and whether the run is sure of it.
-NIGHT, GROUND, STRIP, SLATE = "#0a1015", "#0b1219", "#10171d", "#111a21"
-BRIGHT, LABEL, FAINT, HAIRLINE = "#edf3f7", "#c5d0d9", "#94a5b2", "#2a3943"
-AMBER, CYAN, MINT, CORAL = "#ffbd59", "#69d6e5", "#6adcb1", "#ff8679"
-FIELD_GROUNDS = {WATER: "#0d2b45", PARK: "#143322"}
-FIELD_INKS = {
-    ROAD: "#293c48",
-    BLOCK: "#879daa",
-    GPS_TRAIL: "#438f9f",
-    TRAIL: "#d89745",
-    FRESH: AMBER,
-}
 
 # An access point that is heard at a scan, where the map has it heard best: whether that is one
 # place, or all along where it was heard. The stronger it is the lighter, between these.
@@ -221,16 +196,16 @@ class State(NamedTuple):
     mark: str
 
 
-PLACED = State("placed", DARK_HERE, "━")
-UNSURE = State("uncertain", DARK_UNSURE, "╍")
+PLACED = State("placed", MINT, "━")
+UNSURE = State("uncertain", AMBER, "╍")
 # In doubt as well: by the GPS of the third outing it is wrong more often than an uncertain one.
-HELD = State("held", DARK_UNSURE, "╍")
-WEAK = State("too weak", DARK_LOST, "─")
-NOWHERE = State("not on the map", DARK_LOST, "─")
-BLOCKED = State("radio blocked", DARK_LOST, "·")
-WRONG = State("wrong", DARK_GPS, "x")
-TO_COME = State("to come", DARK_ROAD_EDGE, "┈")
-FIRST = State("first scan", DARK_LABEL, "·")
+HELD = State("held", AMBER, "╍")
+WEAK = State("too weak", GREY, "─")
+NOWHERE = State("not on the map", GREY, "─")
+BLOCKED = State("radio blocked", GREY, "·")
+WRONG = State("wrong", CORAL, "x")
+TO_COME = State("to come", RULE, "┈")
+FIRST = State("first scan", MUTED, "·")
 
 # What there is of a run while its first scan is waited for.
 NOT_YET = Moment(LogRecord(event=""))
@@ -696,7 +671,7 @@ class View:
     # An answer to the last key, until the next one, or until so long in a run that goes on.
     said: str = ""
     until: float = field(default=0.0, compare=False)
-    details: bool = False
+    full: bool = False  # the map alone, with nothing beside it or under it
     jump: str | None = None  # scan number being typed, one-based
 
     def go(self, to: int, tape: Tape) -> None:
@@ -776,11 +751,12 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
         elif key.isascii() and key.isdecimal() and len(view.jump) < 12:
             view.jump += key
         return True
-    if key == "J" or (key == "j" and not view.details):
+    if key in ("j", "J"):
         view.jump = ""
         view.playing = view.playing and tape.live
     elif key == "d":
-        view.details = not view.details
+        # The table has the panel's place as well, so from there it is the map that is asked for.
+        view.full, view.table = view.table or not view.full, False
     elif key in STEPS:
         # From where it is going, so that a key held down gets somewhere.
         view.go((view.index if view.goal is None else view.goal) + STEPS[key], tape)
@@ -807,7 +783,7 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
         at = SPEEDS.index(view.speed) + (-1 if key == "-" else 1)
         view.speed = SPEEDS[min(max(at, 0), len(SPEEDS) - 1)]
     elif key in ("tab", "t"):
-        view.table = not view.table
+        view.table, view.full = not view.table, False
     elif key in ("z", "Z"):
         at = ZOOMS.index(view.zoom) + (1 if key == "z" else -1)
         # Past the last one, either way, there is the whole map again.
@@ -820,11 +796,12 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
     elif key == "a":
         view.access, view.table = view.table or not view.access, False
     elif key == "o":
-        view.other, view.table = view.table or not view.other, False
+        view.other, view.table = view.full or view.table or not view.other, False
         view.radio = False  # which has the same place in the panel
+        view.full = False
     elif key == "r":
-        view.radio, view.table = view.table or not view.radio, False
-        view.other = False
+        view.radio, view.table = view.full or view.table or not view.radio, False
+        view.other = view.full = False
     elif key == "m" and isinstance(tape, Live):
         view.said = tape.flag(view.index)
     elif key in ("m", "M"):
@@ -1496,7 +1473,7 @@ def _so_alike(hundredths: int) -> str:
     """The colour of what a scan is like: lighter than a block at the least that is a match,
     or the weaker ones would hardly show, and white where it is as wide as it gets."""
     share = (hundredths / 100 - SIMILARITY_FLOOR) / (TENTH * (len(WIDTHS) - 1))
-    return blend(WHITE, DARK_FINGERPRINT, 0.4 + 0.6 * min(max(share, 0.0), 1.0))
+    return blend(WHITE, INKS[BLOCK], 0.4 + 0.6 * min(max(share, 0.0), 1.0))
 
 
 def _heard_at(moment: Moment, plan: Plan, window: Window) -> dict[Dot, tuple[float, bool]]:
@@ -1528,7 +1505,7 @@ def _saying(apart: Apart, plan: Plan, window: Window) -> dict[Dot, tuple[float, 
 def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> None:
     """Where the run had somebody, on the blocks of the map, and where the GPS was."""
     moment = tape.moments[view.index]
-    state, shown, here = state_of(moment), moment.shown, _placed(moment)
+    shown, here = moment.shown, _placed(moment)
     by_gps = tape.by_gps(view.index, view.playing) if view.gps else []
     gps = by_gps[-1][1] if by_gps else None
     # Lost, it is drawn where it last was, greyed.
@@ -1540,19 +1517,14 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
     def dot(place: Place) -> Dot:
         return window.dot(plan.metres(place))
 
-    inks = INKS if view.details else FIELD_INKS
-    paper = PAPER if view.details else GROUND
-    here_ink = state.ink if view.details else AMBER
-    gps_ink = DARK_GPS if view.details else CYAN
     few = plan.colours == COLORS_256
-    under = GROUNDS_256 if few else GROUNDS if view.details else FIELD_GROUNDS
-    papers = {BARE: paper, **under}
+    papers = {BARE: GROUND, **(GROUNDS_256 if few else GROUNDS)}
     ground, drawn = plan.drawn(window)
     for (x, y), (most, rest, one) in ground.items():
         canvas.mark(box.x + x, box.y + y, one, papers[rest], paper=papers[most])
     # A street is nearly as dark as the water it goes over, and would be lost in it. Of the 256
     # the green is lighter, so there it takes more.
-    bridge = blend(WHITE, inks[ROAD], 0.35 if few else 0.12)
+    bridge = blend(WHITE, INKS[ROAD], 0.35 if few else 0.12)
     dots = Dots(box.width, box.height, drawn)
     band = None
     if view.matches:
@@ -1565,7 +1537,7 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
             dots.line(dot(start), dot(end), FRESH if fresh else TRAIL)
         band = band_of(shown, tape.lines) if shown is not None else None
     for (x, y), (layer, mask) in dots.cells.items():
-        ink = _so_alike(layer - LIKE) if layer >= LIKE else inks[layer]
+        ink = _so_alike(layer - LIKE) if layer >= LIKE else INKS[layer]
         if layer == ROAD and (x, y) in ground:
             ink = bridge
         canvas.mark(box.x + x, box.y + y, chr(0x2800 + mask), ink)
@@ -1581,23 +1553,23 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         for start, end in band.pieces:
             shade.line(dot(start), dot(end), ROAD)
         for x, y in shade.cells:
-            canvas.tint(box.x + x, box.y + y, blend(here_ink, paper, 0.3))
+            canvas.tint(box.x + x, box.y + y, blend(AMBER, GROUND, 0.3))
 
     apart = tape.apart(view.index) if view.other else None
     if apart is not None and apart.other.place.key in plan.block_of:
         # The other block, all of it, in the colour of what says that it is that one.
         for x, y in _under(window, [plan.block_of[apart.other.place.key]]):
-            canvas.tint(box.x + x, box.y + y, blend(ROSE, paper, 0.25))
+            canvas.tint(box.x + x, box.y + y, blend(ROSE, GROUND, 0.25))
 
     if view.access:
         for (x, y), (level, pinned) in _heard_at(moment, plan, window).items():
             share = (level - FAINT_DBM) / (LOUD_DBM - FAINT_DBM)
-            ink = blend(MINT, paper, 0.6 + 0.4 * min(max(share, 0.0), 1.0))
+            ink = blend(MINT, GROUND, 0.6 + 0.4 * min(max(share, 0.0), 1.0))
             canvas.mark(box.x + x, box.y + y, PINNED if pinned else LOOSE, ink, bold=True)
     if apart is not None:
         for (x, y), (leans, pinned) in _saying(apart, plan, window).items():
             one = (SAYS_ONE if leans > 0 else SAYS_OTHER)[not pinned]
-            canvas.mark(box.x + x, box.y + y, one, here_ink if leans > 0 else ROSE, bold=True)
+            canvas.mark(box.x + x, box.y + y, one, AMBER if leans > 0 else ROSE, bold=True)
 
     if view.names:
         # The street the answer is on has its name by it and in its colour. Lost, the name stays
@@ -1613,22 +1585,18 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
                 layer = dots.cells.get((x, y), (ROAD, 0))[0]
                 if layer == ROAD or (layer == BLOCK and not view.matches):
                     leads = it and name.leads((x, y)) and (x, y) not in drawn
-                    ink = here_ink if leads else TIES[not name.walked]
+                    ink = AMBER if leads else TIES[not name.walked]
                     canvas.mark(box.x + x, box.y + y, chr(0x2800 + mask), ink)
         for name in names:
             it = bool(on) and folded(name.street) == folded(on)
-            ink = here_ink if it else NAMES[not name.walked]
+            ink = AMBER if it else NAMES[not name.walked]
             canvas.put(box.x + name.x, box.y + name.y, name.text, ink)
 
     # Under the marks, since the last line is where the arrow to what is south of it goes.
-    _draw_scale(canvas, box, window.scale / 2, paper)
-    if not view.details:
-        canvas.put(box.x, box.y, " N ↑ ", LABEL, bold=True, paper=STRIP)
-        zoom = f" {view.zoom:g}\N{MULTIPLICATION SIGN} "
-        canvas.put_right(box.x + box.width, box.y, zoom, FAINT, paper=STRIP)
-    if plan.credited and view.details:
-        credit = " © OpenStreetMap contributors "
-        canvas.put_right(box.x + box.width, box.y + box.height - 1, credit, MUTED, paper=PAPER)
+    _draw_scale(canvas, box, window.scale / 2)
+    canvas.put(box.x, box.y, " N ↑ ", TEXT, bold=True, paper=STRIP)
+    zoom = f" {view.zoom:g}\N{MULTIPLICATION SIGN} "
+    canvas.put_right(box.x + box.width, box.y, zoom, MUTED, paper=STRIP)
 
     def mark(place: Place, one: str, ink: str) -> Dot:
         cell, arrow = window.cell(plan.metres(place))
@@ -1639,16 +1607,16 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
     if apart is not None:
         other = apart.other.place
     if other is not None and other.coordinates is not None:
-        mark(other.coordinates, "○", DARK_UNSURE if apart is None else ROSE)
-    under = None if gps is None else mark(gps, "◆", gps_ink)
+        mark(other.coordinates, "○", AMBER if apart is None else ROSE)
+    under = None if gps is None else mark(gps, "◆", CYAN)
     if last is not None:
-        cell = mark(last, "●", DARK_LOST if here is None else here_ink)
+        cell = mark(last, "●", GREY if here is None else AMBER)
         if cell == under:
             # One cell for the two of them, with the GPS behind.
-            canvas.tint(box.x + cell[0], box.y + cell[1], blend(gps_ink, paper, 0.6))
+            canvas.tint(box.x + cell[0], box.y + cell[1], blend(CYAN, GROUND, 0.6))
 
 
-def _draw_scale(canvas: Canvas, box: Box, scale: float, paper: str = PAPER) -> None:
+def _draw_scale(canvas: Canvas, box: Box, scale: float) -> None:
     """How long some metres are, over a quarter of the width at the most, by cells to a metre."""
     metres = next((one for one in SCALES if one * scale <= box.width / 4), SCALES[-1])
     line = f"├{'─' * max(round(metres * scale) - 2, 0)}┤"
@@ -1656,8 +1624,8 @@ def _draw_scale(canvas: Canvas, box: Box, scale: float, paper: str = PAPER) -> N
         box.x,
         box.y + box.height - 1,
         f" {line} {metres} m ",
-        MUTED if paper == PAPER else FAINT,
-        paper=paper,
+        MUTED,
+        paper=GROUND,
     )
 
 
@@ -1707,66 +1675,6 @@ def _bar(moment: Moment) -> str:
     return " " if moment.found is None else BARS[min(int(8 * moment.found.score / ALIKE), 7)]
 
 
-def _panel(tape: Tape, view: View, width: int, height: int) -> list[Row]:
-    """What is said of a scan, a line for each thing, and the same lines for every scan.
-
-    The answer, then the GPS, then what the answer was given on. A figure is always on the
-    line it was on, so that going from one scan to the next shows which of them changed.
-
-    Beside an answer that is held is how old it is, and where there is none, for how long
-    there has been none: the dot on the map is of then, and looks as if it were of now.
-    """
-    moment = tape.moments[view.index]
-    state, shown, found = state_of(moment), moment.shown, moment.found
-    since = tape.unanswered_s(view.index)
-    age = "" if since is None else how_long(since)
-    rows = [Row(state.word.upper(), f"for {age}" if state is HELD else "", state.ink, bold=True)]
-    if shown is None:
-        rows += [Row("No answer for", age) if age else Row(), Row(), Row(), Row()]
-    else:
-        place = shown.place
-        street, start, end = named(place.name_from, place.name_to)
-        room = max(width - 6, 1)
-        far = min(round(place.fraction * (room - 1)), room - 1)
-        along = "━" * far + "●" + "─" * (room - 1 - far)
-        ways = (f"from {start}", f"to {end}") if street else (start, f"and {end}")
-        rows += [
-            Row(street or "between", ink=WHITE if street else TEXT, bold=bool(street)),
-            *(Row(way if end else "", ink=TEXT) for way in ways),
-            Row(along, f"{place.fraction:.0%}", ink=state.ink) if end else Row(),
-        ]
-    if view.gps:
-        rows += [RULED, *_by_the_gps(tape, view)]
-    if view.other:
-        return [*rows, RULED, *_the_other(tape, view, state.ink, MUTED, MUTED)]
-    if view.radio:
-        return [*rows, RULED, *_the_radio(tape, view, width, height - len(rows))]
-    swept = None if moment.scan.swept is None else len(moment.scan.swept)
-    rows += [
-        RULED,
-        Row("BY THE WI-FI", bold=True, spare=2 if view.gps else 0),
-        Row("Similarity", "—" if found is None else f"{found.score:.0%}"),
-        Row(f"Over {tape.run.standing.seconds:.0f} seconds", _over_a_while(tape, moment)),
-        Row("Walks that agree", "—" if shown is None else str(shown.matches), spare=3),
-        Row("2 times in 3 within", _within(shown), spare=4),
-        Row("Networks it knows", "—" if moment.blocked else f"{moment.known} of {moment.heard}"),
-        Row(
-            "Channels swept",
-            "—" if swept is None or moment.covered is None else f"{swept} of {moment.covered}",
-            spare=8,
-        ),
-        Row(
-            f"Going {moment.travel.said}",
-            "—" if moment.speed_ms is None else f"{moment.speed_ms:.1f} m/s",
-            spare=7,
-        ),
-        replace(RULED, spare=9),
-        Row("SIMILARITY", f"last {counted(width, 'scan')}", figure=MUTED, spare=9),
-        Row(spare=9, bars=tape.moments[max(view.index + 1 - width, 0) : view.index + 1]),
-    ]
-    return rows
-
-
 def _settled(moment: Moment, apart: Apart) -> str:
     """What put an answer on one block and not on the other."""
     shown = moment.shown
@@ -1783,15 +1691,15 @@ def _settled(moment: Moment, apart: Apart) -> str:
     return "the levels, in doubt" if apart.one.score < apart.other.score else "nothing, in doubt"
 
 
-def _the_other(tape: Tape, view: View, one_ink: str, title: str, muted: str) -> list[Row]:
+def _the_other(tape: Tape, view: View) -> list[Row]:
     """The two blocks an answer could be on, how alike the scan and each are, and the networks
     that say which, the ones that say the most first."""
     apart = tape.apart(view.index)
-    rows = [Row("ONE BLOCK OR THE OTHER", ink=title, bold=True)]
+    rows = [Row("ONE BLOCK OR THE OTHER", ink=AMBER, bold=True)]
     if apart is None:
-        return [*rows, Row("No scan with an answer to set beside another", ink=muted)]
+        return [*rows, Row("No scan with an answer to set beside another", ink=MUTED)]
     shared = {*apart.one.place.stretch} & {*apart.other.place.stretch}
-    for mark, side, ink in (("●", apart.one, one_ink), ("○", apart.other, ROSE)):
+    for mark, side, ink in (("●", apart.one, AMBER), ("○", apart.other, ROSE)):
         street, start, end = named(*side.place.stretch)
         # The crossing that only this one has goes first, since it is the end that is cut.
         if end and side.place.stretch[0] in shared:
@@ -1799,26 +1707,26 @@ def _the_other(tape: Tape, view: View, one_ink: str, title: str, muted: str) -> 
         between = f"{start} · {end}" if end else start
         rows += [
             Row(f"{mark} {street or 'Between marks'}", f"{side.score:.0%}", ink, ink, bold=True),
-            Row(f"  {between}", ink=muted),
+            Row(f"  {between}", ink=MUTED),
         ]
     here, there = apart.one.place.coordinates, apart.other.place.coordinates
     off = None if here is None or there is None else hypot(*east_north(here, there))
     rows += [
-        Row("Apart", _metres(off), muted),
-        Row("Settled by", _settled(tape.moments[view.index], apart), muted),
-        Row("─", ink=RULE if view.details else HAIRLINE, spare=1),
-        Row("WHAT EACH NETWORK SAYS", "points", title, muted, bold=True),
+        Row("Apart", _metres(off), MUTED),
+        Row("Settled by", _settled(tape.moments[view.index], apart), MUTED),
+        Row("─", ink=RULE, spare=1),
+        Row("WHAT EACH NETWORK SAYS", "points", AMBER, MUTED, bold=True),
     ]
     says = [one for one in apart.says if abs(one.leans) >= SAYS_LEAST][:SAYS_MOST]
     for at, one in enumerate(says, 2):
-        mark, ink = (SAYS_ONE[0], one_ink) if one.leans > 0 else (SAYS_OTHER[0], ROSE)
+        mark, ink = (SAYS_ONE[0], AMBER) if one.leans > 0 else (SAYS_OTHER[0], ROSE)
         level = "" if one.level is None else f"{one.level:.0f} dBm"
         # The end of its address, which is enough to find it in the log, and not its name: a
         # screen is shown to people.
         said = f"{mark} …{one.key[-5:]}  {level if one.heard else 'not heard'}"
         rows.append(Row(said, f"{100 * abs(one.leans):.1f}", ink, ink, spare=at))
     if not says:
-        rows.append(Row("None says one more than the other", ink=muted))
+        rows.append(Row("None says one more than the other", ink=MUTED))
     return rows
 
 
@@ -1830,12 +1738,11 @@ def _the_radio(tape: Tape, view: View, width: int, height: int) -> list[Row]:
     on the rest. What this one heard is bright and what is from before is dim. A channel with
     nothing on it is one thing, and one that nobody has listened to is another.
     """
-    moment, ink = tape.moments[view.index], KEY if view.details else AMBER
-    title, muted, paper = (MUTED, MUTED, PANEL) if view.details else (AMBER, FAINT, SLATE)
-    rows = [Row("WHAT THE RADIO HEARS", "dBm", title, muted, bold=True, spare=3)]
+    moment = tape.moments[view.index]
+    rows = [Row("WHAT THE RADIO HEARS", "dBm", AMBER, MUTED, bold=True, spare=3)]
     if moment.look is None:
-        return [*rows, Row("No card could scan", ink=muted)]
-    dim = blend(ink, paper, 0.45)
+        return [*rows, Row("No card could scan", ink=MUTED)]
+    dim = blend(AMBER, PANEL, 0.45)
     ago, heard = tape.swept_ago(view.index), moment.look.networks
     says = moment.scan.swept is not None  # which channels it listened to
 
@@ -1869,48 +1776,48 @@ def _the_radio(tape: Tape, view: View, width: int, height: int) -> list[Row]:
                 eighths = min(max(round(share * 8 * lines), 1), 8 * lines)
                 for up in range(ceil(eighths / 8)):
                     full = BARS[min(eighths - 8 * up, 8) - 1]
-                    bars[lines - 1 - up].append((at, full * wide, ink if bright else dim))
-                counts.append((at, str(len(on[one])), TEXT if bright else muted))
+                    bars[lines - 1 - up].append((at, full * wide, AMBER if bright else dim))
+                counts.append((at, str(len(on[one])), TEXT if bright else MUTED))
             else:
                 mark = SILENT if one in ago else UNSWEPT if says else ""
-                colour = TEXT if one in ago and bright else muted
+                colour = TEXT if one in ago and bright else MUTED
                 bars[-1].append((at, mark * (wide if mark == SILENT else 1), colour))
             name = str(channel_for(one) or one)
             if at >= free and at + len(name) <= width:
-                names.append((at, name, muted))
+                names.append((at, name, MUTED))
                 free = at + len(name) + 1
         # The two ends of the bars, on the left of them.
-        bars[0].append((0, f"{NEAR_DBM:.0f}", muted))
-        bars[-1].append((0, f"{QUIET_DBM:.0f}"[:4], muted))
+        bars[0].append((0, f"{NEAR_DBM:.0f}", MUTED))
+        bars[-1].append((0, f"{QUIET_DBM:.0f}"[:4], MUTED))
         total = counted(sum(map(len, on.values())), "network")
-        rows.append(Row(band, total, muted, muted, spare=2))
+        rows.append(Row(band, total, MUTED, MUTED, spare=2))
         rows += [Row(cells=line, spare=spare) for line in bars]
         rows += [Row(cells=names, spare=spare), Row(cells=counts, spare=4)]
     legend, at = [], 0
     for mark, means, colour in (
-        ("█", "now", ink),
+        ("█", "now", AMBER),
         ("█", "before", dim),
         (SILENT, "silent", TEXT),
-        (UNSWEPT, "not listened", muted),
+        (UNSWEPT, "not listened", MUTED),
     ):
         if at + 2 + len(means) <= width:
-            legend += [(at, mark, colour), (at + 2, means, muted)]
+            legend += [(at, mark, colour), (at + 2, means, MUTED)]
         at += len(means) + 4
-    rows += [Row(cells=legend, spare=5), Row("─", ink=RULE if view.details else HAIRLINE, spare=7)]
+    rows += [Row(cells=legend, spare=5), Row("─", ink=RULE, spare=7)]
     strongest = sorted(
         (one for one in heard if one.identified and one.has_signal),
         key=lambda one: (-one.strength, one.key),
     )
     known = sum(one.key in tape.run.mapped for one in strongest)
     rows.append(
-        Row("THE STRONGEST", f"map has {known} of {len(strongest)}", title, muted, True, spare=7)
+        Row("THE STRONGEST", f"map has {known} of {len(strongest)}", AMBER, MUTED, True, spare=7)
     )
     for spare, one in enumerate(strongest[:HEARD_MOST], 7):
         before = since(one.frequency)
         mark = PINNED if one.key in tape.run.mapped else UNKNOWN
         when = f", {before:.0f} s ago" if before else ""
         said = f"{mark} …{one.key[-5:]}  ch {channel_for(one.frequency) or '—'}{when}"
-        colour = muted if before else TEXT
+        colour = MUTED if before else TEXT
         rows.append(Row(said, f"{one.strength:.0f}", colour, colour, spare=spare))
     return rows
 
@@ -1929,11 +1836,11 @@ def _by_the_gps(tape: Tape, view: View) -> list[Row]:
     which = "Distance" if of == view.index else f"Distance at {_time_of(moment)}"
     off = _metres(against.off_m if against else None)
     return [
-        Row("BY THE GPS", said, figure=ink, bold=True),
-        Row(which, off, figure=WRONG.ink if moment.wrong else WHITE, bold=True),
-        Row("Average so far", _metres(tape.average(of))),
-        Row("GPS to the map", _metres(against.beyond_m if against else None)),
-        Row("GPS's own error", _metres(against.eph if against else None), spare=5),
+        Row("BY THE GPS", said, AMBER, ink, bold=True),
+        Row(which, off, figure=WRONG.ink if moment.wrong else CYAN),
+        Row("Average so far", _metres(tape.average(of)), spare=8),
+        Row("GPS to the map", _metres(against.beyond_m if against else None), spare=10),
+        Row("GPS reported ±", _metres(against.eph if against else None), spare=2),
     ]
 
 
@@ -1967,24 +1874,6 @@ def _fitted(rows: Sequence[Row], height: int) -> list[Row]:
     return kept
 
 
-def _draw_panel(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
-    canvas.fill(*box, PANEL)
-    x, width = box.x + 1, box.width - 2
-    for y, row in enumerate(
-        _fitted(_panel(tape, view, width, box.height), box.height)[: box.height], box.y
-    ):
-        if row.left == RULED.left:
-            canvas.put(x, y, "─" * width, row.ink)
-            continue
-        for at, one in enumerate(row.bars, x + width - len(row.bars)):
-            canvas.mark(at, y, _bar(one), _seen(one, view.gps).ink)
-        for at, one, ink in row.cells:
-            canvas.put(x + at, y, one, ink, width=width - at)
-        room = width - len(row.right) - 1 if row.right else width
-        canvas.put(x, y, row.left, row.ink, bold=row.bold, width=room)
-        canvas.put_right(x + width, y, row.right, row.figure, bold=row.bold)
-
-
 def _draw_table(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
     """The scans around this one, a line each."""
     head = f"  {'TIME':<8}  {'SCAN':>5}  {'':<14}  {'MATCH':>5}{'GPS' if view.gps else '':>8}"
@@ -1999,7 +1888,7 @@ def _draw_table(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
         ink = WHITE if chosen else TEXT
         match = "" if moment.found is None else f"{moment.found.score:.0%}"
         x = box.x + 2
-        canvas.put(box.x, y, ">" if chosen else "", KEY, bold=True)
+        canvas.put(box.x, y, ">" if chosen else "", AMBER, bold=True)
         canvas.put(x, y, _time_of(moment), ink, bold=chosen)
         canvas.put_right(x + 15, y, _number_of(moment), MUTED)
         canvas.put(x + 16, y, FLAG if at in tape.flags else "", FLAG_INK, bold=True)
@@ -2040,7 +1929,8 @@ def _draw_run(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
         names = (f"{FAR_M:.0f} m", *(("from", "GPS") if graph > 2 else ("off",)))
     for y, name in enumerate(names[:graph], box.y):
         canvas.put(box.x, y, name, MUTED, width=6)
-    x, width = box.x + 6, box.width - 6
+    aside = 6 if graph else 0
+    x, width = box.x + aside, box.width - aside
     many = tape.spread(width)
     for column in range(width):
         first = column * many // width
@@ -2052,7 +1942,9 @@ def _draw_run(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
         eighths = min(max(round(height * 8 * graph), 1), 8 * graph)
         for up in range(ceil(eighths / 8)):
             full = min(eighths - 8 * up, 8)
-            canvas.mark(x + column, box.y + graph - 1 - up, BARS[full - 1], state.ink)
+            # Not as bright as the line under them, or they would be seen before the map.
+            ink = blend(state.ink, PAPER, 0.6)
+            canvas.mark(x + column, box.y + graph - 1 - up, BARS[full - 1], ink)
     for one in tape.flags:
         at = round(one * (width - 1) / max(many - 1, 1))
         canvas.mark(x + at, box.y + graph, FLAG, FLAG_INK, bold=True)
@@ -2073,7 +1965,9 @@ def _gone_through(tape: Tape, view: View) -> tuple[str, list[str], str]:
     elif view.goal is not None:
         doing = f"» on the way to scan {view.goal + 1}"
     else:
-        doing = f"{'▶ playing' if view.playing else 'Ⅱ paused'} {view.speed:g}x"
+        doing = (
+            f"{'▶ PLAYING' if view.playing else '‖ PAUSED'} {view.speed:g}\N{MULTIPLICATION SIGN}"
+        )
     place, cycle = f"scan {view.index + 1} of {tape.total}", tape.moments[view.index].scan.cycle
     if cycle not in (None, view.index + 1):
         place += f", {cycle} in the log"
@@ -2089,11 +1983,11 @@ def _going_on(tape: Live, view: View) -> tuple[str, list[str], str]:
     scan was, or how far back this one is, and which."""
     ago, going = f"{tape.ago_s:.0f} s", _span(tape.now - tape.began)
     if tape.moments[0] is NOT_YET:
-        doing = "▶ live" if view.playing else "Ⅱ held"
+        doing = "▶ LIVE" if view.playing else "‖ HELD"
         return doing, [f"waiting for the first scan, {ago}", ago], ""
     if not view.playing:
         behind = tape.total - 1 - view.index
-        doing = f"Ⅱ held, {counted(behind, 'scan')} behind" if behind else "Ⅱ held"
+        doing = f"‖ HELD, {counted(behind, 'scan')} behind" if behind else "‖ HELD"
         into = [f"{_span(tape.at[view.index] - tape.began)} of {going}"]
         return doing, into, f"scan {view.index + 1} of {tape.total}"
     if tape.late:
@@ -2101,7 +1995,7 @@ def _going_on(tape: Live, view: View) -> tuple[str, list[str], str]:
     else:
         last = f"{'tried' if tape.moments[-1].blocked else 'the last scan'} {ago} ago"
         into = [f"{going} so far, {last}", last, ago]
-    return "▶ live", into, f"scan {tape.total}"
+    return "▶ LIVE", into, f"scan {tape.total}"
 
 
 def _state_of(tape: Tape, view: View) -> tuple[str, list[str], str]:
@@ -2111,23 +2005,6 @@ def _state_of(tape: Tape, view: View) -> tuple[str, list[str], str]:
     return doing, into, f"{FLAG} {place}" if view.index in tape.flags else place
 
 
-def _draw_state(canvas: Canvas, y: int, width: int, tape: Tape, view: View) -> None:
-    """Whether it goes on by itself, how far into the run this is, and which scan of it."""
-    late = isinstance(tape, Live) and tape.late and view.playing
-    doing, into, place = _state_of(tape, view)
-    pad = 1 if view.details else 2
-    if not view.details:
-        doing = doing.replace("▶ live", "▶ LIVE").replace("Ⅱ held", "‖ HELD")
-    canvas.put(pad, y, doing, KEY if view.details else AMBER, bold=True)
-    canvas.put_right(width - pad, y, place, TEXT)
-    # In the middle, or as near it as there is room for between those two, if there is.
-    left, right = pad + len(doing) + 2, width - pad - len(place) - 2
-    said = next((one for one in into if len(one) <= right - left), "")
-    x = min(max((width - len(said)) // 2, left), right - len(said))
-    ink = MUTED if view.details else FAINT
-    canvas.put(x, y, said, UNSURE.ink if late else ink, bold=late)
-
-
 # The key of the flags, in a run gone through again and in one that goes on.
 FLAGS = (("m M", "flags", 1), ("m", "flag", 1))
 
@@ -2135,46 +2012,26 @@ FLAGS = (("m M", "flags", 1), ("m", "flag", 1))
 def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
     """The keys there are, what each does, and how soon it goes where there is no room."""
     plays = ("live", "hold") if tape.live else ("play", "pause")
-    if view.details:
-        keys = [
-            ("Space", plays[view.playing], 0),
-            ("← →", "scan", 0),
-            ("n p", "mistakes" if view.gps else "doubts", 0),
-            ("- +", "speed", 3),
-            ("Tab", "map" if view.table else "scans", 0),
-            ("z Z", "zoom", 2),
-            ("c", "trails" if view.matches and not view.table else "matches", 1),
-            ("g", "no GPS" if view.gps else "GPS", 4),
-            ("s", "no names" if view.names and not view.table else "names", 6),
-            FLAGS[tape.live],
-            ("a", "no APs" if view.access and not view.table else "APs", 7),
-            ("o", "readings" if view.other and not view.table else "other", 7),
-            ("r", "readings" if view.radio and not view.table else "radio", 7),
-            ("d", "field", 5),
-            ("?", "help", 0),
-            ("q", "end" if tape.live else "quit", 0),
-        ]
-    else:
-        keys = [
-            ("Space", plays[view.playing], 0),
-            ("← →", "step", 0),
-            ("n p", "mistakes" if view.gps else "doubts", 0),
-            ("- +", "speed", 4),
-            # In as much room as the last scan's takes, or the keys after it would move about.
-            ("j", str(view.index + 1).ljust(len(str(tape.total))), 5),
-            ("Tab", "map" if view.table else "scans", 0),
-            ("c", "trails" if view.matches and not view.table else "matches", 6),
-            ("g", "GPS", 3),
-            ("z", "zoom", 2),
-            ("s", "names", 7),
-            FLAGS[tape.live],
-            ("a", "APs", 8),
-            ("o", "other", 8),
-            ("r", "radio", 8),
-            ("d", "details", 1),
-            ("?", "help", 0),
-            ("q", "end" if tape.live else "quit", 0),
-        ]
+    keys = [
+        ("Space", plays[view.playing], 0),
+        ("← →", "step", 0),
+        ("n p", "mistakes" if view.gps else "doubts", 0),
+        ("- +", "speed", 4),
+        # In as much room as the last scan's takes, or the keys after it would move about.
+        ("j", str(view.index + 1).ljust(len(str(tape.total))), 5),
+        ("Tab", "map" if view.table else "scans", 0),
+        ("c", "trails" if view.matches and not view.table else "matches", 6),
+        ("g", "GPS", 3),
+        ("z", "zoom", 2),
+        ("s", "names", 7),
+        FLAGS[tape.live],
+        ("a", "APs", 8),
+        ("o", "other", 8),
+        ("r", "radio", 8),
+        ("d", "panel" if view.full else "full map", 1),
+        ("?", "help", 0),
+        ("q", "end" if tape.live else "quit", 0),
+    ]
     return [one for one in keys if _there_is(one[0], tape)]
 
 
@@ -2187,8 +2044,8 @@ def _there_is(key: str, tape: Tape) -> bool:
 
 
 def _draw_keys(canvas: Canvas, y: int, width: int, tape: Tape, view: View) -> None:
-    pad = 1 if view.details else 2
-    canvas.fill(0, y, width, canvas.height - y, PANEL if view.details else STRIP)
+    pad = 2
+    canvas.fill(0, y, width, canvas.height - y, STRIP)
     keys = _keys(tape, view)
 
     def room() -> int:
@@ -2197,12 +2054,25 @@ def _draw_keys(canvas: Canvas, y: int, width: int, tape: Tape, view: View) -> No
     available = width - 2 * pad + 2
     while room() > available and (most := max(spare for _, _, spare in keys)):
         keys.remove(next(one for one in keys if one[2] == most))
-    extra = 0 if view.details else min(2, (available - room()) // (len(keys) - 1))
+    extra = min(2, (available - room()) // (len(keys) - 1))
     x = pad
     for key, does, _ in keys:
-        canvas.put(x, y, key, KEY if view.details else AMBER, bold=True)
-        canvas.put(x + len(key) + 1, y, does, TEXT if view.details else LABEL)
+        canvas.put(x, y, key, AMBER, bold=True)
+        canvas.put(x + len(key) + 1, y, does, TEXT)
         x += len(key) + len(does) + 3 + extra
+
+
+def _draw_state(canvas: Canvas, y: int, tape: Tape, view: View) -> None:
+    """Whether it goes on by itself, how far into the run this is, and which scan of it."""
+    late, width = isinstance(tape, Live) and tape.late and view.playing, canvas.width
+    doing, into, place = _state_of(tape, view)
+    canvas.put(2, y, doing, AMBER, bold=True)
+    canvas.put_right(width - 2, y, place, TEXT)
+    # In the middle, or as near it as there is room for between those two, if there is.
+    left, right = len(doing) + 4, width - len(place) - 4
+    said = next((one for one in into if len(one) <= right - left), "")
+    x = min(max((width - len(said)) // 2, left), right - len(said))
+    canvas.put(x, y, said, CORAL if late else MUTED, bold=late)
 
 
 HELP = (
@@ -2217,7 +2087,7 @@ HELP = (
     ("g", "With the GPS, or without it"),
     ("s a o r", "Street names, APs, the other block and why, the radio"),
     ("m M", "The next scan flagged as it went, or the one before"),
-    ("J d", "Jump to a scan by number, or the full diagnostics"),
+    ("j d", "Jump to a scan by number, or the map alone"),
     ("q", "Leave"),
 )
 # What some of them do to a run that is going on.
@@ -2229,19 +2099,17 @@ LIVE_HELP = {
 }
 
 
-def _meanings(tape: Tape, details: bool) -> list[tuple[str, str, str]]:
+def _meanings(tape: Tape) -> list[tuple[str, str, str]]:
     """The marks there are, their colour, and what they mean."""
     marks = [
-        ("●", DARK_HERE, "Where it had you: amber in doubt, grey once lost")
-        if details
-        else ("●", AMBER, "Enodia estimate, grey once lost"),
-        ("○", DARK_UNSURE, "Where it could as easily have had you"),
+        ("●", AMBER, "Where it had you, grey once lost"),
+        ("○", AMBER, "Where it could as easily have had you"),
     ]
     if tape.gps:
         marks += [
             (
                 "◆",
-                DARK_GPS if details else CYAN,
+                CYAN,
                 "Where the GPS was. It has no part in the answers",
             ),
             (WRONG.mark, WRONG.ink, "Wrong by the GPS, as the report counts it"),
@@ -2249,18 +2117,16 @@ def _meanings(tape: Tape, details: bool) -> list[tuple[str, str, str]]:
     return [*marks, (ARROWS[1, -1], TEXT, "At the edge: further out, that way")]
 
 
-def _draw_help(canvas: Canvas, tape: Tape, details: bool) -> None:
+def _draw_help(canvas: Canvas, tape: Tape) -> None:
     others = LIVE_HELP if tape.live else {}
     keys = [(key, others.get(key, does)) for key, does in HELP if _there_is(key, tape)]
-    marks = _meanings(tape, details)
-    if not details:
-        keys = [("j J" if key == "J" else key, does) for key, does in keys]
+    marks = _meanings(tape)
     width = min(70, canvas.width - 2)
     # Over all but the line of the keys. In the smallest there is, the marks take the place of the
     # last one, the one to leave, which that line has.
     height = min(canvas.height - 1, len(keys) + len(marks) + 3)
     x, y = (canvas.width - width) // 2, max((canvas.height - height) // 2, 0)
-    canvas.fill(x, y, width, height, PAPER if details else SLATE)
+    canvas.fill(x, y, width, height, PANEL)
     for at in range(y + 1, y + height - 1):
         canvas.put(x, at, "│", RULE)
         canvas.put(x + width - 1, at, "│", RULE)
@@ -2268,7 +2134,7 @@ def _draw_help(canvas: Canvas, tape: Tape, details: bool) -> None:
     canvas.put(x, y + height - 1, f"└{'─' * (width - 2)}┘", RULE)
     canvas.put(x + 2, y, " THE KEYS, AND THE MARKS ", WHITE, bold=True)
     for at, (key, does) in enumerate(keys, y + 1):
-        canvas.put(x + 2, at, key, KEY if details else AMBER, bold=True)
+        canvas.put(x + 2, at, key, AMBER, bold=True)
         canvas.put(x + 13, at, does, TEXT, width=width - 15)
     for at, (mark, ink, means) in enumerate(marks, y + height - len(marks) - 1):
         canvas.put(x + 2, at, mark, ink, bold=True)
@@ -2314,100 +2180,96 @@ def _draw_little(canvas: Canvas, tape: Tape, view: View) -> None:
     canvas.put(0, 4, view.said or f"The map takes {LEAST[0]} by {LEAST[1]}. {leaves}", MUTED)
 
 
-# --- Field view -------------------------------------------------------------------
+# --- All of it --------------------------------------------------------------------
 
 
-def _field_status(tape: Tape, view: View) -> tuple[str, str, str]:
-    """The status of the estimate, independent of how close the GPS happens to be."""
+def _status(tape: Tape, view: View) -> tuple[str, str, str]:
+    """What the run had to say at a scan, in a word, how old that is, and their colour."""
     state = state_of(tape.moments[view.index])
     if state is FIRST:
-        return "WAITING", "First scan", FAINT
+        return "WAITING", "First scan", MUTED
     if isinstance(tape, Live) and view.playing and tape.late:
         return "STALE", f"No scan for {how_long(tape.ago_s)}", CORAL
-    if state is PLACED:
-        return "TRACKING", "Fresh estimate", MINT
-    if state is UNSURE:
-        return "UNCERTAIN", "Two possible locations", AMBER
     since = tape.unanswered_s(view.index)
-    if state is HELD and since is not None:
-        return "HELD", f"Last estimate {how_long(since)} ago", AMBER
-    age = "No estimate" if since is None else f"No estimate for {how_long(since)}"
-    return state.word.upper(), age, CORAL
+    if state is PLACED:
+        note = "Fresh estimate"
+    elif state is UNSURE:
+        note = "Two possible locations"
+    elif state is HELD and since is not None:
+        note = f"Last estimate {how_long(since)} ago"
+    else:
+        note = "No estimate" if since is None else f"No estimate for {how_long(since)}"
+    return state.word.upper(), note, state.ink
 
 
-def _field_rows(tape: Tape, view: View, width: int, note: str, height: int) -> list[Row]:
-    """Keep a fixed place for each reading as the run advances, even through gaps."""
+def _readings(tape: Tape, view: View, width: int, height: int) -> list[Row]:
+    """What is said of a scan, a line for each thing, and the same lines for every scan.
+
+    The answer, then the GPS, then what the answer was given on, or what was asked for in the
+    place of those two (`_the_other`, `_the_radio`). A figure is always on the line it was on, so
+    that going from one scan to the next shows which of them changed.
+    """
     moment = tape.moments[view.index]
     shown, found = moment.shown, moment.found
-    gap = Row(spare=8)
-    rule = Row("─", ink=HAIRLINE, spare=4)
-    rows = [Row(note, ink=FAINT), gap]
+    gap, rule = Row(spare=16), replace(RULED, spare=9)
+    rows = [Row(_status(tape, view)[1]), gap]
     if shown is None:
         rows += [Row()] * 4
     else:
         place = shown.place
         street, start, end = named(place.name_from, place.name_to)
         rows += [
-            Row(street or "Between marks", ink=BRIGHT, bold=True),
-            Row(f"A  {start}" if end else "", ink=LABEL),
-            Row(f"B  {end}" if end else "", ink=LABEL),
+            Row(street or "Between marks", ink=WHITE, bold=True),
+            Row(f"A  {start}" if end else "", ink=TEXT),
+            Row(f"B  {end}" if end else "", ink=TEXT),
             Row("A → B", f"{place.fraction:.0%}", figure=AMBER, progress=place.fraction)
             if end
             else Row(),
         ]
     rows += [gap, rule]
     if view.other:
-        return [*rows, *_the_other(tape, view, AMBER, AMBER, FAINT)]
+        return [*rows, *_the_other(tape, view)]
     if view.radio:
-        # The two gaps and the line before it are the first to go.
+        # The two gaps and the line after them are the first to go.
         return [*rows, *_the_radio(tape, view, width, height - len(rows) + 3)]
     if view.gps:
-        of = tape.told_of(view.index, view.playing)
-        told = tape.moments[of]
-        against = told.compared if isinstance(told.compared, Compared) else None
-        label = "GPS gap" if of == view.index else f"GPS gap {_time_of(told)}"
-        off = _metres(against.off_m if against else None)
-        if isinstance(tape, Live) and view.playing and tape.silence:
-            off = tape.silence
-        rows += [
-            Row(label, off, FAINT, CYAN),
-            Row("GPS reported ±", _metres(against.eph if against else None), FAINT, BRIGHT),
-        ]
-    else:
-        rows += [
-            Row("Walks that agree", "—" if shown is None else str(shown.matches), FAINT, BRIGHT),
-            Row("2 in 3 within", _within(shown), FAINT, BRIGHT),
-        ]
-    standing = tape.run.standing
-    recent = tape.moments[max(0, view.index + 1 - width) : view.index + 1]
+        rows += [*_by_the_gps(tape, view), rule]
+    standing, swept = tape.run.standing, moment.scan.swept
     cosine = found.rssi_cosine if found is not None else None
-    swept = moment.scan.swept
-    rows += [
-        rule,
-        Row("WI-FI EVIDENCE", ink=AMBER, bold=True),
-        Row("Match", "—" if found is None else f"{found.score:.0%}", FAINT, BRIGHT),
+    channels = "—"
+    if swept is not None and moment.covered is not None:
+        channels = f"{len(swept)} of {moment.covered}"
+    recent = tape.moments[max(0, view.index + 1 - width) : view.index + 1]
+    return [
+        *rows,
+        Row("BY THE WI-FI", ink=AMBER, bold=True, spare=4),
+        Row("Match", "—" if found is None else f"{found.score:.0%}"),
+        Row(f"Mean of {standing.seconds:.0f} s", _over_a_while(tape, moment)),
+        Row("Walks that agree", "—" if shown is None else str(shown.matches), spare=3),
+        Row("2 in 3 within", _within(shown)),
+        Row("RSSI cosine", "—" if cosine is None else f"{cosine:.3f}", spare=6),
         Row(
-            f"Mean · {standing.seconds:.0f} s",
-            "—" if moment.blocked else rounded_down(moment.average),
-            FAINT,
-            BRIGHT,
+            "Networks it knows",
+            "—" if moment.blocked else f"{moment.known} of {moment.heard}",
+            spare=1,
         ),
-        Row("RSSI cosine", "—" if cosine is None else f"{cosine:.3f}", FAINT, BRIGHT, spare=2),
-        replace(rule, spare=7),
+        Row("Channels swept", channels, spare=7),
         Row(
-            "Known / in view",
-            "—" if moment.blocked else f"{moment.known} / {moment.heard}",
-            FAINT,
-            BRIGHT,
+            f"Going {moment.travel.said}",
+            "—" if moment.speed_ms is None else f"{moment.speed_ms:.1f} m/s",
+            spare=5,
         ),
-        Row("Channels swept", "—" if swept is None else str(len(swept)), FAINT, BRIGHT, spare=3),
-        replace(rule, spare=5),
-        Row("MATCH HISTORY", counted(len(recent), "scan"), FAINT, FAINT, bold=True, spare=1),
-        Row(bars=recent, spare=1),
-        replace(gap, spare=9),
-        Row(f"Map entry · {standing.found_from:.0%} mean", ink=FAINT, spare=6),
+        replace(rule, spare=12),
+        Row(
+            "THE LAST SCANS",
+            counted(len(recent), "scan"),
+            AMBER,
+            MUTED,
+            bold=True,
+            spare=12,
+        ),
+        Row(bars=recent, spare=12),
     ]
-    return rows
 
 
 def _slider(canvas: Canvas, x: int, y: int, width: int, fraction: float) -> None:
@@ -2416,64 +2278,58 @@ def _slider(canvas: Canvas, x: int, y: int, width: int, fraction: float) -> None
     canvas.put(x + at + 1, y, "─" * (width - 1 - at), "#586b77")
 
 
-def _field_panel(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
-    canvas.fill(*box, SLATE)
+def _draw_panel(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
+    canvas.fill(*box, PANEL)
     pad = 2 if box.width >= 36 else 1
     x, end = box.x + pad, box.x + box.width - pad
-    width = end - x
-    status, note, ink = _field_status(tape, view)
-    canvas.put(box.x, box.y, "─" * box.width, blend(ink, SLATE, 0.7))
-    canvas.put(x, box.y + 1, f"● {status}", ink, bold=True)
-    canvas.put_right(end, box.y + 1, "POSITION", FAINT)
-    rows = _fitted(_field_rows(tape, view, width, note, box.height - 2), box.height - 2)
+    width, height = end - x, box.height - 2
+    word, _, ink = _status(tape, view)
+    canvas.put(box.x, box.y, "─" * box.width, blend(ink, PANEL, 0.7))
+    canvas.put(x, box.y + 1, f"● {word}", ink, bold=True)
+    rows = _fitted(_readings(tape, view, width, height), height)[:height]
     for y, row in enumerate(rows, box.y + 2):
-        if row.bars:
-            for at, one in enumerate(row.bars, end - len(row.bars)):
-                canvas.mark(at, y, _bar(one) if one.found else "·", AMBER)
-        elif row.left == RULED.left:
-            canvas.put(x, y, "─" * width, HAIRLINE)
-        else:
-            for at, one, ink in row.cells:
-                canvas.put(x + at, y, one, ink, width=width - at)
-            room = width - len(row.right) - 1 if row.right else width
-            canvas.put(x, y, row.left, row.ink, width=room, bold=row.bold)
-            canvas.put_right(end, y, row.right, row.figure, bold=row.figure != FAINT)
-            if row.progress is not None:
-                _slider(canvas, x + 6, y, width - 12, row.progress)
+        if row.left == RULED.left:
+            canvas.put(x, y, "─" * width, row.ink)
+            continue
+        for at, one in enumerate(row.bars, end - len(row.bars)):
+            canvas.mark(at, y, _bar(one) if one.found else "·", _seen(one, view.gps).ink)
+        for at, one, ink in row.cells:
+            canvas.put(x + at, y, one, ink, width=width - at)
+        room = width - len(row.right) - 1 if row.right else width
+        canvas.put(x, y, row.left, row.ink, bold=row.bold, width=room)
+        canvas.put_right(end, y, row.right, row.figure, bold=row.figure != MUTED)
+        if row.progress is not None:
+            _slider(canvas, x + 6, y, width - 12, row.progress)
 
 
-def _field_heading(canvas: Canvas, top: int, tape: Tape, view: View) -> None:
+def _draw_heading(canvas: Canvas, top: int, tape: Tape, view: View) -> None:
     """What run it is, on a strip of so many lines, the last of which is ruled if there is room."""
     moment = tape.moments[view.index]
     y, end = int(top == 3), canvas.width - 2
     canvas.fill(0, 0, canvas.width, top, STRIP)
     if top > 1:
-        canvas.put(0, y + 1, "─" * canvas.width, HAIRLINE)
+        canvas.put(0, y + 1, "─" * canvas.width, RULE)
     canvas.put(2, y, "◉  E N O D I A", AMBER, bold=True)
-    canvas.put(18, y, "/  FIELD LIVE" if tape.live else "/  FIELD REPLAY", LABEL, bold=True)
+    canvas.put(18, y, "/  FIELD LIVE" if tape.live else "/  FIELD REPLAY", TEXT, bold=True)
     when = moment.scan.time
     if when is not None:
-        canvas.put_right(end, y, _time_of(moment), BRIGHT, bold=True)
-        canvas.put_right(end - 11, y, when.strftime("%d %b %Y").upper(), FAINT)
+        canvas.put_right(end, y, _time_of(moment), WHITE, bold=True)
+        canvas.put_right(end - 11, y, when.strftime("%d %b %Y").upper(), MUTED)
         end -= 25
     title = "".join(shortened(tape.title, end - 35))
-    canvas.put_right(end, y, title, LABEL)
+    canvas.put_right(end, y, title, TEXT)
 
 
-def _field_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: View) -> None:
+def _draw_left(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: View) -> None:
+    """The map, or the table, with a line over it that says what its marks are."""
     x, y, end = box.x, box.y - 1, box.x + box.width
-    canvas.put(x, y, "SCANS" if view.table else "SURVEY MAP", BRIGHT, bold=True)
+    canvas.put(x, y, "SCANS" if view.table else "SURVEY MAP", WHITE, bold=True)
     if view.table:
         _draw_table(canvas, box, tape, view)
         return
     if plan is None:
-        canvas.put(
-            x,
-            y + 2,
-            "The map has no coordinates to draw. Use --geocode or Tab.",
-            FAINT,
-            width=box.width,
-        )
+        said = "The map has no coordinates to draw. --geocode gives them."
+        canvas.put(x, y + 2, said, MUTED, width=box.width)
         return
     if view.gps:
         canvas.put_right(end, y, "◆ GPS", CYAN)
@@ -2483,15 +2339,23 @@ def _field_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: Vi
     if view.access and end - x >= 30:
         canvas.put_right(end, y, HEARD, MINT)
         end -= len(HEARD) + 2
-    if view.matches:
+    if view.full:
+        # With no panel to say it, the answer and what the run made of it are here.
+        word, note, ink = _status(tape, view)
+        shown = tape.moments[view.index].shown
+        canvas.fill(x, y, end - x, 1, PAPER)
+        canvas.put(x, y, f"● {word}", ink, bold=True, width=end - x)
+        said = note if shown is None else shown.describe()
+        canvas.put(x + len(word) + 4, y, said, TEXT, width=max(end - x - len(word) - 4, 0))
+    elif view.matches:
         _draw_widths(canvas, x + 12, y, end)
     elif end - x >= 22:
-        canvas.put(x + 14, y, counted(len(plan.blocks), "block"), FAINT, width=end - x - 14)
+        canvas.put(x + 14, y, counted(len(plan.blocks), "block"), MUTED, width=end - x - 14)
     canvas.fill(*box, GROUND)
     _draw_map(canvas, box, tape, plan, view)
 
 
-def _field_caption(canvas: Canvas, y: int, tape: Tape, plan: Plan | None, view: View) -> None:
+def _draw_caption(canvas: Canvas, y: int, tape: Tape, plan: Plan | None, view: View) -> None:
     end = canvas.width - 2
     if view.gps:
         # The extra receive timestamp is the distinction between the two GPS log formats.
@@ -2507,150 +2371,67 @@ def _field_caption(canvas: Canvas, y: int, tape: Tape, plan: Plan | None, view: 
         canvas.put_right(end, y, caption, CYAN)
         end -= len(caption) + 2
     if plan is not None and plan.credited and not view.table:
-        canvas.put(2, y, "© OpenStreetMap contributors", FAINT)
+        canvas.put(2, y, "© OpenStreetMap contributors", MUTED)
     if tape.itself and end >= 51:
-        canvas.put_right(end, y, "This walk left out", FAINT)
+        canvas.put_right(end, y, "This walk left out", MUTED)
 
 
-def _field_state(canvas: Canvas, y: int, tape: Tape, view: View) -> None:
-    """Progress is by scan. The clock alongside it measures time in the original log."""
-    width = canvas.width
-    if isinstance(tape, Live):
-        _draw_state(canvas, y, width, tape, view)
-    else:
-        doing = "▶ PLAYING" if view.playing else "‖ PAUSED"
-        canvas.put(2, y, doing, AMBER, bold=True)
-        canvas.put(13, y, f"{view.speed:g}\N{MULTIPLICATION SIGN}", LABEL, bold=True)
-        cycle = tape.moments[view.index].scan.cycle
-        place = f"{view.index + 1:,} / {tape.total:,}"
-        if cycle is not None and width >= 84:
-            place = f"Cycle {cycle}   ·   {place}"
-        if view.index in tape.flags:
-            place = f"{FLAG} {place}"
-        canvas.put_right(width - 2, y, place, LABEL)
-        elapsed = _span(tape.at[view.index] - tape.at[0]).zfill(5)
-        total = _span(tape.at[-1] - tape.at[0]).zfill(5)
-        clock = f"{elapsed}  /  {total}"
-        if view.seeking or view.goal is not None:
-            clock = _gone_through(tape, view)[0]
-        elif not tape.done:
-            clock = f"{len(tape.moments) / tape.total:.0%} worked out"
-        room = width - len(place) - 22
-        x = max(18, min((width - len(clock)) // 2, width - len(place) - len(clock) - 4))
-        canvas.put(x, y, clock, FAINT, width=room)
-    last = max(1, tape.total - 1)
-    _slider(canvas, 2, y + 1, width - 4, view.index / last)
-    for one in tape.flags - {view.index}:
-        at = round(one / last * (width - 5))
-        if at != round(view.index / last * (width - 5)):
-            canvas.mark(2 + at, y + 1, FLAG, FLAG_INK, bold=True)
-    if not tape.done:
-        first = 3 + round((len(tape.moments) - 1) / last * (width - 5))
-        canvas.put(first, y + 1, "┈" * (width - first - 2), HAIRLINE)
-
-
-def _draw_field(canvas: Canvas, tape: Tape, plan: Plan | None, view: View) -> None:
+def _draw_all(canvas: Canvas, tape: Tape, plan: Plan | None, view: View) -> None:
     width, height = canvas.width, canvas.height
     roomy = height >= 34
     top = 3 if roomy else 2 if height >= 27 else 1
     # Two lines where there is room, or the other block an answer could be on, which is said by
     # the corners at its two ends, would be cut before the second.
     notes = 1 + (height >= 28)
-    below = height - top - 2 - notes
-    side = min(max(round(width * 0.36), 30), 52)
+    # And of the bars over the line of the run, which with the map alone is not there either.
+    graph = 0 if view.full else (height >= 28) + (height >= 34) + (height >= 40)
+    run = 0 if view.full else graph + 1
+    # In the smallest there is the line of the run gives its place to what there is to say.
+    kept = int(top > 1 or view.full)
+    below = height - max(top, 1 + kept) - 1 - notes - run
+    side = 0 if view.full else min(max(round(width * 0.36), 30), 52)
     split = width - side
     if view.table and split < 52:
         split = width
-    _field_heading(canvas, top, tape, view)
-    _field_map(canvas, Box(2, top + 1, split - 3, below - top - 1), tape, plan, view)
+    _draw_heading(canvas, top, tape, view)
+    over = 3 if split != width else 4  # the panel begins a cell after the map
+    _draw_left(canvas, Box(2, top + 1, split - over, below - top - 1), tape, plan, view)
     if split != width:
-        _field_panel(canvas, Box(split, top, side, below - top), tape, view)
-    _field_caption(canvas, below, tape, plan, view)
-    _field_state(canvas, below + 1, tape, view)
+        _draw_panel(canvas, Box(split, top, side, below - top), tape, view)
+    _draw_caption(canvas, below, tape, plan, view)
+    _draw_state(canvas, below + 1, tape, view)
+    if run:
+        _draw_run(canvas, Box(2, below + 2, width - 4, run), tape, view)
     said = _said_of(tape, view)
     told = tape.moments[tape.told_of(view.index, view.playing)]
-    wrong = view.gps and told.wrong and not (view.said or tape.notice)
+    # The panel says so where it has what the GPS says.
+    unsaid = split == width or view.other or view.radio
+    wrong = unsaid and view.gps and told.wrong and not (view.said or tape.notice)
     if wrong:
         which = "" if told is tape.moments[view.index] else f" at {_time_of(told)}"
         said = f"x {told.wrong}{which}   {said}"
     lines = textwrap.wrap(said, width - 4, max_lines=notes, placeholder=" …")
-    for y, line in enumerate(lines, below + (3 if top > 1 else 2)):
-        canvas.fill(0, y, width, 1, NIGHT)
-        canvas.put(2, y, line, CORAL if wrong else LABEL)
+    for y, line in enumerate(lines, below + 1 + run + kept):
+        canvas.fill(0, y, width, 1, PAPER)
+        canvas.put(2, y, line, CORAL if wrong else TEXT)
     _draw_keys(canvas, height - 1 - roomy, width, tape, view)
 
 
 def draw(tape: Tape, plan: Plan | None, view: View, width: int, height: int) -> Canvas:
     """The whole screen, as it is for one scan of a run."""
     small = width < LEAST[0] or height < LEAST[1]
-    if small or view.details:
-        canvas = Canvas(width, height, TEXT, PAPER)
-        if small:
-            _draw_little(canvas, tape, view)
-        else:
-            _draw_details(canvas, tape, plan, view)
+    canvas = Canvas(width, height, TEXT, PAPER)
+    if small:
+        _draw_little(canvas, tape, view)
+        view = replace(view, help=False)
     else:
-        canvas = Canvas(width, height, LABEL, NIGHT)
-        _draw_field(canvas, tape, plan, view)
-    if view.help and not small:
-        _draw_help(canvas, tape, view.details)
+        _draw_all(canvas, tape, plan, view)
+    if view.help:
+        _draw_help(canvas, tape)
     if view.jump is not None:
         canvas.fill(0, height - 1, width, 1, STRIP)
         canvas.put(1, height - 1, f"Jump to scan  {view.jump}▏   Enter go   Esc cancel", AMBER)
     return canvas
-
-
-def _draw_details(canvas: Canvas, tape: Tape, plan: Plan | None, view: View) -> None:
-    width, height = canvas.width, canvas.height
-    moment = tape.moments[view.index]
-    canvas.fill(0, 0, width, 1, PANEL)
-    canvas.put(1, 0, "ENODIA", KEY, bold=True)
-    when = moment.scan.time
-    canvas.put(9, 0, tape.title, TEXT, width=width - 32)
-    canvas.put_right(width - 1, 0, _time_of(moment), WHITE, bold=True)
-    canvas.put_right(width - 11, 0, "" if when is None else when.strftime("%Y-%m-%d"), MUTED)
-
-    side = min(max(round(width * 0.36), 30), 48)
-    more = 1 + (height >= 28) + (height >= 34)  # lines for the graph
-    notes = 1 + (height >= 28)
-    below = height - 3 - more - notes  # where what is under the map starts
-    box = Box(1, 2, width - side - 2, below - 2)
-    _draw_head(canvas, box, tape, plan, view)
-    if view.table:
-        _draw_table(canvas, box, tape, view)
-    elif plan is not None:
-        _draw_map(canvas, box, tape, plan, view)
-    else:
-        canvas.put(box.x, box.y + 1, "The map has no coordinates to draw. --geocode gives them.")
-    _draw_panel(canvas, Box(width - side, 1, side, below - 1), tape, view)
-    said = textwrap.wrap(_said_of(tape, view), width - 2, max_lines=notes, placeholder=" …")
-    for y, line in enumerate(said, below):
-        canvas.put(1, y, line, TEXT)
-    _draw_run(canvas, Box(1, below + notes, width - 2, more + 1), tape, view)
-    _draw_state(canvas, height - 2, width, tape, view)
-    _draw_keys(canvas, height - 1, width, tape, view)
-
-
-def _draw_head(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: View) -> None:
-    """What is on the left, and what its marks are."""
-    y = box.y - 1
-    canvas.put(box.x, y, "SCANS" if view.table else "MAP", WHITE, bold=True)
-    if view.table or plan is None:
-        return
-    x = box.x + box.width
-    marks = [("◆ GPS", DARK_GPS)] if view.gps else []
-    marks += [("● Enodia", DARK_HERE)]
-    marks += [(HEARD, MINT)] if view.access and box.width >= 50 else []
-    for mark, ink in marks:
-        canvas.put_right(x, y, mark, ink)
-        x -= len(mark) + 2
-    if view.matches:
-        _draw_widths(canvas, box.x + 5, y, x)
-        return
-    many = [counted(len(plan.blocks), "block")]
-    many += [] if view.zoom == 1 else [f"{view.zoom:g}x"]
-    many += ["this walk left out"] if tape.itself else []
-    canvas.put(box.x + 5, y, ", ".join(many), MUTED, width=x - box.x - 5)
 
 
 def _draw_widths(canvas: Canvas, x: int, y: int, end: int) -> None:

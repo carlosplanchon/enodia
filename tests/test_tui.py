@@ -17,14 +17,6 @@ from test_geotag import START, also, at, gps, jsonl, route
 from test_replay import BEFORE, fingerprints, in_view, run_log, spot
 
 from enodia import cli, netlog, tui
-from enodia.draw import (
-    DARK_FINGERPRINT,
-    DARK_GPS,
-    DARK_HERE,
-    DARK_LOST,
-    DARK_PAPER,
-    DARK_UNSURE,
-)
 from enodia.fingerprint import (
     ON_FOOT,
     TRAVELS,
@@ -68,10 +60,11 @@ from enodia.tui import (
     AMBER,
     BARE,
     BLOCK,
-    FIELD_GROUNDS,
-    FIELD_INKS,
+    CORAL,
+    CYAN,
     FRESH,
     GAP_S,
+    GREY,
     GROUND,
     GROUNDS,
     GROUNDS_256,
@@ -81,19 +74,18 @@ from enodia.tui import (
     LEAST,
     LIKE,
     LOOSE,
+    MINT,
     NAME_WITHIN,
     NAMES,
     PAGE,
     PARK,
     PINNED,
-    PLACED,
     QUARTERS,
     ROAD,
     SPEEDS,
     SURE,
     TIES,
     TRAIL,
-    UNSURE,
     WATER,
     WHITE,
     ZOOMS,
@@ -220,10 +212,9 @@ def alone(log):
 
 
 def canvas_of(tape, cycle, width=100, height=30, streets=None, colours=TRUE_COLOR, **view):
-    """Inspect the full diagnostics unless the field view was requested."""
     blocks = tape.rerun.blocks
     plan = None if blocks is None else Plan(blocks, streets, colours)
-    options = {"gps": tape.gps, "details": True, **view}
+    options = {"gps": tape.gps, **view}
     return draw(tape, plan, View(cycle - 1, **options), width, height)
 
 
@@ -232,10 +223,25 @@ def shown(tape, cycle, width=100, height=30, **view):
     return canvas_of(tape, cycle, width, height, **view).text()
 
 
+def at_state(lines):
+    """Which line says what the run is doing. The ones of the whole run are under it."""
+    return next(y for y, line in enumerate(lines) if re.match(r"  [‖▶»] ", line))
+
+
+def state_line(lines):
+    return lines[at_state(lines)]
+
+
+def run_line(lines):
+    """The whole run on a line, without what is beside it."""
+    bars = sum(len(lines) >= height for height in (28, 34, 40))
+    return lines[at_state(lines) + bars + 1][8 if bars else 2 :].rstrip()
+
+
 def panel(lines):
     """The lines of the panel, and what each one says."""
-    side = min(line.index("BY THE GPS") for line in lines if "BY THE GPS" in line)
-    rows = [re.split(r" {2,}", line[side:].strip()) for line in lines[1:-7]]
+    side = min(line.index("BY THE WI-FI") for line in lines if "BY THE WI-FI" in line)
+    rows = [re.split(r" {2,}", line[side:].strip()) for line in lines[4 : at_state(lines) - 1]]
     return {row[0]: row[-1] for row in rows if len(row) > 1}
 
 
@@ -252,7 +258,7 @@ def cells(canvas, ink):
 def dotted(canvas, layer):
     """The columns of the map where there is some of what is drawn in dots."""
     return {
-        x - 1
+        x - 2
         for row in canvas.rows
         for x, (one, ink, _, _) in enumerate(row)
         if "\u2801" <= one <= "\u28ff" and ink == INKS[layer]
@@ -326,7 +332,7 @@ def pressing(tape, *keys, **view):
     ("keys", "cycle"),
     [
         (["right"], 2),
-        (["d", "l", "j", "down"], 4),
+        (["l", "right", "down"], 4),
         (["right", "right", "left"], 2),
         (["left"], 1),
         (["end"], 30),
@@ -380,7 +386,7 @@ def test_each_doubt_is_a_kind_of_its_own(tape):
 def test_what_was_said_of_a_key_lasts_until_the_next(tape):
     seen = pressing(tape, "p")
     assert (
-        seen.said and "Nothing goes wrong before this scan." in shown(tape, 1, said=seen.said)[23]
+        seen.said and "Nothing goes wrong before this scan." in shown(tape, 1, said=seen.said)[27]
     )
     assert not pressing(tape, "p", "right").said
 
@@ -435,22 +441,24 @@ def test_somebody_who_asks_for_the_end_is_taken_there_as_it_comes(begun):
     seen = pressing(begun, "end")
     assert (seen.index, seen.goal) == (3, 29)
     lines = shown(begun, 4, goal=29)
-    assert lines[-2].startswith(" » on the way to scan 30 ") and "13% worked out" in lines[-2]
+    assert state_line(lines).startswith(
+        "  » on the way to scan 30 "
+    ) and "13% worked out" in state_line(lines)
     # A page back from there is a page back from the end, and not from what there is.
     assert press("page up", seen, begun, 0.0) and seen.index == 0 and seen.goal is None
     seen = pressing(begun, "end", "left")
     finish(begun)
     seen.settle(begun)
     assert (seen.index, seen.goal) == (28, None)
-    assert "worked out" not in shown(begun, 29)[-2]
+    assert "worked out" not in state_line(shown(begun, 29))
 
 
 def test_what_goes_wrong_next_is_waited_for(begun):
     seen = pressing(begun, "n")
     assert seen.seeking and seen.index == 0
     for against, what in ((True, "mistake"), (False, "doubt")):
-        looking = shown(begun, 1, seeking=True, gps=against)[-2]
-        assert looking.startswith(f" » looking for the next {what} ")
+        looking = state_line(shown(begun, 1, seeking=True, gps=against))
+        assert looking.startswith(f"  » looking for the next {what} ")
     # Another key, and nobody is taken anywhere they no longer want to go.
     given_up = pressing(begun, "n", "right")
     finish(begun)
@@ -461,10 +469,10 @@ def test_what_goes_wrong_next_is_waited_for(begun):
 
 
 def test_what_is_to_come_is_dotted(begun):
-    # Ninety-two cells for thirty scans, of which there are four.
-    assert shown(begun, 1)[-3][7:] == "●xxxxxx╍╍╍╍╍╍" + "┈" * 79 + " "
+    # Ninety cells for thirty scans, of which there are four.
+    assert run_line(shown(begun, 1)) == "●xxxxx╍╍╍╍╍╍" + "┈" * 78
     finish(begun)
-    assert "┈" not in shown(begun, 1)[-3]
+    assert "┈" not in run_line(shown(begun, 1))
 
 
 # --- playing it -------------------------------------------------------------------
@@ -515,25 +523,28 @@ def test_played_faster_than_it_is_worked_out_it_waits_for_the_run(begun):
 
 
 def test_what_is_known_of_a_scan_is_beside_the_map(tape):
-    lines = shown(tape, 5)
-    assert lines[0].split() == ["ENODIA", "paseo.jsonl", "2026-09-05", "17:00:40"]
-    said = [line[65:].strip() for line in lines]
-    assert said[1:4] == ["UNCERTAIN", "Real", "from 00"] and said[4] == "to 01"
-    assert said[5].startswith("━━━") and said[5].endswith("──   80%") and said[5].count("●") == 1
-    assert panel(lines) == {
-        said[5].split("  ")[0]: "80%",
+    lines = shown(tape, 5, 120, 40)
+    assert "E N O D I A  /  FIELD REPLAY" in lines[1]
+    assert lines[1].split()[-5:] == ["paseo.jsonl", "05", "SEP", "2026", "17:00:40"]
+    said = [line[79:].strip() for line in lines[4:]]
+    assert said[:6] == ["● UNCERTAIN", "Two possible locations", "Real", "A  00", "B  01", said[5]]
+    assert said[5].startswith("A → B ─") and "80%" in said[5] and said[5].count("●") == 1
+    known = panel(lines)
+    assert {name: one for name, one in known.items() if name[:2] not in ("A", "B", "A ")} == {
         "BY THE GPS": "right block",
         "Distance": "0 m",
         "Average so far": "1 m",
         "GPS to the map": "0 m",
-        "GPS's own error": "4 m",
-        "Similarity": "100%",
-        "Over 15 seconds": "100%",
+        "GPS reported ±": "4 m",
+        "Match": "100%",
+        "Mean of 15 s": "100%",
         "Walks that agree": "1",
-        "2 times in 3 within": "10 m",
+        "2 in 3 within": "10 m",
+        "RSSI cosine": "0.998",
         "Networks it knows": "4 of 4",
         "Channels swept": "3 of 3",
         "Going on foot": "1.7 m/s",
+        "THE LAST SCANS": "5 scans",
     }
 
 
@@ -541,10 +552,10 @@ def test_what_is_known_of_a_scan_is_beside_the_map(tape):
     ("cycle", "says"),
     [
         # What is wrong has a mark before it that is not only a colour.
-        (1, {"BY THE GPS": "x no place given", "Similarity": "—", "Over 15 seconds": "0% < 18%"}),
-        (2, {"Similarity": "25%", "Over 15 seconds": "12% < 18%", "Networks it knows": "3 of 7"}),
-        (12, {"BY THE GPS": "x wrong block", "Distance": "20 m", "Over 15 seconds": "50%"}),
-        (13, {"BY THE GPS": "no saying", "Networks it knows": "—", "Over 15 seconds": "—"}),
+        (1, {"BY THE GPS": "x no place given", "Match": "—", "Mean of 15 s": "0% < 18%"}),
+        (2, {"Match": "25%", "Mean of 15 s": "12% < 18%", "Networks it knows": "3 of 7"}),
+        (12, {"BY THE GPS": "x wrong block", "Distance": "20 m", "Mean of 15 s": "50%"}),
+        (13, {"BY THE GPS": "no saying", "Networks it knows": "—", "Mean of 15 s": "—"}),
         (18, {"BY THE GPS": "no saying", "Distance": "—", "GPS to the map": "—"}),
         (21, {"BY THE GPS": "no saying", "GPS to the map": "5 m", "Distance": "—"}),
         (22, {"BY THE GPS": "beside the map", "GPS to the map": "25 m", "Going on foot": "—"}),
@@ -553,42 +564,44 @@ def test_what_is_known_of_a_scan_is_beside_the_map(tape):
     ],
 )
 def test_the_gps_says_what_is_wrong_and_when_there_is_no_saying(tape, cycle, says):
-    known = panel(shown(tape, cycle))
+    known = panel(shown(tape, cycle, 120, 40))
     assert {name: known[name] for name in says} == says
 
 
 @pytest.mark.parametrize("size", [LEAST, (100, 30)])
 def test_what_is_not_of_the_scan_says_how_old_it_is(tape, size):
-    # A scan every ten seconds. Held, it is beside the word, and without an answer it is for
-    # how long there has been none, which is nothing to say before there was one.
+    # A scan every ten seconds. Under the word is how old what is held is, or for how long there
+    # has been no answer, which is nothing to say before there was one.
     side = size[0] - max(round(size[0] * 0.36), 30) + 1
-    said = {
-        cycle: [re.split(" {2,}", line[side:].strip()) for line in shown(tape, cycle, *size)[1:3]]
-        for cycle in (1, 2, 11, 12, 13, 14, 15, 25, 26, 27, 30)
-    }
-    assert said == {
-        1: [["NOT ON THE MAP"], [""]],
-        2: [["TOO WEAK"], [""]],
-        11: [["PLACED"], ["Real"]],
-        12: [["HELD", "for 10 s"], ["Real"]],
-        13: [["RADIO BLOCKED"], ["No answer for", "20 s"]],
-        14: [["RADIO BLOCKED"], ["No answer for", "30 s"]],
-        15: [["PLACED"], ["Real"]],
-        25: [["HELD", "for 10 s"], ["Real"]],
-        26: [["HELD", "for 20 s"], ["Real"]],
-        27: [["NOT ON THE MAP"], ["No answer for", "30 s"]],
-        30: [["NOT ON THE MAP"], ["No answer for", "60 s"]],
+
+    def said(cycle):
+        lines = [line[side:].strip() for line in shown(tape, cycle, *size)]
+        at = next(y for y, line in enumerate(lines) if line.startswith("● ") and line.isupper())
+        return lines[at][2:], lines[at + 1]
+
+    assert {cycle: said(cycle) for cycle in (1, 2, 11, 12, 13, 14, 15, 25, 26, 27, 30)} == {
+        1: ("NOT ON THE MAP", "No estimate"),
+        2: ("TOO WEAK", "No estimate"),
+        11: ("PLACED", "Fresh estimate"),
+        12: ("HELD", "Last estimate 10 s ago"),
+        13: ("RADIO BLOCKED", "No estimate for 20 s"),
+        14: ("RADIO BLOCKED", "No estimate for 30 s"),
+        15: ("PLACED", "Fresh estimate"),
+        25: ("HELD", "Last estimate 10 s ago"),
+        26: ("HELD", "Last estimate 20 s ago"),
+        27: ("NOT ON THE MAP", "No estimate for 30 s"),
+        30: ("NOT ON THE MAP", "No estimate for 60 s"),
     }
     # Of a log whose clock was set back meanwhile, which there is no telling by it.
     tape.at[11] = tape.at[10] - 3600
-    assert "for 0 s" in shown(tape, 12, *size)[1]
+    assert said(12)[1] == "Last estimate 0 s ago"
 
 
 def test_somebody_in_a_car_is_said_to_be_in_one_and_further_off(log, track, tape):
     # Cycle 12 is held, ten seconds after the scan that gave it.
     riding = worked_out(rerun_of(log, track, travel=TRAVELS["car"]))
     said = {
-        going: [panel(shown(one, cycle))["2 times in 3 within"] for cycle in (5, 12)]
+        going: [panel(shown(one, cycle))["2 in 3 within"] for cycle in (5, 12)]
         for one in (tape, riding)
         for going in panel(shown(one, 5))
         if going.startswith("Going")
@@ -614,7 +627,7 @@ def test_a_figure_is_on_the_same_line_at_every_scan(tape):
         where = set()
         for cycle in range(1, len(WENT) + 1):
             lines = [line[65:] for line in shown(tape, cycle, height=height)]
-            names = ("BY THE GPS", "Distance", "BY THE WI-FI", "Similarity", "Going", "SIMILARITY")
+            names = ("BY THE GPS", "Distance", "BY THE WI-FI", "Match", "Going", "THE LAST")
             found = tuple(
                 next((y for y, line in enumerate(lines) if f" {name}" in f" {line}"), None)
                 for name in names
@@ -625,46 +638,46 @@ def test_a_figure_is_on_the_same_line_at_every_scan(tape):
 
 def test_what_there_is_no_room_for_is_left_out_whole(tape):
     # The bars with their title, and the last things to go are the answer and how far off it is.
-    tall, middle, low = (shown(tape, 5, height=height) for height in (36, 30, 20))
-    assert any("SIMILARITY" in line for line in tall)
-    assert "▇" in "".join(line[65:] for line in tall[20:30]) or "█" in "".join(tall[20:30])
-    assert not any("SIMILARITY" in line for line in middle)
-    assert {"Distance", "Average so far", "Similarity"} <= set(panel(low))
-    assert "Going on foot" in panel(tall)
-    assert "Going on foot" not in panel(low) and "Channels swept" not in panel(low)
+    tall, middle, low = ("\n".join(shown(tape, 5, height=height)) for height in (42, 30, 20))
+    assert "THE LAST SCANS" in tall and "▄███" in tall
+    assert "THE LAST SCANS" not in middle and "Going on foot" in middle
+    for one in ("Distance", "Match", "Mean of 15 s", "2 in 3 within", "right block"):
+        assert one in low
+    assert "Going on foot" not in low and "Channels swept" not in low
 
 
 def test_each_bar_is_as_tall_as_its_scan_matched_and_of_its_own_colour(tape):
-    # At the last scan, of the thirty there are, in the forty-one cells there is room for.
-    canvas = canvas_of(tape, 30, width=120, height=36)
-    (row,) = [canvas.rows[y + 1] for y, line in enumerate(canvas.text()) if "SIMILARITY" in line]
-    bars = row[119 - 30 : 119]
-    tall = {None: " ", 0.25: "▄", 1.0: "█"}
+    # At the last scan, of the thirty there are, in the thirty-nine cells there is room for.
+    def bars(**view):
+        canvas = canvas_of(tape, 30, width=120, height=44, **view)
+        at = next(y for y, line in enumerate(canvas.text()) if "THE LAST SCANS" in line)
+        return canvas.rows[at + 1][118 - 30 : 118]
+
+    tall = {None: "·", 0.25: "▄", 1.0: "█"}
     scores = [None if one.found is None else round(one.found.score, 2) for one in tape.moments]
-    assert [bar[0] for bar in bars] == [tall[score] for score in scores]
-    assert (bars[1][1], bars[4][1], bars[7][1]) == (DARK_GPS, DARK_UNSURE, DARK_HERE)
+    assert [bar[0] for bar in bars()] == [tall[score] for score in scores]
+    assert [bars()[at][1] for at in (1, 4, 7)] == [CORAL, AMBER, MINT]
     # Without the GPS none is wrong, and each has the colour of its answer.
-    canvas = canvas_of(tape, 30, width=120, height=36, gps=False)
-    (row,) = [canvas.rows[y + 1] for y, line in enumerate(canvas.text()) if "SIMILARITY" in line]
-    assert [row[119 - 30 + at][1] for at in (1, 4, 7)] == [DARK_LOST, DARK_UNSURE, DARK_HERE]
+    assert [bars(gps=False)[at][1] for at in (1, 4, 7)] == [GREY, AMBER, MINT]
 
 
 def test_without_a_gps_there_is_nothing_of_it(alone, tape):
-    for lines in (shown(alone, 5), shown(tape, 5, gps=False)):
+    for lines in (shown(alone, 5, 120, 36), shown(tape, 5, 120, 36, gps=False)):
         assert not any("BY THE GPS" in line or "Distance" in line for line in lines)
-        assert "◆" not in "".join(lines) and "● Enodia" in lines[1]
-        assert "match" in lines[-4] and "60%" in lines[-5]
-        assert "n p doubts" in lines[-1]
-    assert "g GPS" not in shown(alone, 5)[-1] and "g GPS" in shown(tape, 5, gps=False)[-1]
+        assert "◆" not in "".join(lines) and "● Enodia" in lines[3]
+        at = at_state(lines)
+        assert lines[at + 1].startswith("  60%") and lines[at + 2].startswith("  match")
+        assert "n p doubts" in lines[-2]
+    assert "g GPS" not in shown(alone, 5, 120)[-1] and "g GPS" in shown(tape, 5, 120, gps=False)[-1]
 
 
 def test_the_band_is_only_said_the_way_it_was_measured(log, track):
     by_signal = worked_out(rerun_of(log, track, by_signal=True, paced=False))
     known = panel(shown(by_signal, 8))
-    assert known["2 times in 3 within"] == "—" and known["Going on foot"] == "—"
+    assert known["2 in 3 within"] == "—" and known["Going on foot"] == "—"
     # By the signal any match finds you, so there is nothing for the average to be short of.
-    assert "<" not in panel(shown(by_signal, 1))["Over 15 seconds"]
-    band = blend(DARK_HERE, DARK_PAPER, 0.3)
+    assert "<" not in panel(shown(by_signal, 1))["Mean of 15 s"]
+    band = blend(AMBER, GROUND, 0.3)
     assert not any(cell[2] == band for row in canvas_of(by_signal, 8).rows for cell in row)
 
 
@@ -674,46 +687,44 @@ def test_the_band_is_only_said_the_way_it_was_measured(log, track):
 def test_the_answer_is_on_its_block_and_the_gps_where_it_was(tape):
     canvas = canvas_of(tape, 26)
     lines = canvas.text()
-    assert lines[1].startswith(" MAP  15 blocks ") and "● Enodia  ◆ GPS" in lines[1]
+    assert lines[2].startswith("  SURVEY MAP    15 blocks ") and "● Enodia  ◆ GPS" in lines[2]
     # Off the street by eighty metres, and the answer greyed where it last was: its own block
     # has no coordinates.
-    (gps_at,) = cells(canvas, DARK_GPS) & {(x, y) for y in range(2, 24) for x in range(62)}
+    (gps_at,) = cells(canvas, CYAN) & {(x, y) for y in range(3, 23) for x in range(63)}
     assert lines[gps_at[1]][gps_at[0]] == "◆"
-    ((x, y),) = cells(canvas, DARK_LOST) & {(x, y) for y in range(2, 24) for x in range(62)}
+    ((x, y),) = cells(canvas, GREY) & {(x, y) for y in range(3, 23) for x in range(63)}
     assert lines[y][x] == "●" and x < gps_at[0] and y < gps_at[1]
-    assert "The map has no coordinates for this block" in shown(tape, 24)[23]
+    assert "The map has no coordinates for this block" in shown(tape, 24)[27]
 
 
 def test_the_other_place_it_may_be_is_drawn_too(tape):
     canvas = canvas_of(tape, 4)
     lines = canvas.text()
-    ((x, y),) = {(x, y) for x, y in cells(canvas, DARK_UNSURE) if lines[y][x] == "○"}
+    ((x, y),) = {(x, y) for x, y in cells(canvas, AMBER) if lines[y][x] == "○"}
     # Three hundred metres south, as far along, and in the colour of the answer.
     ((there, up),) = {
-        (x, y) for x, y in cells(canvas, DARK_UNSURE) if lines[y][x] == "●" and x < 60
+        (x, y) for x, y in cells(canvas, AMBER) if lines[y][x] == "●" and x < 60 and 2 < y < 23
     }
     assert abs(x - there) <= 1 and y > up
-    assert "it could as easily be between" in lines[23]
+    assert "it could as easily be between" in lines[27]
 
 
 def test_an_answer_that_is_held_is_in_the_colour_of_doubt(tape):
-    # As the one before it was not: the dot, its streets, its word and how far along it is.
-    for cycle, ink in ((11, DARK_HERE), (12, DARK_UNSURE)):
+    # The word is, and the one before it was not. On the map the dot and its streets keep the
+    # colour of the trail, which says whose they are.
+    for cycle, ink in ((11, MINT), (12, AMBER)):
         canvas = canvas_of(tape, cycle)
-        assert [cell[1] for row in canvas.rows[2:24] for cell in row[:62] if cell[0] == "●"] == [
-            ink
-        ]
-        band = blend(ink, DARK_PAPER, 0.3)
-        lit = {cell[2] for row in canvas.rows[2:24] for cell in row[:62]}
-        assert band in lit and lit <= {DARK_PAPER, band, blend(DARK_GPS, DARK_PAPER, 0.6)}
-        assert canvas.rows[1][65][1] == ink and ink in {cell[1] for cell in canvas.rows[5][65:]}
+        dots = [cell[1] for row in canvas.rows[3:23] for cell in row[:63] if cell[0] == "●"]
+        assert dots == [AMBER]
+        word = next(y for y, line in enumerate(canvas.text()) if re.search("● (PLACED|HELD)", line))
+        assert canvas.rows[word][66][:2] == ("●", ink)
 
 
 def test_the_two_of_them_in_one_cell_are_both_seen(tape):
     canvas = canvas_of(tape, 8)
-    row = next(row for row in canvas.rows[2:24] if any(cell[0] == "●" for cell in row[:60]))
+    row = next(row for row in canvas.rows[3:23] if any(cell[0] == "●" for cell in row[:60]))
     ((_, ink, paper, _),) = [cell for cell in row[:60] if cell[0] == "●"]
-    assert ink == DARK_HERE and paper == blend(DARK_GPS, DARK_PAPER, 0.6)
+    assert ink == AMBER and paper == blend(CYAN, GROUND, 0.6)
     assert "◆" not in "".join(cell[0] for cell in row)
 
 
@@ -721,9 +732,9 @@ def test_the_band_is_behind_the_streets_it_may_be_on(tape):
     canvas = canvas_of(tape, 8, zoom=4)
     lit = {
         x
-        for row in canvas.rows[2:24]
-        for x, cell in enumerate(row[:62])
-        if cell[2] == blend(DARK_HERE, DARK_PAPER, 0.3)
+        for row in canvas.rows[3:23]
+        for x, cell in enumerate(row[:63])
+        if cell[2] == blend(AMBER, GROUND, 0.3)
     }
     # Twenty metres to each side, of some six hundred there are across it.
     assert 2 <= len(lit) <= 10
@@ -736,7 +747,7 @@ def test_the_trail_is_of_what_was_walked_and_not_of_a_jump(tape):
     plan = Plan(tape.rerun.blocks)
     for zoom in (1, 2, 4):
         canvas = canvas_of(tape, 22, zoom=zoom)
-        window = plan.window(62, 21, zoom, tape.moments[21].compared.where)
+        window = plan.window(61, 20, zoom, tape.moments[21].compared.where)
         here, begins, ends = (
             window.cell(plan.metres(tape.moments[cycle - 1].shown.place.coordinates))[0][0]
             for cycle in (22, 15, 20)
@@ -751,8 +762,8 @@ def on_the_map(canvas, ink=None):
     left = tui.Dots.MASKS[0]
     return {
         (x, y): sum(bool(ord(one) & dot) for dot in left)
-        for y, row in enumerate(canvas.rows[2:22], 2)
-        for x, (one, of, _, _) in enumerate(row[:62])
+        for y, row in enumerate(canvas.rows[3:23], 3)
+        for x, (one, of, _, _) in enumerate(row[:63])
         if "\u2801" <= one <= "\u28ff" and (of == ink if ink else of not in INKS.values())
     }
 
@@ -764,8 +775,8 @@ def test_what_a_scan_is_like_is_painted_on_the_blocks(tape):
     lines = canvas.text()
     at = {
         one: (x, y)
-        for y, row in enumerate(lines[2:22], 2)
-        for x, one in enumerate(row[:62])
+        for y, row in enumerate(lines[3:23], 3)
+        for x, one in enumerate(row[:63])
         if one in "●○"
     }
     north, south = (y for _, y in at.values())
@@ -776,13 +787,13 @@ def test_what_a_scan_is_like_is_painted_on_the_blocks(tape):
     assert all(min(abs(y - north), abs(y - south)) <= 1 for _, y in all_of_it)
     # Two hundred metres down the street it hears none of what is heard there.
     plan = Plan(tape.rerun.blocks)
-    (further, _), _ = plan.window(62, 21, 1).cell(plan.metres(spot(200)))
-    assert max(x for x, _ in all_of_it) + 1 < further < 62
+    (further, _), _ = plan.window(61, 20, 1).cell(plan.metres(spot(200)))
+    assert max(x for x, _ in all_of_it) < further < 62
     # A block with no coordinates is as alike as any, and there is nowhere to paint it.
     bare = max(score for (ends, _), score in tape.alike(23).items() if ends[0] == "real y 04")
     assert bare > 0.35 and on_the_map(canvas_of(tape, 24, matches=True))
     # Where it has been and where it may be are not drawn with it.
-    without, band = canvas_of(tape, 4), blend(DARK_UNSURE, DARK_PAPER, 0.3)
+    without, band = canvas_of(tape, 4), blend(AMBER, GROUND, 0.3)
     assert dotted(without, FRESH) and band in {cell[2] for row in without.rows for cell in row}
     assert not dotted(canvas, FRESH) and not dotted(canvas, TRAIL)
     assert band not in {cell[2] for row in canvas.rows for cell in row}
@@ -797,25 +808,29 @@ def test_how_alike_is_in_the_width_and_in_the_colour(tape, monkeypatch, score, w
     monkeypatch.setattr(tape, "alike", lambda index: every)
     canvas = canvas_of(tape, 13, matches=True)
     # Down the middle of a block of the street, and of nothing else.
-    column = [cell for row in canvas.rows[2:22] if "\u2801" <= (cell := row[41])[0] <= "\u28ff"]
+    plan = Plan(tape.rerun.blocks)
+    (middle, _), _ = plan.window(61, 20, 1).cell(plan.metres(spot(750)))
+    column = [
+        cell for row in canvas.rows[3:23] if "\u2801" <= (cell := row[2 + middle])[0] <= "\u28ff"
+    ]
     assert sum(sum(bool(ord(one) & dot) for dot in Dots.MASKS[0]) for one, *_ in column) == wide
     ((_, ink, _, _),) = {(None, *cell[1:]) for cell in column}
-    assert (ink == DARK_FINGERPRINT, ink == WHITE) == (wide == 1, wide == 4)
+    assert (ink == INKS[BLOCK], ink == WHITE) == (wide == 1, wide == 4)
     # What is no match is left as it was, and not painted in the colour it has.
-    plan, over = Plan(tape.rerun.blocks), Dots(62, 21, {})
-    tui._paint(over, plan.window(62, 21, 1), plan, every)
+    over = Dots(61, 20, {})
+    tui._paint(over, plan.window(61, 20, 1), plan, every)
     assert bool(over.cells) == (wide > 1)
     # And the line over the map says so, with a sample of each as wide and in its colour.
-    said = canvas.text()[1]
-    assert said.startswith(" MAP  ⣤ 15% ⣶ 25% ⣿ 35% like this scan  ")
+    said = canvas.text()[2]
+    assert said.startswith("  SURVEY MAP  ⣤ 15% ⣶ 25% ⣿ 35% like this scan")
     if score in (0.15, 0.25, 0.35):
-        one, of, *_ = canvas.rows[1][said.index(f" {score:.0%}") - 1]
+        one, of, *_ = canvas.rows[2][said.index(f" {score:.0%}") - 1]
         assert of == ink and sum(bool(ord(one) & dot) for dot in Dots.MASKS[0]) == wide
 
 
 def test_the_brighter_the_more_alike():
     # In red, green and blue alike, from lighter than a block to white.
-    inks = [DARK_FINGERPRINT, *(tui._so_alike(one) for one in range(15, 36))]
+    inks = [INKS[BLOCK], *(tui._so_alike(one) for one in range(15, 36))]
     assert inks[-1] == WHITE == tui._so_alike(100)
     for part in (slice(1, 3), slice(3, 5), slice(5, 7)):
         levels = [int(ink[part], 16) for ink in inks]
@@ -890,7 +905,7 @@ def test_a_map_is_drawn_on_the_streets_around_it(tape):
     with_them, without = Plan(blocks, streets), Plan(blocks)
     canvas = canvas_of(tape, 5, streets=streets)
     assert len(cells(canvas, INKS[ROAD])) > 40 and len(with_them.roads) == 2
-    assert "© OpenStreetMap contributors" in canvas.text()[22]
+    assert "© OpenStreetMap contributors" in canvas.text()[23]
     # Nobody else is given credit for a map of nothing but the walks.
     assert not without.roads and "OpenStreetMap" not in "".join(shown(tape, 5))
 
@@ -955,11 +970,10 @@ RIVERSIDE = StreetMap(
 )
 
 
-@pytest.mark.parametrize("details", [True, False])
 @pytest.mark.parametrize("colours", [TRUE_COLOR, COLORS_256, NO_COLOR])
-def test_the_river_and_the_square_are_under_the_streets(tape, details, colours):
-    canvas = canvas_of(tape, 8, streets=RIVERSIDE, colours=colours, details=details, names=False)
-    left, top, across, down = (1, 2, 62, 21) if details else (2, 3, 61, 21)
+def test_the_river_and_the_square_are_under_the_streets(tape, colours):
+    canvas = canvas_of(tape, 8, streets=RIVERSIDE, colours=colours, names=False)
+    left, top, across, down = (2, 3, 61, 20)
     plan = Plan(tape.rerun.blocks)
     window = plan.window(across, down, 1)
 
@@ -968,9 +982,9 @@ def test_the_river_and_the_square_are_under_the_streets(tape, details, colours):
         assert arrow is None
         return canvas.rows[top + y][left + x]
 
-    land, road = (DARK_PAPER, INKS[ROAD]) if details else (GROUND, FIELD_INKS[ROAD])
+    land, road = GROUND, INKS[ROAD]
     known = {
-        TRUE_COLOR: GROUNDS if details else FIELD_GROUNDS,
+        TRUE_COLOR: GROUNDS,
         COLORS_256: GROUNDS_256,
         # With no colours there would be nothing to know them by.
         NO_COLOR: {WATER: land, PARK: land},
@@ -986,7 +1000,7 @@ def test_the_river_and_the_square_are_under_the_streets(tape, details, colours):
     assert before[1:3] == (road, land)
     if colours == NO_COLOR:
         streets = replace(RIVERSIDE, water=(), parks=())
-        without = canvas_of(tape, 8, streets=streets, colours=colours, details=details, names=False)
+        without = canvas_of(tape, 8, streets=streets, colours=colours, names=False)
         assert over[1] == road and canvas.text() == without.text()
     else:
         # As dark as it is on land, it would be lost there.
@@ -997,14 +1011,13 @@ def test_the_river_is_not_the_grey_of_the_square_on_a_terminal_of_256_colours():
     def behind(paper):
         return style(WHITE, paper, False, COLORS_256).rpartition(";48;")[2]
 
-    assert behind(FIELD_GROUNDS[WATER]) == behind(FIELD_GROUNDS[PARK]) == "5;235m"
+    assert behind(GROUNDS[WATER]) == behind(GROUNDS[PARK]) == "5;235m"
     assert [behind(GROUNDS_256[one]) for one in (WATER, PARK)] == ["5;17m", "5;22m"]
 
 
-@pytest.mark.parametrize("details", [True, False])
-def test_whoever_drew_the_river_is_credited_with_no_street_beside_it(tape, details):
+def test_whoever_drew_the_river_is_credited_with_no_street_beside_it(tape):
     streets = replace(RIVERSIDE, streets=())
-    lines = canvas_of(tape, 8, streets=streets, details=details).text()
+    lines = canvas_of(tape, 8, streets=streets).text()
     assert "© OpenStreetMap contributors" in "".join(lines)
 
 
@@ -1113,8 +1126,7 @@ def test_each_street_has_its_name_past_the_last_of_its_blocks():
     assert end_of(names["Artigas"]) in under(plan, window, (300, 0), (400, 100))
 
 
-@pytest.mark.parametrize("details", [True, False])
-def test_the_names_are_on_the_map_until_they_are_taken_off(tape, details):
+def test_the_names_are_on_the_map_until_they_are_taken_off(tape):
     streets = StreetMap(
         roads=(
             straight("Real", (-200, 0), (1700, 0)),
@@ -1125,7 +1137,7 @@ def test_the_names_are_on_the_map_until_they_are_taken_off(tape, details):
     known, other = NAMES
 
     def inks(cycle=8, **view):
-        canvas = canvas_of(tape, cycle, 140, 40, streets, details=details, **view)
+        canvas = canvas_of(tape, cycle, 140, 40, streets, **view)
         found = {}
         for one in ("Real", "Otra", "Colón", "La que dobla"):
             for line, row in zip(canvas.text(), canvas.rows, strict=True):
@@ -1137,7 +1149,7 @@ def test_the_names_are_on_the_map_until_they_are_taken_off(tape, details):
 
     # Of the streets that the map has blocks of, and of the rest.
     # The one that the answer is on is in the colour of the answer.
-    here = PLACED.ink if details else AMBER
+    here = AMBER
     each = {"Real": {here}, "Otra": {known}, "Colón": {other}, "La que dobla": {other}}
     assert inks() == inks(matches=True) == each
     assert inks(names=False) == {}
@@ -1257,18 +1269,17 @@ def plan_dots(plan, window, street, cell):
     return {**way.dots_ahead, **way.dots}[cell][1]
 
 
-@pytest.mark.parametrize("details", [True, False])
 @pytest.mark.parametrize("matches", [True, False])
-def test_the_stroke_of_a_name_is_taken_for_nothing_of_the_run(tape, details, matches):
+def test_the_stroke_of_a_name_is_taken_for_nothing_of_the_run(tape, matches):
     # Neither for a trail, which it is under and not of the colour of, nor for a match.
-    plan, inks = Plan(tape.rerun.blocks), INKS if details else FIELD_INKS
-    answers = {PLACED.ink, UNSURE.ink} if details else {AMBER}
+    plan, inks = Plan(tape.rerun.blocks), INKS
+    answers = {AMBER}
     lit = led = 0
     for zoom in (1, 2, 4):
         for index in (3, 7, 20):
             bare, canvas = (
                 draw(tape, plan, View(index, zoom=zoom, names=names, **how), 100, 30)
-                for how in [{"details": details, "matches": matches, "gps": True}]
+                for how in [{"matches": matches, "gps": True}]
                 for names in (False, True)
             )
             for before, after in zip(bare.rows, canvas.rows, strict=True):
@@ -1493,14 +1504,14 @@ def test_the_names_are_placed_once_for_as_long_as_the_map_stays(tape, monkeypatc
 def test_the_answer_goes_over_a_name_and_a_name_over_the_trail(tape, monkeypatch):
     def around_it():
         # On the map, and not on the block that is drawn in the panel.
-        lines = [line[1:63] for line in canvas_of(tape, 8, gps=False).text()[2:23]]
+        lines = [line[2:63] for line in canvas_of(tape, 8, gps=False).text()[3:23]]
         return next(line[line.index("●") - 6 :][:12] for line in lines if "●" in line)
 
     trail = around_it()[2:6]
     assert "\u2801" <= min(trail) <= max(trail) <= "\u28ff"
     plan = Plan(tape.rerun.blocks)
     here = plan.metres(tape.moments[7].shown.place.coordinates)
-    (x, y), _ = plan.window(62, 21, 1).cell(here)
+    (x, y), _ = plan.window(61, 20, 1).cell(here)
     names = [Name(x - 6, y, " Calle Real ", True, "Calle Real", (x, y), {})]
     monkeypatch.setattr(Plan, "names", lambda self, window, on: names)
     assert around_it() == " Calle●Real "
@@ -1565,12 +1576,11 @@ def test_the_access_points_a_scan_hears_are_on_the_map_the_stronger_the_lighter(
     assert plan.glow(window).total() == 3 and plan.glow(window) is plan.glow(window)
 
 
-@pytest.mark.parametrize("details", [True, False])
-def test_the_access_points_are_there_when_they_are_asked_for(tape, details):
+def test_the_access_points_are_there_when_they_are_asked_for(tape):
     assert not pressing(tape).access and pressing(tape, "a").access
     for keys in (("tab", "a"), ("a", "tab", "a")):
         assert (pressing(tape, *keys).access, pressing(tape, *keys).table) == (True, False)
-    options = {"details": details, "gps": False, "names": False}
+    options = {"gps": False, "names": False}
     bare = canvas_of(tape, 9, 140, 40, **options)
     canvas = canvas_of(tape, 9, 140, 40, access=True, **options)
 
@@ -1599,13 +1609,12 @@ def test_the_access_points_are_there_when_they_are_asked_for(tape, details):
 # --- one block or the other ---------------------------------------------------------
 
 
-@pytest.mark.parametrize("details", [True, False])
-def test_the_other_block_is_on_the_map_and_what_says_which_is_in_the_panel(tape, details):
+def test_the_other_block_is_on_the_map_and_what_says_which_is_in_the_panel(tape):
     assert not pressing(tape).other and pressing(tape, "o").other
     assert not pressing(tape, "o", "o").other
     for keys in (("tab", "o"), ("o", "tab", "o")):
         assert (pressing(tape, *keys).other, pressing(tape, *keys).table) == (True, False)
-    options = {"details": details, "gps": False, "names": False}
+    options = {"gps": False, "names": False}
     canvas = canvas_of(tape, 9, 140, 44, other=True, **options)
     lines, apart = canvas.text(), tape.apart(8)
     assert tape.apart(8) is apart and apart.other.place.key != apart.one.place.key
@@ -1628,11 +1637,10 @@ def test_the_other_block_is_on_the_map_and_what_says_which_is_in_the_panel(tape,
         assert (tui.ROSE in inks) == there
 
 
-@pytest.mark.parametrize("details", [True, False])
-def test_with_no_scan_there_is_no_other_block_to_tell_apart(tape, details):
+def test_with_no_scan_there_is_no_other_block_to_tell_apart(tape):
     # The radio was off at this one.
     assert tape.moments[12].look is None and tape.apart(12) is None
-    said = "\n".join(shown(tape, 13, 140, 44, other=True, details=details, gps=False))
+    said = "\n".join(shown(tape, 13, 140, 44, other=True, gps=False))
     assert "ONE BLOCK OR THE OTHER" in said and "No scan with an answer" in said
 
 
@@ -1690,7 +1698,7 @@ def listening():
         live.add(Moment(scan, look=InView([*own, *before])), float(second))
 
     def said(index, width=48, height=40, **view):
-        rows = tui._the_radio(live, View(index, radio=True, details=True, **view), width, height)
+        rows = tui._the_radio(live, View(index, radio=True, **view), width, height)
         return rows, ["".join(one for _, one, _ in row.cells) for row in rows]
 
     said.live = live
@@ -1713,7 +1721,7 @@ def test_what_is_heard_now_and_before_and_what_nobody_listened_to_are_told_apart
     first, second, third = (cell for cell in lowest.cells if "-100" not in cell[1])
     assert first[1][0] == second[1][0] == third[1][0] == "█"
     # On 1 it is of this scan, and on 6 and 11 of the one before.
-    assert first[2] == tui.KEY != second[2] == third[2]
+    assert first[2] == AMBER != second[2] == third[2]
     high = next(row for row in lines if any("-40" in one for _, one, _ in row.cells))
     assert [cell[0] for cell in high.cells if "-40" not in cell[1]] == [first[0]]
     # Nobody listened to the one of 5 GHz.
@@ -1737,14 +1745,13 @@ def test_the_strongest_are_listed_with_what_the_map_has_and_how_old_they_are(lis
     ]
 
 
-@pytest.mark.parametrize("details", [True, False])
-def test_what_the_radio_hears_has_the_place_of_the_readings(tape, details):
+def test_what_the_radio_hears_has_the_place_of_the_readings(tape):
     assert pressing(tape, "r").radio and not pressing(tape, "r", "r").radio
     # It and the other block are in the same place, so there is one of them.
     for keys, there in ((("o", "r"), (False, True)), (("r", "o"), (True, False))):
         assert (pressing(tape, *keys).other, pressing(tape, *keys).radio) == there
     assert pressing(tape, "tab", "r").radio and not pressing(tape, "tab", "r").table
-    options = {"radio": True, "details": details, "gps": False}
+    options = {"radio": True, "gps": False}
     said = "\n".join(shown(tape, 8, 140, 44, **options))
     assert "WHAT THE RADIO HEARS" in said and "2.4 GHz" in said and "THE STRONGEST" in said
     assert "Walks that agree" not in said
@@ -1790,12 +1797,12 @@ def test_a_gps_that_left_the_map_is_seen_from_farther_out(log, tmp_path, east):
     tape = worked_out(rerun_of(log, away))
     streets = StreetMap(streets=(Street("Norte", (spot(0, -90), spot(900, -90))),))
     marks = {}
-    for zoom in (1, 0.5):
+    for zoom in (1, 0.25):
         canvas = canvas_of(tape, 30, streets=streets, zoom=zoom)
-        ((x, y),) = cells(canvas, DARK_GPS) & {(x, y) for y in range(2, 24) for x in range(62)}
+        ((x, y),) = cells(canvas, CYAN) & {(x, y) for y in range(3, 23) for x in range(63)}
         marks[zoom] = canvas.text()[y][x], y == 22
-    assert marks == {1: ("↓", True), 0.5: ("◆", False)}
-    assert shown(tape, 30, zoom=0.5)[1].startswith(" MAP  15 blocks, 0.5x  ")
+    assert marks == {1: ("↓", True), 0.25: ("◆", False)}
+    assert shown(tape, 30, zoom=0.5)[2].startswith("  SURVEY MAP    15 blocks  ")
 
 
 @pytest.mark.parametrize("times", [1, 30])
@@ -1806,7 +1813,7 @@ def test_the_bar_is_as_long_as_it_says(log, times):
     plan = Plan(tape.rerun.blocks)
     for zoom in ZOOMS:
         bar, metres, unit = shown(tape, 8, zoom=zoom)[22][:62].split()
-        across = int(metres) * plan.window(62, 21, zoom).scale / 2
+        across = int(metres) * plan.window(61, 20, zoom).scale / 2
         assert unit == "m" and 3 <= len(bar) == pytest.approx(across, abs=0.5)
 
 
@@ -1856,9 +1863,10 @@ def test_a_map_without_coordinates_is_a_table(log):
     tape = worked_out(rerun_of(log, fingerprints=bare))
     assert tape.rerun.blocks is None
     lines = shown(tape, 8)
-    assert "The map has no coordinates to draw. --geocode gives them." in lines[3]
-    assert "Real" in lines[2] and "--geocode" not in lines[23]
-    assert shown(tape, 8, table=True)[1].startswith(" SCANS ")
+    assert "The map has no coordinates to draw. --geocode gives them." in lines[4]
+    assert "Real" in "".join(lines) and "--geocode" not in lines[27]
+    assert shown(tape, 8, table=True)[2].startswith("  SCANS ")
+    assert "--geocode" in "".join(shown(tape, 8, full=True))
 
 
 def test_a_walk_the_map_has_is_said_to_be_left_out(log):
@@ -1867,37 +1875,35 @@ def test_a_walk_the_map_has_is_said_to_be_left_out(log):
         for number, one in enumerate(fingerprints(blocks=1))
     ]
     tape = worked_out(rerun_of(log, fingerprints=[*known(), *mine]))
-    assert shown(tape, 8)[1].startswith(" MAP  15 blocks, this walk left out   ")
-    # Where there is room to say it, beside what the marks are.
-    assert shown(tape, 8, zoom=2.0, width=66)[1].startswith(" MAP  15 blocks, 2x, thi…  ● Enodia ")
+    assert "This walk left out" in shown(tape, 8)[23]
 
 
 # --- the table --------------------------------------------------------------------
 
 
 def test_the_scans_are_in_a_table_with_the_one_that_is_seen_marked(tape):
-    lines = [line[:63].rstrip() for line in shown(tape, 12, table=True)]
-    assert lines[1] == " SCANS"
-    assert lines[2].split() == ["TIME", "SCAN", "MATCH", "GPS"]
-    rows = {int(line[3:].split()[1]): line for line in lines[3:23] if line}
+    lines = [line[1:63].rstrip() for line in shown(tape, 12, table=True)]
+    assert lines[2] == " SCANS"
+    assert lines[3].split() == ["TIME", "SCAN", "MATCH", "GPS"]
+    rows = {int(line[3:].split()[1]): line for line in lines[4:23] if line}
     assert rows[12].split() == [">", "17:01:50", "12", "held", "x", "20", "m", "Real", "100%"]
     assert rows[8].split() == ["17:01:10", "8", "placed", "100%", "3", "m", "Real", "38%"]
     assert rows[13].split() == ["17:02:00", "13", "radio", "blocked", "—"]
     assert sum(line.startswith(" >") for line in lines) == 1
     # It is in the middle of them, or as near it as there are scans before it and after.
-    assert list(rows) == list(range(3, 22)) or len(rows) == 20
-    for cycle, first, last in ((1, 1, 20), (30, 11, 30)):
-        seen = [line[:63] for line in shown(tape, cycle, table=True)[3:23]]
+    assert list(rows) == list(range(3, 22))
+    for cycle, first, last in ((1, 1, 19), (30, 12, 30)):
+        seen = [line[1:63] for line in shown(tape, cycle, table=True)[4:23]]
         numbers = [int(line[3:].split()[1]) for line in seen if line.strip()]
         assert numbers[0] == first and numbers[-1] == last
 
 
 def test_without_the_gps_the_table_has_no_column_for_it(alone, begun):
-    lines = [line[:63].rstrip() for line in shown(alone, 12, table=True)]
-    assert lines[2].split() == ["TIME", "SCAN", "MATCH"]
-    assert lines[3:23][0].split()[2:] and not any(" m " in line for line in lines[3:23])
+    lines = [line[1:63].rstrip() for line in shown(alone, 12, table=True)]
+    assert lines[3].split() == ["TIME", "SCAN", "MATCH"]
+    assert lines[4:23][0].split()[2:] and not any(" m " in line for line in lines[4:23])
     # And with four scans there are four lines.
-    assert sum(bool(line[:63].strip()) for line in shown(begun, 1, table=True)[3:23]) == 4
+    assert sum(bool(line[1:63].strip()) for line in shown(begun, 1, table=True)[4:23]) == 4
 
 
 # --- under the map ----------------------------------------------------------------
@@ -1917,41 +1923,47 @@ def test_without_the_gps_the_table_has_no_column_for_it(alone, begun):
     ],
 )
 def test_what_there_is_to_say_of_a_scan_is_said_under_the_map(tape, cycle, says):
-    assert shown(tape, cycle, width=110)[23].strip().startswith(says)
-    assert says or not shown(tape, cycle)[23].strip()
+    assert shown(tape, cycle, width=110)[27].strip().startswith(says)
+    assert says or not shown(tape, cycle)[27].strip()
 
 
 def test_what_does_not_fit_says_that_it_goes_on(tape):
-    assert shown(tape, 12, width=80, height=24)[19].endswith("until 3 in …  ")
+    assert shown(tape, 12, width=80, height=24)[22].rstrip().endswith("…")
 
 
 def test_a_cycle_that_does_not_say_why_no_card_could_scan(log, tmp_path):
     rows = [cycle_of(8), {**cycle_of(13), "reason": None}, cycle_of(15)]
     tape = worked_out(rerun_of(jsonl(tmp_path / "otra.jsonl", rows)))
-    assert "No card could scan: the log does not say why" in shown(tape, 2)[23]
+    assert "No card could scan: the log does not say why" in shown(tape, 2)[27]
 
 
 def test_the_whole_run_is_on_one_line_with_how_far_off_it_was(tape):
-    canvas = canvas_of(tape, 8, width=106, height=36)
+    canvas = canvas_of(tape, 8, width=108, height=42)
     lines = canvas.text()
-    marks = lines[-3][7:105]
+    marks, at = run_line(lines), at_state(lines)
     assert len(marks) == 98 and marks.count("●") == 1
     # In the order of the walk: what was wrong at the start, unsure, and so on to the end,
     # where an answer is held before it is wrong.
     assert re.fullmatch(r"x{6}x?╍+━*●━+x+·+━+╍+x+─+", marks)
     # Fifty metres is the whole of the graph, and what was 220 m off is no taller.
-    graph = [line[7:105] for line in lines[-6:-3]]
-    assert [line[1:6].strip() for line in lines[-6:-3]] == ["50 m", "from", "GPS"]
+    graph = [line[8:106] for line in lines[at + 1 : at + 4]]
+    assert [line[2:7].strip() for line in lines[at + 1 : at + 4]] == ["50 m", "from", "GPS"]
     assert re.fullmatch(" +█{7} +", graph[0])
     assert "▁" in graph[2] and "▁" not in graph[0]
-    red = {x - 7 for x, y in cells(canvas, DARK_GPS) if y == 33}
+    red = {x - 8 for x, y in cells(canvas, CORAL) if y == at + 4}
     assert red == {at for at, mark in enumerate(marks) if mark == "x"}
 
 
 def test_the_state_says_whether_it_plays_and_how_far_into_the_walk_it_is(tape):
-    assert shown(tape, 8)[-2].split() == "Ⅱ paused 1x 1:10 of 4:50 scan 8 of 30".split()
+    assert (
+        state_line(shown(tape, 8)).split()
+        == "‖ PAUSED 1\N{MULTIPLICATION SIGN} 1:10 of 4:50 scan 8 of 30".split()
+    )
     playing = shown(tape, 8, playing=True, speed=0.5)
-    assert playing[-2].startswith(" ▶ playing 0.5x ") and " Space pause " in playing[-1]
+    assert (
+        state_line(playing).startswith("  ▶ PLAYING 0.5\N{MULTIPLICATION SIGN} ")
+        and " Space pause " in playing[-1]
+    )
 
 
 def test_the_time_is_in_the_middle_as_far_as_there_is_room_for_it(log, track):
@@ -1959,18 +1971,20 @@ def test_the_time_is_in_the_middle_as_far_as_there_is_room_for_it(log, track):
     for _ in range(12):
         begun.work(0.0, lambda: 1.0)
     middle = "0:40 of 4:50, 40% worked out"
-    paused, looking = (shown(begun, 5, width=66, seeking=one)[-2] for one in (False, True))
+    paused, looking = (
+        state_line(shown(begun, 5, width=66, height=28, seeking=one)) for one in (False, True)
+    )
     assert paused.index(middle) == (66 - len(middle)) // 2
     # What the run is at is said before how long the walk was, and nothing is written over.
-    assert looking.split("  ")[:1] == [" » looking for the next mistake"]
-    assert middle not in looking and looking.endswith("  scan 5 of 30 ")
-    assert middle in shown(begun, 5, width=100, seeking=True)[-2]
+    assert looking.split("  ")[:2] == ["", "» looking for the next mistake"]
+    assert middle not in looking and looking.endswith("  scan 5 of 30  ")
+    assert middle in state_line(shown(begun, 5, width=100, seeking=True))
 
 
 def test_a_scan_has_the_number_the_log_gives_it_where_that_is_another(tmp_path):
     rows = [cycle_of(cycle) for cycle in (8, 9)]
     tape = worked_out(rerun_of(jsonl(tmp_path / "otra.jsonl", rows)))
-    assert shown(tape, 2)[-2].endswith("  scan 2 of 2, 9 in the log ")
+    assert state_line(shown(tape, 2)).endswith("  scan 2 of 2, 9 in the log  ")
 
 
 def test_a_log_that_numbers_nothing_is_gone_through_all_the_same(tmp_path):
@@ -1978,50 +1992,67 @@ def test_a_log_that_numbers_nothing_is_gone_through_all_the_same(tmp_path):
         {key: one for key, one in cycle_of(cycle).items() if key != "cycle"} for cycle in (8, 9)
     ]
     tape = worked_out(rerun_of(jsonl(tmp_path / "otra.jsonl", rows)))
-    assert shown(tape, 2)[-2].endswith("  scan 2 of 2 ")
-    assert shown(tape, 2, table=True)[4].split()[:3] == [">", "17:01:20", "placed"]
-
-
-def test_the_keys_that_matter_least_go_first_where_there_is_no_room(tape):
-    lines = {width: shown(tape, 8, width=width)[-1] for width in (110, 100, 86, 80, 66)}
-    for key in ("Space play", "← → scan", "n p mistakes", "Tab scans", "? help", "q quit"):
-        assert all(key in line for line in lines.values())
-    # And how far each of the others is there to.
-    for key, least in (("g no GPS", 110), ("- + speed", 100), ("z Z zoom", 86), ("c matches", 80)):
-        assert {width for width, line in lines.items() if key in line} == {
-            width for width in lines if width >= least
-        }
-    assert "Tab map" in shown(tape, 8, table=True)[-1]
+    assert state_line(shown(tape, 2)).endswith("  scan 2 of 2  ")
+    assert shown(tape, 2, table=True)[5].split()[:3] == [">", "17:01:20", "placed"]
 
 
 def test_the_line_over_the_map_says_as_much_as_there_is_room_for(tape):
     for size, says in (
-        ((100, 30), " MAP  ⣤ 15% ⣶ 25% ⣿ 35% like this scan "),
-        ((80, 24), " MAP  ⣤ 15% ⣶ 25% ⣿ 35%  "),
-        ((69, 20), " MAP  ⣤ 15% ⣶ 25%  "),
-        (LEAST, " MAP  ⣤ 15% ⣶ 25%  "),
+        ((100, 30), "  SURVEY MAP  ⣤ 15% ⣶ 25% ⣿ 35% like this scan"),
+        ((80, 24), "  SURVEY MAP  ⣤ 15% ⣶ 25% ⣿ 35%"),
+        (LEAST, "  SURVEY MAP "),
     ):
-        line = shown(tape, 8, *size, matches=True)[1]
-        assert line.startswith(says) and " ● Enodia  ◆ GPS  PLACED" in line
+        line = next(one for one in shown(tape, 8, *size, matches=True) if "SURVEY" in one)[:63]
+        assert line.startswith(says) and "● Enodia  ◆ GPS" in line
         assert "like" not in line[len(says) :] and "%" not in line[len(says) :]
 
 
 def test_the_keys_that_change_the_map_say_what_comes_of_them(tape):
-    assert "c trails" in shown(tape, 8, matches=True)[-1]
+    said = {"width": 200}
+    assert "c trails" in shown(tape, 8, matches=True, **said)[-1]
     # From the table it goes to what is painted, though it was asked for before.
-    assert "c matches" in shown(tape, 8, table=True, matches=True)[-1]
-    # And so with the names, where there is room to say it.
-    assert "s no names" in shown(tape, 8, width=140)[-1]
-    assert "s names" in shown(tape, 8, width=140, names=False)[-1]
-    assert "s names" in shown(tape, 8, width=140, table=True)[-1]
-    assert "r radio" in shown(tape, 8, width=160)[-1]
-    assert "r readings" in shown(tape, 8, width=160, radio=True)[-1]
-    assert "o other" in shown(tape, 8, width=160)[-1]
-    assert "o readings" in shown(tape, 8, width=160, other=True)[-1]
-    assert "a APs" in shown(tape, 8, width=160)[-1]
-    assert "a no APs" in shown(tape, 8, width=160, access=True)[-1]
-    for names in (True, False):
-        assert "s names" in shown(tape, 8, width=140, details=False, names=names)[-1]
+    assert "c matches" in shown(tape, 8, table=True, matches=True, **said)[-1]
+    assert "Tab map" in shown(tape, 8, table=True)[-1]
+    for one in ("s names", "a APs", "o other", "r radio", "d full map"):
+        assert one in shown(tape, 8, **said)[-1]
+    assert "d panel" in shown(tape, 8, full=True, **said)[-1]
+
+
+# --- the map alone ----------------------------------------------------------------
+
+
+def test_the_map_can_have_all_of_the_screen(tape):
+    lines = shown(tape, 12, 120, 36, full=True)
+    said = "\n".join(lines)
+    assert "BY THE WI-FI" not in said and "50 m" not in said.replace("150 m", "")
+    # What the panel said of the answer is over the map, and what is wrong is under it.
+    assert lines[3].startswith('  ● HELD  at the corner of "Real y 02"')
+    assert "● Enodia  ◆ GPS" in lines[3] and "x wrong block" in said
+    canvas = canvas_of(tape, 12, 120, 36, full=True)
+    assert {row[117][2] for row in canvas.rows[5:28]} == {GROUND}
+    assert "No estimate for" in shown(tape, 13, 120, 36, full=True)[3] or "RADIO" in said
+
+
+def test_that_it_is_wrong_is_said_once_wherever_there_is_a_place_for_it(tape):
+    # In the panel, and under the map where there is no panel or it has something else.
+    for how in ({}, {"full": True}, {"other": True}, {"radio": True}, {"table": True}):
+        for size in ((120, 36), (70, 24)):
+            assert "".join(shown(tape, 12, *size, **how)).count("x wrong block") == 1
+
+
+def test_d_goes_to_the_map_alone_and_back(tape):
+    assert pressing(tape, "d").full and not pressing(tape, "d", "d").full
+    # What has a place in the panel, and the table, bring it back.
+    for key, what in (("o", "other"), ("r", "radio"), ("tab", "table")):
+        seen = pressing(tape, "d", key)
+        assert getattr(seen, what) and not seen.full
+        # Asked for before or not.
+        again = pressing(tape, key, "d", key)
+        assert getattr(again, what) and not again.full
+    # From the table it is the map that is asked for, and what is drawn on it stays.
+    seen = pressing(tape, "tab", "d")
+    assert seen.full and not seen.table
+    assert pressing(tape, "o", "d", "a").other and pressing(tape, "d", "a", "c", "s").full
 
 
 # --- all of it --------------------------------------------------------------------
@@ -2033,7 +2064,7 @@ def test_the_help_says_the_keys_and_the_marks(tape, alone):
         assert one in said
     assert "Nearer, or farther: twice, four times, and back" in said
     assert "What this scan by itself is like, or the trails" in said
-    assert "Where it had you: amber in doubt, grey once lost" in said
+    assert "Where it had you, grey once lost" in said
     assert "Street names, APs, the other block and why, the radio" in said and "│ q  " in said
     # With no scan flagged there is no key to go to one. With one, the least there is loses the
     # key to leave, which is on the line under it.
@@ -2054,11 +2085,16 @@ def test_a_terminal_too_small_for_a_map_says_what_it_can(tape):
         "17:01:50  held",
         'at the corner of "Real y 02"',
         "20 m from the GPS",
-        "Ⅱ paused 1x  scan 12 of 30",
+        "‖ PAUSED 1\N{MULTIPLICATION SIGN}  scan 12 of 30",
         "The map takes 66 by 20. q leaves",
     ]
     lines = [line.rstrip() for line in shown(tape, 13, width=200, height=19)]
-    assert lines[:4] == ["17:02:00  radio blocked", "", "", "Ⅱ paused 1x  scan 13 of 30"]
+    assert lines[:4] == [
+        "17:02:00  radio blocked",
+        "",
+        "",
+        "‖ PAUSED 1\N{MULTIPLICATION SIGN}  scan 13 of 30",
+    ]
     assert shown(tape, 12, width=3, height=1) == ["17…"]
 
 
@@ -2073,161 +2109,122 @@ def test_it_is_drawn_in_whatever_there_is(tape):
                 {"matches": True, "zoom": 4},
                 {"table": True},
                 {"help": True},
+                {"full": True},
+                {"full": True, "zoom": 4, "matches": True},
             ):
-                lines = shown(tape, cycle, width, height, **how)
+                lines, keys = shown(tape, cycle, width, height, **how), -1 - (height >= 34)
                 assert len(lines) == height and {len(line) for line in lines} == {width}
-                assert "Space" in lines[-1] and lines[-1].rstrip().endswith("q quit")
-                assert "scan" in lines[-2] or how == {"help": True}
+                assert "Space" in lines[keys] and lines[keys].rstrip().endswith("q quit")
+                assert how == {"help": True} or "scan" in state_line(lines)
 
 
-# --- the field view ---------------------------------------------------------------
-
-
-def test_field_replay_has_the_readings_of_the_selected_scan(tape):
-    plan = Plan(tape.rerun.blocks)
-    view = View(4, gps=True)
-    canvas = draw(tape, plan, view, 120, 36)
-    lines = canvas.text()
-    assert "E N O D I A  /  FIELD REPLAY" in lines[1] and "17:00:40" in lines[1]
-    assert all(s in lines[3] for s in ("SURVEY MAP", "15 blocks", "● Enodia", "◆ GPS"))
-    assert (2, 1) in cells(canvas, tui.AMBER) and (71, 3) in cells(canvas, tui.CYAN)
-    assert "N ↑" in lines[4] and "UNCERTAIN" in lines[4]
-    assert [row[79:].strip() for row in lines[7:10]] == ["Real", "A  00", "B  01"]
-    assert "A → B" in lines[10] and lines[10].rstrip().endswith("80%")
-    assert lines[13].rstrip().endswith("0 m") and lines[14].rstrip().endswith("4 m")
-    assert "WI-FI EVIDENCE" in lines[16]
-    for row, value in zip(lines[17:20], ("100%", "100%", "0.998"), strict=True):
-        assert row.rstrip().endswith(value)
-    assert lines[21].rstrip().endswith("4 / 4") and lines[22].rstrip().endswith("3")
-    assert "MATCH HISTORY" in lines[24] and lines[24].rstrip().endswith("5 scans")
-    assert lines[25].rstrip().endswith("·▄███") and "Map entry · 18% mean" in lines[27]
-    assert "reference only" in lines[29] and "OpenStreetMap" not in lines[29]
-    assert "00:40  /  04:50" in lines[30] and "Cycle 5   ·   5 / 30" in lines[30]
-    assert lines[31].count("●") == 1 and "Uncertain: it could" in lines[32]
-    assert press("d", view, tape, 0.0)
-    assert "BY THE WI-FI" in "\n".join(draw(tape, plan, view, 120, 36).text())
-    assert press("d", view, tape, 0.0)
-    assert draw(tape, plan, view, 120, 36).rows == canvas.rows
-
-
-def test_field_view_shows_gaps_and_never_reuses_the_previous_signal_fit(tape, log):
-    def screen(at):
-        return shown(tape, at, 120, 36, details=False)
-
-    assert "TRACKING" in screen(8)[4] and "Fresh estimate" in screen(8)[5]
-    assert "Last estimate 10 s ago" in screen(12)[5] and "x wrong block" in screen(12)[32]
-    assert "RADIO BLOCKED" in screen(13)[4] and "No card could scan" in screen(13)[32]
-    assert "No estimate for" in screen(30)[5]
+def test_a_scan_with_no_fit_never_has_that_of_the_one_before(tape, log):
     for cycle in (1, 12, 13, 30):
-        assert screen(cycle)[19].rstrip().endswith("—")
+        assert panel(shown(tape, cycle, 120, 36))["RSSI cosine"] == "—"
     legacy = worked_out(rerun_of(log, along="matches"))
-    lines = shown(legacy, 8, 120, 36, details=False)
-    assert lines[19].rstrip().endswith("—") and "GPS" not in "".join(lines)
-    assert "Walks that agree" in lines[13] and "2 in 3 within" in lines[14]
+    lines = shown(legacy, 8, 120, 36)
+    assert panel(lines)["RSSI cosine"] == "—" and "GPS" not in "".join(lines)
 
 
-def test_field_jump_accepts_a_scan_number_or_cancel_and_can_wait_for_more(tape, begun):
+def test_a_jump_accepts_a_scan_number_or_cancel_and_can_wait_for_more(tape, begun):
     assert pressing(tape, "j", "1", "6", "\x7f", "2", "enter").index == 11
-    assert pressing(tape, "d", "J", "3", "0", "enter").index == 29
+    assert pressing(tape, "J", "3", "0", "enter").index == 29
     assert pressing(tape, "j", "8", "escape") == View(gps=True)
     assert pressing(tape, "j", "0", "enter").said == "Enter a scan from 1 to 30."
     assert pressing(tape, "j", "3", "1", "enter").index == 0
     view = pressing(begun, "space", "j", "x", "1", "7")
     assert not view.playing and "Jump to scan  17" in draw(begun, None, view, 80, 24).text()[-1]
     assert press("enter", view, begun, 0.0) and view.goal == 16
-    assert "on the way to scan 17" in draw(begun, None, view, 100, 30).text()[-5]
+    assert "on the way to scan 17" in state_line(draw(begun, None, view, 100, 30).text())
     finish(begun)
     view.settle(begun)
     assert view.goal is None and view.index == 16
 
 
-def test_field_layout_fits_and_keeps_the_keys_at_different_sizes(tape):
+def test_the_layout_fits_and_keeps_the_keys_at_different_sizes(tape):
     tape.title = "Árboles \x1b[2J" + "道" * 60
     tape.itself = True
     for width, height in (LEAST, (80, 24), (100, 30), (120, 36), (172, 52)):
         for options in ({}, {"matches": True}, {"table": True}, {"help": True}, {"gps": False}):
-            canvas = canvas_of(tape, 8, width, height, details=False, **options)
+            canvas = canvas_of(tape, 8, width, height, **options)
             lines = canvas.text()
             assert len(lines) == height and all(len(row) == width for row in canvas.rows)
             assert "\x1b" not in "".join(lines)
             assert "Space" in lines[-1 - (height >= 34)]
             assert "quit" in lines[-1 - (height >= 34)]
             if options.get("help"):
-                assert "Jump to a scan" in "".join(lines) and "diagnostics" in "".join(lines)
+                assert "Jump to a scan" in "".join(lines) and "the map alone" in "".join(lines)
             if options.get("table"):
                 assert "SCANS" in "".join(lines) and "MATCH" in "".join(lines)
             if options.get("gps") is False:
                 assert "reference only" not in "".join(lines)
 
 
-def test_field_view_keeps_the_time_of_a_delayed_gps_and_warns_when_live_scans_stop(going):
+def test_the_panel_keeps_the_time_of_a_delayed_gps_and_warns_when_live_scans_stop(going):
     def screen(live):
         view = View(live.total - 1, playing=True, gps=True)
         return draw(live, Plan(Blocks(known())), view, 120, 36).text()
 
     assert "WAITING" in screen(going(-1.0))[4]
-    assert "GPS gap 17:01:40" in screen(going(110.9))[13]
-    assert "no position yet" in screen(going(62.0, reports=[]))[13]
+    assert "Distance at 17:01:40" in "".join(screen(going(110.9)))
+    assert "no position yet" in "".join(screen(going(62.0, reports=[])))
     live = going(62.0, late_s=lambda: 15.0)
     live.catch_up(75.3)
     lines = screen(live)
     assert "FIELD LIVE" in lines[1] and "STALE" in lines[4] and "No scan for 15 s" in lines[5]
-    assert lines[30].startswith("  ▶ LIVE") and lines[30].endswith("scan 7  ")
+    assert state_line(lines).startswith("  ▶ LIVE") and state_line(lines).endswith("scan 7  ")
     assert "speed" not in lines[34] and "Space hold" in lines[34]
 
 
-def test_field_keys_that_matter_least_go_first_where_there_is_no_room(tape):
+def test_the_keys_that_matter_least_go_first_where_there_is_no_room(tape):
     sizes = (120, 100, 80, 66)
-    lines = {width: shown(tape, 8, width=width, details=False)[-1] for width in sizes}
+    lines = {width: shown(tape, 8, width=width)[-1] for width in sizes}
     for key in ("Space play", "← → step", "n p mistakes", "Tab scans", "? help", "q quit"):
         assert all(key in line for line in lines.values())
-    # The way to the diagnostics is the last of the others to go, and they have the way back.
-    others = {"c matches": 120, "j 8": 120, "- + speed": 120, "g GPS": 100, "d details": 80}
+    # The way to the map alone is the last of the others to go.
+    others = {"c matches": 120, "j 8": 120, "- + speed": 120, "g GPS": 100, "d full map": 80}
     for key, least in others.items():
         assert {width for width in sizes if key in lines[width]} == {
             width for width in sizes if width >= least
         }
-    assert "d field" in shown(tape, 8, width=120)[-1]
-    assert "n p doubts" in shown(tape, 8, details=False, gps=False)[-1]
+    assert "n p doubts" in shown(tape, 8, gps=False)[-1]
     # A scan with one figure more leaves the keys after it where they were.
-    later = shown(tape, 12, width=120, details=False)[-1]
+    later = shown(tape, 12, width=120)[-1]
     assert "j 12" in later and later.index("Tab") == lines[120].index("Tab")
 
 
-def test_field_heading_is_one_strip_down_to_its_line_and_the_map_has_a_ground_of_its_own(tape):
+def test_the_heading_is_one_strip_down_to_its_line_and_the_map_has_a_ground_of_its_own(tape):
     for height, top in ((36, 3), (28, 2), (24, 1)):
-        canvas = canvas_of(tape, 8, 120, height, details=False)
+        canvas = canvas_of(tape, 8, 120, height)
         assert [row[30][2] for row in canvas.rows[: top + 2]] == [
             *[tui.STRIP] * top,
-            tui.NIGHT,
+            tui.PAPER,
             tui.GROUND,
         ]
         assert ("─" * 120 in canvas.text()[top - 1]) == (top > 1)
     # A table is not on the ground of a map.
     assert tui.GROUND not in {
-        paper
-        for row in canvas_of(tape, 8, 120, 36, details=False, table=True).rows
-        for _, _, paper, _ in row
+        paper for row in canvas_of(tape, 8, 120, 36, table=True).rows for _, _, paper, _ in row
     }
 
 
-def test_field_view_names_all_of_the_other_block_where_there_are_two_lines_for_it(tape):
+def test_the_line_under_the_map_names_all_of_the_other_block_where_there_are_two_lines_for_it(tape):
     said = 'Uncertain: it could as easily be between "Otra y 00" and "Otra y 01", 82% of the way'
-    lines = shown(tape, 5, 66, 28, details=False)
+    lines = shown(tape, 5, 66, 28)
     assert " ".join(row.strip() for row in lines[-3:-1]) == said
     # In fewer lines than that there is one, over the line of the run.
-    lines = shown(tape, 5, 66, 26, details=False)
+    lines = shown(tape, 5, 66, 26)
     assert lines[-2].rstrip().endswith("…") and "PAUSED" in lines[-3]
 
 
-def test_field_title_of_a_run_that_goes_on(desk, follow):
+def test_the_title_of_a_run_that_goes_on(desk, follow):
     title = "--tui-title", "Dolores, Uruguay"
     status, sent = desk([*follow.command, *follow.kept, *title, "--cycles", "2"])
     drawn = on_screen(sent)[1]
     assert status == 0 and " Dolores, Uruguay " in drawn and "live on" not in drawn
 
 
-def test_field_title_and_jump_at_the_terminal(desk, command):
+def test_a_title_and_jump_at_the_terminal(desk, command):
     status, sent = desk(
         [*command, "--tui-title", "Dolores, Uruguay"],
         (b" quit", b"j15\r"),
@@ -2294,7 +2291,7 @@ def looked_at(rerun, *presses, **how):
 
 
 def scan_shown(lines):
-    return int(re.search(r"(\d+) / \d+", lines[-5])[1])
+    return int(re.search(r"scan (\d+) of", state_line(lines))[1])
 
 
 def test_somebody_goes_through_a_run(log, track):
@@ -2311,8 +2308,8 @@ def test_nothing_is_drawn_again_until_there_is_something_to_see(log, track):
 def test_the_first_scan_is_seen_while_the_rest_are_worked_out(log, track):
     someone = looked_at(rerun_of(log, track), (0.0,), (9.0, "q"), tick=0.02)
     first, last = someone.seen[0][1], someone.seen[-1][1]
-    assert "% worked out" in first[-5] and "┈" in first[-4]
-    assert "worked out" not in last[-5] and "┈" not in last[-4]
+    assert "% worked out" in state_line(first) and "┈" in run_line(first)
+    assert "worked out" not in state_line(last) and "┈" not in run_line(last)
     # What comes of it is drawn ten times a second at the most.
     assert 3 <= len(someone.seen) <= 12
     times = [when for when, _ in someone.seen[:-1]]
@@ -2424,7 +2421,7 @@ def test_the_command_goes_through_a_log_on_the_terminal(desk, command, log, trac
     told, _, rest = sent.partition("\x1b[?1049h")
     assert told.strip() == f"Reading {log} and {track}"
     assert "x wrong block" in rest and "No card could scan" in rest
-    assert "13 / 30" in rest
+    assert "scan 13 of 30" in rest
     assert rest.endswith("\x1b[?1049l") and termios.tcgetattr(desk.here) == before
 
 
@@ -2570,7 +2567,7 @@ def looking(live, view=None, width=100, height=30, streets=None):
     """What is on the screen of whoever follows it, or looks back at it, drawn whole."""
     view = View(playing=True, gps=live.gps) if view is None else view
     view.play(live, live.now)
-    return draw(live, Plan(Blocks(known()), streets), replace(view, details=True), width, height)
+    return draw(live, Plan(Blocks(known()), streets), view, width, height)
 
 
 def test_what_is_seen_of_a_run_as_it_goes_is_what_is_seen_of_its_log(going, tape, alone):
@@ -2588,17 +2585,18 @@ def test_the_map_is_there_before_the_first_scan(going):
     live = going(-1.0)
     live.catch_up(4.0)
     lines = looking(live).text()
-    assert lines[0].split() == ["ENODIA", "en", "vivo"]
-    assert "FIRST SCAN" in lines[1] and panel(lines)["BY THE GPS"] == "to come"
-    assert " The first scan is of every channel, which takes a card about five seconds" in lines[-7]
-    assert lines[-2].split("  ")[0] == " ▶ live" and "waiting for the first scan, 4 s" in lines[-2]
+    assert "FIELD LIVE" in lines[0] and lines[0].rstrip().endswith("en vivo")
+    assert "● WAITING" in "".join(lines) and panel(lines)["BY THE GPS"] == "to come"
+    assert " The first scan is of every channel, which takes a card about five seconds" in lines[27]
+    assert state_line(lines).startswith("  ▶ LIVE  ")
+    assert "waiting for the first scan, 4 s" in state_line(lines)
     assert dotted(looking(live), BLOCK)
     # There is nothing yet to say what it is like.
     assert not on_the_map(looking(live, View(playing=True, gps=True, matches=True, names=False)))
     # Whoever holds it at once has the first one there when it comes, and no other.
     view = View(playing=True, gps=True)
     assert press("space", view, live, 4.0) and not view.playing
-    assert looking(live, view).text()[-2].startswith(" Ⅱ held ")
+    assert state_line(looking(live, view).text()).startswith("  ‖ HELD ")
     # Nothing can go wrong in none.
     assert press("n", view, live, 4.0) and view.said.startswith("Nothing else goes wrong")
 
@@ -2642,8 +2640,8 @@ def test_a_run_goes_at_its_own_pace(going):
         assert press(key, seen, live, 62.0)
     assert seen == View(playing=True, gps=True)
     keys = looking(live).text()[-1]
-    assert keys.split("  ")[0] == " Space hold" and "speed" not in keys and "q end" in keys
-    assert looking(live, View(2, gps=True)).text()[-1].startswith(" Space live  ")
+    assert keys.startswith("  Space hold  ") and "speed" not in keys and "q end" in keys
+    assert looking(live, View(2, gps=True)).text()[-1].startswith("  Space live  ")
     helped = "\n".join(looking(live, View(playing=True, gps=True, help=True)).text())
     assert "Stay at this scan, or go back to the run as it goes" in helped
     assert "End the run. It asks before it does" in helped and "Slower" not in helped
@@ -2658,7 +2656,7 @@ def test_the_run_goes_on_behind_the_help(going, tape):
 def test_q_asks_before_it_ends_a_run(going):
     live, seen = going(62.0), View(playing=True, gps=True, help=True)
     assert press("q", seen, live, 62.0) and not seen.help
-    assert SURE in looking(live, seen).text()[-7]
+    assert SURE in looking(live, seen).text()[27]
     assert not press("q", seen, live, 63.0)
     # Any other key, or a while without one, and it has to be asked again.
     assert press("x", seen, live, 64.0) and seen.said == ""
@@ -2673,66 +2671,70 @@ def test_q_asks_before_it_ends_a_run(going):
 @pytest.mark.parametrize(
     ("now", "back", "says"),
     [
-        (62.0, None, [" ▶ live", "1:02 so far, the last scan 2 s ago", "scan 7 "]),
-        (122.9, None, [" ▶ live", "2:02 so far, tried 3 s ago", "scan 13 "]),
-        (62.0, 6, [" Ⅱ held", "1:00 of 1:02", "scan 7 of 7 "]),
-        (62.0, 5, [" Ⅱ held, 1 scan behind", "0:50 of 1:02", "scan 6 of 7 "]),
-        (62.0, 2, [" Ⅱ held, 4 scans behind", "0:20 of 1:02", "scan 3 of 7 "]),
+        (62.0, None, [" ▶ LIVE", "1:02 so far, the last scan 2 s ago", "scan 7 "]),
+        (122.9, None, [" ▶ LIVE", "2:02 so far, tried 3 s ago", "scan 13 "]),
+        (62.0, 6, [" ‖ HELD", "1:00 of 1:02", "scan 7 of 7 "]),
+        (62.0, 5, [" ‖ HELD, 1 scan behind", "0:50 of 1:02", "scan 6 of 7 "]),
+        (62.0, 2, [" ‖ HELD, 4 scans behind", "0:20 of 1:02", "scan 3 of 7 "]),
     ],
 )
 def test_the_state_says_whether_it_is_followed_and_when_the_last_scan_was(going, now, back, says):
     live = going(now)
     view = None if back is None else View(back, gps=True)
-    assert re.split(r" {3,}", looking(live, view).text()[-2]) == says
+    assert re.split(r" {3,}", state_line(looking(live, view).text())[1:-1]) == says
 
 
 def test_followed_it_says_how_old_an_answer_is_as_it_does_from_its_log(going):
-    for now, says in ((101.0, "PLACED"), (110.9, "HELD for 10 s"), (122.9, "RADIO BLOCKED")):
-        assert " ".join(looking(going(now)).text()[1][65:].split()) == says
-    assert "No answer for                 20 s" in looking(going(122.9)).text()[2]
+    for now, word, note in (
+        (101.0, "● PLACED", "Fresh estimate"),
+        (110.9, "● HELD", "Last estimate 10 s ago"),
+        (122.9, "● RADIO BLOCKED", "No estimate for 20 s"),
+    ):
+        lines = [line[65:].strip() for line in looking(going(now)).text()]
+        assert lines[lines.index(word) + 1] == note
 
 
 def test_a_run_whose_scans_stop_coming_says_so(going):
     live = going(62.0, late_s=lambda: 15.0)
-    for now, says, ink in ((75.0, "the last scan 15 s ago", tui.MUTED), (75.3, "", DARK_UNSURE)):
+    for now, says, ink in ((75.0, "the last scan 15 s ago", tui.MUTED), (75.3, "", CORAL)):
         live.catch_up(now)
         canvas = looking(live)
-        assert (says or "no scan for 15 s") in canvas.text()[-2]
-        middle = canvas.text()[-2].index("15 s")
-        assert canvas.rows[-2][middle][1] == ink
+        assert (says or "no scan for 15 s") in state_line(canvas.text())
+        middle = state_line(canvas.text()).index("15 s")
+        assert canvas.rows[at_state(canvas.text())][middle][1] == ink
     # Of a scan that is looked back at there is nothing late.
-    assert "no scan" not in looking(live, View(2, gps=True)).text()[-2]
+    assert "no scan" not in state_line(looking(live, View(2, gps=True)).text())
 
 
 def test_the_line_of_the_run_is_filled_a_cell_at_a_time_and_then_starts_again_at_half(going):
     live = going(112.0)
     lines = looking(live).text()
-    assert lines[-3][7:] == "xx╍╍╍━━━━━━●" + "┈" * 80 + " "
+    assert run_line(lines) == "xx╍╍╍━━━━━━●" + "┈" * 78
     assert [live.spread(width) for width in (92, 12, 11, 5)] == [92, 12, 22, 15]
     # Held, the mark is on the cell of its scan.
     held = View(3, gps=True)
-    assert looking(live, held).text()[-3][7:].index("●") == 3
+    assert run_line(looking(live, held).text()).index("●") == 3
     # What a cell says is what there is to say by then of its scan, and of no other.
     live = going(110.9)
-    assert looking(live, held).text()[-3][7:20] == "xx╍●╍━━━━━━╍┈"
+    assert run_line(looking(live, held).text())[:13] == "xx╍●╍━━━━━━╍┈"
     going.later(live, 111.4)
-    assert looking(live, held).text()[-3][7:20] == "xx╍●╍━━━━━━x┈"
+    assert run_line(looking(live, held).text())[:13] == "xx╍●╍━━━━━━x┈"
     first = going(-1.0, against=False)
-    assert looking(first, View()).text()[-3][7:9] == "●┈"
+    assert run_line(looking(first, View()).text())[:2] == "●┈"
     for one in live.moments[2:4]:
         first.add(one, 20.0)
-    assert looking(first, View(1)).text()[-3][7:10] == "╍●┈"
+    assert run_line(looking(first, View(1)).text())[:3] == "╍●┈"
 
 
 # --- and the GPS that goes along ----------------------------------------------------
 
 
 def diamond(canvas):
-    """The cell of the map the GPS is in, if it is in any: a diamond, or red behind the dot."""
-    behind = blend(DARK_GPS, DARK_PAPER, 0.6)
+    """The cell of the map the GPS is in, if it is in any: a diamond, or its colour behind a dot."""
+    behind = blend(CYAN, GROUND, 0.6)
     found = [
         (x, y)
-        for y, row in enumerate(canvas.rows[2:-7], 2)
+        for y, row in enumerate(canvas.rows[3:23], 3)
         for x, cell in enumerate(row[:63])
         if cell[0] == "◆" or cell[2] == behind
     ]
@@ -2765,7 +2767,7 @@ def test_its_trail_goes_as_far_as_it_has_got(going):
     # Eighty metres off the street, where the trail of the run is not drawn over it.
     beside = going(110.9, reports=route([(-10, spot(-20, 80)), (400, spot(800, 80))]))
     drawn = looking(beside)
-    assert max(dotted(drawn, tui.GPS_TRAIL)) + 1 >= diamond(drawn)[0] - 1
+    assert max(dotted(drawn, tui.GPS_TRAIL)) + 2 >= diamond(drawn)[0] - 1
     # And there is nothing of it with the GPS left out.
     without = looking(beside, View(playing=True))
     assert not dotted(without, tui.GPS_TRAIL) and diamond(without) is None
@@ -2809,8 +2811,8 @@ def test_a_gps_that_says_nothing_is_said_to(going, now, reports, says):
     if live.silence is not None:
         # And there is no figure of a scan from before that.
         assert panel(canvas.text())["Distance"] == "—"
-        side = canvas.text()[7].index(says)
-        assert canvas.rows[7][side][1] == DARK_UNSURE
+        line = next(y for y, one in enumerate(canvas.text()) if "BY THE GPS" in one)
+        assert canvas.rows[line][canvas.text()[line].index(says)][1] == AMBER
         assert says not in panel(looking(live, View(2, gps=True)).text())["BY THE GPS"]
 
 
@@ -2819,8 +2821,8 @@ def test_why_the_gps_can_say_nothing_is_said_with_the_scan_it_is_of(going):
     live = going(60.9, reports=route(LEGS, eph=40.0))
     why = "set against the GPS: the GPS put its own error over 25 m"
     assert (live.total, len(live.averages)) == (7, 6)
-    assert f" The scan of 17:00:50 is not {why}" in looking(live).text()[-7]
-    assert f" Not {why}" in looking(live, View(5, gps=True)).text()[-7]
+    assert f" The scan of 17:00:50 is not {why}" in looking(live).text()[27]
+    assert f" Not {why}" in looking(live, View(5, gps=True)).text()[27]
     # Nothing is said of it where the GPS is left out, nor of the one it is to come of.
     for view in (View(playing=True), View(6, gps=True)):
         assert why not in looking(live, view).text()[-7]
@@ -2838,9 +2840,9 @@ def test_what_the_run_prints_is_said_for_a_while(going):
     # Two that come together are said one after the other.
     told += ["Una.", "Otra."]
     live.catch_up(80.0)
-    assert " Una. " in looking(live).text()[-7]
+    assert "  Una. " in looking(live).text()[27]
     # What answers a key is said before it.
-    assert SURE in looking(live, View(playing=True, gps=True, said=SURE, until=99.0)).text()[-7]
+    assert SURE in looking(live, View(playing=True, gps=True, said=SURE, until=99.0)).text()[27]
     for now, says in ((89.9, "Una."), (90.0, "Otra."), (99.9, "Otra."), (100.0, "")):
         live.catch_up(now)
         assert live.notice == says
@@ -2878,11 +2880,11 @@ def test_a_run_in_a_terminal_too_small_for_a_map(going):
         "17:01:50  held",
         'at the corner of "Real y 02"',
         "20 m from the GPS",
-        "▶ live  scan 12",
+        "▶ LIVE  scan 12",
         "The map takes 66 by 20. q ends the run",
     ]
     assert lines(live, View(playing=True, said=SURE, until=999.0))[4] == SURE
-    assert lines(going(-1.0))[:4] == ["first scan", "", "", "▶ live"]
+    assert lines(going(-1.0))[:4] == ["first scan", "", "", "▶ LIVE"]
 
 
 # --- looking at it while the radio is waited for ------------------------------------
@@ -2911,7 +2913,7 @@ def test_the_screen_is_seen_to_while_the_radio_is_waited_for(going):
 
 
 def scan_shown_live(lines):
-    return int(re.search(r"scan (\d+)(?: of \d+)? +$", lines[-5])[1])
+    return int(re.search(r"scan (\d+)(?: of \d+)? +$", state_line(lines))[1])
 
 
 def test_what_goes_wrong_with_a_scan_is_raised_where_it_was_asked_for(going):
@@ -2959,7 +2961,7 @@ def test_a_terminal_that_takes_nothing_does_not_hold_the_run(going):
     assert someone.now == 65.0
     # What it gets then is what there is by then, once.
     assert [round(when, 2) for when, _ in someone.seen] == [64.0, 64.25]
-    assert "the last scan 4 s ago" in someone.seen[0][1][-5]
+    assert "the last scan 4 s ago" in state_line(someone.seen[0][1])
 
 
 def test_ctrl_l_draws_a_run_that_goes_on_again_too(going):
@@ -3156,8 +3158,7 @@ def test_a_flag_is_of_the_scan_that_is_looked_at_and_is_written_once(going):
     assert nothing.flag(0) == "There is no scan to flag yet." and len(kept) == 2
 
 
-@pytest.mark.parametrize("details", [True, False])
-def test_the_flags_of_a_log_are_on_its_line_and_are_gone_through(log, details):
+def test_the_flags_of_a_log_are_on_its_line_and_are_gone_through(log):
     with log.open("a", encoding="utf-8") as f:
         # One of a cycle no card could scan in, one asked for twice, and one of no cycle there is.
         for cycle in (20, 13, 20, 900):
@@ -3172,9 +3173,9 @@ def test_the_flags_of_a_log_are_on_its_line_and_are_gone_through(log, details):
     tape = worked_out(rerun)
     assert [pressing(tape, *keys).index for keys in ("m", "mm", "mmM")] == [12, 19, 12]
     assert pressing(tape, "m", "m", "m").said == "No scan after this one is flagged."
-    options = {"details": details, "gps": False}
+    options = {"gps": False}
     lines = shown(tape, 13, 160, 40, **options)
-    assert sum(line.count("■") for line in lines) == 2 and "m M flags" in lines[-1 - (not details)]
+    assert sum(line.count("■") for line in lines) == 2 and "m M flags" in lines[-2]
     away = shown(tape, 5, 160, 40, **options)
     assert sum(line.count("■") for line in away) == 2
     table = shown(tape, 13, 160, 40, table=True, **options)

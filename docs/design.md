@@ -624,9 +624,9 @@ really off the map in them is three stretches of one. The script and its numbers
 of each, are in [`samples/dolores_gps/`](../samples/dolores_gps/README.md).
 
 A held answer is not as good as one the scan gave, and the longer it is held the worse it is. So it
-is drawn in amber, like an uncertain one, on the page and in the diagnostics of the terminal, where
-up to 0.14.0 it was blue. In the field view, where every answer is amber, the panel has HELD and how
-old it is. And with no GPS to say what is wrong, `n` on the terminal stops at it too. This is the
+is drawn in amber, like an uncertain one, on the page and on the line of the run on the terminal,
+where up to 0.14.0 it was blue. On the map of the terminal every answer is amber, and the panel has
+HELD and how old it is. And with no GPS to say what is wrong, `n` on the terminal stops at it too. This is the
 third outing on the maps of the other two, by its GPS:
 
 | what the answer was given on | answers | wrong | how far off |
@@ -1056,14 +1056,16 @@ code (`Rerun`), and each scan comes with what the run knew as of that scan and f
 one. The 1,783 scans of the third outing were set against its GPS both ways, on two maps, and each
 came out the same.
 
-**There are two views of a scan.** The one that opens, the field view, is for seeing where a walk
-went: the street and how far along it, the distance from the GPS, and how well the scan matched. The
-other is for finding out why an answer was wrong, and `d` goes to it and back. It has how fast the
-walk was going, how many walks agree, how far off the answer may be, and a graph of the whole run.
-Both are drawn from the same `Moment`. In the field view the dot has the colour of its trail
-whatever the run made of its answer, so that it is seen at once which of the two is whose, and what
-the run knew of the answer is a word in the panel. TRACKING there says that it had one, and not that
-it was right. That is for the GPS to say, and it is said over the keys, after an `x`.
+**There is one view of a scan.** There were two, one for seeing where a walk went and one for finding
+out why an answer was wrong, and `d` went from one to the other. Nearly all that they had was the
+same, under other names and in other colours, and what only the second had was half a dozen figures
+and the graph of the run. So those are in the first, and where there is no room for them all, the
+ones that say the least go first. What `d` does now is give the map all of the screen.
+
+The dot has the colour of its trail whatever the run made of its answer, so that it is seen at once
+which of the two is whose, and what the run knew of the answer is a word in the panel. PLACED there
+says that it had one, and not that it was right. That is for the GPS to say, and it is said under
+it, after an `x`.
 
 **Nobody waits for the end to see the beginning.** Half an hour of scans is some twenty seconds of
 work. It is done four hundredths of a second at a time, between one look at the keyboard and the
@@ -1074,11 +1076,11 @@ to where an answer starts to be wrong, or starts to be wrong in another way, and
 the ones that follow. With no GPS nothing says that an answer is wrong. Then it goes to where the
 run itself had doubts, and the key is not said to do the same.
 
-**No answer is told from another by a colour alone.** Whoever cannot tell the red from the blue, or
+**No answer is told from another by a colour alone.** Whoever cannot tell the red from the green, or
 has asked for no colours, has it in a word or in the shape of a mark: the `x` before what is wrong,
 the broken line where the run was uncertain or held its answer, the diamond that is no dot. What
 goes with the colours is which of two trails is whose and the shade on the streets an answer may be
-on, and how far those go is in the diagnostics as a figure.
+on, and how far those go is in the panel as a figure.
 
 **What else a scan is like is painted, and flat.** An answer is one place, and the line under the
 map names one more at the most. On the maps of the other two outings, together and each alone, 395
@@ -1087,7 +1089,7 @@ paints each block by how alike it and the scan are, from the least that is a mat
 right one is painted for 333 of them.
 
 What is painted is what the matching ranks the blocks on, which is the mean of what a walk heard
-around each place, and not the best single scan there, which is the similarity that the panel has.
+around each place, and not the best single scan there, which is the match that the panel has.
 So the brightest block is the one it put first. When the answer is on another, the levels or the
 scans before have put it there. For every one of the 4,226 scans that were given a place on those
 maps, the line under the map says so, or the answer is at the corner where the two blocks meet. It
@@ -1134,8 +1136,7 @@ and what tells the two apart is on which side of them the river is, or the squar
 parks were in the file the streets come from, and only the plan and the page drew them. They are
 under all the rest, and darker than anything that is said of the run. A cell has one colour behind
 it and one in front, so under the dots of a street it is what most of it is, and where there is no
-street a shore is drawn in quarters of a cell. In the diagnostics the water is darker still, since
-an answer there is blue, and so are the streets it may be on. On a terminal of 256 colours the one
+street a shore is drawn in quarters of a cell. On a terminal of 256 colours the one
 nearest to either is the same grey, so they have a blue and a green picked by hand. With no colours
 at all there would be nothing to tell a river from a park, or either from the land, and they are
 left out. The view still opens on the map alone, and a river beyond its edge takes a `Z`.
@@ -1155,7 +1156,7 @@ that way. They are under the trails, and stop at a corner, or the other street w
 its own. No other street may go through that end of the name, and it is better the farther it is
 from the corners, up to three lines, and from the other names: with two of them in one corner, one
 over the other, it takes a while to tell which is of which street. The names are lavender, which
-nothing else on the map of the field view is. When they were white, the piece of the street that was
+nothing else on the map is. When they were white, the piece of the street that was
 lit looked like one that somebody had chosen. The two ways a grid goes are not told apart by colour
 as well, since the colour of a name already says whether the street was walked, and which one the
 answer is on, and not every town is a grid.
