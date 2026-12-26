@@ -192,10 +192,10 @@ espeak-ng -v es "preflight"        # in Spanish? Enodia asks it for es when told
 ## Reading the headset button
 
 Reading `/dev/input` is what the button needs, and the devices there belong to `root` and the
-`input` group, mode `crw-rw----`. The preflight names the devices it could not read, and proposes a
-[udev](https://wiki.archlinux.org/title/Udev) rule that lets you read the headset's alone. `--fix`
-asks and puts it there. This is the one for a headset called `JBL TUNE760NC (AVRCP)` and a user
-whose number is 1000, in `/run/udev/rules.d/70-enodia-JBL-TUNE760NC-AVRCP.rules`:
+`input` group, mode `crw-rw----`. The preflight names the headset it could not read, and proposes a
+[udev](https://wiki.archlinux.org/title/Udev) rule that lets you read that one alone. `--fix` asks
+and puts it there. This is the one for a headset called `JBL TUNE760NC (AVRCP)` and a user whose
+number is 1000, in `/run/udev/rules.d/70-enodia-JBL-TUNE760NC-AVRCP.rules`:
 
 ```
 ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="JBL TUNE760NC (AVRCP)", ENV{ID_INPUT_KEYBOARD}!="1", RUN+="/usr/bin/setfacl -m u:1000:r $devnode"
@@ -206,17 +206,21 @@ with another number, and what was allowed on the old one is gone with it. The ru
 laptop restarts. For good, run the same commands with `/etc/udev/rules.d` in place of
 `/run/udev/rules.d`.
 
-It never proposes the keyboard. A laptop's keyboard has a play key, so with no headset connected it
-is among the devices found, and being let read it lets whatever you run read all that you type. If
-the laptop's own keys are all it found, connect the headset first. The rule leaves out whatever udev
-takes for a keyboard, even one that is called the same as the headset.
+It never proposes the keyboard. A laptop's keyboard has a play key, so it is among the devices
+found, and being let read it lets whatever you run read all that you type. The rule leaves out
+whatever udev takes for a keyboard, even one that is called the same as the headset.
 
-The preflight's `button` line says `WARN` when no button can be read, because a walk can do without
-one: the crossings go in the notebook by the spoken time, or come from a GPS. It says `FAIL` only
-for a device you named with `--button /dev/input/eventN`.
+The preflight's `button` line says `WARN` when there is no headset's button or it cannot be read,
+because a walk can do without one: the crossings go in the notebook by the spoken time, or come from
+a GPS. It says `FAIL` only for a device you named with `--button /dev/input/eventN`.
 
-If it still cannot be read afterwards, two commands say why. udev runs `setfacl`, of the `acl`
-package, which Arch always has:
+A keyboard's play key does not count, even where you can read it. So with the headset left at home
+the line says `no headset button, only keyboard keys`. Anything else with a play key passes for a
+headset: a remote control, or a headphone jack that reports buttons, which is there even with
+nothing plugged in. The line gives the name of each, so look for your headset's.
+
+If the headset still cannot be read after that, two commands say why. udev runs `setfacl`, of the
+`acl` package, which Arch always has:
 
 ```bash
 getfacl /dev/input/event13         # is your user there, with an r? the number the preflight gives

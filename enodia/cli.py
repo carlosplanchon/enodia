@@ -824,10 +824,7 @@ def make_button(choice: str) -> ButtonMarker | None:
         return None
     if choice == "auto":
         devices = find_button_devices()
-        if not devices:
-            print("No headset button found: no input device with media keys. Marking is off.")
-            return None
-        return ButtonMarker(devices)
+        return ButtonMarker(devices) if devices else None
     # With what the kernel says it is, where it says so: the preflight goes by that.
     known = {str(device.path): device for device in list_input_devices()}
     return ButtonMarker([known.get(os.path.realpath(choice), choice)], keys=None)
@@ -1879,12 +1876,11 @@ def run_preflight_command(args: argparse.Namespace, ask: Callable[[str], str] | 
         return 2
     speaking = None if args.voice == "none" else make_voice(args.voice)
     try:
-        button = make_button(args.button)
 
         def look(aloud: bool = False) -> list[Check]:
             return run_preflight(
                 None if speaking is None else speaking.controller,
-                button,
+                make_button(args.button),  # looked for each time: it may be there by now
                 args.button,
                 None if args.log is None else Path(args.log),
                 log_dir=None if args.dir is None else Path(args.dir),
@@ -2045,6 +2041,8 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
                     f"seen, {counted(monitor.marks, 'mark')} made."
                 )
         button = make_button(args.button)
+        if button is None and args.button == "auto":
+            print("No headset button found: no input device with media keys. Marking is off.")
         if button is not None:
             try:
                 opened = button.open()

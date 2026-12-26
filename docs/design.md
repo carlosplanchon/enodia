@@ -1945,6 +1945,13 @@ The keyboard is never offered, nor are the laptop's other keys, and the rule lea
 udev takes for a keyboard, whatever it is called. A walk has no use for it, and being let read it
 lets any program of yours read all that is typed.
 
+Nor does it count as a button. A walk listens to it as well, since its play key does no harm in a
+closed bag, and the preflight took that for enough. So to somebody in the `input` group it said `OK`
+with the headset at home. No device says that it is a headset, and what can be told is what is not
+one: a device with letters, one wired inside the laptop, and one on the same USB plug as a device
+with letters, since a USB keyboard tends to have its media keys apart. The rest passes for one, with
+its name on the line. And a device named with `--button` is the one that was asked for.
+
 The rule goes by the headset's name, and a headset calls itself what it likes. The name goes through
 a shell and into a file that root follows, so of it go only the letters, the digits and a few signs.
 Anything else becomes a `*`, which for udev is any text. In a virtual machine, a device called

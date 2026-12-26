@@ -891,6 +891,78 @@ def test_the_headset_is_named_and_the_keyboard_is_never_to_be_opened(denied):
     assert not check_button(ButtonMarker(["/dev/hidraw3"]), "/dev/hidraw3").step.fixes
 
 
+def plugged_in(tmp_path):
+    """The keys of a laptop and a headset, all of them there and to be read."""
+    found = [
+        device(tmp_path / "event3", "AT Translated Set 2 keyboard", *KEYBOARD, bus=0x11),
+        device(tmp_path / "event6", "Intel HID events", bus=0x19),
+        device(tmp_path / "event13", "JBL TUNE760NC (AVRCP)"),
+    ]
+    for one in found:
+        os.mkfifo(one.path)
+    return found
+
+
+def test_a_headset_left_at_home_is_said_whatever_else_has_a_play_key(tmp_path):
+    typed, hotkeys, headset = plugged_in(tmp_path)
+    alone = check_button(ButtonMarker([typed, hotkeys]), "auto")
+    assert alone == Check(
+        "button",
+        WARN,
+        f"no headset button, only keyboard keys: {typed.path} (AT Translated Set 2 keyboard), "
+        f"{hotkeys.path} (Intel HID events). Without one, crossings go in the notebook by the "
+        "spoken time",
+    )
+    assert alone.step.do.startswith("Connect the headset") and not alone.step.fixes
+    with_gps = check_button(ButtonMarker([typed, hotkeys]), "auto", gps=True)
+    assert with_gps.status == WARN and "Without one, the corners can come from the GPS" in (
+        with_gps.detail
+    )
+    # A keyboard that is not the laptop's is no headset either.
+    plugged = device(typed.path, "USB Keyboard", *KEYBOARD, bus=3)
+    assert check_button(ButtonMarker([plugged]), "auto").status == WARN
+    # With the headset there, the line has all that the walk will hear.
+    heard = check_button(ButtonMarker([typed, hotkeys, headset]), "auto")
+    assert heard.status == OK and heard.step is None
+    assert [one.name in heard.detail for one in (typed, hotkeys, headset)] == [True] * 3
+    # And one asked for by its path is the one that was asked for.
+    assert check_button(ButtonMarker([typed]), str(typed.path)).status == OK
+
+
+def test_with_nothing_to_be_read_a_headset_left_at_home_is_the_same_line(tmp_path, denied):
+    # What is missing is the headset and not a permission, least of all for the keyboard.
+    typed, hotkeys, _ = plugged_in(tmp_path)
+    alone = check_button(ButtonMarker([typed, hotkeys]), "auto")
+    assert alone.status == WARN and alone.detail.startswith("no headset button, only keyboard keys")
+    assert "permission" not in alone.detail
+
+
+def test_a_keyboard_that_can_be_read_does_not_make_up_for_a_headset_that_cannot(
+    tmp_path, monkeypatch
+):
+    typed, _, headset = plugged_in(tmp_path)
+    really_open = os.open
+
+    def refuse_the_headset(path, flags):
+        if path == headset.path:
+            raise PermissionError(13, "denied")
+        return really_open(path, flags)
+
+    monkeypatch.setattr(os, "open", refuse_the_headset)
+    found = check_button(ButtonMarker([typed, headset]), "auto")
+    assert found == Check(
+        "button",
+        WARN,
+        f"no permission to read {headset.path} (JBL TUNE760NC (AVRCP)). Without it, crossings go "
+        "in the notebook by the spoken time",
+    )
+    assert found.step.fixes and "JBL TUNE760NC (AVRCP)" in found.step.run[1]
+    # One that is gone by now is not one that is forbidden.
+    gone = check_button(ButtonMarker([typed, device(tmp_path / "event14", "Buds")]), "auto")
+    assert gone.status == WARN and gone.step is None
+    assert f"{tmp_path / 'event14'} (Buds) could not be opened" in gone.detail
+
+
 def test_two_headsets_are_two_rules_and_two_of_one_name_are_one(denied):
     one = device(Path("/dev/input/event13"), "Buds (AVRCP)")
     same = device(Path("/dev/input/event14"), "Buds (AVRCP)")

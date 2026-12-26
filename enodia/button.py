@@ -25,7 +25,7 @@ import struct
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 # struct input_event { struct timeval time; __u16 type; __u16 code; __s32 value; }
@@ -74,10 +74,14 @@ MEDIA_KEYS = frozenset(
 # Q, A and Z, which a keyboard has and no headset does.
 LETTER_KEYS = frozenset({16, 30, 44})
 
-# What a device hangs from, from linux/input.h. These two are inside the laptop: its
-# keyboard's controller, and the firmware, which has the volume keys on many of them.
+# What a device hangs from, from linux/input.h. All but the first are inside the laptop: its
+# keyboard's controller, the firmware, which has the volume keys on many of them, and the two
+# that the keyboard and the touchpad of some are wired to instead.
+BUS_USB = 0x03
 BUS_I8042 = 0x11
 BUS_HOST = 0x19
+BUS_I2C = 0x18
+BUS_SPI = 0x1C
 
 SYSFS_INPUT = Path("/sys/class/input")
 DEV_INPUT = Path("/dev/input")
@@ -104,6 +108,7 @@ class InputDevice:
     name: str
     keys: frozenset[int]
     bus: int = 0
+    with_keyboard: bool = False  # whether something on the same USB plug is a keyboard
 
     @property
     def has_media_keys(self) -> bool:
@@ -117,21 +122,37 @@ class InputDevice:
     @property
     def is_built_in(self) -> bool:
         """Whether it is a part of the laptop, so that it is nobody's headset."""
-        return self.bus in (BUS_I8042, BUS_HOST)
+        return self.bus in (BUS_I8042, BUS_HOST, BUS_I2C, BUS_SPI)
+
+    @property
+    def may_be_headset(self) -> bool:
+        """Whether it is neither of those, nor the media keys of a USB keyboard. That is as
+        much as can be told: no device says of itself that it is a headset."""
+        return not (self.is_keyboard or self.is_built_in or self.with_keyboard)
 
 
 def list_input_devices(sysfs: Path = SYSFS_INPUT, devices: Path = DEV_INPUT) -> list[InputDevice]:
-    """Every input device the kernel lists, with its name and key capabilities."""
+    """Every input device the kernel lists, with its name and key capabilities.
+
+    A USB keyboard tends to be two of them, the letters in one and the media keys in the
+    other, and that one alone looks the same as a headset. They are on the same plug.
+    """
     found = []
     for entry in sorted(sysfs.glob("event*"), key=lambda p: (len(p.name), p.name)):
         name_file = entry / "device" / "name"
         caps_file = entry / "device" / "capabilities" / "key"
         bus_file = entry / "device" / "id" / "bustype"
+        phys_file = entry / "device" / "phys"
         name = name_file.read_text(errors="replace").strip() if name_file.exists() else entry.name
         keys = parse_key_capabilities(caps_file.read_text()) if caps_file.exists() else frozenset()
         bus = int(bus_file.read_text(), 16) if bus_file.exists() else 0
-        found.append(InputDevice(devices / entry.name, name, keys, bus))
-    return found
+        plug = ""
+        if bus == BUS_USB and phys_file.exists():
+            # As in "usb-0000:00:14.0-3/input1": the plug, and which part of what is on it.
+            plug = phys_file.read_text(errors="replace").rpartition("/input")[0]
+        found.append((InputDevice(devices / entry.name, name, keys, bus), plug))
+    typed_on = {plug for device, plug in found if plug and device.is_keyboard}
+    return [replace(device, with_keyboard=plug in typed_on) for device, plug in found]
 
 
 def find_button_devices(sysfs: Path = SYSFS_INPUT, devices: Path = DEV_INPUT) -> list[InputDevice]:
@@ -184,6 +205,7 @@ class ButtonMarker:
         self.paths = [Path(d.path if isinstance(d, InputDevice) else d) for d in devices]
         # What each one is, for those that came with a description.
         self.described = {d.path: d for d in devices if isinstance(d, InputDevice)}
+        self.denied: list[Path] = []  # those that the last open() was not let read
         self.on_press = on_press
         self.on_lost = on_lost
         self.on_lost_events = on_lost_events
@@ -206,22 +228,22 @@ class ButtonMarker:
 
         Raises PermissionError only when no device could be opened and at
         least one refused for lack of permission: that is the `input` group
-        missing, and worth saying so.
+        missing, and worth saying so. Those that refused are in `denied` either way.
         """
-        denied: list[Path] = []
+        self.denied = []
         for path in self.paths:
             try:
                 fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
             except PermissionError:
-                denied.append(path)
+                self.denied.append(path)
                 continue
             except OSError as exc:
                 print(f"Could not open {path}: {exc}")
                 continue
             self._fds[fd] = path
-        if not self._fds and denied:
+        if not self._fds and self.denied:
             raise PermissionError(
-                f"no permission to read {', '.join(map(str, denied))}: "
+                f"no permission to read {', '.join(map(str, self.denied))}: "
                 f"reading /dev/input usually needs membership of the 'input' group"
             )
         return list(self._fds.values())

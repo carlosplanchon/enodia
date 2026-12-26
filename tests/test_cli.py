@@ -3429,6 +3429,32 @@ def test_fix_asks_runs_and_checks_again_without_speaking_twice(monkeypatch, caps
     assert out.endswith("OK    voice       spoke\nOK    clock       right\n\nReady to go.\n")
 
 
+def test_a_headset_connected_while_fix_asks_is_there_for_the_second_look(monkeypatch, capsys):
+    from enodia.button import InputDevice
+
+    connected = []
+    seen = []
+
+    def run_preflight(voice, button, *args, **kwargs):
+        seen.append(button if button is None else [one.name for one in button.described.values()])
+        return [Check("clock", WARN, "adrift", Step("Set it:", ("set clock",), fixes=True))]
+
+    def connect_it(prompt):
+        connected.append(InputDevice(Path("/dev/input/event13"), "Buds", frozenset({164}), 5))
+        return "y"
+
+    monkeypatch.setattr(cli, "run_preflight", run_preflight)
+    monkeypatch.setattr(repair, "run_line", lambda line: 0)
+    monkeypatch.setattr(repair, "PATIENCE_S", 0.0)
+    monkeypatch.setattr(cli.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(cli, "find_button_devices", lambda: list(connected))
+    monkeypatch.setattr(cli, "input", connect_it, raising=False)
+    assert cli.main(["--preflight", "--fix", "--voice", "none"]) == 0
+    assert seen == [None, ["Buds"]]
+    # The preflight has a line of its own to say that there is none.
+    assert "No headset button found" not in capsys.readouterr().out
+
+
 def test_without_fix_nothing_is_asked_and_the_way_to_ask_is_said(capsys, looks):
     assert cli.main([one for one in FIXING if one != "--fix"]) == 0
     assert "With --fix, Enodia asks about 1, and runs what you say yes to." in (

@@ -13,6 +13,7 @@ from enodia.button import (
     INPUT_EVENT,
     KEY_NEXTSONG,
     KEY_PLAYPAUSE,
+    LETTER_KEYS,
     MEDIA_KEYS,
     SYN_DROPPED,
     SYN_REPORT,
@@ -53,7 +54,7 @@ def wait_for(condition, timeout=5.0):
         time.sleep(0.01)
 
 
-def fake_sysfs(root, devices, buses=None):
+def fake_sysfs(root, devices, buses=None, plugs=None):
     """devices: {eventN: (name, codes)}; a name of None means no device directory."""
     sysfs, dev = root / "sys", root / "dev"
     dev.mkdir()
@@ -67,6 +68,8 @@ def fake_sysfs(root, devices, buses=None):
     for entry, bus in (buses or {}).items():
         (sysfs / entry / "device" / "id").mkdir()
         (sysfs / entry / "device" / "id" / "bustype").write_text(bus + "\n")
+    for entry, phys in (plugs or {}).items():
+        (sysfs / entry / "device" / "phys").write_text(phys + "\n")
     return sysfs, dev
 
 
@@ -112,13 +115,66 @@ def test_find_button_devices_keeps_those_with_media_keys(tmp_path):
 
 
 def test_what_hangs_from_the_laptop_itself_is_nobodys_headset(tmp_path):
-    names = ("AT Translated Set 2 keyboard", "Intel HID events", "Buds (AVRCP)", "USB DAC", "Jack")
-    buses = {"event0": "0011", "event1": "0019", "event2": "0005", "event3": "0003"}
+    names = (
+        "AT Translated Set 2 keyboard",
+        "Intel HID events",
+        "FRMW0001:00 32AC:0006 Consumer Control",
+        "Apple SPI Keyboard",
+        "Buds (AVRCP)",
+        "USB DAC",
+        "Jack",
+    )
+    hangs_from = ("0011", "0019", "0018", "001c", "0005", "0003")  # and of the last nothing is said
+    buses = {f"event{i}": bus for i, bus in enumerate(hangs_from)}
     sysfs, dev = fake_sysfs(
         tmp_path, {f"event{i}": (name, {KEY_PLAYPAUSE}) for i, name in enumerate(names)}, buses
     )
-    built_in = [one.name for one in list_input_devices(sysfs, dev) if one.is_built_in]
-    assert built_in == ["AT Translated Set 2 keyboard", "Intel HID events"]
+    devices = list_input_devices(sysfs, dev)
+    assert [one.name for one in devices if one.is_built_in] == list(names[:4])
+    assert [one.name for one in devices if one.may_be_headset] == list(names[4:])
+
+
+def test_what_somebody_types_on_is_no_headset_wherever_it_is_plugged_in(tmp_path):
+    letters = {KEY_PLAYPAUSE, *LETTER_KEYS}
+    sysfs, dev = fake_sysfs(tmp_path, {"event0": ("USB Keyboard", letters)}, {"event0": "0003"})
+    (keyboard,) = list_input_devices(sysfs, dev)
+    assert keyboard.is_keyboard and not keyboard.is_built_in and not keyboard.may_be_headset
+
+
+def test_the_media_keys_of_a_usb_keyboard_are_its_own_though_they_come_apart(tmp_path):
+    # As the kernel lists them: two devices on one plug, and only one of them has letters.
+    listed = {
+        "event4": ("Acme USB Keyboard", LETTER_KEYS, "usb-0000:00:14.0-3/input0"),
+        "event5": (
+            "Acme USB Keyboard Consumer Control",
+            {KEY_PLAYPAUSE},
+            "usb-0000:00:14.0-3/input1",
+        ),
+        "event6": ("Acme Receiver Mouse", {KEY_PLAYPAUSE}, "usb-0000:00:14.0-3/input2:1"),
+        "event7": ("Headset", {KEY_PLAYPAUSE}, "usb-0000:00:14.0-31/input3"),
+        "event8": ("Headset on a hub", {KEY_PLAYPAUSE}, "usb-0000:00:14.0-3.1/input3"),
+        "event9": ("Says nothing of its plug", {KEY_PLAYPAUSE}, ""),
+        "event10": ("Says nothing either, and has letters", LETTER_KEYS, ""),
+    }
+    sysfs, dev = fake_sysfs(
+        tmp_path,
+        {entry: (name, keys) for entry, (name, keys, _) in listed.items()},
+        dict.fromkeys(listed, "0003"),
+        {entry: plug for entry, (_, _, plug) in listed.items()},
+    )
+    found = {one.path.name for one in list_input_devices(sysfs, dev) if one.may_be_headset}
+    assert found == {"event7", "event8", "event9"}
+
+
+def test_a_bluetooth_keyboard_says_nothing_of_the_headset_beside_it(tmp_path):
+    # Both give the address of the laptop's own Bluetooth as the place where they are.
+    sysfs, dev = fake_sysfs(
+        tmp_path,
+        {"event4": ("Keys", LETTER_KEYS), "event5": ("Buds (AVRCP)", {KEY_PLAYPAUSE})},
+        dict.fromkeys(("event4", "event5"), "0005"),
+        dict.fromkeys(("event4", "event5"), "00:00:5e:00:53:01"),
+    )
+    assert [one.may_be_headset for one in list_input_devices(sysfs, dev)] == [False, True]
 
 
 # --- listening --------------------------------------------------------------------
@@ -222,6 +278,7 @@ def test_open_keeps_what_it_can(tmp_path, fifo, monkeypatch, capsys):
     monkeypatch.setattr(button.os, "open", open_some)
     marker = ButtonMarker([tmp_path / "event0", fifo, tmp_path / "missing"])
     assert marker.open() == [fifo]  # denied and missing are skipped, not fatal
+    assert marker.denied == [tmp_path / "event0"]  # and are not the same thing
     assert "Could not open" in capsys.readouterr().out
     marker.close()
     assert not marker._fds

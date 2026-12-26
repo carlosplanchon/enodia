@@ -622,6 +622,10 @@ def check_button(button: ButtonMarker | None, choice: str, gps: bool = False) ->
     A failure only for a device asked for by name, as `--voice espeak` is for an
     engine. `gps` is whether the positions of one are being logged, which is
     where the corners can come from instead of from the operator's own notes.
+
+    With none asked for by name, it has to be one that may be a headset's. A walk listens to
+    the laptop's own keys as well, and going by those, this said OK to somebody who had left
+    the headset at home.
     """
     instead = (
         "the corners can come from the GPS, with --notebook-from-gps"
@@ -638,23 +642,34 @@ def check_button(button: ButtonMarker | None, choice: str, gps: bool = False) ->
             f"no input device with media keys: {instead}",
             CONNECT_HEADSET,
         )
+    wanted = [path for path in button.paths if choice != "auto" or _may_be_headset(button, path)]
+    if not wanted:
+        return Check(
+            "button",
+            WARN,
+            f"no headset button, only keyboard keys: {_devices(button, button.paths)}. "
+            f"Without one, {instead}",
+            _let_read(button),
+        )
     try:
         opened = button.open()
     except PermissionError:
-        denied = ", ".join(_device(button, path) for path in button.paths)
+        opened = []
+    finally:
+        button.close()
+    if any(path in wanted for path in opened):
+        return Check("button", OK, _devices(button, opened))
+    denied = [path for path in wanted if path in button.denied]
+    if denied:
         return Check(
             "button",
             trouble,
-            f"no permission to read {denied}. Without it, {instead}",
+            f"no permission to read {_devices(button, denied)}. Without it, {instead}",
             _let_read(button),
         )
-    finally:
-        button.close()
-    if not opened:
-        return Check(
-            "button", trouble, f"none of the devices could be opened. Without it, {instead}"
-        )
-    return Check("button", OK, ", ".join(_device(button, path) for path in opened))
+    return Check(
+        "button", trouble, f"{_devices(button, wanted)} could not be opened. Without it, {instead}"
+    )
 
 
 CONNECT_HEADSET = Step(
@@ -663,10 +678,17 @@ CONNECT_HEADSET = Step(
 )
 
 
-def _device(button: ButtonMarker, path: Path) -> str:
-    """A device by its path and by what it calls itself, which is how to tell which it is."""
-    described = button.described.get(path)
-    return str(path) if described is None else f"{path} ({shown(described.name)})"
+def _devices(button: ButtonMarker, paths: Sequence[Path]) -> str:
+    """Each by its path and by what it calls itself, which is how to tell which it is."""
+    known = button.described
+    return ", ".join(
+        f"{path} ({shown(known[path].name)})" if path in known else str(path) for path in paths
+    )
+
+
+def _may_be_headset(button: ButtonMarker, path: Path) -> bool:
+    """Whether nothing says that it is not one, as nothing does of a path on its own."""
+    return path not in button.described or button.described[path].may_be_headset
 
 
 UDEV_RULES = Path("/run/udev/rules.d")  # what is told to udev here lasts until a restart
@@ -688,11 +710,7 @@ def _let_read(button: ButtonMarker) -> Step:
     with no letter in it has none: its rule would be for every device there is.
     """
     known = [button.described[path] for path in button.paths if path in button.described]
-    headsets = [
-        one
-        for one in known
-        if not (one.is_keyboard or one.is_built_in) and any(map(str.isalnum, one.name))
-    ]
+    headsets = [one for one in known if one.may_be_headset and any(map(str.isalnum, one.name))]
     if not headsets:
         return replace(
             CONNECT_HEADSET,
