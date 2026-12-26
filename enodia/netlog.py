@@ -223,7 +223,8 @@ class LogRecord:
     # What `time` said in the log, where `steadied` had to change it.
     wall: datetime | None = field(default=None, compare=False)
 
-    # First successful scan of each recording run, including a --resume.
+    # First successful scan of each recording run, including a --resume, and of each part of
+    # one from where somebody changed how it scans.
     # Private metadata. public_record deliberately leaves this field out.
     capture: dict[str, Any] | None = None
 
@@ -716,6 +717,10 @@ class NetworkLog:
         of the press rather than the time the press was dealt with.
         """
         self._append(MARK_EVENT, ago=ago, number=number, key=key)
+
+    def captures(self, settings: dict[str, Any]) -> None:
+        """Have the next scan say how it was asked for, which is not as the ones before it were."""
+        self._capture = settings
 
     def record_flag(self, cycle: int) -> None:
         """Record that somebody following the run wants to come back to the scan of a cycle.

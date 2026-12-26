@@ -31,14 +31,16 @@ from functools import cached_property
 from itertools import pairwise
 from math import ceil, dist, floor, hypot, inf
 from statistics import mean, median
-from typing import NamedTuple, Protocol, TypeVar
+from typing import Any, NamedTuple, Protocol, TypeVar
 
+from enodia.channels import Scanning
 from enodia.draw import (
     DARK_LOST,
     LATE_S,
 )
 from enodia.fingerprint import (
     SIMILARITY_FLOOR,
+    TRAVELS,
     Apart,
     InView,
     LiveRun,
@@ -50,7 +52,7 @@ from enodia.fingerprint import (
 )
 from enodia.netlog import LogRecord, channel_for, counted, how_long
 from enodia.reconcile import FILL_WITHIN, corner_streets, folded, is_stop
-from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun, tenth
+from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun, RunCheckError, Ways, tenth
 from enodia.streets import Line, StreetMap, east_north
 from enodia.terminal import (
     COLORS_256,
@@ -81,6 +83,9 @@ BEHIND_S = 0.5
 SAID_S = 10.0
 SPEEDS = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
 ZOOMS = (0.25, 0.5, 1.0, 2.0, 4.0)  # 1 is the whole map
+# Seconds between scans to choose from as a run goes on. With more than that between them, what
+# the scans before heard on the other channels is of too far back.
+INTERVALS = (1.0, 2.0, 3.0, 5.0, 10.0)
 PAGE = 30  # scans, with Page Up and Page Down
 STEPS = {
     **dict.fromkeys(("left", "up", "h", "k"), -1),
@@ -375,6 +380,11 @@ class Tape:
         lately, *_ = each = [seconds / many for many, seconds in stretches]
         return (lately, median(each)) if lately else None
 
+    @property
+    def ways(self) -> Ways | Scanning | None:
+        """What can be chosen of it, as it is: how a log is worked out, or how a run scans."""
+        return None
+
     def average(self, index: int) -> float | None:
         """How far off the answers given on the map had been on average, as of a scan."""
         return self.averages[min(index, len(self.averages) - 1)] if self.averages else None
@@ -519,6 +529,9 @@ class Recorded(Tape):
     def __init__(self, rerun: Rerun, title: str) -> None:
         super().__init__(rerun.run, title, rerun.beside is not None)
         self.rerun = rerun
+        # The same walk in each of the ways it has been gone through, and the first of them.
+        self.first: Recorded = self
+        self._tried: dict[Ways, Recorded] = {rerun.ways: self}
         self.itself = bool(rerun.itself)
         self._coming = rerun.moments()
         self.flags |= rerun.flagged  # known from the start, as when they were is
@@ -527,6 +540,10 @@ class Recorded(Tape):
             before = self.at[-1] if self.at else 0.0
             self.at.append(before if one.time is None else one.time.timestamp())
 
+    @property
+    def ways(self) -> Ways:
+        return self.rerun.ways
+
     def work(self, until: float, clock: Callable[[], float]) -> None:
         """Work out what comes next until a time, and one scan at the least."""
         for moment in self._coming:
@@ -534,6 +551,72 @@ class Recorded(Tape):
             self._average(moment.compared)
             if clock() >= until:
                 return
+
+    def again(self, ways: Ways) -> Recorded:
+        """The same walk gone through in some way, as far as it was if it has been before."""
+        other = self._tried.get(ways)
+        if other is None:
+            other = Recorded(self.rerun.again(ways), self.title)
+            other.first, other._tried = self.first, self._tried
+            self._tried[ways] = other
+        if not other.moments:
+            other.work(0.0, lambda: 0.0)  # a scan, since there is always one that is looked at
+        return other
+
+
+class Setting(NamedTuple):
+    """One of the things that can be chosen of a run, as the options of the command have it."""
+
+    name: str
+    flag: str
+    field: str  # of `Ways` or `Scanning`
+    values: Sequence[tuple[str, object]]  # each as it is written, the one by default first
+
+    def at(self, ways: Ways | Scanning) -> int:
+        """Which of the values it has."""
+        return [value for _, value in self.values].index(getattr(ways, self.field))
+
+
+def settings_of(tape: Tape) -> list[Setting]:
+    """What can be chosen of a run: of one gone through again how it is worked out, and of one
+    that is going on how it scans. `--max-speed` is kept as it was given."""
+    if isinstance(tape, Live):
+        every = {*INTERVALS, *([] if tape.asked is None else [tape.asked])}
+        seconds = [(f"{one:g}", one) for one in sorted(every)]
+        voice = [("on", True), ("off", False)] if tape.speaks else [("none", False)]
+        return [
+            Setting("Sweep", "--sweep", "sweep", [("busy", "busy"), ("all", "all")]),
+            Setting("Interval, seconds", "--interval", "interval", [("auto", None), *seconds]),
+            Setting("Voice", "--voice none", "voice", voice),
+        ]
+    assert isinstance(tape, Recorded)
+    given, travels = tape.first.rerun.ways.travel, TRAVELS
+    if given is not None and given not in TRAVELS.values():
+        most = given.max_speed_ms
+        travels = {name: replace(one, max_speed_ms=most) for name, one in TRAVELS.items()}
+    return [
+        Setting("Travel", "--travel", "travel", [*travels.items(), ("auto", None)]),
+        Setting("Walking pace", "--no-walking-pace", "paced", [("on", True), ("off", False)]),
+        Setting("Along", "--along", "along", [("levels", "levels"), ("matches", "matches")]),
+        Setting("Match", "--match", "by_signal", [("networks", False), ("signal", True)]),
+        Setting("Weigh", "--weigh", "by_rarity", [("rarity", True), ("alike", False)]),
+        Setting("Sequence", "--sequence", "sequence", [("tie", "tie"), ("path", "path")]),
+    ]
+
+
+def as_options(tape: Tape, ways: Ways | Scanning) -> str:
+    """Some ways of going about it as they are asked for on the command line."""
+    said = []
+    for one in settings_of(tape):
+        at = one.at(ways)
+        word, _ = one.values[at]
+        if word in ("off", "none"):
+            said.append(one.flag)
+        elif at:
+            said.append(f"{one.flag} {word}")
+    if isinstance(ways, Ways) and ways.travel is not None and ways.travel not in TRAVELS.values():
+        said.append(f"--max-speed {ways.travel.max_speed_ms:g}")
+    return " ".join(said)
 
 
 class Live(Tape):
@@ -545,7 +628,8 @@ class Live(Tape):
 
     `told` is what the run has printed since the terminal was taken from it, which grows, and
     `late_s` how long it may go without a scan before it is said that none comes. `keep` writes
-    in the log that the scan of a cycle was flagged, and there is none without a log.
+    in the log that the scan of a cycle was flagged, and there is none without a log. `scanning`
+    is how it is asked to scan, and `change` asks for another way and says what comes of it.
     """
 
     live = True
@@ -560,6 +644,8 @@ class Live(Tape):
         told: Sequence[str] = (),
         late_s: Callable[[], float] = lambda: LATE_S,
         keep: Callable[[int], object] | None = None,
+        scanning: Scanning | None = None,
+        change: Callable[[Scanning], str] | None = None,
     ) -> None:
         super().__init__(run, title, beside is not None)
         self.beside = beside
@@ -568,6 +654,20 @@ class Live(Tape):
         self._told, self._read, self._stays = told, 0, now
         self._late_s = late_s
         self.keep = keep
+        self._scanning, self._change = scanning, change
+        # The interval that was asked for to begin with, and whether there is a voice at all.
+        self.asked = None if scanning is None else scanning.interval
+        self.speaks = scanning is not None and scanning.voice
+
+    @property
+    def ways(self) -> Scanning | None:
+        return None if self._change is None else self._scanning
+
+    def change(self, to: Scanning) -> str:
+        """Have it scan in another way from the next scan on, and say what comes of that."""
+        assert self._change is not None
+        self._scanning = to
+        return self._change(to)
 
     def add(self, moment: Moment, now: float) -> None:
         """Take in a cycle of the run, as it ends."""
@@ -703,6 +803,10 @@ class View:
     said: str = ""
     until: float = field(default=0.0, compare=False)
     full: bool = False  # the map alone, with nothing beside it or under it
+    # The ways of going about it that are being chosen, while they are, and which is pointed at.
+    ways: Ways | Scanning | None = None
+    chosen: int = 0
+    wanted: Ways | None = None  # and the ones to go through the walk again in
     rate: bool = False  # how often there is a scan, among the readings
     bars: bool = True  # over the line of the run, how far off it was or how well it matched
     jump: str | None = None  # scan number being typed, one-based
@@ -758,6 +862,31 @@ def _gap(tape: Tape, index: int) -> float:
     return min(max(tape.at[index + 1] - tape.at[index], 0.0), GAP_S)
 
 
+def _chosen(key: str, view: View, tape: Tape) -> bool:
+    """Do what a key does while something of the run is being chosen, if it is one of those."""
+    assert view.ways is not None
+    settings = settings_of(tape)
+    if key in ("up", "down"):
+        view.chosen = (view.chosen + (1 if key == "down" else -1)) % len(settings)
+    elif key in ("left", "right"):
+        one = settings[view.chosen]
+        at = (one.at(view.ways) + (1 if key == "right" else -1)) % len(one.values)
+        changed: dict[str, Any] = {one.field: one.values[at][1]}
+        view.ways = replace(view.ways, **changed)
+    elif key == "enter" and view.ways != tape.ways:
+        if isinstance(tape, Live) and isinstance(view.ways, Scanning):
+            view.said = tape.change(view.ways)
+        elif isinstance(view.ways, Ways):
+            view.wanted = view.ways
+    elif key == "enter":
+        pass
+    elif key == "escape":
+        view.ways = None
+    else:
+        return False
+    return True
+
+
 def press(key: str, view: View, tape: Tape, now: float) -> bool:
     """Do what a key asks for, and say whether to go on."""
     if key == "q" and (not tape.live or view.said == SURE):
@@ -784,6 +913,13 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
         elif key.isascii() and key.isdecimal() and len(view.jump) < 12:
             view.jump += key
         return True
+    if view.ways is not None and _chosen(key, view, tape):
+        return True
+    if key in ("o", "r", "i", "f", "tab", "t", ","):
+        # Each has something else in the place of the settings, or closes them.
+        was_open, view.ways = view.ways is not None, None
+    else:
+        was_open = False
     if key in ("j", "J"):
         view.jump = ""
         view.playing = view.playing and tape.live
@@ -838,9 +974,15 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
     elif key == "r":
         view.radio, view.table = view.full or view.table or not view.radio, False
         view.other = view.full = False
+    elif key == "," and tape.ways is not None:
+        view.ways = None if was_open else tape.ways
+        view.chosen = min(view.chosen, len(settings_of(tape)) - 1)
+        view.full = view.table = view.other = view.radio = False
+    elif key == ",":
+        view.said = "How a run goes about it is chosen before it starts, or of its log afterwards."
     elif key == "i":
         # Among the readings, so from anything that is in their place it is asked for.
-        away = view.full or view.table or view.other or view.radio
+        away = view.full or view.table or view.other or view.radio or was_open
         view.rate = away or not view.rate
         view.full = view.table = view.other = view.radio = False
     elif key == "m" and isinstance(tape, Live):
@@ -1863,6 +2005,63 @@ def _the_radio(tape: Tape, view: View, width: int, height: int) -> list[Row]:
     return rows
 
 
+def _channels_swept(moment: Moment) -> Row:
+    swept, channels = moment.scan.swept, "—"
+    if swept is not None and moment.covered is not None:
+        channels = f"{len(swept)} of {moment.covered}"
+    return Row("Channels swept", channels, spare=7)
+
+
+def _the_settings(tape: Tape, view: View, ways: Ways | Scanning) -> list[Row]:
+    """What can be chosen of a run, and what comes of it: how it scans now, or the answers it
+    gave against the ones it gave first."""
+    title = "HOW IT SCANS" if tape.live else "HOW IT IS WORKED OUT"
+    rows = [Row(title, ink=AMBER, bold=True)]
+    for at, one in enumerate(settings_of(tape)):
+        word = one.values[one.at(ways)][0]
+        if at == view.chosen:
+            rows.append(Row(f"> {one.name}", f"< {word} >", WHITE, AMBER, bold=True))
+        else:
+            rows.append(Row(f"  {one.name}", word))
+    if ways != tape.ways:
+        does = "Enter has it scan like that" if tape.live else "Enter works it out again"
+        rows.append(Row(does, ink=AMBER))
+    else:
+        rows.append(Row("← → change it, Esc closes"))
+    if not isinstance(tape, Recorded):
+        # What there is to see of a change, once the scans that it is of have come.
+        swept = replace(_channels_swept(tape.moments[view.index]), spare=0)
+        return [
+            *rows,
+            replace(RULED, spare=9),
+            Row("WHAT COMES OF IT", ink=AMBER, bold=True),
+            swept,
+            _how_often(tape, view.index),
+        ]
+    # As far as both have got, or the one that has gone through more would have more of it all.
+    first, many = tape.first, min(len(tape.moments), len(tape.first.moments))
+    of = f"{many} scans" if many == tape.total else f"first {many}"
+    title = "WHAT CAME OF IT" if first is tape else "FIRST → NOW"
+    rows += [replace(RULED, spare=9), Row(title, of, AMBER, MUTED, bold=True)]
+
+    def both(said: Callable[[Recorded], str]) -> str:
+        return said(tape) if first is tape else f"{said(first)} → {said(tape)}"
+
+    def how_many(among: Callable[[Moment], bool]) -> str:
+        return both(lambda one: str(sum(map(among, one.moments[:many]))))
+
+    if view.gps:
+        rows += [
+            Row("Wrong", how_many(lambda one: one.wrong is not None)),
+            Row("Off by", both(lambda one: _metres(one.average(many - 1)))),
+        ]
+    return [
+        *rows,
+        Row("Given a place", how_many(lambda one: one.shown is not None), spare=3),
+        Row("In doubt", how_many(lambda one: state_of(one) in (UNSURE, HELD)), spare=4),
+    ]
+
+
 def _by_the_gps(tape: Tape, view: View) -> list[Row]:
     """What the GPS says of a scan, and which one that is when it is another."""
     of = tape.told_of(view.index, view.playing)
@@ -2074,6 +2273,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
         ("o", "other", 8),
         ("r", "radio", 8),
         ("i", "interval", 9),
+        (",", "settings", 5),
         ("b", "bars", 7),
         ("f", "panel" if view.full else "full map", 1),
         ("?", "help", 0),
@@ -2087,6 +2287,8 @@ def _there_is(key: str, tape: Tape) -> bool:
     no scan flagged and no log to flag one in."""
     if key in ("m", "m M"):
         return bool(tape.flags) or (isinstance(tape, Live) and tape.keep is not None)
+    if key == ",":
+        return tape.ways is not None
     return (key != "g" or tape.gps) and (key != "- +" or not tape.live)
 
 
@@ -2128,7 +2330,7 @@ HELP = (
     ("Home End", f"First or last. PgUp and PgDn move {PAGE} scans"),
     ("n p", "The next place something goes wrong, or the one before"),
     ("- +", "Slower, or faster"),
-    ("Tab", "The map, or a table of the scans"),
+    ("Tab ,", "A table of the scans, or how it is worked out"),
     ("z Z", "Nearer, or farther: twice, four times, and back"),
     ("c", "What this scan by itself is like, or the trails"),
     ("g", "With the GPS, or without it"),
@@ -2140,6 +2342,7 @@ HELP = (
 # What some of them do to a run that is going on.
 LIVE_HELP = {
     "Space": "Stay at this scan, or go back to the run as it goes",
+    "Tab ,": "A table of the scans, or how it scans",
     "n p": "The next place something went wrong, or the one before",
     "m M": "Flag this scan in the log, or go to the last flagged",
     "q": "End the run. It asks before it does",
@@ -2193,6 +2396,8 @@ def _said_of(tape: Tape, view: View) -> str:
     moment = tape.moments[view.index]
     if view.said or tape.notice:
         return view.said or tape.notice
+    if view.ways is not None:
+        return f"As options: {as_options(tape, view.ways) or 'none, it is all as by default'}"
     if moment is NOT_YET:
         return "The first scan is of every channel, which takes a card about five seconds"
     if moment.blocked:
@@ -2290,16 +2495,17 @@ def _readings(tape: Tape, view: View, width: int, height: int) -> list[Row]:
     rows += [gap, rule]
     if view.other:
         return [*rows, *_the_other(tape, view)]
+    if view.ways is not None:
+        # Under the street, how far along it is goes before anything that is said of these.
+        rows[3:] = [replace(row, spare=max(row.spare, 11)) for row in rows[3:]]
+        return [*rows, *_the_settings(tape, view, view.ways)]
     if view.radio:
         # The two gaps and the line after them are the first to go.
         return [*rows, *_the_radio(tape, view, width, height - len(rows) + 3)]
     if view.gps:
         rows += [*_by_the_gps(tape, view), rule]
-    standing, swept = tape.run.standing, moment.scan.swept
+    standing = tape.run.standing
     cosine = found.rssi_cosine if found is not None else None
-    channels = "—"
-    if swept is not None and moment.covered is not None:
-        channels = f"{len(swept)} of {moment.covered}"
     recent = tape.moments[max(0, view.index + 1 - width) : view.index + 1]
     return [
         *rows,
@@ -2314,7 +2520,7 @@ def _readings(tape: Tape, view: View, width: int, height: int) -> list[Row]:
             "—" if moment.blocked else f"{moment.known} of {moment.heard}",
             spare=1,
         ),
-        Row("Channels swept", channels, spare=7),
+        _channels_swept(moment),
         *([_how_often(tape, view.index)] if view.rate else []),
         Row(
             f"Going {moment.travel.said}",
@@ -2468,7 +2674,7 @@ def _draw_all(canvas: Canvas, tape: Tape, plan: Plan | None, view: View) -> None
     said = _said_of(tape, view)
     told = tape.moments[tape.told_of(view.index, view.playing)]
     # The panel says so where it has what the GPS says.
-    unsaid = split == width or view.other or view.radio
+    unsaid = split == width or view.other or view.radio or view.ways is not None
     wrong = unsaid and view.gps and told.wrong and not (view.said or tape.notice)
     if wrong:
         which = "" if told is tape.moments[view.index] else f" at {_time_of(told)}"
@@ -2525,6 +2731,20 @@ class Terminal(Protocol):
     def keys(self, wait_s: float, until: int | None = None) -> list[str]: ...
 
 
+def _another_way(tape: Recorded, view: View) -> Recorded:
+    """The walk gone through in the way that somebody wants, at the scan they were looking at."""
+    wanted, view.wanted = view.wanted, None
+    assert wanted is not None
+    try:
+        other = tape.again(wanted)
+    except RunCheckError as exc:
+        view.said = f"It cannot be worked out like that: {exc}"
+        return tape
+    view.playing = False
+    view.go(view.index if view.goal is None else view.goal, other)
+    return other
+
+
 def go_through_it(
     tape: Recorded,
     plan: Plan | None,
@@ -2536,24 +2756,31 @@ def go_through_it(
     It is one thing after another and no threads: some of the run is worked out, what there
     is of it is drawn, and the keyboard is looked at, some twenty times a second until the
     run is done, and after that only as often as there is something to see.
+
+    Gone through in another way (`Ways`) it is another tape of the same walk. The first is
+    worked out to its end too, once that one is, since the one is set against the other.
     """
     view = View(table=plan is None, gps=tape.gps)
     shown: tuple[tuple[int, int], View] | None = None  # what was asked for the last time
-    many, last = 0, 0.0  # and how much of the run there was, and when that was
+    many, last = (0, 0), 0.0  # and how much of the run there was, and when that was
     while True:
         if not tape.done:
             tape.work(clock() + WORK_S, clock)
+        elif not tape.first.done:
+            tape.first.work(clock() + WORK_S, clock)
+        done = tape.done and tape.first.done
         view.settle(tape)
         now = clock()
         view.play(tape, now)
         asked = screen.size, replace(view)
         # What somebody asks for is drawn at once, and more of the run when there is some.
-        more = len(tape.moments) > many and (tape.done or now - last >= DRAWN_S)
+        there_is = len(tape.moments), len(tape.first.moments)
+        more = there_is != many and (done or now - last >= DRAWN_S)
         if (asked != shown or more) and screen.ready:
             screen.show(draw(tape, plan, view, *asked[0]))
-            shown, many, last = asked, len(tape.moments), now
+            shown, many, last = asked, there_is, now
         wait = IDLE_S
-        if not tape.done:
+        if not done:
             wait = 0.0
         elif view.playing:
             wait = min(max(view.due - clock(), 0.0), IDLE_S)
@@ -2563,6 +2790,8 @@ def go_through_it(
                 shown = None
             elif not press(key, view, tape, clock()):
                 return
+            if view.wanted is not None:
+                tape, shown = _another_way(tape, view), None
 
 
 class Watching:

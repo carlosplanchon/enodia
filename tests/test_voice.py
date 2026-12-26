@@ -418,3 +418,18 @@ def test_espeak_gets_a_final_newline_so_a_trailing_number_is_said(run, engines):
     assert _terminated("mark 3\n") == "mark 3\n"
     ESpeak().say("mark 3")
     assert run.calls[-1][1]["input"] == "mark 3\n"
+
+
+def test_a_muted_voice_says_nothing_of_what_it_missed(capsys):
+    controller = BlockingController()
+    voice = BackgroundVoice(controller)
+    queued(voice, controller, "first")
+    voice.say("waiting")
+    voice.mute(True)
+    voice.say("missed")
+    assert voice.pending == 0 and "missed" in capsys.readouterr().out
+    voice.mute(False)
+    voice.say("after")
+    controller.gate.set()
+    voice.close()
+    assert controller.said == ["first", "after"]

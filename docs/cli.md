@@ -503,6 +503,7 @@ GPS that was on for an hour and a half.
 | `a` | with the access points, or without them |
 | `o` | the other block it could be on and what says which, or the readings again |
 | `r` | what the radio hears on each channel, or the readings again |
+| `,` | how the answers are worked out, to try it in another way |
 | `m`, `M` | the next scan that was flagged as the run went on, or the one before |
 | `?` | the keys, and what the marks are |
 | `q`, or Ctrl+C | leave |
@@ -540,11 +541,11 @@ GPS that was on for an hour and a half.
   the chosen block, before the pace filter moves the estimate. A dash means the reading is
   unavailable, as with `--along matches`. Each bar is one recent match, through the selected
   scan, in the colour of its answer. A dot marks a missing match.
-- **With `i`** the panel also has how many seconds there are between one scan and the next, on average
-  over the last 15. When that is more than twice what is usual in the run up to there it is in
-  amber, with the usual after it: `3.1 s > 1.0 s`. A scan of more channels takes longer, and so does
-  a card that other programs are using. The time that the radio was blocked counts as time between
-  two scans.
+- **With `i`** the panel also has how many seconds there are between one scan and the next, on
+  average over the last 15. When that is more than twice what is usual in the run up to there it is
+  in amber, with the usual after it: `3.1 s > 1.0 s`. A scan of more channels takes longer, and so
+  does a card that other programs are using. The time that the radio was blocked counts as time
+  between two scans.
 - **The line of the run** has all of it, with a white dot at the scan you are looking at. Each cell
   is a few scans and has the colour and the mark of the most common state among them: green for a
   place, amber and broken where it was uncertain or held, grey where there was no answer and a red
@@ -571,8 +572,8 @@ GPS that was on for an hour and a half.
   one that was heard best around one place. `△` is one that was heard about as well all along, or
   fewer than three times, and could be anywhere around there. The green behind the streets is all
   that the map has, brighter where there are more of them. Those that the map does not know have no
-  place to be drawn at, and "Networks it knows" in the panel says how many of all it does. When an answer is in doubt,
-  look at where the triangles are: they are what it goes by.
+  place to be drawn at, and "Networks it knows" in the panel says how many of all it does. When an
+  answer is in doubt, look at where the triangles are: they are what it goes by.
 - **With `o`** the other block that the answer could be on is in pink, with its `○`, and the panel
   sets the two side by side. With no other named, it is the next most like the scan. The percentage
   of each is how alike the scan and the part of that block most like it are, an average as with `c`,
@@ -592,6 +593,15 @@ GPS that was on for an hour and a half.
   strongest networks, by the end of their address: `▲` is one that the map has and `+` one that it
   does not. It is what the networks say of themselves, and not a spectrum: a microwave oven, or how
   busy a channel is, does not show.
+- **With `,`** the panel has the options that the answers are worked out by: `--travel`,
+  `--no-walking-pace`, `--along`, `--match`, `--weigh` and `--sequence`. `↑` `↓` go from one to
+  another, `←` `→` change it, Enter works the whole walk out again and Esc closes the panel. You
+  stay at the scan you were at, once the run gets to it. Under them is what came of it, against how
+  it was when you opened the log: how many answers were wrong and how far off they were on average,
+  with a GPS, and how many scans were given a place and how many of those were in doubt. While it is
+  being worked out, both figures are of the scans that both ways have gone through. Each way is
+  kept, so going back to one is at once. Under the map are the options as the command takes them.
+  One walk is not enough to choose by: what does better on it can do worse on the next.
 - **With `f`** the map has all of the screen, and the line over it says what the run knew and where
   it had you. `o`, `r` and Tab bring back what they show.
 
@@ -609,6 +619,49 @@ width. Which trail is whose, and the shaded streets, are not.
 
 A walk that is in the map is left out of it first, as in the report, and what the report takes this
 takes too: `--outing`, `--trust-clock` and the ways of matching.
+
+## Choosing on the terminal what to show
+
+```bash
+enodia --tui                                  # choose what to show, from what is found
+enodia --tui --dir ~/walks --map other.jsonl  # over a different directory and map
+enodia --tui --gps gps.jsonl --streets streets.jsonl   # with these already chosen
+```
+
+With neither `--locate LOG` nor `--locate --watch`, `--tui` opens on a screen where you choose
+which of the two, and the files, without typing a path:
+
+```text
+  > Show       < a walk again, scan by scan >                          1 of 2
+    Map        ~/.local/share/enodia/map/map.jsonl
+    Walk       2026-12-23 02:06  28 min  1783 scans  3f9a2b10
+    GPS        ~/walks/gps.jsonl  on for 100% of the walk
+    Streets    ~/walks/streets.jsonl
+```
+
+`↑` `↓` go from one line to another, `←` `→` change it, Enter starts and `q` leaves. Under the lines
+is what there is to know of the one you are at, and all of it as a command, to copy.
+
+- **A walk again** is `--locate LOG --tui`. The walks are those of the directory the outings go in
+  and of the runs that were followed and kept, the newest first, each walk of a file by itself. The
+  GPS logs offered are the ones that were on during the walk you chose, the one that was on for most
+  of it first. They are looked for when you stop at a walk, which takes a moment.
+- **A walk as you go** is `--locate --watch --tui`. You choose how you are going (`--travel`),
+  whether the scans are kept, in a `watch` directory beside the outings and never among them, and
+  whether to set the run against the GPS that is logging now: a running `asterpipe`, or the file of
+  `--gps` while something is writing to it. How it scans is changed inside, with `,`.
+- **The map, the GPS logs and the streets** are found by what is in them and not by their names,
+  where the outings go, beside the map, and in the directory you are in. One that is somewhere else
+  is named with its flag, and then it is the one chosen. The rest of the command line is kept as it
+  was given, so `enodia --tui --along matches` goes through every walk that way.
+
+When you leave a walk that you went through, you are back at this screen, to choose another. A walk
+that is followed ends the command when it ends, with its report under it. What goes wrong, a map
+that is not there or one that holds nothing but the walk, is said on this screen.
+
+It is the menu of [`--assistant`](#the-menu-if-you-would-rather-not-remember-any-of-this) for these
+two commands, and finds the files as that does. The assistant is for the rest: the walk, the
+notebook and the map.
 
 ## Following a run on the terminal
 
@@ -634,6 +687,7 @@ something else here:
 |---|---|
 | Space | stay at this scan, or go back to the run as it goes |
 | `←` `→`, PgUp, PgDn, Home, `j`, `n`, `p` | go to another scan and stay there. At the last one, which is where End goes, it follows the run again |
+| `,` | how it scans, and whether it speaks, to change it as you go |
 | `m` | flag the scan on the screen in the log, to come back to |
 | `M` | go back to the last scan flagged before this one |
 | `-`, `+` | nothing, since a run goes at its own pace |
@@ -645,6 +699,14 @@ something else here:
   Until then the panel keeps what it said of the scan before, and the time it was at. After five
   seconds with no new position the diamond is taken away, and the panel says how long the GPS has
   been quiet.
+- **With `,`** you change how it scans without ending the run: `--sweep`, `--interval` and the
+  voice. `↑` `↓` go from one to another, `←` `→` change it and Enter asks for it. The scan that is
+  going on ends as it was, and the next one is of the new kind. Under them are how many channels the
+  scans sweep and how often there is one, to see what comes of it. With the voice off nothing is
+  said, a blocked radio included, and what was missed is not said when it is on again. The log has
+  the change at the scan it starts from. Under a daemon that cannot be told what to sweep, `busy`
+  says so and each scan is of every channel. How the answers are worked out is not among them: try
+  that on the log afterwards, with the same key.
 - **When something looks wrong**, press `m`. With `--log` that writes down which scan was on the
   screen, and the run goes on. At home `enodia --locate watch.jsonl --tui` has a `■` at each scan
   flagged, and `m` goes from one to the next, with all that the run had to go by at each and at the
@@ -1111,8 +1173,8 @@ says which flag is the odd one.
 | flag | needs |
 |---|---|
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
-| `--max-speed` | `--geocode`, `--locate --watch`, or `--locate LOG` with `--gps` or `--tui`, and not with `--no-walking-pace` or `--travel auto` |
-| `--travel` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, or `--assistant` |
+| `--max-speed` | `--geocode`, `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, or `--tui` alone, and not with `--no-walking-pace` or `--travel auto` |
+| `--travel` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, `--tui` alone, or `--assistant` |
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps`, `--export-public`, `--dataset-create` or `--dataset-export` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
@@ -1123,9 +1185,9 @@ says which flag is the odd one.
 | `--streets` | `--dataset-create`, `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--shape` with `--corners`, `--live-map`, `--tui` or `--assistant` |
 | `--surroundings` | `--geocode` and `--streets` |
 | `--live-map` | `--locate --watch` or `--assistant` |
-| `--tui` | `--locate LOG` or `--locate --watch` |
+| `--tui` | `--locate LOG`, `--locate --watch`, or neither of them and no other command |
 | `--tui-title` | `--tui` |
-| `--no-walking-pace` | `--locate --watch`, or `--locate LOG` with `--gps` or `--tui` |
+| `--no-walking-pace` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, or `--tui` alone |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--fix` | `--preflight` |

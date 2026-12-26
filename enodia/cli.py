@@ -21,7 +21,7 @@ from enodia import __version__, dataset_cli
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
 from enodia.awake import kept_awake
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
-from enodia.channels import INTERVAL, ChannelPlanner
+from enodia.channels import INTERVAL, ChannelPlanner, Scanning
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
 from enodia.draw import LATE_S, live_map, mapped_places, svg_map, svg_shape
 from enodia.fingerprint import (
@@ -716,7 +716,9 @@ def build_parser() -> argparse.ArgumentParser:
         "on a map and with what each answer was given on. Every scan is located as --locate "
         "--watch does it, while you look at the first ones. With --locate --watch: the same of "
         "the run as it goes, instead of a line for each scan. With --gps, against where the GPS "
-        "was, and with --streets, on the streets around the map",
+        "was, and with --streets, on the streets around the map. With neither: choose there "
+        "which of the two, and the map, the walk, the GPS and the streets, from the ones that "
+        "are found",
     )
     parser.add_argument(
         "--tui-title",
@@ -1032,19 +1034,43 @@ def run_watch(
     by_rarity = args.weigh == "rarity"
     blocked_since: str | None = None
     cycle = 0
-    planner = (
-        ChannelPlanner(args.interval, asked_for=args.sweep is not None)
-        if sweep_of(args) == "busy"
-        else None
-    )
+    planner = ChannelPlanner(args.interval, asked_for=args.sweep is not None)
+    # How it scans, and how it is to scan from the next one on, once somebody changes it.
+    scanning = to_come = Scanning(sweep_of(args), args.interval, voice.available)
 
     def interval() -> float:
         """Seconds from the start of one cycle to the start of the next, as they stand: the
         ones asked for, the walk's own when none were, or with `--sweep busy` and none asked
         for, the ones the planner has chosen so far for the rounds it plans."""
-        if planner is not None:
+        if scanning.sweep == "busy":
             return planner.interval
-        return INTERVAL if args.interval is None else args.interval
+        return INTERVAL if scanning.interval is None else scanning.interval
+
+    def change(to: Scanning) -> str:
+        """Have the run scan in another way, and say what comes of asking for it.
+
+        The scan that is going on ends as it was asked for, and the planner is its own
+        until then."""
+        nonlocal to_come
+        before, to_come = to_come, to
+        voice.mute(not to.voice)
+        if (to.sweep, to.interval) == (before.sweep, before.interval):
+            return f"The voice is {'on' if to.voice else 'off'}."
+        if to.sweep == "busy" and planner.cannot:
+            return "The Wi-Fi daemon cannot be told what to sweep: each scan is of every channel."
+        return "It scans like that from the next scan on."
+
+    def take_the_change() -> None:
+        """Scan from here on as somebody asked, and have the log say so."""
+        nonlocal scanning
+        before, scanning = scanning, to_come
+        if (scanning.sweep, scanning.interval) == (before.sweep, before.interval):
+            return
+        planner.ask_for(scanning.interval)
+        if log is not None:
+            log.captures(
+                capture_settings(args.interface, scanning.sweep, scanning.interval, args.fresh)
+            )
 
     last_heard = LastHeard()
     # How many channels the last scan swept, and how many its look covers once
@@ -1164,15 +1190,15 @@ def run_watch(
 
     def fresh(watching: Watching | None) -> Iterator[InView]:
         nonlocal blocked_since, cycle, filled, scan
-        ask: Callable[[], InView] = partial(scan_now, args.interface, planner)
-        wait: Callable[[float], object] = time.sleep
-        if watching is not None:
-            ask, wait = partial(watching.during, ask), watching.rest
+        wait: Callable[[float], object] = time.sleep if watching is None else watching.rest
         while args.cycles <= 0 or cycle < args.cycles:
             started = time.monotonic()
             cycle += 1
+            if to_come != scanning:
+                take_the_change()
+            ask = partial(scan_now, args.interface, planner if scanning.sweep == "busy" else None)
             try:
-                heard = ask()
+                heard = ask() if watching is None else watching.during(ask)
             except RadioBlocked as exc:
                 stamp = time.strftime("%H:%M:%S")
                 if watching is None:
@@ -1255,6 +1281,8 @@ def run_watch(
             beside,
             lambda: max(3 * interval(), LATE_S),
             None if log is None else log.record_flag,
+            scanning,
+            change,
         )
     try:
         with staying_awake(voice, args.lang), looked_at as watching:
@@ -1360,6 +1388,8 @@ def on_the_terminal(
     beside: LiveCheck | None,
     late_s: Callable[[], float],
     flags: Callable[[int], object] | None = None,
+    scanning: Scanning | None = None,
+    change: Callable[[Scanning], str] | None = None,
 ) -> Iterator[Watching]:
     """A run on the whole terminal while it goes on, which is given back at the end of it.
 
@@ -1369,7 +1399,8 @@ def on_the_terminal(
     be written over the map at every street that is said.
 
     `flags` writes in the log that somebody wants to come back to the scan of a cycle, and is
-    None without a log.
+    None without a log. `scanning` is how the run scans, and `change` has it scan otherwise and
+    says what comes of that.
     """
     # Imported here, as nothing else draws on a terminal.
     from enodia.terminal import Told, aside, colours_of, full_screen
@@ -1387,7 +1418,17 @@ def on_the_terminal(
         # Two is what a program started from here writes its errors to, whatever `sys.stderr` is.
         with aside(2), full_screen(keys, screen, colours) as drawn_on, redirect_stdout(told):
             now = time.monotonic()
-            tape = Live(run, title, beside, now=now, told=told.lines, late_s=late_s, keep=flags)
+            tape = Live(
+                run,
+                title,
+                beside,
+                now=now,
+                told=told.lines,
+                late_s=late_s,
+                keep=flags,
+                scanning=scanning,
+                change=change,
+            )
             yield Watching(tape, plan, drawn_on, time.monotonic)
     finally:
         with suppress(OSError):  # of a terminal that is gone
@@ -1766,6 +1807,9 @@ def run_again(args: argparse.Namespace, map_file: Path) -> int:
     return 0
 
 
+NO_TERMINAL = "error: --tui draws on the whole terminal, and there is none here"
+
+
 def on_a_terminal() -> bool:
     """Whether there is a terminal to draw on, and somebody at it to press its keys."""
     drawn_on = sys.stdin.isatty() and sys.stdout.isatty()
@@ -1867,7 +1911,7 @@ def run_map(
         )
         return 1
     if args.tui and not on_a_terminal():
-        print("error: --tui draws on the whole terminal, and there is none here", file=sys.stderr)
+        print(NO_TERMINAL, file=sys.stderr)
         return 1
     if replays(args):
         return run_again(args, map_file)
@@ -2207,13 +2251,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.tui_title is not None and not args.tui:
         parser.error("--tui-title: only meaningful together with --tui")
-    if args.tui and not (args.locate or args.watch):
-        parser.error(
-            "--tui: only meaningful together with --locate LOG, to go through it, or with "
-            "--locate --watch, to follow the run"
-        )
-    # The runs that keep their answers to a pace, one as it happens and one from its log.
-    paced = args.watch or replays(args)
+    # `--tui` with nothing to show is where what to show is chosen (`enodia.start`).
+    starting = args.tui and args.locate is None and not args.watch
+    alone = (
+        "--tui: only meaningful together with --locate LOG, to go through it, with "
+        "--locate --watch, to follow the run, or with neither, to choose which"
+    )
+    if args.tui and not (args.locate or args.watch or starting):
+        parser.error(alone)
+    # The runs that keep their answers to a pace, one as it happens and one from its log,
+    # and whichever of them is chosen.
+    paced = args.watch or replays(args) or starting
     if args.travel != "foot" and not (paced or args.assistant):
         parser.error(
             "--travel: only meaningful together with --locate --watch, --locate LOG with --gps "
@@ -2276,7 +2324,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--geocode: --area is needed, to say which city the notebook walks")
     mapping = bool(args.map_add) or args.locate is not None or args.check_map
     # The assistant reaches the map too, so naming one is meaningful with it.
-    chooses_a_map = mapping or args.assistant
+    chooses_a_map = mapping or args.assistant or starting
     if args.pace is not None and not (args.reconcile or args.map_add):
         parser.error("--pace: only meaningful together with --reconcile or --map-add")
     if args.gps is not None and args.locate == "" and not args.watch:
@@ -2285,7 +2333,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "or the LOG of one, to do it afterwards"
         )
     if args.gps is not None and not (
-        args.reconcile or args.map_add or args.locate or args.watch or args.assistant
+        args.reconcile or args.map_add or args.locate or args.watch or args.assistant or starting
     ):
         parser.error(
             "--gps: only meaningful together with --reconcile, --map-add, --locate LOG, "
@@ -2338,6 +2386,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if given
     ]
+    if starting and (commands or args.assistant):
+        parser.error(alone)
     if args.assistant and commands:
         # Two instructions at once, and the assistant is the menu those commands
         # are on. Running one of them instead of the menu would be answering a
@@ -2368,7 +2418,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"not with {commands[0]}"
         )
     # On standard error, so that a report sent to a file is the same report.
-    for note in notes_on(args, walking=not commands or commands == ["--preflight"]):
+    walking = (not commands and not starting) or commands == ["--preflight"]
+    for note in notes_on(args, walking=walking):
         print(f"note: {note}", file=sys.stderr)
 
     if args.assistant:
@@ -2378,6 +2429,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         from enodia.assistant import run_assistant
 
         return run_assistant(args)
+
+    if starting:
+        if not on_a_terminal():
+            print(NO_TERMINAL, file=sys.stderr)
+            return 1
+        from enodia.start import run_start
+
+        return run_start(args)
 
     if args.preflight:
         return run_preflight_command(args)

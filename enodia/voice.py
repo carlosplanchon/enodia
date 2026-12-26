@@ -273,6 +273,7 @@ class BackgroundVoice:
         self.controller = controller
         self.maxsize = maxsize
         self.prints = True
+        self.muted = False
         self.dropped = 0
         self.skipped = 0
         self._speaking = False
@@ -313,7 +314,7 @@ class BackgroundVoice:
         if silent or not text or not self.controller.available:
             return
         with self._cv:
-            if self._closed:
+            if self._closed or self.muted:
                 return
             if status and (self._queue or self._speaking):
                 self.skipped += 1
@@ -326,6 +327,17 @@ class BackgroundVoice:
             self._queue.append((text, lang, optional))
             self._start()
             self._cv.notify()
+
+    def mute(self, muted: bool) -> None:
+        """Say nothing from now on, what was waiting to be said included, or speak again.
+
+        What is being said is said to its end. Nothing that was not said meanwhile is said
+        afterwards, since by then it is of somewhere else.
+        """
+        with self._cv:
+            self.muted = muted
+            if muted:
+                self._queue.clear()
 
     def _start(self) -> None:
         """Start the speaking thread on first use. Called holding the lock."""

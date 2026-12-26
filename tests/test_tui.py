@@ -17,6 +17,7 @@ from test_geotag import START, also, at, gps, jsonl, route
 from test_replay import BEFORE, fingerprints, in_view, run_log, spot
 
 from enodia import cli, netlog, tui
+from enodia.channels import Scanning
 from enodia.fingerprint import (
     ON_FOOT,
     TRAVELS,
@@ -48,6 +49,7 @@ from enodia.replay import (
     Moment,
     Rerun,
     RunCheckError,
+    Ways,
     check_run,
     cycles_of,
     go_through,
@@ -240,7 +242,8 @@ def run_line(lines):
 
 def panel(lines):
     """The lines of the panel, and what each one says."""
-    side = min(line.index("BY THE WI-FI") for line in lines if "BY THE WI-FI" in line)
+    titles = "BY THE WI-FI", "HOW IT IS WORKED OUT"
+    side = min(line.index(one) for line in lines for one in titles if one in line)
     rows = [re.split(r" {2,}", line[side:].strip()) for line in lines[4 : at_state(lines) - 1]]
     return {row[0]: row[-1] for row in rows if len(row) > 1}
 
@@ -2055,6 +2058,136 @@ def test_f_goes_to_the_map_alone_and_back(tape):
     assert pressing(tape, "o", "f", "a").other and pressing(tape, "f", "a", "c", "s").full
 
 
+def test_a_run_is_worked_out_again_in_another_way(tape):
+    seen = pressing(tape, ",")
+    assert seen.ways == tape.rerun.ways == Ways() and seen.wanted is None
+    # The arrows are for choosing, and go round. The rest of the keys do what they did.
+    seen = pressing(tape, ",", "down", "down", "right", "up", "right", "n")
+    assert seen.ways == Ways(along="matches", paced=False) and seen.index == 11
+    assert pressing(tape, ",", "up", "left").ways == Ways(sequence="path")
+    assert pressing(tape, ",", "left").ways == Ways(travel=None)
+    assert pressing(tape, ",", "right", "enter").wanted == Ways(travel=TRAVELS["bicycle"])
+    # There is nothing to work out again in the way it was.
+    assert pressing(tape, ",", "right", "left", "enter").wanted is None
+    assert pressing(tape, ",", "right", "escape").ways is None
+
+
+@pytest.mark.parametrize("key", [",", "o", "r", "i", "f", "tab"])
+def test_what_has_the_place_of_the_settings_closes_them(tape, key):
+    seen = pressing(tape, ",", key)
+    assert seen.ways is None
+    assert key == "," or any((seen.other, seen.radio, seen.rate, seen.full, seen.table))
+    if key != ",":
+        again = pressing(tape, key, ",")
+        assert again.ways and not any((again.other, again.radio, again.full, again.table))
+    # On already or not, it is what comes back.
+    if key == "i":
+        assert pressing(tape, "i", ",", "i").rate
+
+
+def test_the_same_walk_in_two_ways_is_set_side_by_side(tape, log, track):
+    ways = Ways(along="matches", by_rarity=False)
+    other = tape.again(ways)
+    assert other.first is tape and len(other.moments) == 1 and other.at == tape.at
+    # As far as both have got, whichever of the two is behind.
+    lines = shown(other, 1, 120, 40, ways=ways)
+    assert panel(lines)["FIRST → NOW"] == "first 1"
+    finish(other)
+    # It is what the command says with those options.
+    asked = worked_out(rerun_of(log, track, along="matches", by_rarity=False))
+    assert as_seen(other.moments) == as_seen(asked.moments)
+    assert tape.again(ways) is other and other.again(Ways()) is tape
+    said = panel(shown(other, 8, 120, 40, ways=ways))
+    wrong = [sum(one.wrong is not None for one in each.moments) for each in (tape, other)]
+    assert said["FIRST → NOW"] == "30 scans"
+    assert said["Wrong"] == f"{wrong[0]} → {wrong[1]}"
+    assert said["Off by"] == " → ".join(f"{each.averages[-1]:.0f} m" for each in (tape, other))
+    assert {"Given a place", "In doubt"} <= said.keys()
+    # Of the first there is nothing to set it against.
+    assert panel(shown(tape, 8, 120, 40, ways=Ways()))["Wrong"] == str(wrong[0])
+    assert "Wrong" not in panel(shown(tape, 8, 120, 40, gps=False, ways=Ways()))
+
+
+def test_the_settings_say_what_they_are_as_options(tape, log):
+    under = "".join(shown(tape, 8, ways=Ways()))
+    assert "As options: none, it is all as by default" in under and "Esc closes" in under
+    chosen = Ways(None, False, "path", True, False, "matches")
+    lines = "".join(shown(tape, 8, 160, 40, ways=chosen, chosen=2))
+    assert "Enter works it out again" in lines and "< matches >" in lines
+    every = (
+        "--travel auto --no-walking-pace --along matches --match signal --weigh alike "
+        "--sequence path"
+    )
+    assert f"As options: {every}" in lines
+    # How fast at the most is not chosen here, and stays as it was given.
+    slow = worked_out(rerun_of(log, travel=replace(TRAVELS["bicycle"], max_speed_ms=6.0)))
+    seen = pressing(slow, ",")
+    assert tui.as_options(slow, seen.ways) == "--travel bicycle --max-speed 6"
+    assert press("right", seen, slow, 0.0) and seen.ways.travel.max_speed_ms == 6.0
+    assert tui.as_options(slow, seen.ways) == "--travel car --max-speed 6"
+    # In the smallest there is, all that can be chosen and what came of it.
+    small = "".join(shown(tape, 8, *LEAST, ways=Ways()))
+    assert all(one.name in small for one in tui.settings_of(tape))
+    assert "Wrong" in small and "Off by" in small
+
+
+def test_a_map_with_no_coordinates_cannot_tell_how_fast_it_was(log):
+    bare = [replace(one, place=replace(one.place, lat=None, lon=None)) for one in known()]
+    tape = worked_out(rerun_of(log, fingerprints=bare))
+    seen = pressing(tape, ",", "left", "enter")
+    assert tui._another_way(tape, seen) is tape and seen.wanted is None
+    assert seen.said.startswith("It cannot be worked out like that: the map has no coordinates")
+
+
+def test_how_a_run_scans_is_chosen_while_it_goes_on(going):
+    asked = []
+
+    def change(to):
+        asked.append(to)
+        return "It is so."
+
+    live = going(62.0, scanning=Scanning(interval=4.0), change=change)
+    view = View(playing=True, gps=True)
+
+    def pressed(*keys):
+        for key in keys:
+            assert press(key, view, live, 62.0)
+        return "".join(looking(live, view).text())
+
+    text = pressed(",")
+    assert view.ways == Scanning(interval=4.0) and view.playing
+    assert ", settings" in looking(live, view, width=160).text()[-1]
+    assert "HOW IT SCANS" in text and "As options: --interval 4" in text
+    assert "< busy >" in text and "WHAT COMES OF IT" in text and "A scan every" in text
+    # Nothing is asked for until Enter, and then all of it at once.
+    text = pressed("right", "down", "right", "down", "right")
+    assert view.ways == Scanning("all", 5.0, False) and not asked
+    assert "As options: --sweep all --interval 5 --voice none" in text
+    assert "Enter has it scan like that" in text
+    text = pressed("enter")
+    assert asked == [Scanning("all", 5.0, False)] and "It is so." in text
+    assert live.ways == asked[0] and "Enter has it" not in text and view.wanted is None
+    # In the smallest there is, all of it is there.
+    small = "".join(looking(live, view, width=LEAST[0], height=LEAST[1]).text())
+    for one in ("Sweep", "Interval, seconds", "Voice", "Channels swept", "A scan every"):
+        assert one in small
+    # As it is already there is nothing to ask for, and what was not asked for is left.
+    pressed("enter", "left", "escape")
+    assert len(asked) == 1 and view.ways is None and live.ways == asked[0]
+    # With no voice there is none to put on.
+    mute = going(62.0, scanning=Scanning(voice=False), change=change)
+    (voice,) = [one for one in tui.settings_of(mute) if one.name == "Voice"]
+    assert voice.values == [("none", False)]
+    assert tui.as_options(mute, mute.ways) == "--voice none"
+
+
+def test_a_run_that_cannot_change_how_it_scans_has_no_settings(going):
+    live, seen = going(62.0), View(playing=True, gps=True)
+    assert press(",", seen, live, 62.0) and seen.ways is None
+    assert "before it starts" in seen.said and seen.playing
+    assert ", settings" not in "".join(looking(live, seen).text())
+
+
 def test_i_says_how_often_there_is_a_scan(tape):
     # Ten seconds apart, and it has a line in the smallest there is.
     for size in ((120, 40), (80, 24), LEAST):
@@ -2234,20 +2367,20 @@ def test_the_panel_keeps_the_time_of_a_delayed_gps_and_warns_when_live_scans_sto
 
 
 def test_the_keys_that_matter_least_go_first_where_there_is_no_room(tape):
-    sizes = (120, 100, 80, 66)
+    sizes = (130, 120, 100, 80, 66)
     lines = {width: shown(tape, 8, width=width)[-1] for width in sizes}
     for key in ("Space play", "← → step", "n p mistakes", "Tab scans", "? help", "q quit"):
         assert all(key in line for line in lines.values())
     # The way to the map alone is the last of the others to go.
-    others = {"c matches": 120, "j 8": 120, "- + speed": 120, "g GPS": 100, "f full map": 80}
+    others = {"j 8": 130, ", settings": 120, "- + speed": 120, "g GPS": 100, "f full map": 80}
     for key, least in others.items():
         assert {width for width in sizes if key in lines[width]} == {
             width for width in sizes if width >= least
         }
     assert "n p doubts" in shown(tape, 8, gps=False)[-1]
     # A scan with one figure more leaves the keys after it where they were.
-    later = shown(tape, 12, width=120)[-1]
-    assert "j 12" in later and later.index("Tab") == lines[120].index("Tab")
+    later = shown(tape, 12, width=130)[-1]
+    assert "j 12" in later and later.index("Tab") == lines[130].index("Tab")
 
 
 def test_the_heading_is_one_strip_down_to_its_line_and_the_map_has_a_ground_of_its_own(tape):
@@ -2354,6 +2487,16 @@ def scan_shown(lines):
 def test_somebody_goes_through_a_run(log, track):
     someone = looked_at(rerun_of(log, track), (0.5, "right", "right"), (1.0, "n"), (2.0, "q"))
     assert [scan_shown(lines) for _, lines in someone.seen] == [1, 3, 12]
+
+
+def test_somebody_works_it_out_in_another_way_and_stays_at_the_scan(log, track):
+    # Before the first way has been worked out to its end, which is seen to after the other.
+    presses = (0.05, "j", "8", "enter"), (0.3, ",", "down", "down", "right", "enter")
+    someone = looked_at(rerun_of(log, track), *presses, (30.0, "q"), tick=0.02)
+    last = someone.seen[-1][1]
+    assert scan_shown(last) == 8 and "worked out" not in state_line(last)
+    assert "FIRST → NOW" in "".join(last) and "30 scans" in "".join(last)
+    assert "As options: --along matches" in "".join(last)
 
 
 def test_nothing_is_drawn_again_until_there_is_something_to_see(log, track):
@@ -2568,12 +2711,16 @@ def test_ctrl_c_leaves_whether_it_was_drawn_yet_or_not(desk, command, monkeypatc
 
 
 def test_it_takes_a_log_or_a_run_to_follow(capsys):
-    for flags in (["--tui"], ["--locate", "--tui"], ["--reconcile", "a", "b", "--tui"]):
+    for flags in (
+        ["--locate", "--tui"],
+        ["--reconcile", "a", "b", "--tui"],
+        ["--tui", "--assistant"],
+    ):
         with pytest.raises(SystemExit) as stopped:
             cli.main(flags)
         assert stopped.value.code == 2
-        said = "--tui: only meaningful together with --locate LOG, to go through it, or with "
-        assert said + "--locate --watch, to follow the run" in capsys.readouterr().err
+        said = "--tui: only meaningful together with --locate LOG, to go through it, with "
+        assert said + "--locate --watch, to follow the run, or with" in capsys.readouterr().err
 
 
 # --- a run that goes on -----------------------------------------------------------
@@ -3062,6 +3209,7 @@ def follow(monkeypatch, tmp_path):
 
     def scan_now(interfaces, planner):
         cycle = next(cycles)
+        follow.planners.append(planner)
         follow.before(cycle)
         if cycle == follow.ends:
             over.wait(60.0)
@@ -3080,7 +3228,7 @@ def follow(monkeypatch, tmp_path):
     monkeypatch.setattr(netlog, "now_iso", told)
 
     class follow:
-        ends, before = None, staticmethod(lambda cycle: None)
+        ends, before, planners = None, staticmethod(lambda cycle: None), []
         gps, map, log = str(path), mapa, tmp_path / "corrida.jsonl"
         waits, real_clock = waiting, staticmethod(clock)
         command = ("--locate", "--watch", "--tui", "--map", str(mapa), "-t", "0")
@@ -3134,6 +3282,26 @@ def test_the_command_follows_a_run_on_the_terminal(desk, follow, tapes):
     assert many in (28, 29) and live.averages == again.averages[:many]
     unsaid = [replace(one, compared=None) for one in again.moments[many:]]
     assert as_seen(live.moments) == as_seen([*again.moments[:many], *unsaid])
+
+
+def test_how_it_scans_is_changed_while_it_goes_on(desk, follow, tapes):
+    def waits(cycle):
+        # The third scan does not end until the change was asked for, and is as it was.
+        until = follow.real_clock() + 15.0
+        while cycle == 3 and tapes[0].ways.sweep != "all" and follow.real_clock() < until:
+            threading.Event().wait(0.01)
+
+    follow.before = staticmethod(waits)
+    keys = (b"scan 2", b","), (b"HOW IT SCANS", b"\x1b[C"), (b"Enter has it", b"\r")
+    status, sent = desk([*follow.command, *follow.kept, "--cycles", "5"], *keys)
+    assert status == 0 and "It scans like that from the next scan on." in sent
+    assert "As options: --sweep all --interval 0" in sent
+    busy = follow.planners[0]
+    assert busy is not None and follow.planners == [busy] * 3 + [None] * 2
+    # The log says from which scan it is so, as of any that a recording starts with.
+    scans = [one for one in read_log(follow.log) if one.is_scan]
+    said = {one.cycle: one.capture["sweep"] for one in scans if one.capture}
+    assert said == {1: "busy", 4: "all"}
 
 
 def test_the_same_of_a_run_that_keeps_nothing(desk, follow, tapes):

@@ -1068,6 +1068,28 @@ which of the two is whose, and what the run knew of the answer is a word in the 
 says that it had one, and not that it was right. That is for the GPS to say, and it is said under
 it, after an `x`.
 
+**A walk can be gone through in more than one way, and a run that goes on cannot.** `,` changes the
+options that the answers come from, and it is the whole walk that is worked out again, from its first
+scan, since each answer goes by the ones before it. So it is what the command would have said with
+those options, and not the old run with another end. It is set against how it was first, over the
+scans that both have been through. While somebody walks there is no changing them, or half of the
+walk would have gone by one thing and half by another, and its log would not give it again. What
+was heard cannot be chosen afterwards either, so how the channels are swept is not among them.
+
+That is chosen while the run goes on, which is the other half of `,`. Each scan says what it swept,
+so an answer goes by what was listened to whatever was asked for, and a log with two ways of
+scanning in it is worked out again as it was. A change waits for the scan that is going on, since
+the planner is in use until it ends, and is written as the `capture` of the first scan it is of.
+
+**What to show is chosen where it is shown.** `--tui` with nothing named opens on the files there
+are: the map, the walks, the GPS that was on during each, the streets. It finds them as the
+assistant does and runs what the flags run, with the arguments of the command line and the choices
+on top, so there is one way of doing each thing and the screen is a way of filling it in. It says
+the command it comes to, for whoever wants it in a script. Nothing is typed there: a file that was
+not found is named with its flag. And which GPS was on during a walk is read off the log of each
+GPS, which takes seconds, so it is looked for when somebody has stopped at a walk and not at each
+one they go past.
+
 **Nobody waits for the end to see the beginning.** Half an hour of scans is some twenty seconds of
 work. It is done four hundredths of a second at a time, between one look at the keyboard and the
 next, with no threads, and whoever asks for the last scan is taken there as it comes.

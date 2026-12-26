@@ -12,6 +12,7 @@ from enodia.channels import (
     REVISIT,
     ROUND,
     SHARE,
+    Card,
     ChannelPlanner,
     closeness,
     heard_in,
@@ -648,3 +649,16 @@ def test_a_round_that_cannot_say_what_it_swept_is_kept_as_one_that_swept_nothing
     found, note = planner.sweep("wlan0", silent, clock)
     assert asked[1] is not None and found == WifiScan([], frozenset())
     assert note is not None and "does not say which channels a scan swept" in note
+
+
+def test_the_interval_can_be_asked_for_again_and_what_was_learned_stays():
+    planner = ChannelPlanner(4.0, asked_for=False)
+    planner.cards["wlan0"] = card = Card(channels={2412, 2437}, per_channel=0.1)
+    planner.ask_for(2.0)
+    assert (planner.chooses, planner.interval, planner.asked_for) == (False, 2.0, True)
+    planner.ask_for(None)
+    assert (planner.chooses, planner.interval) == (True, INTERVAL)
+    assert planner.cards == {"wlan0": card} and not planner.cannot
+    # Once no card can be told, asking for the busy ones again changes nothing.
+    card.full_only = True
+    assert planner.cannot and not ChannelPlanner().cannot

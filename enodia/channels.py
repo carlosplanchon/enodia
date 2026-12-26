@@ -102,6 +102,16 @@ def heard_in(
     ]
 
 
+@dataclass(frozen=True)
+class Scanning:
+    """How a run is asked to scan, which can change from one scan to the next, and whether what
+    comes of it is said aloud."""
+
+    sweep: str = "busy"  # or "all"
+    interval: float | None = None  # seconds, or None for as often as such scans can come
+    voice: bool = True
+
+
 @dataclass
 class Card:
     """What the planner has learned of one card."""
@@ -136,6 +146,20 @@ class ChannelPlanner:
         self._near: dict[int, float] = {}  # how much was heard close by on it then
         self._last = -math.inf  # when the last round of any card ended
         self._told: set[str] = set()
+
+    def ask_for(self, interval: float | None) -> None:
+        """Have the rounds from the next one on come at another interval, or None for the
+        planner to choose it. What it has learned of the cards and of the channels it keeps.
+        Not while a round is going on, which is planned and learned from by the one there is."""
+        self.chooses = interval is None
+        self.interval = INTERVAL if interval is None else interval
+        self.asked_for = True
+
+    @property
+    def cannot(self) -> bool:
+        """Whether no card can be told what to sweep, as far as the rounds so far have said."""
+        cards = list(self.cards.values())  # which a round that is going on may add to
+        return bool(cards) and all(card.full_only for card in cards)
 
     def plan(self, card: str, now: float) -> frozenset[int] | None:
         """The frequencies `card` is to sweep in a round that starts at `now`, or None for

@@ -24,6 +24,7 @@ from __future__ import annotations
 import textwrap
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cached_property
@@ -450,6 +451,23 @@ def moment_of(
     )
 
 
+@dataclass(frozen=True)
+class Ways:
+    """How a run goes about its answers, which are the options of `--locate --watch` for that.
+
+    `travel` is how somebody went, or None for the run to work it out, and the answers are
+    kept to its pace unless `paced` is false, which takes each scan as it comes
+    (`--no-walking-pace`). The rest are the run's own ways of matching.
+    """
+
+    travel: Travel | None = ON_FOOT
+    paced: bool = True
+    sequence: str = "tie"
+    by_signal: bool = False
+    by_rarity: bool = True
+    along: str = "levels"
+
+
 class Rerun:
     """A walk gone through again as `--locate --watch` goes through its scans, one at a time.
 
@@ -458,10 +476,7 @@ class Rerun:
     are worked out as they are asked for: those of half an hour are twenty seconds of work,
     and whoever is going through them starts with the first. It is gone through once, by
     `moments` or by `check`, since a run goes by what it has heard and does not unlearn it.
-
-    `travel` is how somebody went, or None for the run to work it out, and the answers are
-    kept to its pace unless `paced` is false, which takes each scan as it comes
-    (`--no-walking-pace`). The rest are the run's own ways of matching.
+    `again` is the same walk to be gone through another time, in the same `Ways` or in others.
     """
 
     def __init__(
@@ -487,18 +502,44 @@ class Rerun:
         # and nothing to set against a GPS.
         placed = any(one.place.coordinates is not None for one in rest)
         self.blocks = Blocks(rest) if placed or track is not None or not rest else None
-        if travel is None and not placed:
-            raise RunCheckError("the map has no coordinates to tell how fast you went by")
-        first = travel or ON_FOOT  # as a run that works it out starts
-        pace = Pace.of(rest, first.max_speed_ms, first.acceleration_ms2) if paced else None
-        self.run = LiveRun(rest, pace, sequence, by_signal, by_rarity, along, travel)
-        self.beside = None if track is None else Beside(track.fixes, records, track.trust_clock)
+        self._rest, self._placed = rest, placed
+        self._records, self._track = records, track
+        self._start(Ways(travel, paced, sequence, by_signal, by_rarity, along))
         self.cycles = cycles_of(records)
         if not any(one.is_scan for one in self.cycles):
             raise RunCheckError("no timestamped scans found in the log")
         asked = {one.cycle for one in records if one.event == FLAG_EVENT} - {None}
         # Which of the cycles somebody flagged as the run went on, to come back to.
         self.flagged = frozenset(at for at, one in enumerate(self.cycles) if one.cycle in asked)
+
+    def _start(self, ways: Ways) -> None:
+        """Have a run that has heard nothing yet, and a GPS that has been asked nothing."""
+        if ways.travel is None and not self._placed:
+            raise RunCheckError("the map has no coordinates to tell how fast you went by")
+        first = ways.travel or ON_FOOT  # as a run that works it out starts
+        pace = None
+        if ways.paced:
+            pace = Pace.of(self._rest, first.max_speed_ms, first.acceleration_ms2)
+        self.ways = ways
+        self.run = LiveRun(
+            self._rest,
+            pace,
+            ways.sequence,
+            ways.by_signal,
+            ways.by_rarity,
+            ways.along,
+            ways.travel,
+        )
+        track = self._track
+        self.beside = None
+        if track is not None:
+            self.beside = Beside(track.fixes, self._records, track.trust_clock)
+
+    def again(self, ways: Ways) -> Rerun:
+        """The same walk on the same map, from its first scan, with a run that goes about it so."""
+        other = copy(self)
+        other._start(ways)
+        return other
 
     def moments(self) -> Iterator[Moment]:
         """Each cycle of the walk in turn, worked out as it is asked for."""
