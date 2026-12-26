@@ -283,11 +283,14 @@ class Proxy:
 def surroundings_query(bbox: str, timeout: int = QUERY_TIMEOUT_S) -> str:
     """Everything in a box that makes a plan of it readable, drawn.
 
-    The buildings, the water, the parks and every named street, walked or not,
-    for their names. `out geom` and not the node dance the streets need:
-    nothing here has to know which shape shares a corner with which, only what
-    shape each one is, so the coordinates come back inline, and a river's
-    relation comes back with every one of its members.
+    The buildings, the water, the parks and squares, and every named street,
+    walked or not, for their names. `out geom` and not the node dance the
+    streets need: nothing here has to know which shape shares a corner with
+    which, only what shape each one is, so the coordinates come back inline, and
+    a river's relation comes back with every one of its members.
+
+    A square is asked for as a square and as a recreation ground, and not only
+    as a park. Two of Dolores fill a block each, and neither is a park there.
     """
     skip = '[highway!~"^(' + "|".join(SKIP_HIGHWAYS) + ')$"]'
     return (
@@ -299,6 +302,10 @@ def surroundings_query(bbox: str, timeout: int = QUERY_TIMEOUT_S) -> str:
         '  way[waterway~"^(river|stream|canal)$"];\n'
         "  way[leisure=park];\n"
         "  relation[leisure=park];\n"
+        "  way[place=square];\n"
+        "  relation[place=square];\n"
+        "  way[landuse=recreation_ground];\n"
+        "  relation[landuse=recreation_ground];\n"
         "  way[landuse=grass];\n"
         f"  way[highway][name]{skip};\n"
         ");\n"
@@ -356,7 +363,9 @@ def drawn_surroundings(elements: Iterable[Any]) -> StreetMap:
     """The neighbourhood in an answer that asked for geometry, sorted into kinds.
 
     One shape is one kind, the first that fits: a park mapped as grass as well
-    is a park, and a building is never a road.
+    is a park, a square mapped as a street for walking as well is a square, and
+    a building is never a road. `parks` are the squares and the lawns too, which
+    are drawn as a park is.
     """
     buildings: list[Line] = []
     water: list[Area] = []
@@ -371,7 +380,11 @@ def drawn_surroundings(elements: Iterable[Any]) -> StreetMap:
         if tags.get("natural") == "water":
             if area := _area(element):
                 water.append(area)
-        elif tags.get("leisure") == "park" or tags.get("landuse") == "grass":
+        elif (
+            tags.get("leisure") == "park"
+            or tags.get("place") == "square"
+            or tags.get("landuse") in ("recreation_ground", "grass")
+        ):
             if area := _area(element):
                 parks.append(area)
         elif element.get("type") != "way":

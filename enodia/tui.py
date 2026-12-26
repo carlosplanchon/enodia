@@ -41,9 +41,11 @@ from enodia.draw import (
     DARK_LABEL,
     DARK_LOST,
     DARK_PAPER,
+    DARK_PARK,
     DARK_ROAD_EDGE,
     DARK_STREET_EDGE,
     DARK_UNSURE,
+    DARK_WATER,
     LATE_S,
 )
 from enodia.fingerprint import (
@@ -60,7 +62,7 @@ from enodia.netlog import LogRecord, counted, how_long
 from enodia.reconcile import corner_streets, folded, is_stop
 from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun, tenth
 from enodia.streets import Line, StreetMap, east_north
-from enodia.terminal import Canvas, blend, shortened
+from enodia.terminal import COLORS_256, NO_COLOR, TRUE_COLOR, Canvas, blend, shortened
 
 T = TypeVar("T")
 Place = tuple[float, float]
@@ -126,6 +128,16 @@ INKS = {
     TRAIL: blend(DARK_HERE, DARK_PAPER, 0.55),
     FRESH: DARK_HERE,
 }
+# What is under all of them, each over the one before it. It is there to know the place by, and is
+# darker than anything that is said of the run. The water is darker still in the detailed view,
+# where the streets an answer may be on are a blue as well.
+BARE, WATER, PARK = range(3)
+GROUNDS = {WATER: blend(DARK_WATER, DARK_PAPER, 0.5), PARK: DARK_PARK}
+# The nearest of the 256 to the one and to the other is the same grey, so there it is these.
+GROUNDS_256 = {WATER: "#00005f", PARK: "#005f00"}
+# A cell with some of its quarters in another colour, by which: the upper two are 1 and 2, and
+# the lower two 4 and 8.
+QUARTERS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
 # Over all of them, what a scan is like, with a layer for each hundredth of it (`_paint`).
 LIKE = 100
 # How wide a block is painted that a scan is just alike enough to to match, and one more dot
@@ -151,6 +163,7 @@ ARROWS = {
 NIGHT, GROUND, STRIP, SLATE = "#0a1015", "#0b1219", "#10171d", "#111a21"
 BRIGHT, LABEL, FAINT, HAIRLINE = "#edf3f7", "#c5d0d9", "#94a5b2", "#2a3943"
 AMBER, CYAN, MINT, CORAL = "#ffbd59", "#69d6e5", "#6adcb1", "#ff8679"
+FIELD_GROUNDS = {WATER: "#0d2b45", PARK: "#143322"}
 FIELD_INKS = {
     ROAD: "#293c48",
     BLOCK: "#879daa",
@@ -698,6 +711,9 @@ class Box(NamedTuple):
 Dot = tuple[int, int]
 # A cell of it: what is drawn in it, and which of its eight dots are.
 Drawn = dict[Dot, tuple[int, int]]
+# And what is under it: what most of the cell is, what the rest of it is, and the character that
+# has the rest where it goes.
+Ground = dict[Dot, tuple[int, int, str]]
 
 
 class Dots:
@@ -709,10 +725,17 @@ class Dots:
     """
 
     MASKS = ((0x01, 0x02, 0x04, 0x40), (0x08, 0x10, 0x20, 0x80))
+    # The two that each quarter of a cell has, in the order of `QUARTERS`.
+    PAIRS = (0x03, 0x18, 0x44, 0xA0)
 
     def __init__(self, width: int, height: int, drawn: Mapping[Dot, tuple[int, int]]) -> None:
         self.width, self.height = 2 * width, 4 * height
         self.cells: Drawn = dict(drawn)
+
+    def path(self, ends: Sequence[Dot], layer: int) -> None:
+        """Draw a line that turns: from one dot to the next, and on to the last."""
+        for start, end in pairwise(ends):
+            self.line(start, end, layer)
 
     def line(self, start: Dot, end: Dot, layer: int, wide: int = 1) -> None:
         """Draw a line from one dot to another, so many dots wide, as much of it as there is
@@ -767,10 +790,38 @@ class Window:
         return nearest, ARROWS.get(((right > 0) - (right < 0), (down > 0) - (down < 0)))
 
 
-class Plan:
-    """The map as it is drawn: its blocks and the streets around them, in metres."""
+def _inside(window: Window, rings: Sequence[Sequence[tuple[float, float]]]) -> Iterator[Dot]:
+    """The quarters of the cells that an area is in, two of them across a cell and two down it.
 
-    def __init__(self, blocks: Blocks, streets: StreetMap | None = None) -> None:
+    A quarter is in it when its middle is, and that is when there is an odd number of shores to
+    the west of it: the island in a river is not the river, and nobody has to say which of the
+    rings it is (`Area`).
+    """
+    shores: dict[int, list[float]] = {}
+    for ring in rings:
+        dots = [window.dot(place) for place in ring]
+        for (x, y), (to_x, to_y) in pairwise([*dots, dots[0]]):
+            # The lines in view that it goes across, which is none for one that goes along them.
+            for line in range(max(min(y, to_y) // 2, 0), min(max(y, to_y) // 2, 2 * window.height)):
+                along = (2 * line + 1 - y) / (to_y - y)
+                shores.setdefault(line, []).append(x + along * (to_x - x))
+    for line, met in shores.items():
+        met.sort()
+        for start, end in zip(met[::2], met[1::2], strict=True):
+            for x in range(max(ceil(start - 0.5), 0), min(ceil(end - 0.5), 2 * window.width)):
+                yield x, line
+
+
+class Plan:
+    """The map as it is drawn: its blocks and the streets around them, in metres.
+
+    And the water and the parks, to know the place by, on a terminal that has colours. There is
+    nothing else to tell them by.
+    """
+
+    def __init__(
+        self, blocks: Blocks, streets: StreetMap | None = None, colours: str = TRUE_COLOR
+    ) -> None:
         lines = [line for line, _ in blocks.lines.values()]
         lats = [lat for line in lines for lat, _ in line]
         lons = [lon for line in lines for _, lon in line]
@@ -779,9 +830,18 @@ class Plan:
         # From side to side, with what there is around the blocks.
         self.across = max(-2 * west + 2 * AROUND_M, LEAST_M)
         self.tall = max(-2 * south + 2 * AROUND_M, LEAST_M)
-        roads = [] if streets is None else [one.line for one in (*streets.roads, *streets.streets)]
-        self.roads = [self._flat(line) for line in roads]
+        around = StreetMap() if streets is None else streets
+        self.roads = [self._flat(one.line) for one in (*around.roads, *around.streets)]
         self.blocks = [self._flat(line) for line in lines]
+        self.colours = colours
+        self.areas = [
+            (kind, [self._flat(ring) for ring in area])
+            for kind, areas in ((WATER, around.water), (PARK, around.parks))
+            for area in areas
+        ]
+        self.rivers = [self._flat(line) for line in around.rivers]
+        # Whether any of it is from OpenStreetMap, which is to be credited then.
+        self.credited = bool(around.streets) or around.surroundings
         # The tenths of each, from halfway to the one before to halfway to the one after.
         self.tenths: dict[Tenth, tuple[tuple[float, float], ...]] = {}
         for (key, which), (start, *middles, end) in zip(
@@ -792,7 +852,7 @@ class Plan:
                 which, middles, pairwise([start, *halfway, end]), strict=True
             ):
                 self.tenths[key, at] = ends[0], middle, ends[1]
-        self._last: tuple[Window, Drawn] | None = None
+        self._last: tuple[Window, Ground, Drawn] | None = None
 
     def metres(self, place: tuple[float, float]) -> tuple[float, float]:
         """Where a place is, east and north of the middle."""
@@ -819,17 +879,42 @@ class Plan:
         middle = round(east / half_across) * half_across, round(north / half_tall) * half_tall
         return Window(width, height, scale, middle)
 
-    def drawn(self, window: Window) -> Drawn:
-        """The streets and the blocks in a window, kept until it is another one."""
+    def drawn(self, window: Window) -> tuple[Ground, Drawn]:
+        """The ground in a window, and the streets and the blocks over it, kept until it is
+        another one."""
         if self._last is None or self._last[0] != window:
             dots = Dots(window.width, window.height, {})
             for layer, lines in ((ROAD, self.roads), (BLOCK, self.blocks)):
                 for line in lines:
-                    ends = [window.dot(place) for place in line]
-                    for start, end in pairwise(ends):
-                        dots.line(start, end, layer)
-            self._last = window, dots.cells
-        return self._last[1]
+                    dots.path([window.dot(place) for place in line], layer)
+            self._last = window, self._ground(window), dots.cells
+        return self._last[1:]
+
+    def _ground(self, window: Window) -> Ground:
+        """The water and the parks in a window.
+
+        A cell has one colour behind it and one in front. So where nothing goes over it a shore
+        is as fine as a quarter of a cell, and under a street the cell is what most of it is.
+        """
+        if self.colours == NO_COLOR:
+            return {}
+        # A river that is drawn as a line and not as an area is as wide as a quarter.
+        streams = Dots(window.width, window.height, {})
+        for line in self.rivers:
+            streams.path([window.dot(place) for place in line], WATER)
+        cells: dict[Dot, list[int]] = {}
+        for cell, (_, mask) in streams.cells.items():
+            cells[cell] = [WATER if mask & pair else BARE for pair in Dots.PAIRS]
+        for kind, rings in self.areas:
+            for x, y in _inside(window, rings):
+                cells.setdefault((x // 2, y // 2), [BARE] * 4)[x % 2 + 2 * (y % 2)] = kind
+        ground: Ground = {}
+        for cell, quarters in cells.items():
+            most = max(quarters, key=lambda kind: (quarters.count(kind), kind))
+            rest = max((kind for kind in quarters if kind != most), default=most)
+            there = sum(1 << at for at, kind in enumerate(quarters) if kind == rest != most)
+            ground[cell] = most, rest, QUARTERS[there]
+        return ground
 
 
 def _placed(moment: Moment) -> Place | None:
@@ -890,7 +975,16 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
     paper = PAPER if view.details else GROUND
     here_ink = state.ink if view.details else AMBER
     gps_ink = DARK_GPS if view.details else CYAN
-    dots = Dots(box.width, box.height, plan.drawn(window))
+    few = plan.colours == COLORS_256
+    under = GROUNDS_256 if few else GROUNDS if view.details else FIELD_GROUNDS
+    papers = {BARE: paper, **under}
+    ground, drawn = plan.drawn(window)
+    for (x, y), (most, rest, one) in ground.items():
+        canvas.mark(box.x + x, box.y + y, one, papers[rest], paper=papers[most])
+    # A street is nearly as dark as the water it goes over, and would be lost in it. Of the 256
+    # the green is lighter, so there it takes more.
+    bridge = blend(WHITE, inks[ROAD], 0.35 if few else 0.12)
+    dots = Dots(box.width, box.height, drawn)
     band = None
     if view.matches:
         _paint(dots, window, plan, tape.alike(view.index))
@@ -903,6 +997,8 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         band = band_of(shown, tape.lines) if shown is not None else None
     for (x, y), (layer, mask) in dots.cells.items():
         ink = _so_alike(layer - LIKE) if layer >= LIKE else inks[layer]
+        if layer == ROAD and (x, y) in ground:
+            ink = bridge
         canvas.mark(box.x + x, box.y + y, chr(0x2800 + mask), ink)
 
     if band is not None:
@@ -919,7 +1015,7 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         canvas.put(box.x, box.y, " N ↑ ", LABEL, bold=True, paper=STRIP)
         zoom = f" {view.zoom:g}\N{MULTIPLICATION SIGN} "
         canvas.put_right(box.x + box.width, box.y, zoom, FAINT, paper=STRIP)
-    if plan.roads and view.details:
+    if plan.credited and view.details:
         credit = " © OpenStreetMap contributors "
         canvas.put_right(box.x + box.width, box.y + box.height - 1, credit, MUTED, paper=PAPER)
 
@@ -1603,7 +1699,7 @@ def _field_caption(canvas: Canvas, y: int, tape: Tape, plan: Plan | None, view: 
         caption = f"{source}  ·  reference only"
         canvas.put_right(end, y, caption, CYAN)
         end -= len(caption) + 2
-    if plan is not None and plan.roads and not view.table:
+    if plan is not None and plan.credited and not view.table:
         canvas.put(2, y, "© OpenStreetMap contributors", FAINT)
     if tape.itself and end >= 51:
         canvas.put_right(end, y, "This walk left out", FAINT)

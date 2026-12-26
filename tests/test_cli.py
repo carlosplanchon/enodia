@@ -3023,6 +3023,8 @@ def test_geocode_says_what_of_the_neighbourhood_it_brought(monkeypatch, capsys, 
             {"type": "way", "tags": {"building": "yes"}, "geometry": shore},
             {"type": "way", "tags": {"natural": "water"}, "geometry": shore},
             {"type": "way", "tags": {"natural": "water"}, "geometry": shore},
+            {"type": "way", "tags": {"leisure": "park"}, "geometry": shore},
+            {"type": "way", "tags": {"place": "square"}, "geometry": shore},
             {"type": "way", "tags": {"highway": "primary", "name": "Rambla"}, "geometry": shore},
         ]
     }
@@ -3035,8 +3037,8 @@ def test_geocode_says_what_of_the_neighbourhood_it_brought(monkeypatch, capsys, 
     flags = ["--geocode", str(nb), "--area", "Montevideo", "--streets", str(calles)]
     assert cli.main([*flags, "--surroundings"]) == 0
     assert (
-        f"5 shapes into {calles}: the streets it asked about, 1 building, "
-        "2 stretches of water, 1 named street"
+        f"7 shapes into {calles}: the streets it asked about, 1 building, "
+        "2 stretches of water, 2 parks and squares, 1 named street"
     ) in capsys.readouterr().out
     back = read_streets(calles)
     assert len(back) == 1 and len(back.water) == 2 and back.roads[0].name == "Rambla"

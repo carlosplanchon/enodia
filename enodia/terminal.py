@@ -185,9 +185,14 @@ class Canvas:
         """Write a text that ends just before a cell."""
         self.put(x - len(cells_of(text)), y, text, ink, bold=bold, paper=paper)
 
-    def mark(self, x: int, y: int, one: str, ink: str, *, bold: bool = False) -> None:
-        """Put one character in a cell of it, which there has to be, over the colour there."""
-        self.rows[y][x] = (one, ink, self.rows[y][x][2], bold)
+    def mark(
+        self, x: int, y: int, one: str, ink: str, *, bold: bool = False, paper: str | None = None
+    ) -> None:
+        """Put one character in a cell of it, which there has to be.
+
+        Over the colour that is there, unless `paper` gives one.
+        """
+        self.rows[y][x] = (one, ink, paper or self.rows[y][x][2], bold)
 
     def tint(self, x: int, y: int, paper: str) -> None:
         """Change the colour behind a cell of it, and leave what is in it."""

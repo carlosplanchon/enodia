@@ -882,6 +882,11 @@ def test_a_bounding_box_is_drawn_around_what_was_placed():
         'way[waterway~"^(river|stream|canal)$"];',
         "way[leisure=park];",
         "relation[leisure=park];",
+        # What a town calls a square is mapped as one, or as a recreation ground.
+        "way[place=square];",
+        "relation[place=square];",
+        "way[landuse=recreation_ground];",
+        "relation[landuse=recreation_ground];",
         "way[landuse=grass];",
     ):
         assert asked in query, asked
@@ -907,6 +912,17 @@ def test_the_neighbourhood_is_sorted_into_what_each_shape_is():
             "geometry": square(-34.9, -56.19),
         },
         {"type": "way", "tags": {"landuse": "grass"}, "geometry": square(-34.9, -56.18)},
+        {
+            # A square of paving, which is a street for walking as well.
+            "type": "way",
+            "tags": {"place": "square", "highway": "pedestrian", "name": "Plaza Vieja"},
+            "geometry": square(-34.9, -56.17),
+        },
+        {
+            "type": "relation",
+            "tags": {"landuse": "recreation_ground", "type": "multipolygon"},
+            "members": [{"type": "way", "role": "outer", "geometry": square(-34.9, -56.16)}],
+        },
         {"type": "way", "tags": {"natural": "water"}, "geometry": square(-34.92, -56.2)},
         {
             "type": "way",
@@ -944,7 +960,10 @@ def test_the_neighbourhood_is_sorted_into_what_each_shape_is():
     ]
     found = drawn_surroundings(elements)
     assert len(found.buildings) == 1 and len(found.buildings[0]) == 5
-    assert len(found.parks) == 2  # a park mapped as grass is one park, and grass is one too
+    # A park mapped as grass is one park, and grass is one too, and so are the two squares.
+    assert [area[0][0] for area in found.parks] == [
+        (-34.9, east) for east in (-56.19, -56.18, -56.17, -56.16)
+    ]
     assert len(found.rivers) == 1
     assert [road.name for road in found.roads] == ["Rambla"]
     closed, relation = found.water

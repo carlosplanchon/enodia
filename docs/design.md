@@ -1106,6 +1106,17 @@ way and not how far. With the whole map in view that was all there was of the GP
 seconds of the third outing, and from twice as far out it is never lost sight of. So `Z` goes
 farther out than the map, which stays in the middle: twice as far, and four times.
 
+**The river is there to know the place by.** One corner of a grid of streets looks like the next,
+and what tells the two apart is on which side of them the river is, or the square. The water and the
+parks were in the file the streets come from, and only the plan and the page drew them. They are
+under all the rest, and darker than anything that is said of the run. A cell has one colour behind
+it and one in front, so under the dots of a street it is what most of it is, and where there is no
+street a shore is drawn in quarters of a cell. In the diagnostics the water is darker still, since
+an answer there is blue, and so are the streets it may be on. On a terminal of 256 colours the one
+nearest to either is the same grey, so they have a blue and a green picked by hand. With no colours
+at all there would be nothing to tell a river from a park, or either from the land, and they are
+left out. The view still opens on the map alone, and a river beyond its edge takes a `Z`.
+
 **The screen is text before it is a screen.** It is worked out whole, as lines, and only the ones
 that changed are sent to the terminal, which is what lets it be played over ssh. A test reads those
 lines, so what is on the screen at each scan is checked without a terminal. `curses`, which comes
@@ -1368,6 +1379,11 @@ Foundation's tile policy forbids fetching them ahead of time for offline use, an
 looked at in the middle of a walk, with no connection to lean on. The data is another matter. It
 is under the Open Database License, which asks to be credited, and every picture drawn from it
 says so at the foot.
+
+The green was what OpenStreetMap has as a park or a lawn, and two squares of Dolores were not in
+it. Both are recreation grounds there, one of them is a square as well, and neither is a park. One
+is a whole block, with walked streets on its four sides, and looked like any other. So squares and
+recreation grounds are asked for too, and drawn as a park is.
 
 The harder part is the one the plan of a walk already had: a dot on real streets reads as a
 fact. So an answer in doubt is drawn in another colour, whether the scans could not settle it

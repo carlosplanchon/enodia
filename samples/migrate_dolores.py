@@ -20,9 +20,9 @@ SNAPSHOT = "78b71626ea25426b0167b7cb44add86a8da40f80"
 # The folder, the day, the version of its files, and what its notes say of the walk
 # and of the map: they document the sweep and the pace but not a build ID.
 OUTINGS = (
-    ("dolores", "20260922", "1.0.0", "all", None, "button", "movement"),
-    ("dolores_busy", "20261203", "1.0.0", "busy", 1, "button", "movement"),
-    ("dolores_gps", "20261223", "1.0.0", "busy", None, "gps", "clock"),
+    ("dolores", "20260922", "1.0.1", "all", None, "button", "movement"),
+    ("dolores_busy", "20261203", "1.0.1", "busy", 1, "button", "movement"),
+    ("dolores_gps", "20261223", "1.0.1", "busy", None, "gps", "clock"),
 )
 
 

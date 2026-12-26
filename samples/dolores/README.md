@@ -1,6 +1,6 @@
 # Dolores, a real outing
 
-## Dataset `dolores-20260922-01` · 1.0.0
+## Dataset `dolores-20260922-01` · 1.0.1
 
 [Manifest](manifest.json) · Schema 1 · Capture Enodia unknown · Processing Enodia unknown
 
@@ -56,7 +56,9 @@ commands name it.
   ```
 
 - `dolores-streets.jsonl`: every way of the streets the notebook names, and the neighbourhood
-  around them, as `--geocode --streets --surroundings` wrote it. The street data is
+  around them, as `--geocode --streets --surroundings` wrote it. It did not ask for squares then,
+  so two were added on 2026-12-26: the one that takes up a block of this walk, which the command
+  brings now, and Plaza Constitución, which is farther south than it asks about. The street data is
   © OpenStreetMap contributors, available under the Open Database License (ODbL); see
   <https://www.openstreetmap.org/copyright>.
 

@@ -321,17 +321,18 @@ and 20 m in a car, and 15 m more for all the similarity it lacks. While an answe
 by the second, as you go on meanwhile. An answer the scans could not settle marks the other stretch
 it could be on with a hollow dot. The band is not drawn under `--match signal` or `--weigh alike`,
 where that distance was never measured. `--streets` adds the streets, and whatever `--surroundings`
-brought: the water, the parks and every named street. It needs a map whose fingerprints carry
-coordinates, which is one built from a notebook that `--geocode` has been through. A `--streets`
-file that is not there is an error, as a missing map is, and not a page quietly drawn with no
-streets. The mouse wheel zooms where the pointer is, a drag moves the view, and the buttons zoom in,
-out, back to the whole map, or follow you: zoomed in, each reload keeps you in the middle until you
-drag the map away. The keys `+`, `-`, `0` and `f` do the same. The page is light or dark as the
-system is. The Dark or Light button, or the key `t`, turns it to the other and keeps it there. The
-zoom and the theme are kept in the page's address, `live.html#view=x,y,width&follow&theme=dark`,
-which is how they last from one reload to the next. A copy is kept in the browser tab as well, so
-that a button pressed in the instant a reload sets out is not lost with it. The buttons and the keys
-answer from the moment the page appears, even while it is still reading the map.
+brought: the water, the parks and squares and every named street. It needs a map whose fingerprints
+carry coordinates, which is one built from a notebook that `--geocode` has been through. A
+`--streets` file that is not there is an error, as a missing map is, and not a page quietly drawn
+with no streets. The mouse wheel zooms where the pointer is, a drag moves the view, and the buttons
+zoom in, out, back to the whole map, or follow you: zoomed in, each reload keeps you in the middle
+until you drag the map away. The keys `+`, `-`, `0` and `f` do the same. The page is light or dark
+as the system is. The Dark or Light button, or the key `t`, turns it to the other and keeps it
+there. The zoom and the theme are kept in the page's address,
+`live.html#view=x,y,width&follow&theme=dark`, which is how they last from one reload to the next. A
+copy is kept in the browser tab as well, so that a button pressed in the instant a reload sets out
+is not lost with it. The buttons and the keys answer from the moment the page appears, even while it
+is still reading the map.
 
 A panel at the top left says what the run is doing: how long ago the page was written, the scan by
 its cycle number with how many networks it heard and how many of them the map knows, and how many of
@@ -501,12 +502,14 @@ GPS that was on for an hour and a half.
 | `q`, or Ctrl+C | leave |
 
 - **On the map** the lighter dots are the surveyed blocks. Fainter streets come from
-  `--streets`. The amber dot is Enodia's estimate and the cyan diamond is the GPS reference.
+  `--streets`. So do the water, in dark blue, and the parks and squares, in dark green, when
+  that file was written with `--surroundings`. The amber dot is Enodia's estimate and the cyan
+  diamond is the GPS reference.
   Each leaves a trail of the last minute and a half. The shaded streets show where the answer
   may be and a ring marks an alternative. When the run loses its place, the dot stays where it
   last was and turns grey, and the panel says for how long there has been no estimate. An arrow
   at the edge points to a position outside the view. Press `Z` to see more of the surrounding
-  area.
+  area, such as a river a few blocks off.
 - **Position** shows the street and progress from A to B. TRACKING means the run has a fresh
   estimate, and not that it is right. The dot is as amber when the run is in doubt, and then it
   is the panel that says so: UNCERTAIN, or HELD with how old the estimate is. With `--gps`, the
@@ -546,10 +549,11 @@ and `n` goes to where the run was uncertain, held its answer or had none.
 
 At 120 columns by 36 lines in a true-colour terminal the full field view fits. Smaller
 windows omit some readings. Below 66 by 20 only a summary fits. The map is drawn in braille
-dots. Press Tab for a table if the terminal font lacks those characters. A map without
-coordinates opens on the table. `NO_COLOR` draws it all without colours. What each answer was and
-whether it was wrong are in words and marks too, and how alike a block is in its width. Which trail
-is whose, and the shaded streets, are not.
+dots, and its shores in quarters of a character. Press Tab for a table if the terminal font lacks
+those. A map without coordinates opens on the table. `NO_COLOR` draws it all without colours, and
+leaves out the water and the parks. What each answer was and whether it was wrong are in words and
+marks too, and how alike a block is in its width. Which trail is whose, and the shaded streets, are
+not.
 
 A walk that is in the map is left out of it first, as in the report, and what the report takes this
 takes too: `--outing`, `--trust-clock` and the ways of matching.
@@ -666,14 +670,15 @@ HTML. If it is still busy after that, try again later or name another instance w
 
 `--streets FILE` keeps the shapes of the streets the notebook names, from the same one request.
 `--surroundings` adds a second request for the neighbourhood around the corners it found, 300 m
-on every side: the buildings, the water, the parks and every named street, walked or not, all
-into the same file for `--svg` and `--live-map` to draw. The streets nobody walked are kept
-apart and never used to place a scan. The data is OpenStreetMap's, under the Open Database
-License, and every picture drawn from it credits it at the foot. A line that already carries
-coordinates is never looked up again, but its streets are still asked for, so running
-`--geocode` on a notebook it has already been through, the `.geo.txt` itself, is how to fetch
-the shapes or the neighbourhood afterwards. When there is no street to ask about, the file is
-left as it was rather than written empty.
+on every side: the buildings, the water, the parks and squares and every named street, walked or
+not, all into the same file for `--svg`, `--live-map` and `--tui` to draw. A recreation ground and
+a lawn are drawn as a park is. The streets nobody walked are kept apart and never used to place a
+scan. The data is OpenStreetMap's, under the Open Database License, and every picture drawn from it
+credits it at the foot. A line that already carries coordinates is never looked up again, but its
+streets are still asked for, so running `--geocode` on a notebook it has already been through, the
+`.geo.txt` itself, is how to fetch the shapes or the neighbourhood afterwards, or the squares that
+an older file is without. When there is no street to ask about, the file is left as it was rather
+than written empty.
 
 The original notebook is never touched. Without `--out`, the result goes beside it with `.geo`
 before the suffix. A result that is already there is never written over, and with a corner

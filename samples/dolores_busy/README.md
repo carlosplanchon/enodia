@@ -1,6 +1,6 @@
 # Dolores with `--sweep busy`, a second real outing
 
-## Dataset `dolores-20261203-01` · 1.0.0
+## Dataset `dolores-20261203-01` · 1.0.1
 
 [Manifest](manifest.json) · Schema 1 · Capture Enodia unknown · Processing Enodia unknown
 

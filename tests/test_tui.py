@@ -50,20 +50,29 @@ from enodia.replay import (
     moment_of,
 )
 from enodia.streets import Street, StreetMap, write_streets
-from enodia.terminal import Canvas, blend
+from enodia.terminal import COLORS_256, NO_COLOR, TRUE_COLOR, Canvas, blend, style
 from enodia.track import GpsTrack
 from enodia.tui import (
+    BARE,
     BLOCK,
+    FIELD_GROUNDS,
+    FIELD_INKS,
     FRESH,
     GAP_S,
+    GROUND,
+    GROUNDS,
+    GROUNDS_256,
     INKS,
     LEAST,
     LIKE,
     PAGE,
+    PARK,
+    QUARTERS,
     ROAD,
     SPEEDS,
     SURE,
     TRAIL,
+    WATER,
     WHITE,
     ZOOMS,
     Dots,
@@ -187,10 +196,10 @@ def alone(log):
     return worked_out(rerun_of(log))
 
 
-def canvas_of(tape, cycle, width=100, height=30, streets=None, **view):
+def canvas_of(tape, cycle, width=100, height=30, streets=None, colours=TRUE_COLOR, **view):
     """Inspect the full diagnostics unless the field view was requested."""
     blocks = tape.rerun.blocks
-    plan = None if blocks is None else Plan(blocks, streets)
+    plan = None if blocks is None else Plan(blocks, streets, colours)
     options = {"gps": tape.gps, "details": True, **view}
     return draw(tape, plan, View(cycle - 1, **options), width, height)
 
@@ -860,6 +869,119 @@ def test_a_map_is_drawn_on_the_streets_around_it(tape):
     assert not without.roads and "OpenStreetMap" not in "".join(shown(tape, 5))
 
 
+def oblong(west, south, east, north):
+    """The four corners of a shape, from the middle of a map in metres."""
+    return [(west, south), (west, north), (east, north), (east, south)]
+
+
+def quarters_of(ground, width, height):
+    """What is under so many cells, a letter for each quarter of one."""
+    rows = [["?"] * 2 * width for _ in range(2 * height)]
+    for (x, y), (most, rest, one) in ground.items():
+        for which in range(4):
+            kind = rest if QUARTERS.index(one) >> which & 1 else most
+            letter = {BARE: ".", WATER: "~", PARK: "#"}[kind]
+            rows[2 * y + which // 2][2 * x + which % 2] = letter
+    return ["".join(row) for row in rows]
+
+
+def test_a_shore_is_as_fine_as_a_quarter_of_a_cell_and_an_island_is_not_water(tape):
+    # Six metres by six: a quarter is half a metre across and one down. The lake goes on to the
+    # west and the north of them, and a river passes under it that is drawn as a line.
+    plan, window = Plan(tape.rerun.blocks), Window(6, 3, 2.0, (0.0, 0.0))
+    plan.areas = [
+        (WATER, [oblong(-9, -2, 1, 9), oblong(-1.5, -1, -0.5, 1)]),
+        (PARK, [oblong(1.5, 0, 2.5, 2)]),
+    ]
+    plan.rivers = [[(-40.0, -2.4), (40.0, -2.4)]]
+    ground, _ = plan.drawn(window)
+    assert quarters_of(ground, 6, 3) == [
+        "~~~~~~~~....",
+        "~~~~~~~~.##.",
+        "~~~..~~~.##.",
+        "~~~..~~~....",
+        "~~~~~~~~....",
+        "~~~~~~~~~~~~",
+    ]
+    # Half and half, it is the land that is drawn over the water, so that a street which takes
+    # the place of what is drawn is over the water too.
+    assert ground[1, 1] == (WATER, BARE, "▐") and ground[4, 2] == (WATER, BARE, "▀")
+    assert ground[4, 0] == (BARE, PARK, "▗") and ground[0, 0] == (WATER, WATER, " ")
+
+
+def test_a_cell_has_two_colours_and_the_third_there_is_goes_without(tape):
+    plan = Plan(tape.rerun.blocks)
+    plan.areas = [(WATER, [oblong(-0.5, 0, 0, 1)]), (PARK, [oblong(0, -1, 0.5, 0)])]
+    assert plan.drawn(Window(1, 1, 2.0, (0.0, 0.0)))[0] == {(0, 0): (BARE, PARK, "▗")}
+
+
+def around(west, south, east, north):
+    """A shape by how far down the street its sides are, and how far south of it."""
+    return tuple(spot(*one) for one in ((west, south), (west, north), (east, north), (east, south)))
+
+
+# A river to the south of the street, with an island in it, a street that goes over it, and a
+# square on the way there.
+RIVERSIDE = StreetMap(
+    streets=(Street("Puente", (spot(300, -200), spot(300, 700))),),
+    water=((around(-400, 600, 2000, 400), around(600, 550, 900, 450)),),
+    parks=((around(1000, 250, 1200, 100),),),
+)
+
+
+@pytest.mark.parametrize("details", [True, False])
+@pytest.mark.parametrize("colours", [TRUE_COLOR, COLORS_256, NO_COLOR])
+def test_the_river_and_the_square_are_under_the_streets(tape, details, colours):
+    canvas = canvas_of(tape, 8, streets=RIVERSIDE, colours=colours, details=details)
+    left, top, across, down = (1, 2, 62, 21) if details else (2, 3, 61, 21)
+    plan = Plan(tape.rerun.blocks)
+    window = plan.window(across, down, 1)
+
+    def there(metres, south):
+        (x, y), arrow = window.cell(plan.metres(spot(metres, south)))
+        assert arrow is None
+        return canvas.rows[top + y][left + x]
+
+    land, road = (DARK_PAPER, INKS[ROAD]) if details else (GROUND, FIELD_INKS[ROAD])
+    known = {
+        TRUE_COLOR: GROUNDS if details else FIELD_GROUNDS,
+        COLORS_256: GROUNDS_256,
+        # With no colours there would be nothing to know them by.
+        NO_COLOR: {WATER: land, PARK: land},
+    }[colours]
+    assert [there(*one)[2] for one in ((100, 500), (750, 500), (1100, 175), (1300, 175))] == [
+        known[WATER],
+        land,
+        known[PARK],
+        land,
+    ]
+    over, before = there(300, 500), there(300, 250)
+    assert "\u2801" <= over[0] <= "\u28ff" and over[2] == known[WATER]
+    assert before[1:3] == (road, land)
+    if colours == NO_COLOR:
+        streets = replace(RIVERSIDE, water=(), parks=())
+        without = canvas_of(tape, 8, streets=streets, colours=colours, details=details)
+        assert over[1] == road and canvas.text() == without.text()
+    else:
+        # As dark as it is on land, it would be lost there.
+        assert over[1] == blend(WHITE, road, 0.35 if colours == COLORS_256 else 0.12)
+
+
+def test_the_river_is_not_the_grey_of_the_square_on_a_terminal_of_256_colours():
+    def behind(paper):
+        return style(WHITE, paper, False, COLORS_256).rpartition(";48;")[2]
+
+    assert behind(FIELD_GROUNDS[WATER]) == behind(FIELD_GROUNDS[PARK]) == "5;235m"
+    assert [behind(GROUNDS_256[one]) for one in (WATER, PARK)] == ["5;17m", "5;22m"]
+
+
+@pytest.mark.parametrize("details", [True, False])
+def test_whoever_drew_the_river_is_credited_with_no_street_beside_it(tape, details):
+    streets = replace(RIVERSIDE, streets=())
+    lines = canvas_of(tape, 8, streets=streets, details=details).text()
+    assert "© OpenStreetMap contributors" in "".join(lines)
+
+
 def test_nearer_the_window_goes_after_whoever_it_follows_without_going_with_every_step(tape):
     plan = Plan(tape.rerun.blocks)
     assert plan.window(60, 21, 1, spot(700)) == plan.window(60, 21, 1)
@@ -1516,6 +1638,22 @@ def test_the_command_draws_the_streets_it_is_given(desk, command, tmp_path):
     write_streets(streets, StreetMap(streets=(Street("Sur", (spot(-50, 100), spot(1600, 100))),)))
     status, sent = desk([*command, "--streets", str(streets)], (b" quit", b"q"))
     assert status == 0 and "© OpenStreetMap contributors" in sent
+
+
+RIVER_IN = {"truecolor": "48;2;13;43;69m", "": "48;5;17m"}
+
+
+@pytest.mark.parametrize("terminal", RIVER_IN)
+def test_the_command_draws_the_river_in_the_colours_the_terminal_has(
+    desk, command, tmp_path, monkeypatch, terminal
+):
+    streets = tmp_path / "calles.jsonl"
+    write_streets(streets, RIVERSIDE)
+    monkeypatch.setenv("NO_COLOR", "")
+    monkeypatch.setenv("COLORTERM", terminal)
+    status, sent = desk([*command, "--streets", str(streets)], (b"quit", b"q"))
+    assert status == 0
+    assert [one in sent for one in RIVER_IN.values()] == [one == terminal for one in RIVER_IN]
 
 
 @pytest.mark.parametrize(("terminal", "reading"), [("dumb", None), ("xterm", os.devnull)])
@@ -2249,6 +2387,20 @@ def test_a_run_on_the_terminal_has_the_streets_it_is_given(desk, follow, tmp_pat
     assert status == 0 and "OpenStreetMap" not in sent
     status, sent = desk([*follow.command, *flags, "--streets", str(tmp_path / "ninguna.jsonl")])
     assert (status, sent) == (1, "") and "no such streets file" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("terminal", RIVER_IN)
+def test_a_run_on_the_terminal_has_the_river_in_the_colours_the_terminal_has(
+    desk, follow, tmp_path, monkeypatch, terminal
+):
+    streets = tmp_path / "calles.jsonl"
+    write_streets(streets, RIVERSIDE)
+    monkeypatch.setenv("NO_COLOR", "")
+    monkeypatch.setenv("COLORTERM", terminal)
+    flags = ["--voice", "none", "--cycles", "2", "--streets", str(streets)]
+    status, sent = desk([*follow.command, *flags])
+    assert status == 0
+    assert [one in sent for one in RIVER_IN.values()] == [one == terminal for one in RIVER_IN]
 
 
 def test_a_map_with_nothing_to_draw_is_followed_on_the_table(desk, follow, tmp_path):

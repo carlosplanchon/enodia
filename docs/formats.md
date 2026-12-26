@@ -92,7 +92,7 @@ wc -l 2026-09-14T17-45-03.jsonl          # how many records the outing produced
 {"park": [[[-33.518, -58.221], [-33.518, -58.220], [-33.517, -58.220]]]}
 ```
 
-`street` lines are the streets the notebook names, and the only ones a scan is placed along. The rest come with `--surroundings` and are only drawn, but for the `road` lines, whose corners `--notebook-from-gps` looks for too: `road` is every named street in the box, walked or not, `water` and `park` are areas given as a list of rings drawn together even-odd, so an island in a river is a hole in it, and `river` is a waterway drawn as a line. A line that is not one of these, or a point that is not two finite numbers on the earth, is skipped, and a file written before these kinds existed reads as it always did.
+`street` lines are the streets the notebook names, and the only ones a scan is placed along. The rest come with `--surroundings` and are only drawn, but for the `road` lines, whose corners `--notebook-from-gps` looks for too: `road` is every named street in the box, walked or not, `water` and `park` are areas given as a list of rings drawn together even-odd, so an island in a river is a hole in it, a `park` being a square, a recreation ground or a lawn as well, and `river` is a waterway drawn as a line. A line that is not one of these, or a point that is not two finite numbers on the earth, is skipped, and a file written before these kinds existed reads as it always did.
 
 ## A GPS log
 

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "dataset_id": "dolores-20261203-01",
-  "dataset_version": "1.0.0",
-  "parent_sha256": null,
+  "dataset_version": "1.0.1",
+  "parent_sha256": "b520c6cc9588eae98cf2722e2880212548268bba6909c8e63f74d9b8517f557c",
   "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
   "captures": [
     {
@@ -28,7 +28,7 @@
     "pace": "movement",
     "gps_for_placement": false,
     "streets_dataset": "dolores-20260922-01",
-    "streets_sha256": "3ae15b21b9a8d04d6d8604e924ae4988e14516d98695be1cd8944ca1679d7000"
+    "streets_sha256": "f3d4fe6f0e804ee140c4cd9fdc9ba20b8670007120a82588a2fa6fcd5428324e"
   },
   "notebook_source": "button",
   "privacy": {
@@ -93,8 +93,8 @@
     },
     "dolores-busy-plan.svg": {
       "role": "result",
-      "bytes": 167086,
-      "sha256": "fc9d4245023a028512590b9020df14a164bf72d943695c2ab33610da000bf3a7"
+      "bytes": 167213,
+      "sha256": "52b1548f25543c5fbb2fb721000fc84f7c52f1239c243d73bd7fac5972fa9fff"
     },
     "dolores-busy-report.txt": {
       "role": "report",
@@ -109,8 +109,8 @@
     "README.md": {
       "role": "readme",
       "bytes": 6986,
-      "sha256": "142ee10add6be29b638df953359d34d0e434c15264e2da728fc7d3c9cc171398"
+      "sha256": "608824a70ef0d931f9f84caf102b0b1d2a8228f60546fb7a62ee9d80d5c6acc3"
     }
   },
-  "manifest_sha256": "b520c6cc9588eae98cf2722e2880212548268bba6909c8e63f74d9b8517f557c"
+  "manifest_sha256": "78eaf1b720e96029b58ef48e2dd278584941e7cd9ba2ab732211b786718456fa"
 }

@@ -1,6 +1,6 @@
 # Dolores with a GPS, a third real outing
 
-## Dataset `dolores-20261223-01` · 1.0.0
+## Dataset `dolores-20261223-01` · 1.0.1
 
 [Manifest](manifest.json) · Schema 1 · Capture Enodia unknown · Processing Enodia unknown
 

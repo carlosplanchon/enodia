@@ -643,9 +643,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--surroundings",
         action="store_true",
         help="with --geocode --streets: a second request for the neighbourhood around what was "
-        "found, the buildings, the water, the parks and every named street, so that --svg and "
-        "--live-map can draw it. Asked for separately because the box to ask about is not "
-        "known until the crossings are",
+        "found, the buildings, the water, the parks and squares and every named street, so that "
+        "--svg, --live-map and --tui can draw it. Asked for separately because the box to ask "
+        "about is not known until the crossings are",
     )
     parser.add_argument(
         "--svg",
@@ -1373,9 +1373,9 @@ def on_the_terminal(
     blocks = Blocks(run.fingerprints) if beside is None and placed else None
     if beside is not None:
         blocks = beside.blocks
-    plan = None if blocks is None else Plan(blocks, streets)
     told = Told()
     keys, screen, colours = sys.stdin.fileno(), sys.stdout.fileno(), colours_of(os.environ)
+    plan = None if blocks is None else Plan(blocks, streets, colours)
     try:
         # Two is what a program started from here writes its errors to, whatever `sys.stderr` is.
         with aside(2), full_screen(keys, screen, colours) as drawn_on, redirect_stdout(told):
@@ -1624,7 +1624,7 @@ def run_geocode(args: argparse.Namespace) -> int:
                 (around.buildings, "building", "buildings"),
                 (around.water, "stretch of water", "stretches of water"),
                 (around.rivers, "river", "rivers"),
-                (around.parks, "park", "parks"),
+                (around.parks, "park or square", "parks and squares"),
                 (around.roads, "named street", "named streets"),
             )
             if found
@@ -1771,10 +1771,11 @@ def show_run(rerun: Rerun, streets: StreetMap | None, title: str) -> None:
     from enodia.terminal import colours_of, full_screen
     from enodia.tui import Plan, Recorded, go_through_it
 
-    plan = None if rerun.blocks is None else Plan(rerun.blocks, streets)
+    colours = colours_of(os.environ)
+    plan = None if rerun.blocks is None else Plan(rerun.blocks, streets, colours)
     # Ctrl+C leaves, and so does a terminal that is gone.
     with suppress(KeyboardInterrupt, EOFError):
-        with full_screen(sys.stdin.fileno(), sys.stdout.fileno(), colours_of(os.environ)) as screen:
+        with full_screen(sys.stdin.fileno(), sys.stdout.fileno(), colours) as screen:
             go_through_it(Recorded(rerun, title), plan, screen)
 
 
