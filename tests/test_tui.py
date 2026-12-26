@@ -2013,9 +2013,9 @@ def test_the_keys_that_change_the_map_say_what_comes_of_them(tape):
     # From the table it goes to what is painted, though it was asked for before.
     assert "c matches" in shown(tape, 8, table=True, matches=True, **said)[-1]
     assert "Tab map" in shown(tape, 8, table=True)[-1]
-    for one in ("s names", "a APs", "o other", "r radio", "d full map"):
+    for one in ("s names", "a APs", "o other", "r radio", "b bars", "f full map"):
         assert one in shown(tape, 8, **said)[-1]
-    assert "d panel" in shown(tape, 8, full=True, **said)[-1]
+    assert "f panel" in shown(tape, 8, full=True, **said)[-1]
 
 
 # --- the map alone ----------------------------------------------------------------
@@ -2040,19 +2040,37 @@ def test_that_it_is_wrong_is_said_once_wherever_there_is_a_place_for_it(tape):
             assert "".join(shown(tape, 12, *size, **how)).count("x wrong block") == 1
 
 
-def test_d_goes_to_the_map_alone_and_back(tape):
-    assert pressing(tape, "d").full and not pressing(tape, "d", "d").full
+def test_f_goes_to_the_map_alone_and_back(tape):
+    assert pressing(tape, "f").full and not pressing(tape, "f", "f").full
     # What has a place in the panel, and the table, bring it back.
     for key, what in (("o", "other"), ("r", "radio"), ("tab", "table")):
-        seen = pressing(tape, "d", key)
+        seen = pressing(tape, "f", key)
         assert getattr(seen, what) and not seen.full
         # Asked for before or not.
-        again = pressing(tape, key, "d", key)
+        again = pressing(tape, key, "f", key)
         assert getattr(again, what) and not again.full
     # From the table it is the map that is asked for, and what is drawn on it stays.
-    seen = pressing(tape, "tab", "d")
+    seen = pressing(tape, "tab", "f")
     assert seen.full and not seen.table
-    assert pressing(tape, "o", "d", "a").other and pressing(tape, "d", "a", "c", "s").full
+    assert pressing(tape, "o", "f", "a").other and pressing(tape, "f", "a", "c", "s").full
+
+
+def test_b_takes_the_bars_off_the_line_of_the_run_and_puts_them_back(tape):
+    assert not pressing(tape, "b").bars and pressing(tape, "b", "b").bars
+    for size, lines_of_bars in (((120, 44), 3), ((120, 36), 2), ((100, 30), 1)):
+        with_them, without = (shown(tape, 8, *size, bars=one) for one in (True, False))
+        assert "50 m" in with_them[at_state(with_them) + 1]
+        # The line is the one there was, from one side to the other, and the map has their place.
+        line = without[at_state(without) + 1]
+        assert line[2] != " " and line.count("●") == 1 and "50 m" not in "".join(without)
+        assert at_state(without) == at_state(with_them) + lines_of_bars
+    # Where there is no room for them the key is not said, and changes nothing.
+    assert "b bars" in shown(tape, 8, 200, 28)[-1] and "b bars" not in shown(tape, 8, 200, 27)[-1]
+    assert shown(tape, 8, 80, 24) == shown(tape, 8, 80, 24, bars=False)
+    # From the map alone it is the bars that are asked for.
+    for keys in (("f", "b"), ("b", "f", "b")):
+        seen = pressing(tape, *keys)
+        assert seen.bars and not seen.full
 
 
 # --- all of it --------------------------------------------------------------------
@@ -2182,7 +2200,7 @@ def test_the_keys_that_matter_least_go_first_where_there_is_no_room(tape):
     for key in ("Space play", "← → step", "n p mistakes", "Tab scans", "? help", "q quit"):
         assert all(key in line for line in lines.values())
     # The way to the map alone is the last of the others to go.
-    others = {"c matches": 120, "j 8": 120, "- + speed": 120, "g GPS": 100, "d full map": 80}
+    others = {"c matches": 120, "j 8": 120, "- + speed": 120, "g GPS": 100, "f full map": 80}
     for key, least in others.items():
         assert {width for width in sizes if key in lines[width]} == {
             width for width in sizes if width >= least
@@ -2228,8 +2246,8 @@ def test_a_title_and_jump_at_the_terminal(desk, command):
     status, sent = desk(
         [*command, "--tui-title", "Dolores, Uruguay"],
         (b" quit", b"j15\r"),
-        (b"15 / 30", b"d"),
-        (b"BY THE WI-FI", b"q"),
+        (b"scan 15 of 30", b"f"),
+        (b" panel", b"q"),
     )
     assert status == 0 and "Dolores, Uruguay" in sent and "scan 15 of 30" in sent
 

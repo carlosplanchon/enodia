@@ -464,7 +464,7 @@ enodia --locate watch.jsonl --gps gps.jsonl --streets streets.jsonl --tui  # on 
 The report says how many answers were wrong. `--tui` takes you to each of them, to see what the run
 had to go by. It locates every scan of the log as `--locate --watch` did, or would have, and shows
 them on the whole terminal, one at a time: the answer on the map, the readings beside it, and the
-whole run on a line under both. Press `d` for the map alone, and again for the rest.
+whole run on a line under both. Press `f` for the map alone, and again for the rest.
 
 To try it on the December map of Dolores, run this from the checkout and press
 `j`, type `384` and press Enter. From there `n` goes to the next answer that was wrong. The
@@ -488,7 +488,8 @@ GPS that was on for an hour and a half.
 | Space | play it, at the pace of the walk, or stop. No scan waits for the next for over 5 seconds |
 | `←` `→` | a scan back, or on. `↑` `↓` and `h` `k` `l` also work |
 | `j`, or `J` | type a scan number, counting from 1, then Enter. Backspace edits and Esc cancels. |
-| `d` | the map with all of the screen, or with the readings beside it |
+| `b` | with the bars over the line of the run, or the line by itself |
+| `f` | the map with all of the screen, or with the readings beside it |
 | PgUp, PgDn | 30 scans back, or on |
 | Home, End | the first scan, or the last |
 | `n`, `p` | the next place something goes wrong, or the one before |
@@ -543,7 +544,7 @@ GPS that was on for an hour and a half.
   place, amber and broken where it was uncertain or held, grey where there was no answer and a red
   `x` where it was wrong. The dotted part covers scans still being worked out. From 28 lines up
   there are bars over it, of the distance to the GPS up to 50 m, or of the match when the GPS is
-  hidden. The times above it give elapsed and total log time. The cycle number in the original
+  hidden. `b` takes them off, and the map has their place. The times above it give elapsed and total log time. The cycle number in the original
   recording is given too where it differs from the scan number.
 - **Over the keys** is what there is to say of that scan, in the words of the live map: the other
   place, an answer held over scans that match nothing, how far short the match is, a radio that was
@@ -584,21 +585,20 @@ GPS that was on for an hour and a half.
   strongest networks, by the end of their address: `▲` is one that the map has and `+` one that it
   does not. It is what the networks say of themselves, and not a spectrum: a microwave oven, or how
   busy a channel is, does not show.
-- **With `d`** the map has all of the screen, and the line over it says what the run knew and where
+- **With `f`** the map has all of the screen, and the line over it says what the run knew and where
   it had you. `o`, `r` and Tab bring back what they show.
 
 What is wrong is what the report counts as wrong: another block, a place given off the map, or none
 given on it. The figures are the report's own. Without a GPS nothing says that an answer is wrong,
 and `n` goes to where the run was uncertain, held its answer or had none.
 
-At 120 columns by 36 lines in a true-colour terminal all of the figures fit, and
-from 40 lines the bars of the last scans do too. Smaller
-windows omit some, the least important first. Below 66 by 20 only a summary fits. The map is drawn in braille
-dots, and its shores in quarters of a character. Press Tab for a table if the terminal font lacks
-those. A map without coordinates opens on the table. `NO_COLOR` draws it all without colours, and
-leaves out the water and the parks. What each answer was and whether it was wrong are in words and
-marks too, and how alike a block is in its width. Which trail is whose, and the shaded streets, are
-not.
+At 120 columns by 36 lines in a true-colour terminal all of the figures fit, and from 40 lines the
+bars of the last scans do too. Smaller windows omit some, the least important first. Below 66 by 20
+only a summary fits. The map is drawn in braille dots, and its shores in quarters of a character.
+Press Tab for a table if the terminal font lacks those. A map without coordinates opens on the
+table. `NO_COLOR` draws it all without colours, and leaves out the water and the parks. What each
+answer was and whether it was wrong are in words and marks too, and how alike a block is in its
+width. Which trail is whose, and the shaded streets, are not.
 
 A walk that is in the map is left out of it first, as in the report, and what the report takes this
 takes too: `--outing`, `--trust-clock` and the ways of matching.

@@ -1060,7 +1060,8 @@ came out the same.
 out why an answer was wrong, and `d` went from one to the other. Nearly all that they had was the
 same, under other names and in other colours, and what only the second had was half a dozen figures
 and the graph of the run. So those are in the first, and where there is no room for them all, the
-ones that say the least go first. What `d` does now is give the map all of the screen.
+ones that say the least go first. The map can still have all of the screen,
+with `f`.
 
 The dot has the colour of its trail whatever the run made of its answer, so that it is seen at once
 which of the two is whose, and what the run knew of the answer is a word in the panel. PLACED there

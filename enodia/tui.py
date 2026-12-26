@@ -672,6 +672,7 @@ class View:
     said: str = ""
     until: float = field(default=0.0, compare=False)
     full: bool = False  # the map alone, with nothing beside it or under it
+    bars: bool = True  # over the line of the run, how far off it was or how well it matched
     jump: str | None = None  # scan number being typed, one-based
 
     def go(self, to: int, tape: Tape) -> None:
@@ -754,9 +755,12 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
     if key in ("j", "J"):
         view.jump = ""
         view.playing = view.playing and tape.live
-    elif key == "d":
+    elif key == "f":
         # The table has the panel's place as well, so from there it is the map that is asked for.
         view.full, view.table = view.table or not view.full, False
+    elif key == "b":
+        # With the map alone there is no line of the run for them to be over.
+        view.bars, view.full = view.full or not view.bars, False
     elif key in STEPS:
         # From where it is going, so that a key held down gets somewhere.
         view.go((view.index if view.goal is None else view.goal) + STEPS[key], tape)
@@ -2009,6 +2013,10 @@ def _state_of(tape: Tape, view: View) -> tuple[str, list[str], str]:
 FLAGS = (("m M", "flags", 1), ("m", "flag", 1))
 
 
+# How many lines it takes for there to be bars over the line of the run.
+WITH_BARS = 28
+
+
 def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
     """The keys there are, what each does, and how soon it goes where there is no room."""
     plays = ("live", "hold") if tape.live else ("play", "pause")
@@ -2028,7 +2036,8 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
         ("a", "APs", 8),
         ("o", "other", 8),
         ("r", "radio", 8),
-        ("d", "panel" if view.full else "full map", 1),
+        ("b", "bars", 7),
+        ("f", "panel" if view.full else "full map", 1),
         ("?", "help", 0),
         ("q", "end" if tape.live else "quit", 0),
     ]
@@ -2046,7 +2055,7 @@ def _there_is(key: str, tape: Tape) -> bool:
 def _draw_keys(canvas: Canvas, y: int, width: int, tape: Tape, view: View) -> None:
     pad = 2
     canvas.fill(0, y, width, canvas.height - y, STRIP)
-    keys = _keys(tape, view)
+    keys = [one for one in _keys(tape, view) if one[0] != "b" or canvas.height >= WITH_BARS]
 
     def room() -> int:
         return sum(len(key) + len(does) + 3 for key, does, _ in keys)
@@ -2087,7 +2096,7 @@ HELP = (
     ("g", "With the GPS, or without it"),
     ("s a o r", "Street names, APs, the other block and why, the radio"),
     ("m M", "The next scan flagged as it went, or the one before"),
-    ("j d", "Jump to a scan by number, or the map alone"),
+    ("j f b", "Jump to a scan by number, the map alone, the bars"),
     ("q", "Leave"),
 )
 # What some of them do to a run that is going on.
@@ -2384,7 +2393,8 @@ def _draw_all(canvas: Canvas, tape: Tape, plan: Plan | None, view: View) -> None
     # the corners at its two ends, would be cut before the second.
     notes = 1 + (height >= 28)
     # And of the bars over the line of the run, which with the map alone is not there either.
-    graph = 0 if view.full else (height >= 28) + (height >= 34) + (height >= 40)
+    shown = view.bars and not view.full
+    graph = (height >= WITH_BARS) + (height >= 34) + (height >= 40) if shown else 0
     run = 0 if view.full else graph + 1
     # In the smallest there is the line of the run gives its place to what there is to say.
     kept = int(top > 1 or view.full)
