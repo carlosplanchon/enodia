@@ -1109,6 +1109,13 @@ that the map has at one block, on a channel that was listened on, and that is no
 the match alone. The levels and the scans before, which can choose the less alike of the two, are
 named as what settled it.
 
+**A channel nobody listened to is not a quiet one.** `r` draws the channels, and what it has to keep
+apart is what the matching keeps apart: heard by this scan, filled in from one of the last 20
+seconds, listened to with nothing there, and not listened to. On the third outing, of some 12,100
+times that a channel had a network on it, 102 were from before, since the planner goes back to the
+channels where there is something. It goes by the same times as the filling in, and at every scan of
+that outing the channels it says were listened to are the ones the scan was compared on.
+
 It could have been hills, in perspective, and that was drawn and left out. A hill hides what is
 behind it, whichever side it is looked at from. And there is hardly a landscape: a block with no
 corner in common with the brightest is nearly as alike in 1 to 3 scans of a hundred. What a scan

@@ -501,6 +501,7 @@ GPS that was on for an hour and a half.
 | `s` | with the names of the streets, or without them |
 | `a` | with the access points, or without them |
 | `o` | the other block it could be on and what says which, or the readings again |
+| `r` | what the radio hears on each channel, or the readings again |
 | `m`, `M` | the next scan that was flagged as the run went on, or the one before |
 | `?` | the keys, and what the marks are |
 | `q`, or Ctrl+C | leave |
@@ -567,6 +568,15 @@ GPS that was on for an hour and a half.
   "not heard" says something too, since the map has it at one of them. They do not add up to the
   difference, because each is taken out alone. The networks go by the end of their address, and the
   ones heard are on the map with the same marks, empty when their place is loose (`△`, `▽`).
+- **With `r`** the panel has the channels, by band: a bar for each, as high as the strongest network
+  on it, and under it its number and how many networks are there. A scan listens to some of the
+  channels, and what the last 20 seconds heard on the rest is filled in, so a bright bar is of this
+  scan and a dim one is from before. `─` is a channel that was listened to with nothing on it, and
+  `?` one that nobody listened to, which says nothing of what is there. There is a place for each
+  channel that the map has a network on, or that the run has heard one on. Under them are the
+  strongest networks, by the end of their address: `▲` is one that the map has and `+` one that it
+  does not. It is what the networks say of themselves, and not a spectrum: a microwave oven, or how
+  busy a channel is, does not show.
 - **Diagnostics** (`d`) also show the speed, the travel mode, how many walks agree and
   the estimated distance within which two answers in three fall, where available. Of the GPS
   they have what it says of the answer, how far from it the answers were on average up to that

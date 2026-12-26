@@ -1658,6 +1658,103 @@ def test_what_settled_it_is_what_the_run_went_by():
     assert settled(clear, found=False) == "an earlier scan"
 
 
+# --- what the radio hears -----------------------------------------------------------
+
+
+def on_channel(frequency, name, dbm):
+    return replace(level_of(name, dbm), frequency=frequency)
+
+
+@pytest.fixture
+def listening():
+    """A run of three scans four seconds apart, on a card that listens to some channels in each,
+    and what is said of the radio at one of them, a line each."""
+    blocks = [
+        Fingerprint(
+            Place("Artigas y 0", "Artigas y 1", along / 100, *spot(along), 100.0),
+            (level_of("A", -50), on_channel(2437, "B", -60), on_channel(5180, "C", -70)),
+            BEFORE,
+            f"{BEFORE}#0",
+            at(0),
+        )
+        for along in (0, 50, 100)
+    ]
+    live = Live(LiveRun(blocks), "en vivo")
+    a, b, z = level_of("A", -40), on_channel(2437, "B", -70), on_channel(2462, "Z", -80)
+    for second, swept, own, before in (
+        (0, {2412, 2437, 2462}, [a, b, z], []),
+        (4, {2412}, [a], [b, z]),
+        (30, {2412, 2437}, [b], []),
+    ):
+        scan = LogRecord("scan", at(second), swept=frozenset(swept))
+        live.add(Moment(scan, look=InView([*own, *before])), float(second))
+
+    def said(index, width=48, height=40, **view):
+        rows = tui._the_radio(live, View(index, radio=True, details=True, **view), width, height)
+        return rows, ["".join(one for _, one, _ in row.cells) for row in rows]
+
+    said.live = live
+    return said
+
+
+def test_the_channels_are_the_ones_of_the_map_and_the_ones_heard(listening):
+    live = listening.live
+    # The one that the map does not have is there since it was heard, and stays.
+    assert live.channels == [2412, 2437, 2462, 5180] == live.channels
+    assert live.swept_ago(1) == {2412: 0.0, 2437: 4.0, 2462: 4.0}
+    # What is older than what fills in a scan is not heard any more.
+    assert live.swept_ago(2) == {2412: 0.0, 2437: 0.0}
+
+
+def test_what_is_heard_now_and_before_and_what_nobody_listened_to_are_told_apart(listening):
+    rows, _ = listening(1)
+    lines = [row for row in rows if row.cells]
+    lowest = next(row for row in lines if any("-100" in one for _, one, _ in row.cells))
+    first, second, third = (cell for cell in lowest.cells if "-100" not in cell[1])
+    assert first[1][0] == second[1][0] == third[1][0] == "█"
+    # On 1 it is of this scan, and on 6 and 11 of the one before.
+    assert first[2] == tui.KEY != second[2] == third[2]
+    high = next(row for row in lines if any("-40" in one for _, one, _ in row.cells))
+    assert [cell[0] for cell in high.cells if "-40" not in cell[1]] == [first[0]]
+    # Nobody listened to the one of 5 GHz.
+    fives = [row for row in lines if any("-100" in one for _, one, _ in row.cells)][1]
+    assert [one for _, one, _ in fives.cells if "-100" not in one] == ["?"]
+    # Later, 1 was listened to with nothing on it, and 11 not for longer than counts.
+    later = next(row for row in listening(2)[0] if any("-100" in one for _, one, _ in row.cells))
+    marks = [one[0] for _, one, _ in later.cells if "-100" not in one]
+    assert marks == ["─", "█", "?"]
+
+
+def test_the_strongest_are_listed_with_what_the_map_has_and_how_old_they_are(listening):
+    rows, _ = listening(1)
+    top = next(at for at, row in enumerate(rows) if row.left == "THE STRONGEST")
+    assert rows[top].right == "map has 2 of 3"
+    a, b, z = (level_of(one, 0).key[-5:] for one in "ABZ")
+    assert [(row.left, row.right) for row in rows[top + 1 :]] == [
+        (f"▲ …{a}  ch 1", "-40"),
+        (f"▲ …{b}  ch 6, 4 s ago", "-70"),
+        (f"+ …{z}  ch 11, 4 s ago", "-80"),
+    ]
+
+
+@pytest.mark.parametrize("details", [True, False])
+def test_what_the_radio_hears_has_the_place_of_the_readings(tape, details):
+    assert pressing(tape, "r").radio and not pressing(tape, "r", "r").radio
+    # It and the other block are in the same place, so there is one of them.
+    for keys, there in ((("o", "r"), (False, True)), (("r", "o"), (True, False))):
+        assert (pressing(tape, *keys).other, pressing(tape, *keys).radio) == there
+    assert pressing(tape, "tab", "r").radio and not pressing(tape, "tab", "r").table
+    options = {"radio": True, "details": details, "gps": False}
+    said = "\n".join(shown(tape, 8, 140, 44, **options))
+    assert "WHAT THE RADIO HEARS" in said and "2.4 GHz" in said and "THE STRONGEST" in said
+    assert "Walks that agree" not in said
+    # In little room there are still the bars, and nothing goes out of the panel.
+    for width, height in (LEAST, (80, 24), (100, 30)):
+        lines = shown(tape, 8, width, height, **options)
+        assert "-100" in "\n".join(lines) and "Space" in lines[-1]
+    assert "No card could scan" in "\n".join(shown(tape, 13, 140, 44, **options))
+
+
 # --- how near it is seen ------------------------------------------------------------
 
 
@@ -1917,6 +2014,8 @@ def test_the_keys_that_change_the_map_say_what_comes_of_them(tape):
     assert "s no names" in shown(tape, 8, width=140)[-1]
     assert "s names" in shown(tape, 8, width=140, names=False)[-1]
     assert "s names" in shown(tape, 8, width=140, table=True)[-1]
+    assert "r radio" in shown(tape, 8, width=160)[-1]
+    assert "r readings" in shown(tape, 8, width=160, radio=True)[-1]
     assert "o other" in shown(tape, 8, width=160)[-1]
     assert "o readings" in shown(tape, 8, width=160, other=True)[-1]
     assert "a APs" in shown(tape, 8, width=160)[-1]
@@ -1935,7 +2034,7 @@ def test_the_help_says_the_keys_and_the_marks(tape, alone):
     assert "Nearer, or farther: twice, four times, and back" in said
     assert "What this scan by itself is like, or the trails" in said
     assert "Where it had you: amber in doubt, grey once lost" in said
-    assert "Street names, APs heard, or the other block and why" in said and "│ q  " in said
+    assert "Street names, APs, the other block and why, the radio" in said and "│ q  " in said
     # With no scan flagged there is no key to go to one. With one, the least there is loses the
     # key to leave, which is on the line under it.
     for flags, lost in ((set(), "m M"), ({3}, "q")):

@@ -60,8 +60,8 @@ from enodia.fingerprint import (
     rounded_down,
     stretch_lines,
 )
-from enodia.netlog import LogRecord, counted, how_long
-from enodia.reconcile import corner_streets, folded, is_stop
+from enodia.netlog import LogRecord, channel_for, counted, how_long
+from enodia.reconcile import FILL_WITHIN, corner_streets, folded, is_stop
 from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun, tenth
 from enodia.streets import Line, StreetMap, east_north
 from enodia.terminal import (
@@ -193,6 +193,14 @@ FIELD_INKS = {
 PINNED, LOOSE = "▲", "△"
 HEARD = f"{PINNED} APs heard"
 FAINT_DBM, LOUD_DBM = -90.0, -55.0
+# The levels that the bars of the channels go from and to, how many lines they take at the least
+# and at the most, and how many networks are listed under them.
+QUIET_DBM, NEAR_DBM = -100.0, -40.0
+LINES_LEAST, LINES_MOST = 3, 6
+HEARD_MOST = 12
+# A channel that was listened to with nothing on it, and one that nobody listened to.
+SILENT, UNSWEPT = "─", "?"
+UNKNOWN = "+"  # a network that the map does not have
 # A scan that somebody flagged as the run went on.
 FLAG, FLAG_INK = "■", "#ffe08a"
 # With the other block an answer could be on, the ones that say the answer and that say the other.
@@ -329,6 +337,14 @@ class Tape:
         self._off, self._given = 0.0, 0
         self._looks: dict[tuple[int, int, bool], tuple[State, float | None]] = {}
         self._alike: tuple[InView, dict[Tenth, float]] | None = None
+        # The frequencies of `channels`, and how many of the scans those are from.
+        self._mapped_on = {
+            network.frequency
+            for one in run.fingerprints
+            for network in one.networks
+            if network.frequency is not None
+        }
+        self._heard_of = 0
         self._apart: tuple[InView, Location, Apart | None] | None = None
 
     @property
@@ -435,6 +451,31 @@ class Tape:
                 return at
         return None
 
+    def swept_ago(self, index: int) -> dict[int, float]:
+        """How long before a scan each frequency was last listened to, in seconds, for as long
+        as what was heard then fills in the scans after it (`LastHeard`)."""
+        ago: dict[int, float] = {}
+        for at in range(index, -1, -1):
+            since = self.at[index] - self.at[at]
+            if since > FILL_WITHIN.total_seconds():
+                break
+            for frequency in self.moments[at].scan.swept or ():
+                ago.setdefault(frequency, since)
+        return ago
+
+    @property
+    def channels(self) -> list[int]:
+        """The frequencies there is a place for: the ones the map has networks on, and the ones
+        that the run has heard one on."""
+        known = self._mapped_on | {
+            network.frequency
+            for one in self.moments[self._heard_of :]
+            for network in one.look or ()
+            if network.frequency is not None
+        }
+        self._mapped_on, self._heard_of = known, len(self.moments)
+        return sorted(known)
+
     def next_flag(self, index: int) -> int | None:
         """The first scan flagged after one."""
         return min((at for at in self.flags if at > index), default=None)
@@ -526,6 +567,7 @@ class Live(Tape):
         """Take in a cycle of the run, as it ends."""
         if self.moments[0] is NOT_YET:
             self.moments, self.at = [], []
+            self._heard_of = 0
             self._looks.clear()
         self.moments.append(moment)
         self.at.append(now)
@@ -649,6 +691,7 @@ class View:
     names: bool = True  # of the streets
     access: bool = False  # the access points, where each is heard best
     other: bool = False  # the other block an answer could be on, and what says which
+    radio: bool = False  # what is heard on each channel, instead of the readings
     help: bool = False
     # An answer to the last key, until the next one, or until so long in a run that goes on.
     said: str = ""
@@ -778,6 +821,10 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
         view.access, view.table = view.table or not view.access, False
     elif key == "o":
         view.other, view.table = view.table or not view.other, False
+        view.radio = False  # which has the same place in the panel
+    elif key == "r":
+        view.radio, view.table = view.table or not view.radio, False
+        view.other = False
     elif key == "m" and isinstance(tape, Live):
         view.said = tape.flag(view.index)
     elif key in ("m", "M"):
@@ -1629,6 +1676,7 @@ class Row:
     spare: int = 0  # the more it is, the sooner it goes where there is no room for all
     bars: Sequence[Moment] = ()  # or a bar for each of some scans, in its colour
     progress: float | None = None  # how far along the block, from A to B
+    cells: Sequence[tuple[int, str, str]] = ()  # or what goes from some of its cells, and its ink
 
 
 RULED = Row("─", ink=RULE, spare=6)
@@ -1659,7 +1707,7 @@ def _bar(moment: Moment) -> str:
     return " " if moment.found is None else BARS[min(int(8 * moment.found.score / ALIKE), 7)]
 
 
-def _panel(tape: Tape, view: View, width: int) -> list[Row]:
+def _panel(tape: Tape, view: View, width: int, height: int) -> list[Row]:
     """What is said of a scan, a line for each thing, and the same lines for every scan.
 
     The answer, then the GPS, then what the answer was given on. A figure is always on the
@@ -1691,6 +1739,8 @@ def _panel(tape: Tape, view: View, width: int) -> list[Row]:
         rows += [RULED, *_by_the_gps(tape, view)]
     if view.other:
         return [*rows, RULED, *_the_other(tape, view, state.ink, MUTED, MUTED)]
+    if view.radio:
+        return [*rows, RULED, *_the_radio(tape, view, width, height - len(rows))]
     swept = None if moment.scan.swept is None else len(moment.scan.swept)
     rows += [
         RULED,
@@ -1772,6 +1822,99 @@ def _the_other(tape: Tape, view: View, one_ink: str, title: str, muted: str) -> 
     return rows
 
 
+def _the_radio(tape: Tape, view: View, width: int, height: int) -> list[Row]:
+    """What is heard on each channel, how strong the strongest is and how many there are, and the
+    strongest networks, in so many lines or the least that takes.
+
+    A scan listens to some of the channels, and is filled in with what the ones before it heard
+    on the rest. What this one heard is bright and what is from before is dim. A channel with
+    nothing on it is one thing, and one that nobody has listened to is another.
+    """
+    moment, ink = tape.moments[view.index], KEY if view.details else AMBER
+    title, muted, paper = (MUTED, MUTED, PANEL) if view.details else (AMBER, FAINT, SLATE)
+    rows = [Row("WHAT THE RADIO HEARS", "dBm", title, muted, bold=True, spare=3)]
+    if moment.look is None:
+        return [*rows, Row("No card could scan", ink=muted)]
+    dim = blend(ink, paper, 0.45)
+    ago, heard = tape.swept_ago(view.index), moment.look.networks
+    says = moment.scan.swept is not None  # which channels it listened to
+
+    def since(frequency: int | None) -> float:
+        # One heard where no scan says it listened was heard by this one.
+        return 0.0 if frequency is None else ago.get(frequency, 0.0)
+
+    bands: dict[str, list[int]] = {}
+    for one in tape.channels:
+        bands.setdefault(
+            "2.4 GHz" if one < 3000 else "5 GHz" if one < 5925 else "6 GHz", []
+        ).append(one)
+    many = max(len(bands), 1)
+    # Beside its bars a band has its name, its channels and how many are on each.
+    lines = min(max((height - 3 * many - 2) // many - 2, LINES_LEAST), LINES_MOST)
+    for number, (band, channels) in enumerate(bands.items()):
+        # The third one, of the few cards that have it, goes where there is no room.
+        spare = int(number > 1)
+        on = {one: [n for n in heard if n.frequency == one] for one in channels}
+        pitch = min(max((width - 5) // len(channels), 1), 4)
+        bars: list[list[tuple[int, str, str]]] = [[] for _ in range(lines)]
+        names: list[tuple[int, str, str]] = []
+        counts: list[tuple[int, str, str]] = []
+        free = 0
+        for at, one in zip(range(5, width, pitch), channels, strict=False):
+            wide, bright = max(pitch - 1, 1), since(one) == 0.0
+            levels = [n.strength for n in on[one] if n.has_signal]
+            if on[one]:
+                most = max(levels, default=QUIET_DBM)
+                share = (most - QUIET_DBM) / (NEAR_DBM - QUIET_DBM)
+                eighths = min(max(round(share * 8 * lines), 1), 8 * lines)
+                for up in range(ceil(eighths / 8)):
+                    full = BARS[min(eighths - 8 * up, 8) - 1]
+                    bars[lines - 1 - up].append((at, full * wide, ink if bright else dim))
+                counts.append((at, str(len(on[one])), TEXT if bright else muted))
+            else:
+                mark = SILENT if one in ago else UNSWEPT if says else ""
+                colour = TEXT if one in ago and bright else muted
+                bars[-1].append((at, mark * (wide if mark == SILENT else 1), colour))
+            name = str(channel_for(one) or one)
+            if at >= free and at + len(name) <= width:
+                names.append((at, name, muted))
+                free = at + len(name) + 1
+        # The two ends of the bars, on the left of them.
+        bars[0].append((0, f"{NEAR_DBM:.0f}", muted))
+        bars[-1].append((0, f"{QUIET_DBM:.0f}"[:4], muted))
+        total = counted(sum(map(len, on.values())), "network")
+        rows.append(Row(band, total, muted, muted, spare=2))
+        rows += [Row(cells=line, spare=spare) for line in bars]
+        rows += [Row(cells=names, spare=spare), Row(cells=counts, spare=4)]
+    legend, at = [], 0
+    for mark, means, colour in (
+        ("█", "now", ink),
+        ("█", "before", dim),
+        (SILENT, "silent", TEXT),
+        (UNSWEPT, "not listened", muted),
+    ):
+        if at + 2 + len(means) <= width:
+            legend += [(at, mark, colour), (at + 2, means, muted)]
+        at += len(means) + 4
+    rows += [Row(cells=legend, spare=5), Row("─", ink=RULE if view.details else HAIRLINE, spare=7)]
+    strongest = sorted(
+        (one for one in heard if one.identified and one.has_signal),
+        key=lambda one: (-one.strength, one.key),
+    )
+    known = sum(one.key in tape.run.mapped for one in strongest)
+    rows.append(
+        Row("THE STRONGEST", f"map has {known} of {len(strongest)}", title, muted, True, spare=7)
+    )
+    for spare, one in enumerate(strongest[:HEARD_MOST], 7):
+        before = since(one.frequency)
+        mark = PINNED if one.key in tape.run.mapped else UNKNOWN
+        when = f", {before:.0f} s ago" if before else ""
+        said = f"{mark} …{one.key[-5:]}  ch {channel_for(one.frequency) or '—'}{when}"
+        colour = muted if before else TEXT
+        rows.append(Row(said, f"{one.strength:.0f}", colour, colour, spare=spare))
+    return rows
+
+
 def _by_the_gps(tape: Tape, view: View) -> list[Row]:
     """What the GPS says of a scan, and which one that is when it is another."""
     of = tape.told_of(view.index, view.playing)
@@ -1827,12 +1970,16 @@ def _fitted(rows: Sequence[Row], height: int) -> list[Row]:
 def _draw_panel(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
     canvas.fill(*box, PANEL)
     x, width = box.x + 1, box.width - 2
-    for y, row in enumerate(_fitted(_panel(tape, view, width), box.height)[: box.height], box.y):
+    for y, row in enumerate(
+        _fitted(_panel(tape, view, width, box.height), box.height)[: box.height], box.y
+    ):
         if row.left == RULED.left:
             canvas.put(x, y, "─" * width, row.ink)
             continue
         for at, one in enumerate(row.bars, x + width - len(row.bars)):
             canvas.mark(at, y, _bar(one), _seen(one, view.gps).ink)
+        for at, one, ink in row.cells:
+            canvas.put(x + at, y, one, ink, width=width - at)
         room = width - len(row.right) - 1 if row.right else width
         canvas.put(x, y, row.left, row.ink, bold=row.bold, width=room)
         canvas.put_right(x + width, y, row.right, row.figure, bold=row.bold)
@@ -2002,6 +2149,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             FLAGS[tape.live],
             ("a", "no APs" if view.access and not view.table else "APs", 7),
             ("o", "readings" if view.other and not view.table else "other", 7),
+            ("r", "readings" if view.radio and not view.table else "radio", 7),
             ("d", "field", 5),
             ("?", "help", 0),
             ("q", "end" if tape.live else "quit", 0),
@@ -2022,6 +2170,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             FLAGS[tape.live],
             ("a", "APs", 8),
             ("o", "other", 8),
+            ("r", "radio", 8),
             ("d", "details", 1),
             ("?", "help", 0),
             ("q", "end" if tape.live else "quit", 0),
@@ -2066,7 +2215,7 @@ HELP = (
     ("z Z", "Nearer, or farther: twice, four times, and back"),
     ("c", "What this scan by itself is like, or the trails"),
     ("g", "With the GPS, or without it"),
-    ("s a o", "Street names, APs heard, or the other block and why"),
+    ("s a o r", "Street names, APs, the other block and why, the radio"),
     ("m M", "The next scan flagged as it went, or the one before"),
     ("J d", "Jump to a scan by number, or the full diagnostics"),
     ("q", "Leave"),
@@ -2186,7 +2335,7 @@ def _field_status(tape: Tape, view: View) -> tuple[str, str, str]:
     return state.word.upper(), age, CORAL
 
 
-def _field_rows(tape: Tape, view: View, width: int, note: str) -> list[Row]:
+def _field_rows(tape: Tape, view: View, width: int, note: str, height: int) -> list[Row]:
     """Keep a fixed place for each reading as the run advances, even through gaps."""
     moment = tape.moments[view.index]
     shown, found = moment.shown, moment.found
@@ -2209,6 +2358,9 @@ def _field_rows(tape: Tape, view: View, width: int, note: str) -> list[Row]:
     rows += [gap, rule]
     if view.other:
         return [*rows, *_the_other(tape, view, AMBER, AMBER, FAINT)]
+    if view.radio:
+        # The two gaps and the line before it are the first to go.
+        return [*rows, *_the_radio(tape, view, width, height - len(rows) + 3)]
     if view.gps:
         of = tape.told_of(view.index, view.playing)
         told = tape.moments[of]
@@ -2273,7 +2425,7 @@ def _field_panel(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
     canvas.put(box.x, box.y, "─" * box.width, blend(ink, SLATE, 0.7))
     canvas.put(x, box.y + 1, f"● {status}", ink, bold=True)
     canvas.put_right(end, box.y + 1, "POSITION", FAINT)
-    rows = _fitted(_field_rows(tape, view, width, note), box.height - 2)
+    rows = _fitted(_field_rows(tape, view, width, note, box.height - 2), box.height - 2)
     for y, row in enumerate(rows, box.y + 2):
         if row.bars:
             for at, one in enumerate(row.bars, end - len(row.bars)):
@@ -2281,6 +2433,8 @@ def _field_panel(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
         elif row.left == RULED.left:
             canvas.put(x, y, "─" * width, HAIRLINE)
         else:
+            for at, one, ink in row.cells:
+                canvas.put(x + at, y, one, ink, width=width - at)
             room = width - len(row.right) - 1 if row.right else width
             canvas.put(x, y, row.left, row.ink, width=room, bold=row.bold)
             canvas.put_right(end, y, row.right, row.figure, bold=row.figure != FAINT)
