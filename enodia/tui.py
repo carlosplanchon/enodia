@@ -148,7 +148,7 @@ ARROWS = {
 
 # The field view keeps the two trails in their own colours, even when the run loses its
 # place. The status line says how recent the answer is and whether the run is sure of it.
-NIGHT, STRIP, SLATE = "#0a1015", "#10171d", "#111a21"
+NIGHT, GROUND, STRIP, SLATE = "#0a1015", "#0b1219", "#10171d", "#111a21"
 BRIGHT, LABEL, FAINT, HAIRLINE = "#edf3f7", "#c5d0d9", "#94a5b2", "#2a3943"
 AMBER, CYAN, MINT, CORAL = "#ffbd59", "#69d6e5", "#6adcb1", "#ff8679"
 FIELD_INKS = {
@@ -887,7 +887,7 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         return window.dot(plan.metres(place))
 
     inks = INKS if view.details else FIELD_INKS
-    paper = PAPER if view.details else NIGHT
+    paper = PAPER if view.details else GROUND
     here_ink = state.ink if view.details else AMBER
     gps_ink = DARK_GPS if view.details else CYAN
     dots = Dots(box.width, box.height, plan.drawn(window))
@@ -1279,7 +1279,8 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             ("← →", "step", 0),
             ("n p", "mistakes" if view.gps else "doubts", 0),
             ("- +", "speed", 4),
-            ("j", "jump", 5),
+            # In as much room as the last scan's takes, or the keys after it would move about.
+            ("j", str(view.index + 1).ljust(len(str(tape.total))), 5),
             ("Tab", "map" if view.table else "scans", 0),
             ("c", "trails" if view.matches and not view.table else "matches", 6),
             ("g", "GPS", 3),
@@ -1542,9 +1543,10 @@ def _field_panel(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
 
 
 def _field_heading(canvas: Canvas, top: int, tape: Tape, view: View) -> None:
+    """What run it is, on a strip of so many lines, the last of which is ruled if there is room."""
     moment = tape.moments[view.index]
     y, end = int(top == 3), canvas.width - 2
-    canvas.fill(0, 0, canvas.width, y + 1, STRIP)
+    canvas.fill(0, 0, canvas.width, top, STRIP)
     if top > 1:
         canvas.put(0, y + 1, "─" * canvas.width, HAIRLINE)
     canvas.put(2, y, "◉  E N O D I A", AMBER, bold=True)
@@ -1582,6 +1584,7 @@ def _field_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan | None, view: Vi
         _draw_widths(canvas, x + 12, y, end)
     elif end - x >= 22:
         canvas.put(x + 14, y, counted(len(plan.blocks), "block"), FAINT, width=end - x - 14)
+    canvas.fill(*box, GROUND)
     _draw_map(canvas, box, tape, plan, view)
 
 

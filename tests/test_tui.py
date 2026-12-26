@@ -1260,18 +1260,38 @@ def test_field_view_keeps_the_time_of_a_delayed_gps_and_warns_when_live_scans_st
 
 
 def test_field_keys_that_matter_least_go_first_where_there_is_no_room(tape):
-    sizes = (121, 120, 100, 80, 66)
+    sizes = (120, 100, 80, 66)
     lines = {width: shown(tape, 8, width=width, details=False)[-1] for width in sizes}
     for key in ("Space play", "← → step", "n p mistakes", "Tab scans", "? help", "q quit"):
         assert all(key in line for line in lines.values())
     # The way to the diagnostics is the last of the others to go, and they have the way back.
-    others = {"c matches": 121, "j jump": 120, "- + speed": 120, "g GPS": 100, "d details": 80}
+    others = {"c matches": 120, "j 8": 120, "- + speed": 120, "g GPS": 100, "d details": 80}
     for key, least in others.items():
         assert {width for width in sizes if key in lines[width]} == {
             width for width in sizes if width >= least
         }
     assert "d field" in shown(tape, 8, width=120)[-1]
     assert "n p doubts" in shown(tape, 8, details=False, gps=False)[-1]
+    # A scan with one figure more leaves the keys after it where they were.
+    later = shown(tape, 12, width=120, details=False)[-1]
+    assert "j 12" in later and later.index("Tab") == lines[120].index("Tab")
+
+
+def test_field_heading_is_one_strip_down_to_its_line_and_the_map_has_a_ground_of_its_own(tape):
+    for height, top in ((36, 3), (28, 2), (24, 1)):
+        canvas = canvas_of(tape, 8, 120, height, details=False)
+        assert [row[30][2] for row in canvas.rows[: top + 2]] == [
+            *[tui.STRIP] * top,
+            tui.NIGHT,
+            tui.GROUND,
+        ]
+        assert ("─" * 120 in canvas.text()[top - 1]) == (top > 1)
+    # A table is not on the ground of a map.
+    assert tui.GROUND not in {
+        paper
+        for row in canvas_of(tape, 8, 120, 36, details=False, table=True).rows
+        for _, _, paper, _ in row
+    }
 
 
 def test_field_view_names_all_of_the_other_block_where_there_are_two_lines_for_it(tape):
