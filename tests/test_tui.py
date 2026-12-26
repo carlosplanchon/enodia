@@ -30,6 +30,7 @@ from enodia.fingerprint import (
     Fingerprint,
     InView,
     LiveRun,
+    Location,
     Pace,
     Place,
     RadioBlocked,
@@ -53,11 +54,11 @@ from enodia.streets import Street, StreetMap, write_streets
 from enodia.terminal import COLORS_256, NO_COLOR, TRUE_COLOR, Canvas, blend, style
 from enodia.track import GpsTrack
 from enodia.tui import (
+    AMBER,
     BARE,
     BLOCK,
     FIELD_GROUNDS,
     FIELD_INKS,
-    FIELD_NAMES,
     FRESH,
     GAP_S,
     GROUND,
@@ -65,18 +66,21 @@ from enodia.tui import (
     GROUNDS_256,
     HELP,
     INKS,
+    LEADER,
     LEAST,
     LIKE,
-    MUTED,
     NAME_WITHIN,
+    NAMES,
     PAGE,
     PARK,
+    PLACED,
     QUARTERS,
     ROAD,
     SPEEDS,
     SURE,
-    TEXT,
+    TIES,
     TRAIL,
+    UNSURE,
     WATER,
     WHITE,
     ZOOMS,
@@ -743,7 +747,7 @@ def on_the_map(canvas, ink=None):
 def test_what_a_scan_is_like_is_painted_on_the_blocks(tape):
     # The first block of the street and one three hundred metres south hear the same, and the
     # scan is as like the one as the other, whichever of them it was put on.
-    canvas = canvas_of(tape, 4, matches=True)
+    canvas = canvas_of(tape, 4, matches=True, names=False)
     lines = canvas.text()
     at = {
         one: (x, y)
@@ -808,7 +812,7 @@ def test_the_brighter_the_more_alike():
 def test_a_scan_that_is_like_nothing_paints_nothing(tape):
     # Not on the map, held, and with no radio.
     for cycle in (1, 12, 13):
-        canvas = canvas_of(tape, cycle, matches=True)
+        canvas = canvas_of(tape, cycle, matches=True, names=False)
         assert not on_the_map(canvas) and set(on_the_map(canvas, INKS[BLOCK]).values()) <= {0, 1}
         assert tape.alike(cycle - 1).keys() == (set() if cycle == 13 else tape.alike(3).keys())
 
@@ -941,7 +945,7 @@ RIVERSIDE = StreetMap(
 @pytest.mark.parametrize("details", [True, False])
 @pytest.mark.parametrize("colours", [TRUE_COLOR, COLORS_256, NO_COLOR])
 def test_the_river_and_the_square_are_under_the_streets(tape, details, colours):
-    canvas = canvas_of(tape, 8, streets=RIVERSIDE, colours=colours, details=details)
+    canvas = canvas_of(tape, 8, streets=RIVERSIDE, colours=colours, details=details, names=False)
     left, top, across, down = (1, 2, 62, 21) if details else (2, 3, 61, 21)
     plan = Plan(tape.rerun.blocks)
     window = plan.window(across, down, 1)
@@ -969,7 +973,7 @@ def test_the_river_and_the_square_are_under_the_streets(tape, details, colours):
     assert before[1:3] == (road, land)
     if colours == NO_COLOR:
         streets = replace(RIVERSIDE, water=(), parks=())
-        without = canvas_of(tape, 8, streets=streets, colours=colours, details=details)
+        without = canvas_of(tape, 8, streets=streets, colours=colours, details=details, names=False)
         assert over[1] == road and canvas.text() == without.text()
     else:
         # As dark as it is on land, it would be lost there.
@@ -1035,11 +1039,33 @@ CORNER = walked(
 def names_of(plan, width=90, height=36, zoom=1.0, near=None):
     """Where the names are in a window of a plan, and the window."""
     window = plan.window(width, height, zoom, near)
-    return {one.text.strip(): one for one in plan.names(window)}, window
+    return {one.street: one for one in plan.names(window)}, window
 
 
-def middle_of(name):
-    return name.x + len(name.text) // 2, name.y
+def end_of(name):
+    """The cell of its street that a name is at, on one side of it or the other."""
+    ways = {name.x - 1 - long: long for long in (0, LEADER)}
+    ways |= {name.x + len(name.text) + long: long for long in (0, LEADER)}
+    assert name.at[0] in ways and name.at in name.stroke
+    assert len(leader_of(name)) == (ways[name.at[0]] if name.at[1] == name.y else 0)
+    return name.at
+
+
+def leader_of(name):
+    """The cells from the street to the name, with a line of dots in them."""
+    (x, y), end = name.at, name.x if name.at[0] < name.x else name.x + len(name.text) - 1
+    if y != name.y:
+        return set()
+    between = {(at, y) for at in range(min(x, end) + 1, max(x, end))}
+    assert between <= name.stroke.keys()
+    assert len({name.stroke[at] for at in between}) <= 1
+    return between
+
+
+def beside_the_end(name):
+    """The cells of a name from its street on that no other street may go through."""
+    (x, y), reach = end_of(name), (len(name.text) + 1) // 8 + 2
+    return {(x + away if x < name.x else x - away, y) for away in range(reach)}
 
 
 def covered(name):
@@ -1061,16 +1087,17 @@ def beside(cells):
 
 def test_each_street_has_its_name_past_the_last_of_its_blocks():
     names, window = names_of(plan := Plan(CORNER))
-    corner, south = (window.cell(plan.metres(spot(0, metres)))[0] for metres in (0, 300))
+    east, south = (window.cell(plan.metres(spot(*end)))[0] for end in ((300, 0), (0, 300)))
     along, down = names["Artigas"], names["Ituzaingó"]
-    # At the end of the one that goes along the line, and over or under that of the other.
-    assert along.y == corner[1] and along.x + len(along.text) == corner[0]
-    assert middle_of(down)[0] == corner[0] and down.y in (corner[1] - 1, south[1] + 1)
+    # Each on from the end that is not the corner of the two, where it would go on.
+    assert end_of(along) == (east[0] + 1, east[1])
+    assert end_of(down) == (south[0], south[1] + 1)
+    assert (along.text, down.text) == (" Artigas ", " Ituzaingó ")
     assert along.walked and down.walked
     # Where it is known how the street goes on it is over it, and not straight on.
     streets = StreetMap(roads=(straight("Artigas", (0, 0), (300, 0), (400, 100)),))
     names, window = names_of(plan := Plan(CORNER, streets))
-    assert middle_of(names["Artigas"]) in under(plan, window, (300, 0), (400, 100))
+    assert end_of(names["Artigas"]) in under(plan, window, (300, 0), (400, 100))
 
 
 @pytest.mark.parametrize("details", [True, False])
@@ -1082,10 +1109,10 @@ def test_the_names_are_on_the_map_until_they_are_taken_off(tape, details):
             straight("La que dobla", (300, 100), (300, 500), (600, 500)),
         )
     )
-    known, other = (TEXT, MUTED) if details else FIELD_NAMES
+    known, other = NAMES
 
-    def inks(**view):
-        canvas = canvas_of(tape, 8, 140, 40, streets, details=details, **view)
+    def inks(cycle=8, **view):
+        canvas = canvas_of(tape, cycle, 140, 40, streets, details=details, **view)
         found = {}
         for one in ("Real", "Otra", "Colón", "La que dobla"):
             for line, row in zip(canvas.text(), canvas.rows, strict=True):
@@ -1096,12 +1123,17 @@ def test_the_names_are_on_the_map_until_they_are_taken_off(tape, details):
         return found
 
     # Of the streets that the map has blocks of, and of the rest.
-    each = {"Real": {known}, "Otra": {known}, "Colón": {other}, "La que dobla": {other}}
+    # The one that the answer is on is in the colour of the answer.
+    here = PLACED.ink if details else AMBER
+    each = {"Real": {here}, "Otra": {known}, "Colón": {other}, "La que dobla": {other}}
     assert inks() == inks(matches=True) == each
     assert inks(names=False) == {}
     # Without the streets around, the map still knows the ones it has.
     streets = None
-    assert inks() == {"Real": {known}, "Otra": {known}}
+    assert inks() == {"Real": {here}, "Otra": {known}}
+    # And with no answer there is none that it is on.
+    lost = next(at for at, one in enumerate(tape.moments, 1) if one.shown is None)
+    assert inks(lost)["Real"] == {known}
 
 
 def test_a_street_is_called_as_the_notebook_calls_it():
@@ -1137,11 +1169,11 @@ def test_a_street_that_ends_leaves_the_next_one_its_place():
     names, window = names_of(plan := Plan(CORNER, streets))
     for one, where in {"Ituzaingó": (0, 300), "Sarandí": (0, -100), "Solís": (300, 400)}.items():
         on = under(plan, window, *((0, metres) for metres in where))
-        assert middle_of(names[one]) in on
+        assert end_of(names[one]) in on
     assert names["Ituzaingó"].walked and not names["Sarandí"].walked
 
 
-def test_no_other_street_goes_through_the_middle_of_a_name():
+def test_no_other_street_goes_through_the_end_of_a_name():
     # Two that end at one corner, each its own way, would go on from it under one name.
     blocks = walked(
         (("Artigas y 0", "Artigas y 1"), ((0, 0), (200, 100))),
@@ -1157,21 +1189,129 @@ def test_no_other_street_goes_through_the_middle_of_a_name():
             "Juan Zorrilla de San Martín": under(plan, window, (-120, -400), (120, 400)),
         }
         for one, way in ways.items():
-            (x, y), wide = middle_of(names[one]), len(names[one].text)
-            assert (x, y) in beside(way)
+            assert end_of(names[one]) in beside(way)
             others = set().union(*(ways[other] for other in ways if other != one))
-            assert others.isdisjoint((x + away, y) for away in range(-(wide // 8), wide // 8 + 1))
+            assert others.isdisjoint(beside_the_end(names[one]))
+
+
+@pytest.mark.parametrize("to", [(300, 0), (300, -60), (300, -200), (0, 300), (300, 200), (90, 300)])
+def test_the_stroke_of_a_name_is_some_of_its_street(to):
+    # With the street there, at whatever slope it goes, and past the end of what there is of it.
+    beyond = tuple(3 * one for one in to)
+    streets = StreetMap(roads=(straight("Artigas", (0, 0), beyond),))
+    for ways in (streets, None):
+        plan = Plan(walked((("Artigas y 0", "Artigas y 1"), ((0, 0), to))), ways)
+        names, window = names_of(plan, zoom=0.5)
+        name = names["Artigas"]
+        dots = Dots(window.width, window.height, {})
+        back = tuple(-one for one in beyond)
+        dots.path([window.dot(plan.metres(spot(*place))) for place in (back, beyond)], ROAD)
+        around = beside(dots.cells)
+        assert len(name.stroke) >= 2 and name.stroke.keys() - leader_of(name) <= around
+        assert covered(name).isdisjoint(name.stroke)
+        # Each of them is beside another one, from the name on.
+        reached, left = {end_of(name)}, set(name.stroke) - {end_of(name)}
+        while more := left & beside(reached):
+            reached, left = reached | more, left - more
+        assert not left
+        # And where the map has the street they are the dots that it has.
+        drawn = plan.drawn(window)[1]
+        for cell in name.stroke.keys() - leader_of(name):
+            mask = name.stroke[cell]
+            assert cell not in drawn or mask & ~drawn[cell][1] == 0
+
+
+def test_the_stroke_of_a_name_turns_with_the_street_and_leaves_the_others_whole():
+    turn = (0, 0), (0, -30), (30, -60), (200, -60)
+    streets = StreetMap(
+        roads=(straight("Curva", *turn), straight("Colón", (-300, -90), (300, -90)))
+    )
+    plan = Plan(CORNER, streets)
+    for zoom in (1, 2, 4):
+        window = plan.window(120, 50, zoom, spot(0))
+        drawn = plan.drawn(window)[1]
+        for name in plan.names(window):
+            for cell in name.stroke.keys() - leader_of(name):
+                assert cell == name.at or not drawn.get(cell, (ROAD, 0))[1] & ~plan_dots(
+                    plan, window, name.street, cell
+                )
+                assert name.stroke[cell]
+
+
+def plan_dots(plan, window, street, cell):
+    """The dots of a street in a cell, as the map has them or as it would go on."""
+    way = next(one for one in plan._ways(window)[0] if one.name == street)
+    return {**way.dots_ahead, **way.dots}[cell][1]
+
+
+@pytest.mark.parametrize("details", [True, False])
+@pytest.mark.parametrize("matches", [True, False])
+def test_the_stroke_of_a_name_is_taken_for_nothing_of_the_run(tape, details, matches):
+    # Neither for a trail, which it is under and not of the colour of, nor for a match.
+    plan, inks = Plan(tape.rerun.blocks), INKS if details else FIELD_INKS
+    answers = {PLACED.ink, UNSURE.ink} if details else {AMBER}
+    lit = led = 0
+    for zoom in (1, 2, 4):
+        for index in (3, 7, 20):
+            bare, canvas = (
+                draw(tape, plan, View(index, zoom=zoom, names=names, **how), 100, 30)
+                for how in [{"details": details, "matches": matches, "gps": True}]
+                for names in (False, True)
+            )
+            for before, after in zip(bare.rows, canvas.rows, strict=True):
+                for one, other in zip(before, after, strict=True):
+                    if "\u2801" <= other[0] <= "\u28ff" and one != other:
+                        lit += 1
+                        # Of the colour of the answer only from the street to the name.
+                        if other[1] not in TIES:
+                            assert other[1] in answers and one[0] == " "
+                            led += 1
+                        assert one[0] == " " or one[1] in {
+                            inks[ROAD],
+                            *(() if matches else (inks[BLOCK],)),
+                        }
+    assert lit > led > 0
+
+
+def test_a_name_is_not_at_a_corner_where_there_is_room_beside_it():
+    streets = {
+        **{f"Calle {at}": ((-400, at), (400, at)) for at in range(-300, 301, 150)},
+        **{f"Camino {at}": ((at, -400), (at, 400)) for at in range(-300, 301, 150)},
+    }
+    roads = tuple(straight(name, *line) for name, line in streets.items())
+    names, window = names_of(plan := Plan(CORNER, StreetMap(roads=roads)), 160, 60)
+    goes = {name: under(plan, window, *line) for name, line in streets.items()}
+    assert len(names.keys() & streets.keys()) > 4
+    for name in names.keys() & streets.keys():
+        others = set().union(*(way for other, way in goes.items() if other != name))
+        assert end_of(names[name]) not in beside(others)
+
+
+def test_the_names_of_two_streets_that_meet_are_not_in_one_corner():
+    # Askew, as the streets of Dolores are, and with nothing but the blocks around the corner.
+    blocks = walked(
+        (("Río Negro y 0", "Río Negro y 1"), ((0, 0), (260, -150))),
+        (("18 de Julio y 0", "18 de Julio y 1"), ((0, 0), (150, 260))),
+    )
+    for width in range(90, 160, 10):
+        names, window = names_of(Plan(blocks), width, width // 3)
+        one, other = names["Río Negro"], names["18 de Julio"]
+        ends = [end_of(name) for name in (one, other)]
+        corner, _ = window.cell(Plan(blocks).metres(spot(0, 0)))
+        # Each is some way from the corner, and one is not over the other.
+        assert all(abs(x - corner[0]) > 2 or abs(y - corner[1]) > 1 for x, y in ends)
+        columns = [{x for x, _ in covered(name)} for name in (one, other)]
+        assert abs(one.y - other.y) > 2 or columns[0].isdisjoint(columns[1])
 
 
 def test_a_street_that_goes_along_the_line_has_its_name_above_it():
     streets = StreetMap(roads=(straight("Colón", (150, -300), (150, 300)),))
     # So near that its ends are out of view, and it goes from one side to the other.
     names, window = names_of(plan := Plan(CORNER, streets), 60, 24, 4, spot(150))
-    (x, y), wide = middle_of(names["Artigas"]), len(names["Artigas"].text)
     on = under(plan, window, (0, 0), (300, 0))
-    assert {(at, y + 1) for at in range(x - wide // 2, x + wide // 2)} <= on
+    assert {(x, y + 1) for x, y in covered(names["Artigas"])} <= on
     # The one that crosses it has its own over itself, and neither is over the other.
-    assert middle_of(names["Colón"]) in under(plan, window, (150, -300), (150, 300))
+    assert end_of(names["Colón"]) in under(plan, window, (150, -300), (150, 300))
     assert not names["Colón"].walked
 
 
@@ -1192,7 +1332,7 @@ def test_a_street_along_the_blocks_of_another_is_not_named_over_them(name):
     names, window = names_of(plan := Plan(CORNER, StreetMap(roads=roads)), 120, 36, 0.5)
     own, other = covered(names[name]), covered(names["Pasaje Sur"])
     assert other.isdisjoint(own | under(plan, window, (300, 0), (0, 0), (0, 300)))
-    assert middle_of(names["Pasaje Sur"]) in under(plan, window, *line)
+    assert end_of(names["Pasaje Sur"]) in under(plan, window, *line)
 
 
 @pytest.mark.parametrize(("apart", "written"), [(20, 2), (10, 1), (5, 0)])
@@ -1219,7 +1359,7 @@ def test_a_name_is_near_its_blocks_or_nowhere(last, written):
     (_, end), (_, past) = (window.cell(plan.metres(spot(0, south)))[0] for south in (300, last))
     assert past < window.height - 4 and (past - end > NAME_WITHIN) is not written
     assert ("Ituzaingó" in names) is written
-    assert not written or middle_of(names["Ituzaingó"])[1] == past + 1
+    assert not written or end_of(names["Ituzaingó"])[1] == past + 2
 
 
 @pytest.mark.parametrize(
@@ -1236,9 +1376,10 @@ def test_the_names_leave_room_for_each_other_and_for_the_map(width, height, zoom
         plan := Plan(CORNER, StreetMap(roads=roads)), width, height, zoom, spot(100, 20)
     )
     # Those that were walked are there with all of the map in view, and as many of the rest as
-    # there is room for.
+    # there is room for. In the smallest, with a street on every line, there is none beside the
+    # one that goes down it.
     assert 2 < len(names) < len(ways)
-    assert zoom > 1 or {"Artigas", "Ituzaingó"} < names.keys()
+    assert zoom > 1 or {"Artigas", *(["Ituzaingó"] if width > 40 else [])} < names.keys()
     goes = {name: under(plan, window, *way) for name, way in ways.items()}
     blocks = goes["Artigas"] | goes["Ituzaingó"]
     taken = set()
@@ -1247,10 +1388,10 @@ def test_the_names_leave_room_for_each_other_and_for_the_map(width, height, zoom
         assert 0 < one.y < height - 1 and 0 <= one.x <= width - len(one.text)
         assert taken.isdisjoint(covered(one))
         taken |= covered(one)
-        # Nothing but its own street through the middle, and not much of the others to the sides.
+        # Nothing but its own street through the end that is on it, and not much of the others
+        # to the side.
         others = set().union(*(way for other, way in goes.items() if other != name)) - goes[name]
-        (x, y), reach = middle_of(one), len(one.text) // 8
-        assert others.isdisjoint((x + away, y) for away in range(-reach, reach + 1))
+        assert others.isdisjoint(beside_the_end(one))
         hidden = covered(one) & others
         assert len(hidden) + 3 * len(hidden & blocks) <= (12 if one.walked else 6)
 
@@ -1259,7 +1400,7 @@ def test_a_name_there_is_no_room_for_is_left_out():
     long = "Avenida " + "de los Treinta y Tres Orientales " * 3
     blocks = walked(((f"{long}, 0", f"{long}, 1"), ((0, 0), (0, 100))))
     assert names_of(Plan(blocks))[0] == {}
-    assert names_of(Plan(blocks), 200)[0].keys() == {long.strip()}
+    assert names_of(Plan(blocks), 240)[0].keys() == {long.strip()}
 
 
 def test_blocks_that_are_all_in_one_place_say_nothing_of_where_the_street_goes():
@@ -1268,6 +1409,61 @@ def test_blocks_that_are_all_in_one_place_say_nothing_of_where_the_street_goes()
     assert plan.called[0].ahead(100.0) == []
     # And the name would hide all that there is of it.
     assert names_of(plan)[0] == {}
+
+
+@pytest.mark.parametrize("zoom", [1, 2])
+def test_the_name_of_the_street_somebody_is_on_is_by_the_block_and_moves_no_other(zoom):
+    # A grid of blocks, so that every one of them has others around.
+    lines = range(0, 601, 150)
+    blocks = walked(
+        *(
+            ((f"{one} {at} y {other} {go}", f"{one} {at} y {other} {go + 150}"), ends)
+            for at in lines
+            for go in lines[:-1]
+            for one, other, ends in (
+                ("Calle", "Camino", ((go, at), (go + 150, at))),
+                ("Camino", "Calle", ((at, go), (at, go + 150))),
+            )
+        )
+    )
+    plan = Plan(blocks)
+    window = plan.window(140, 60, zoom)
+    before = {one.street: one for one in plan.names(window)}
+    for name in ("Camino 300", "Calle 300"):
+        other = "Calle" if name.startswith("Camino") else "Camino"
+        key = next(key for key, ends in blocks.names.items() if ends[0] == f"{name} y {other} 150")
+        (here, *_, last), _ = blocks.lines[key]
+        on = [
+            Location(Place(*blocks.names[key], share, *here, 150.0), 0.5, 1, 0.0)
+            for share in (0.1, 0.9)
+        ]
+        names = {one.street: one for one in plan.names(window, on[0])}
+        ends = [window.cell(plan.metres(place))[0] for place in (here, last)]
+        (west, east), (north, south) = (sorted(each) for each in zip(*ends, strict=True))
+        x, y = end_of(names[name])
+        assert west - 2 <= x <= east + 2 and north - 2 <= y <= south + 2
+        # All along the block it stays there, and the others where they are without it.
+        assert plan.names(window, on[1]) is plan.names(window, on[0])
+        assert {one: names[one] for one in names if one != name} == {
+            one: before[one] for one in before if one != name
+        }
+        taken = [cell for one in names.values() for cell in covered(one)]
+        assert len(taken) == len(set(taken))
+    # And with nobody anywhere they are all as they were.
+    assert {one.street: one for one in plan.names(window)} == before
+
+
+def test_a_name_stays_by_the_block_when_the_answer_is_lost(tape):
+    plan, asked = Plan(tape.rerun.blocks), []
+    names = plan.names
+    plan.names = lambda window, on: asked.append(on) or names(window, on)
+    # Before the first answer there is no place, and after the last it is that of the last.
+    for cycle in (1, len(tape.moments)):
+        assert tape.moments[cycle - 1].shown is None
+        draw(tape, plan, View(cycle - 1), 100, 30)
+    shown = [one.shown for one in tape.moments if one.shown is not None]
+    last = [one for one in shown if one.place.coordinates is not None][-1]
+    assert asked == [None, last]
 
 
 def test_the_names_are_placed_once_for_as_long_as_the_map_stays(tape, monkeypatch):
@@ -1292,8 +1488,8 @@ def test_the_answer_goes_over_a_name_and_a_name_over_the_trail(tape, monkeypatch
     plan = Plan(tape.rerun.blocks)
     here = plan.metres(tape.moments[7].shown.place.coordinates)
     (x, y), _ = plan.window(62, 21, 1).cell(here)
-    names = [Name(x - 6, y, " Calle Real ", True)]
-    monkeypatch.setattr(Plan, "names", lambda self, window: names)
+    names = [Name(x - 6, y, " Calle Real ", True, "Calle Real", (x, y), {})]
+    monkeypatch.setattr(Plan, "names", lambda self, window, on: names)
     assert around_it() == " Calle●Real "
 
 
@@ -2127,7 +2323,7 @@ def test_the_map_is_there_before_the_first_scan(going):
     assert lines[-2].split("  ")[0] == " ▶ live" and "waiting for the first scan, 4 s" in lines[-2]
     assert dotted(looking(live), BLOCK)
     # There is nothing yet to say what it is like.
-    assert not on_the_map(looking(live, View(playing=True, gps=True, matches=True)))
+    assert not on_the_map(looking(live, View(playing=True, gps=True, matches=True, names=False)))
     # Whoever holds it at once has the first one there when it comes, and no other.
     view = View(playing=True, gps=True)
     assert press("space", view, live, 4.0) and not view.playing

@@ -1117,17 +1117,39 @@ nearest to either is the same grey, so they have a blue and a green picked by ha
 at all there would be nothing to tell a river from a park, or either from the land, and they are
 left out. The view still opens on the map alone, and a river beyond its edge takes a `Z`.
 
-**A name is over its own street.** A terminal writes along its lines and no other way. One letter
-under the other down a street that goes askew cannot be read, and a name beside a street could be
-of any of those around. So it is written straight with its middle over its street, which goes in at
-one side of it and out at the other, and no other street may go through its middle. Of all the
-places like that it takes the one where it hides the least, and the blocks cost the most, since the
-trails are on them. That is mostly just past the last block that was walked, where the street goes
-on, or would. Where another street goes on from there with a name of its own, that place is left to
-it. With no room there, the name is over a block, and if the street goes along the lines it is on
-the one above, or it would hide all of it. The names are placed once for each view and not at each
-scan, or they would move about while somebody walks, and one that would hide too much of the map is
-left out.
+**A name starts at its own street, and lights it.** A terminal writes along its lines and no other
+way. One letter under the other down a street that goes askew cannot be read, and a name beside a
+street could be of any of those around. The names were first written with their middle over their
+street, and in a grid that is askew, as the one of Dolores is, that was not enough: past the last
+block there was nothing under the name to see, and of the two streets that meet at a corner it could
+be either. A `╱` or a `╲` at one end of it said which, but those have the slope of the font and no
+street has that one. So the name has one end at its street, and the dots of the street around there
+have the colour of the name, and a line of them goes from there to it, where there is room. They are
+the dots the map has, so they go the way it goes, and turn where it turns. Past its end they are the
+ones it would have. On the street the answer is on the name is amber, and so is the line to it, and
+the dots of the street are not, since amber dots on a street are a trail, and nobody may have gone
+that way. They are under the trails, and stop at a corner, or the other street would lose some of
+its own. No other street may go through that end of the name, and it is better the farther it is
+from the corners, up to three lines, and from the other names: with two of them in one corner, one
+over the other, it takes a while to tell which is of which street. The names are lavender, which
+nothing else on the map of the field view is. When they were white, the piece of the street that was
+lit looked like one that somebody had chosen. The two ways a grid goes are not told apart by colour
+as well, since the colour of a name already says whether the street was walked, and which one the
+answer is on, and not every town is a grid.
+
+Of all the places like that it takes the one where it hides the least, and the blocks cost the most,
+since the trails are on them. That is mostly just past the last block that was walked, where the
+street goes on, or would. Where another street goes on from there with a name of its own, that place
+is left to it. With no room there, the name is beside a block, and if the street goes along the lines
+it may be on the one above, or it would hide all of it. The names are placed once for each view and
+not at each scan, or they would move about while somebody walks, and one that would hide too much of
+the map is left out.
+
+The name of the street the answer is on is the exception, since it is the one that is looked for,
+and past the last block it can be half a map away from the dot. It goes by the block of the answer
+and not by the dot, so it stays where it is until the answer is on another block, and the rest make
+room for nothing: it takes a place that they leave. When the answer is lost it stays there, as the
+dot does. Where there is no such place it is where it would be otherwise.
 
 **The screen is text before it is a screen.** It is worked out whole, as lines, and only the ones
 that changed are sent to the terminal, which is what lets it be played over ssh. A test reads those

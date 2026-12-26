@@ -511,12 +511,17 @@ GPS that was on for an hour and a half.
   last was and turns grey, and the panel says for how long there has been no estimate. An arrow
   at the edge points to a position outside the view. Press `Z` to see more of the surrounding
   area, such as a river a few blocks off.
-- **The name of a street** is written over it, mostly past the end of the surveyed blocks, so as to
-  hide as little as it can. It is light when there are surveyed blocks of that street in view and
-  dimmer when there are none. Those that there is no room for are left out, more of them the
-  smaller the window, and going nearer or farther places them again. Without `--streets` there are
-  only the streets of the surveyed blocks, and only where the notebook calls its corners by the two
-  streets that meet there. `s` takes the names off and puts them back.
+- **The name of a street** is tied to it by a line of dots, and the stretch of the street that is
+  there has the lavender of the name. Where the street is not drawn any farther, that stretch goes
+  on from the end of it. The names are mostly past the end of the surveyed blocks, so as to hide
+  as little as they can. The name of the street the estimate is on has the colour of the estimate,
+  and so has the line to it, but not the stretch of the street, since amber dots on a street are
+  where you went. It is by the block it is on where there is room. Of the others, a name is light
+  when there are surveyed blocks of that street in view and dimmer when there are none. Those that
+  there is no room for are left out, more of them the smaller the window, and going nearer or
+  farther places them again. Without `--streets` there are only the streets of the surveyed
+  blocks, and only where the notebook calls its corners by the two streets that meet there. `s`
+  takes the names off and puts them back.
 - **Position** shows the street and progress from A to B. TRACKING means the run has a fresh
   estimate, and not that it is right. The dot is as amber when the run is in doubt, and then it
   is the panel that says so: UNCERTAIN, or HELD with how old the estimate is. With `--gps`, the
