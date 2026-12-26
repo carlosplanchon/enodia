@@ -46,7 +46,7 @@ A headset has a button, and Linux shows it as an input device that reports every
 
 With marks in the log the notebook can drop the times. A line is just the crossing's name and takes the next mark in order, or `#7 Rivera y Obligado` names mark 7 outright when one was pressed by mistake and skipped. Timed and untimed lines can be mixed.
 
-By default (`--button auto`) Enodia listens to every input device that has media keys: a headset's play button, and the laptop's own keyboard, which does no harm from inside a closed backpack. The preflight warns you when there is no headset among them. `--button /dev/input/eventN` names one device and takes any key on it. `--button list` shows what the kernel sees. `--button off` disables it. Presses closer together than a second count as one, and with `--resume` the marks carry on across a restart of the same outing. [Setting up the machine](setup.md) covers the permissions and how to find out whether your headset's button reaches the kernel at all.
+By default (`--button auto`) Enodia listens to every input device that has media keys: a headset's play button, and the laptop's own keyboard, which does no harm from inside a closed backpack. The preflight and the walk tell you when there is no headset among them. `--button /dev/input/eventN` names one device and takes any key on it. `--button list` shows what the kernel sees. `--button off` disables it. Presses closer together than a second count as one, and with `--resume` the marks carry on across a restart of the same outing. [Setting up the machine](setup.md) covers the permissions and how to find out whether your headset's button reaches the kernel at all.
 
 ## Log format
 

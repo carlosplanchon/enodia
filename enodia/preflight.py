@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Sequence
+from contextlib import closing, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -617,15 +618,40 @@ def check_gps() -> Check:
 
 
 def check_button(button: ButtonMarker | None, choice: str, gps: bool = False) -> Check:
-    """Whether the presses will be heard. A walk can do without them, and says so.
+    """Whether the presses will be heard, by opening what a walk opens, only to ask."""
+    opened: list[Path] = []
+    if button is not None:
+        with closing(button), suppress(PermissionError):  # those that refused are in `denied`
+            opened = button.open()
+    return pressing_the_button(button, opened, choice, gps)
 
-    A failure only for a device asked for by name, as `--voice espeak` is for an
-    engine. `gps` is whether the positions of one are being logged, which is
-    where the corners can come from instead of from the operator's own notes.
 
-    With none asked for by name, it has to be one that may be a headset's. A walk listens to
-    the laptop's own keys as well, and going by those, this said OK to somebody who had left
-    the headset at home.
+def counted_on(button: ButtonMarker | None, choice: str) -> list[Path]:
+    """The devices whose presses a walk counts on: the one asked for by name, or else those
+    that may be a headset.
+
+    A walk listens to the laptop's own keys as well. Going by those, the preflight said OK, and
+    the walk that the button was ready, to somebody who had left the headset at home.
+    """
+    if button is None:
+        return []
+    known = button.described
+    return [
+        path
+        for path in button.paths
+        if choice != "auto" or path not in known or known[path].may_be_headset
+    ]
+
+
+def pressing_the_button(
+    button: ButtonMarker | None, opened: Sequence[Path], choice: str, gps: bool = False
+) -> Check:
+    """What pressing the button does at this moment, for the preflight and for the walk itself.
+
+    `opened` is what could be opened of it. A walk can do without a button, and says so, so it
+    is a failure only for a device asked for by name, as `--voice espeak` is for an engine.
+    `gps` is whether the positions of one are being logged, which is where the corners can come
+    from instead of from the operator's own notes.
     """
     instead = (
         "the corners can come from the GPS, with --notebook-from-gps"
@@ -639,10 +665,10 @@ def check_button(button: ButtonMarker | None, choice: str, gps: bool = False) ->
         return Check(
             "button",
             WARN,
-            f"no input device with media keys: {instead}",
+            f"no input device with media keys. Without one, {instead}",
             CONNECT_HEADSET,
         )
-    wanted = [path for path in button.paths if choice != "auto" or _may_be_headset(button, path)]
+    wanted = counted_on(button, choice)
     if not wanted:
         return Check(
             "button",
@@ -651,12 +677,6 @@ def check_button(button: ButtonMarker | None, choice: str, gps: bool = False) ->
             f"Without one, {instead}",
             _let_read(button),
         )
-    try:
-        opened = button.open()
-    except PermissionError:
-        opened = []
-    finally:
-        button.close()
     if any(path in wanted for path in opened):
         return Check("button", OK, _devices(button, opened))
     denied = [path for path in wanted if path in button.denied]
@@ -684,11 +704,6 @@ def _devices(button: ButtonMarker, paths: Sequence[Path]) -> str:
     return ", ".join(
         f"{path} ({shown(known[path].name)})" if path in known else str(path) for path in paths
     )
-
-
-def _may_be_headset(button: ButtonMarker, path: Path) -> bool:
-    """Whether nothing says that it is not one, as nothing does of a path on its own."""
-    return path not in button.described or button.described[path].may_be_headset
 
 
 UDEV_RULES = Path("/run/udev/rules.d")  # what is told to udev here lasts until a restart

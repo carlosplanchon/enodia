@@ -839,7 +839,8 @@ is only printed unless you pass `--say-status`.
 | "Scan failed on wlan0", then "Still no scan on wlan0" once a minute while it lasts, then "Scanning again on wlan0" | yes | yes |
 | "Closing the lid may suspend the laptop", at the start of a run that [cannot keep it awake](setup.md#the-lid) | yes | yes |
 | "The laptop slept for 12 minutes", on waking from a suspend | yes | yes |
-| "Mark 7", on each press of the headset button. "Button ready", "Button unavailable", "Button lost" | yes | yes |
+| "Mark 7", on each press of the headset button | yes | yes |
+| At the start, "Button ready", "Button unavailable" when [you may not read it](setup.md#reading-the-headset-button), or "No headset button" when there is none, and nothing with `--button off`. "Button lost" if it goes away | yes | yes |
 | "Battery at 20 percent", then at 10, while discharging | yes | yes |
 | "Scanning", at the start of every cycle | no, printed only | yes |
 | "Signal quality is N" | no, printed only | no, printed only. `--say-signal` says it |

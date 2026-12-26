@@ -92,7 +92,15 @@ from enodia.netlog import (
     records_for_outing,
     shown,
 )
-from enodia.preflight import OK, Check, format_preflight, run_preflight, shutting_the_lid
+from enodia.preflight import (
+    OK,
+    Check,
+    counted_on,
+    format_preflight,
+    pressing_the_button,
+    run_preflight,
+    shutting_the_lid,
+)
 from enodia.provenance import capture_settings
 from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
@@ -828,6 +836,33 @@ def make_button(choice: str) -> ButtonMarker | None:
     # With what the kernel says it is, where it says so: the preflight goes by that.
     known = {str(device.path): device for device in list_input_devices()}
     return ButtonMarker([known.get(os.path.realpath(choice), choice)], keys=None)
+
+
+def start_button(choice: str, monitor: WifiMonitor, voice: BackgroundVoice, lang: str) -> None:
+    """Take the presses of the button as marks, and say whether there is one to press.
+
+    What the preflight says of it, printed. And aloud, since the next chance to find out is the
+    first corner, with the laptop in a bag.
+    """
+    if choice == "off":
+        return
+    button = make_button(choice)
+    opened: list[Path] = []
+    if button is not None:
+        with suppress(PermissionError):  # which is in the line printed here
+            opened = button.open()
+        if opened:
+            monitor.use_button(button)
+    pressing = pressing_the_button(button, opened, choice)
+    print(f"Button: {pressing.detail}", flush=True)
+    if pressing.step is not None and pressing.step.fixes:
+        print("enodia --preflight --fix can let you read it.", flush=True)
+    if pressing.status == OK:
+        voice.say("Button ready", lang=lang)
+    elif counted_on(button, choice):
+        voice.say("Button unavailable", lang=lang)
+    else:
+        voice.say("No headset button", lang=lang)
 
 
 def sweep_of(args: argparse.Namespace) -> str:
@@ -2040,21 +2075,7 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
                     f"Carrying on from {log_path}: {counted(recovered, 'network')} already "
                     f"seen, {counted(monitor.marks, 'mark')} made."
                 )
-        button = make_button(args.button)
-        if button is None and args.button == "auto":
-            print("No headset button found: no input device with media keys. Marking is off.")
-        if button is not None:
-            try:
-                opened = button.open()
-            except PermissionError as exc:
-                opened = []
-                print(f"Button unavailable: {exc}")
-            if opened:
-                print("Button: " + ", ".join(str(path) for path in opened))
-                monitor.use_button(button)
-                voice.say("Button ready", lang=args.lang)
-            else:
-                voice.say("Button unavailable", lang=args.lang)
+        start_button(args.button, monitor, voice, args.lang)
         with staying_awake(voice, args.lang):
             monitor.scan_networks_loop(cycles=args.cycles)
     except KeyboardInterrupt:

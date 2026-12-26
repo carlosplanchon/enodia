@@ -215,9 +215,10 @@ because a walk can do without one: the crossings go in the notebook by the spoke
 a GPS. It says `FAIL` only for a device you named with `--button /dev/input/eventN`.
 
 A keyboard's play key does not count, even where you can read it. So with the headset left at home
-the line says `no headset button, only keyboard keys`. Anything else with a play key passes for a
-headset: a remote control, or a headphone jack that reports buttons, which is there even with
-nothing plugged in. The line gives the name of each, so look for your headset's.
+the line says `no headset button, only keyboard keys`. A walk prints the same line as it starts, and
+says "No headset button". Anything else with a play key passes for a headset: a remote control, or a
+headphone jack that reports buttons, which is there even with nothing plugged in. The line gives the
+name of each, so look for your headset's.
 
 If the headset still cannot be read after that, two commands say why. udev runs `setfacl`, of the
 `acl` package, which Arch always has:

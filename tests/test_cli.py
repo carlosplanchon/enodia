@@ -691,8 +691,9 @@ def test_button_auto_with_nothing_found_says_so(monkeypatch, capsys):
     monkeypatch.setattr(cli, "WifiMonitor", ButtonFakeMonitor)
     monkeypatch.setattr(cli, "find_button_devices", list)
     assert cli.main(["--voice", "none"]) == 0
-    assert "No headset button found" in capsys.readouterr().out
-    assert ButtonFakeMonitor.used is None
+    out = capsys.readouterr().out
+    assert "Button: no input device with media keys. Without one, crossings go in the" in out
+    assert "> No headset button\n" in out and ButtonFakeMonitor.used is None
 
 
 def test_button_auto_listens_to_what_it_finds(monkeypatch, capsys, tmp_path):
@@ -712,6 +713,57 @@ def test_button_auto_listens_to_what_it_finds(monkeypatch, capsys, tmp_path):
     assert f"Button: {fifo}" in out and "Button ready" in out
     assert ButtonFakeMonitor.used is not None and ButtonFakeMonitor.used.paths == [fifo]
     ButtonFakeMonitor.used.close()
+
+
+@pytest.mark.parametrize(
+    ("found", "refused", "said", "printed"),
+    [
+        ("keyboard", "", "No headset button", "no headset button, only keyboard keys: "),
+        # Not for want of a permission, which nobody needs for the keyboard.
+        ("keyboard", "keyboard", "No headset button", "no headset button, only keyboard keys: "),
+        ("keyboard headset", "headset", "Button unavailable", "no permission to read "),
+        ("keyboard headset", "keyboard headset", "Button unavailable", "no permission to read "),
+        ("keyboard headset", "keyboard", "Button ready", ""),
+        ("keyboard headset", "", "Button ready", ""),
+    ],
+)
+def test_the_button_a_walk_says_is_ready_is_a_headsets(
+    monkeypatch, capsys, tmp_path, found, refused, said, printed
+):
+    import os
+
+    from enodia.button import LETTER_KEYS, InputDevice
+
+    devices = {
+        "keyboard": InputDevice(tmp_path / "event3", "Keys", LETTER_KEYS | {164}, 0x11),
+        "headset": InputDevice(tmp_path / "event13", "Buds (AVRCP)", frozenset({164}), 0x05),
+    }
+    for one in devices.values():
+        os.mkfifo(one.path)
+    closed = [devices[name].path for name in refused.split()]
+    really_open = os.open
+
+    def open_the_rest(path, flags, *more, **others):
+        if path in closed:
+            raise PermissionError(13, "Permission denied")
+        return really_open(path, flags, *more, **others)
+
+    monkeypatch.setattr(os, "open", open_the_rest)
+    monkeypatch.setattr(cli, "find_button_devices", lambda: [devices[n] for n in found.split()])
+    monkeypatch.setattr(cli, "WifiMonitor", ButtonFakeMonitor)
+    ButtonFakeMonitor.used = None
+    assert cli.main(["--voice", "none", "--log", str(tmp_path / "walk.jsonl")]) == 0
+    out = capsys.readouterr().out
+    phrases = ("Button ready", "Button unavailable", "No headset button")
+    assert [one for one in phrases if f"> {one}\n" in out] == [said]
+    (line,) = [one for one in out.splitlines() if one.startswith("Button: ")]
+    assert line.startswith(f"Button: {printed}{tmp_path}")
+    # What is to be read by a command is followed by the command, and nothing else is.
+    assert ("enodia --preflight --fix" in out) == (said == "Button unavailable")
+    # The keyboard's play key marks a crossing all the same, where it can be read.
+    assert (ButtonFakeMonitor.used is None) == (set(found.split()) == set(refused.split()))
+    if ButtonFakeMonitor.used is not None:
+        ButtonFakeMonitor.used.close()
 
 
 def test_button_path_takes_any_key(monkeypatch, capsys, tmp_path):
@@ -739,8 +791,8 @@ def test_button_without_permission_is_announced(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(cli, "list_input_devices", list)
     assert cli.main(["--voice", "none", "--button", str(tmp_path / "event0")]) == 0
     out = capsys.readouterr().out
-    assert "Button unavailable: no permission" in out and "'input' group" in out
-    assert "Button unavailable" in out and ButtonFakeMonitor.used is None
+    assert f"Button: no permission to read {tmp_path / 'event0'}. Without it, crossings" in out
+    assert "> Button unavailable\n" in out and ButtonFakeMonitor.used is None
 
 
 def test_button_path_that_does_not_exist_is_announced(monkeypatch, capsys, tmp_path):
@@ -749,7 +801,7 @@ def test_button_path_that_does_not_exist_is_announced(monkeypatch, capsys, tmp_p
     monkeypatch.setattr(cli, "list_input_devices", list)
     assert cli.main(["--voice", "none", "--button", str(tmp_path / "nope")]) == 0
     out = capsys.readouterr().out
-    assert "Could not open" in out and "Button unavailable" in out
+    assert "Could not open" in out and "> Button unavailable\n" in out
 
 
 def test_a_button_named_by_its_path_is_known_for_what_it_is(monkeypatch, tmp_path):
