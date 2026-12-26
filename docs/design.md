@@ -1185,6 +1185,11 @@ the same `Moment` of each scan, so what somebody saw in the street is what `--lo
 at home. What is new is that the run and whoever looks at it go on at once, and neither can be kept
 waiting by the other.
 
+**A flag says where to look, and nothing else has to be kept.** The log has every scan already, and
+the run is worked out again from it, so what `m` writes is one line with the cycle that was on the
+screen. It is not a `mark`: that is a crossing, and `--reconcile` would take it for one. It is said
+to be flagged once it is in the log, and without a log it is said that there is none.
+
 **Only the radio is given a thread.** A sweep of every channel takes a card some five seconds, and a
 key pressed in the middle of it has to do something. So the radio is asked from a thread of its own,
 as the voice has always spoken from one, and the screen is seen to until it has answered. There is

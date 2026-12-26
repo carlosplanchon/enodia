@@ -1496,7 +1496,7 @@ def test_locate_watch_records_every_cycle_to_the_log_it_is_given(monkeypatch, tm
     assert f"Recording scans to {log}" in out
     records = read_log(log)
     assert [record.event for record in records] == ["scan", "scan_failed", "scan"]
-    assert [record.cycle for record in records] == [1, None, 3]
+    assert [record.cycle for record in records] == [1, 2, 3]
     assert records[1].reason == "wlan0: radio soft blocked (rfkill)"
     assert len({record.outing for record in records}) == 1
     assert [sorted(one.ssid for one in record.networks) for record in records] == [

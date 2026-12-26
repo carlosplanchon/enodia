@@ -29,6 +29,8 @@ DISCONNECTED_EVENT = "disconnected"
 SCAN_FAILED_EVENT = "scan_failed"
 SUSPENDED_EVENT = "suspended"
 MARK_EVENT = "mark"
+# A scan that somebody following a run asked to come back to. Not a `mark`, which is a crossing.
+FLAG_EVENT = "flag"
 # The kernel said it threw input away. A mark is a street corner, so a mark
 # that never arrived moves every crossing after it, and the hole belongs in
 # the file rather than only in whatever the operator happened to hear.
@@ -680,14 +682,16 @@ class NetworkLog:
         """Record a disconnection."""
         self._append(DISCONNECTED_EVENT, interface)
 
-    def record_scan_failed(self, interface: str | None, reason: str) -> LogRecord:
+    def record_scan_failed(
+        self, interface: str | None, reason: str, cycle: int | None = None
+    ) -> LogRecord:
         """Record a cycle whose scan the Wi-Fi daemon refused or could not do, and return it.
 
         Without it, a cycle that produced no scan looks like a cycle that never
         happened, and the reconciliation reads the hole as a street with nothing
-        on it.
+        on it. `cycle` is which one it was, where a run may be asked to flag it.
         """
-        return self._append(SCAN_FAILED_EVENT, interface, reason=reason)
+        return self._append(SCAN_FAILED_EVENT, interface, reason=reason, cycle=cycle)
 
     def record_suspended(self, seconds: float) -> None:
         """Record, on waking, that the machine was asleep for `seconds`."""
@@ -712,6 +716,14 @@ class NetworkLog:
         of the press rather than the time the press was dealt with.
         """
         self._append(MARK_EVENT, ago=ago, number=number, key=key)
+
+    def record_flag(self, cycle: int) -> None:
+        """Record that somebody following the run wants to come back to the scan of a cycle.
+
+        It names the cycle, since they may have gone back to an earlier one, and its time is
+        when they asked.
+        """
+        self._append(FLAG_EVENT, cycle=cycle)
 
 
 # --- Naming one walk of a file -----------------------------------------------

@@ -53,6 +53,7 @@ from enodia.netlog import (
     BUTTON_LOST_EVENT,
     CONNECTED_EVENT,
     DISCONNECTED_EVENT,
+    FLAG_EVENT,
     MARK_EVENT,
     NEW_EVENT,
     SCAN_EVENT,
@@ -116,6 +117,7 @@ PUBLIC_EVENTS = (
     SUSPENDED_EVENT,
     MARK_EVENT,
     BUTTON_LOST_EVENT,
+    FLAG_EVENT,
 )
 # And the same for the other free string that crosses. These are every label
 # `ifpeek` produces, read from its own source: NetworkManager answers open,

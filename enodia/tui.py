@@ -193,6 +193,8 @@ FIELD_INKS = {
 PINNED, LOOSE = "▲", "△"
 HEARD = f"{PINNED} APs heard"
 FAINT_DBM, LOUD_DBM = -90.0, -55.0
+# A scan that somebody flagged as the run went on.
+FLAG, FLAG_INK = "■", "#ffe08a"
 # With the other block an answer could be on, the ones that say the answer and that say the other.
 SAYS_ONE, SAYS_OTHER = PINNED + LOOSE, "▼▽"
 ROSE = "#f07ac0"
@@ -317,6 +319,8 @@ class Tape:
         # The lines of the blocks that a band is laid along. The pace has them already.
         self.lines = stretch_lines(run.fingerprints) if run.pace is None else run.pace.lines
         self.moments: list[Moment] = []
+        # The scans that somebody flagged as the run went on, by where they are among them.
+        self.flags: set[int] = set()
         # When each scan was, in seconds, the ones to come among them where those are known.
         self.at: list[float] = []
         # How far off the answers given on the map had been on average, as of each scan that
@@ -431,6 +435,14 @@ class Tape:
                 return at
         return None
 
+    def next_flag(self, index: int) -> int | None:
+        """The first scan flagged after one."""
+        return min((at for at in self.flags if at > index), default=None)
+
+    def last_flag(self, index: int) -> int | None:
+        """The last scan flagged before one."""
+        return max((at for at in self.flags if at < index), default=None)
+
     def unanswered_s(self, index: int) -> float | None:
         """How long before a scan the last one was that gave an answer the run went by, in
         seconds, or None when none had. It is nought at a scan that gives one.
@@ -462,6 +474,7 @@ class Recorded(Tape):
         self.rerun = rerun
         self.itself = bool(rerun.itself)
         self._coming = rerun.moments()
+        self.flags |= rerun.flagged  # known from the start, as when they were is
         # When they were is known of all of them from the start.
         for one in rerun.cycles:
             before = self.at[-1] if self.at else 0.0
@@ -484,7 +497,8 @@ class Live(Tape):
     with its time, since a figure that came and went at every scan could not be read.
 
     `told` is what the run has printed since the terminal was taken from it, which grows, and
-    `late_s` how long it may go without a scan before it is said that none comes.
+    `late_s` how long it may go without a scan before it is said that none comes. `keep` writes
+    in the log that the scan of a cycle was flagged, and there is none without a log.
     """
 
     live = True
@@ -498,6 +512,7 @@ class Live(Tape):
         now: float = 0.0,
         told: Sequence[str] = (),
         late_s: Callable[[], float] = lambda: LATE_S,
+        keep: Callable[[int], object] | None = None,
     ) -> None:
         super().__init__(run, title, beside is not None)
         self.beside = beside
@@ -505,6 +520,7 @@ class Live(Tape):
         self.moments, self.at = [NOT_YET], [now]
         self._told, self._read, self._stays = told, 0, now
         self._late_s = late_s
+        self.keep = keep
 
     def add(self, moment: Moment, now: float) -> None:
         """Take in a cycle of the run, as it ends."""
@@ -513,6 +529,22 @@ class Live(Tape):
             self._looks.clear()
         self.moments.append(moment)
         self.at.append(now)
+
+    def flag(self, index: int) -> str:
+        """Write in the log that somebody wants to come back to a scan, and say what came of it.
+
+        It is on the screen once it is in the log, and not before: it is for afterwards.
+        """
+        cycle = self.moments[index].scan.cycle
+        if self.keep is None:
+            return "There is no log to flag a scan in. --log FILE keeps one."
+        if self.moments[index] is NOT_YET or cycle is None:
+            return "There is no scan to flag yet."
+        if index in self.flags:
+            return f"Scan {index + 1} is flagged already."
+        self.keep(cycle)
+        self.flags.add(index)
+        return f"Scan {index + 1} is flagged in the log, to come back to."
 
     def catch_up(self, now: float) -> None:
         """Bring it up to a time: what the GPS has said by then, and what was printed."""
@@ -746,6 +778,14 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
         view.access, view.table = view.table or not view.access, False
     elif key == "o":
         view.other, view.table = view.table or not view.other, False
+    elif key == "m" and isinstance(tape, Live):
+        view.said = tape.flag(view.index)
+    elif key in ("m", "M"):
+        found = tape.next_flag(view.index) if key == "m" else tape.last_flag(view.index)
+        if found is None:
+            view.said = f"No scan {'after' if key == 'm' else 'before'} this one is flagged."
+        else:
+            view.go(found, tape)
     elif key == "g" and tape.gps:
         view.gps = not view.gps
     elif key == "?":
@@ -1815,6 +1855,7 @@ def _draw_table(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
         canvas.put(box.x, y, ">" if chosen else "", KEY, bold=True)
         canvas.put(x, y, _time_of(moment), ink, bold=chosen)
         canvas.put_right(x + 15, y, _number_of(moment), MUTED)
+        canvas.put(x + 16, y, FLAG if at in tape.flags else "", FLAG_INK, bold=True)
         canvas.put(x + 17, y, state.word, state.ink, bold=chosen)
         canvas.put_right(x + 38, y, match, ink)
         x += 38
@@ -1865,6 +1906,9 @@ def _draw_run(canvas: Canvas, box: Box, tape: Tape, view: View) -> None:
         for up in range(ceil(eighths / 8)):
             full = min(eighths - 8 * up, 8)
             canvas.mark(x + column, box.y + graph - 1 - up, BARS[full - 1], state.ink)
+    for one in tape.flags:
+        at = round(one * (width - 1) / max(many - 1, 1))
+        canvas.mark(x + at, box.y + graph, FLAG, FLAG_INK, bold=True)
     at = round(view.index * (width - 1) / max(many - 1, 1))
     canvas.mark(x + at, box.y + graph, "●", WHITE, bold=True)
 
@@ -1914,8 +1958,10 @@ def _going_on(tape: Live, view: View) -> tuple[str, list[str], str]:
 
 
 def _state_of(tape: Tape, view: View) -> tuple[str, list[str], str]:
-    """What the run is doing, how far into it this is, and which scan of it."""
-    return _going_on(tape, view) if isinstance(tape, Live) else _gone_through(tape, view)
+    """What the run is doing, how far into it this is, and which scan of it, flagged or not."""
+    said = _going_on(tape, view) if isinstance(tape, Live) else _gone_through(tape, view)
+    doing, into, place = said
+    return doing, into, f"{FLAG} {place}" if view.index in tape.flags else place
 
 
 def _draw_state(canvas: Canvas, y: int, width: int, tape: Tape, view: View) -> None:
@@ -1935,6 +1981,10 @@ def _draw_state(canvas: Canvas, y: int, width: int, tape: Tape, view: View) -> N
     canvas.put(x, y, said, UNSURE.ink if late else ink, bold=late)
 
 
+# The key of the flags, in a run gone through again and in one that goes on.
+FLAGS = (("m M", "flags", 1), ("m", "flag", 1))
+
+
 def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
     """The keys there are, what each does, and how soon it goes where there is no room."""
     plays = ("live", "hold") if tape.live else ("play", "pause")
@@ -1949,6 +1999,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             ("c", "trails" if view.matches and not view.table else "matches", 1),
             ("g", "no GPS" if view.gps else "GPS", 4),
             ("s", "no names" if view.names and not view.table else "names", 6),
+            FLAGS[tape.live],
             ("a", "no APs" if view.access and not view.table else "APs", 7),
             ("o", "readings" if view.other and not view.table else "other", 7),
             ("d", "field", 5),
@@ -1968,6 +2019,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             ("g", "GPS", 3),
             ("z", "zoom", 2),
             ("s", "names", 7),
+            FLAGS[tape.live],
             ("a", "APs", 8),
             ("o", "other", 8),
             ("d", "details", 1),
@@ -1978,7 +2030,10 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
 
 
 def _there_is(key: str, tape: Tape) -> bool:
-    """Whether a key does anything: without a GPS, or to a run that goes at its own pace."""
+    """Whether a key does anything: without a GPS, to a run that goes at its own pace, or with
+    no scan flagged and no log to flag one in."""
+    if key in ("m", "m M"):
+        return bool(tape.flags) or (isinstance(tape, Live) and tape.keep is not None)
     return (key != "g" or tape.gps) and (key != "- +" or not tape.live)
 
 
@@ -2011,8 +2066,8 @@ HELP = (
     ("z Z", "Nearer, or farther: twice, four times, and back"),
     ("c", "What this scan by itself is like, or the trails"),
     ("g", "With the GPS, or without it"),
-    ("s a", "The names of the streets, or the access points heard"),
-    ("o", "The other block it could be on, and what says which"),
+    ("s a o", "Street names, APs heard, or the other block and why"),
+    ("m M", "The next scan flagged as it went, or the one before"),
     ("J d", "Jump to a scan by number, or the full diagnostics"),
     ("q", "Leave"),
 )
@@ -2020,6 +2075,7 @@ HELP = (
 LIVE_HELP = {
     "Space": "Stay at this scan, or go back to the run as it goes",
     "n p": "The next place something went wrong, or the one before",
+    "m M": "Flag this scan in the log, or go to the last flagged",
     "q": "End the run. It asks before it does",
 }
 
@@ -2315,6 +2371,8 @@ def _field_state(canvas: Canvas, y: int, tape: Tape, view: View) -> None:
         place = f"{view.index + 1:,} / {tape.total:,}"
         if cycle is not None and width >= 84:
             place = f"Cycle {cycle}   ·   {place}"
+        if view.index in tape.flags:
+            place = f"{FLAG} {place}"
         canvas.put_right(width - 2, y, place, LABEL)
         elapsed = _span(tape.at[view.index] - tape.at[0]).zfill(5)
         total = _span(tape.at[-1] - tape.at[0]).zfill(5)
@@ -2328,6 +2386,10 @@ def _field_state(canvas: Canvas, y: int, tape: Tape, view: View) -> None:
         canvas.put(x, y, clock, FAINT, width=room)
     last = max(1, tape.total - 1)
     _slider(canvas, 2, y + 1, width - 4, view.index / last)
+    for one in tape.flags - {view.index}:
+        at = round(one / last * (width - 5))
+        if at != round(view.index / last * (width - 5)):
+            canvas.mark(2 + at, y + 1, FLAG, FLAG_INK, bold=True)
     if not tape.done:
         first = 3 + round((len(tape.moments) - 1) / last * (width - 5))
         canvas.put(first, y + 1, "┈" * (width - first - 2), HAIRLINE)

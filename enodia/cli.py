@@ -1178,9 +1178,11 @@ def run_watch(
                 if watching is None:
                     print(f"Cannot scan: {exc}", flush=True)
                 if log is not None:
-                    failed = log.record_scan_failed(None, str(exc))
+                    failed = log.record_scan_failed(None, str(exc), cycle)
                 else:
-                    failed = record_now(SCAN_FAILED_EVENT, reason=str(exc), boot_id=boot)
+                    failed = record_now(
+                        SCAN_FAILED_EVENT, reason=str(exc), cycle=cycle, boot_id=boot
+                    )
                 if blocked_since is None:
                     voice.say("Radio blocked", lang=args.lang)
                     blocked_since = stamp
@@ -1252,6 +1254,7 @@ def run_watch(
             drawn,
             beside,
             lambda: max(3 * interval(), LATE_S),
+            None if log is None else log.record_flag,
         )
     try:
         with staying_awake(voice, args.lang), looked_at as watching:
@@ -1356,6 +1359,7 @@ def on_the_terminal(
     streets: StreetMap | None,
     beside: LiveCheck | None,
     late_s: Callable[[], float],
+    flags: Callable[[int], object] | None = None,
 ) -> Iterator[Watching]:
     """A run on the whole terminal while it goes on, which is given back at the end of it.
 
@@ -1363,6 +1367,9 @@ def on_the_terminal(
     a while, and printed once there is no screen, each line of it once. And what other programs
     complain of, as the one that speaks does of the sound card, is only left for then: it would
     be written over the map at every street that is said.
+
+    `flags` writes in the log that somebody wants to come back to the scan of a cycle, and is
+    None without a log.
     """
     # Imported here, as nothing else draws on a terminal.
     from enodia.terminal import Told, aside, colours_of, full_screen
@@ -1380,7 +1387,7 @@ def on_the_terminal(
         # Two is what a program started from here writes its errors to, whatever `sys.stderr` is.
         with aside(2), full_screen(keys, screen, colours) as drawn_on, redirect_stdout(told):
             now = time.monotonic()
-            tape = Live(run, title, beside, now=now, told=told.lines, late_s=late_s)
+            tape = Live(run, title, beside, now=now, told=told.lines, late_s=late_s, keep=flags)
             yield Watching(tape, plan, drawn_on, time.monotonic)
     finally:
         with suppress(OSError):  # of a terminal that is gone

@@ -47,7 +47,7 @@ from enodia.fingerprint import (
     without_walk,
 )
 from enodia.geotag import Fix, LiveGps
-from enodia.netlog import SCAN_FAILED_EVENT, LogRecord, counted
+from enodia.netlog import FLAG_EVENT, SCAN_FAILED_EVENT, LogRecord, counted
 from enodia.reconcile import Estimate, LastHeard, estimate_from, merged_scans, signal_weight
 from enodia.streets import Line, distance_metres, east_north, line_length_m, nearest_point
 from enodia.track import DOUBTFUL, Beside, GpsTrack
@@ -496,6 +496,9 @@ class Rerun:
         self.cycles = cycles_of(records)
         if not any(one.is_scan for one in self.cycles):
             raise RunCheckError("no timestamped scans found in the log")
+        asked = {one.cycle for one in records if one.event == FLAG_EVENT} - {None}
+        # Which of the cycles somebody flagged as the run went on, to come back to.
+        self.flagged = frozenset(at for at, one in enumerate(self.cycles) if one.cycle in asked)
 
     def moments(self) -> Iterator[Moment]:
         """Each cycle of the walk in turn, worked out as it is asked for."""

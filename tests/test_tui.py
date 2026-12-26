@@ -1,5 +1,6 @@
 """A run on the terminal, from its log or as it goes, by somebody who presses keys and looks."""
 
+import json
 import os
 import re
 import select
@@ -1934,10 +1935,13 @@ def test_the_help_says_the_keys_and_the_marks(tape, alone):
     assert "Nearer, or farther: twice, four times, and back" in said
     assert "What this scan by itself is like, or the trails" in said
     assert "Where it had you: amber in doubt, grey once lost" in said
-    assert "The names of the streets, or the access points heard" in said and "│ q  " in said
-    # In the least there is it loses the key to leave, which is on the line under it.
-    least = canvas_of(tape, 8, *LEAST, help=True).text()
-    assert [key for key, does in HELP if f"│ {key}  " not in "\n".join(least)] == ["q"]
+    assert "Street names, APs heard, or the other block and why" in said and "│ q  " in said
+    # With no scan flagged there is no key to go to one. With one, the least there is loses the
+    # key to leave, which is on the line under it.
+    for flags, lost in ((set(), "m M"), ({3}, "q")):
+        tape.flags = flags
+        least = canvas_of(tape, 8, *LEAST, help=True).text()
+        assert [key for key, does in HELP if f"│ {key}  " not in "\n".join(least)] == [lost]
     assert "grey once lost " in "\n".join(least) and "q quit" in least[-1]
     assert "Where the GPS was. It has no part in the answers" in said
     assert "Wrong by the GPS, as the report counts it" in said
@@ -3010,6 +3014,78 @@ def test_it_is_ended_by_who_is_at_it(desk, follow):
     keys = (b"scan 3 ", b"q"), (b"q again ends the run", b"q")
     status, sent = desk([*follow.command, "--voice", "none"], *keys)
     assert status == 0 and on_screen(sent)[2] == "\r\nStopped.\r\n"
+
+
+def test_a_scan_flagged_as_the_run_goes_is_found_again_in_its_log(desk, follow):
+    follow.ends = 4
+    keys = (b"scan 3 ", b"m"), (b"Scan 3 is flagged in the log", b"qq")
+    status, _ = desk([*follow.command, *follow.kept], *keys)
+    assert status == 0
+    records = read_log(follow.log)
+    assert [(one.event, one.cycle) for one in records][-2:] == [("scan", 3), ("flag", 3)]
+    assert rerun_of(follow.log).flagged == {2}
+
+
+def test_without_a_log_there_is_nothing_to_flag_a_scan_in(going):
+    live = going(75.0)
+    view = pressing(live, "m")
+    assert view.said.startswith("There is no log") and not live.flags
+    assert " m flag" not in looking(live, width=160).text()[-1]
+
+
+def test_a_flag_is_of_the_scan_that_is_looked_at_and_is_written_once(going):
+    kept = []
+    live = going(75.0, keep=kept.append)
+    assert "m flag" in looking(live, width=160).text()[-1]
+    view = View(playing=True, gps=live.gps, index=live.total - 1)
+    assert press("m", view, live, 75.0) and view.playing
+    assert kept == [live.moments[-1].scan.cycle] and view.said.startswith(f"Scan {live.total} is")
+    # Gone back to another, it is that one, and it stays there.
+    for key in ("left", "left", "m", "m"):
+        press(key, view, live, 75.0)
+    assert kept == [live.moments[at].scan.cycle for at in (-1, -3)]
+    assert view.said == f"Scan {live.total - 2} is flagged already." and not view.playing
+    assert "■ scan" in "\n".join(looking(live, view).text())
+    # And back to the one before, of which there is none more.
+    press("end", view, live, 75.0)
+    press("M", view, live, 75.0)
+    assert view.index == live.total - 3
+    press("M", view, live, 75.0)
+    assert view.said == "No scan before this one is flagged."
+    # Before the first scan there is none to flag.
+    nothing = Live(live.run, "en vivo", keep=kept.append)
+    assert nothing.flag(0) == "There is no scan to flag yet." and len(kept) == 2
+
+
+@pytest.mark.parametrize("details", [True, False])
+def test_the_flags_of_a_log_are_on_its_line_and_are_gone_through(log, details):
+    with log.open("a", encoding="utf-8") as f:
+        # One of a cycle no card could scan in, one asked for twice, and one of no cycle there is.
+        for cycle in (20, 13, 20, 900):
+            record = {"time": at(400).isoformat(), "event": "flag", "cycle": cycle}
+            f.write(json.dumps(record) + "\n")
+    rerun = rerun_of(log)
+    assert [rerun.cycles[at].cycle for at in sorted(rerun.flagged)] == [13, 20]
+    # They are known before the run is worked out that far, and gone to when it is.
+    fresh = Recorded(rerun_of(log), "paseo.jsonl")
+    fresh.work(0.0, lambda: 1.0)
+    assert pressing(fresh, "m").goal == 12
+    tape = worked_out(rerun)
+    assert [pressing(tape, *keys).index for keys in ("m", "mm", "mmM")] == [12, 19, 12]
+    assert pressing(tape, "m", "m", "m").said == "No scan after this one is flagged."
+    options = {"details": details, "gps": False}
+    lines = shown(tape, 13, 160, 40, **options)
+    assert sum(line.count("■") for line in lines) == 2 and "m M flags" in lines[-1 - (not details)]
+    away = shown(tape, 5, 160, 40, **options)
+    assert sum(line.count("■") for line in away) == 2
+    table = shown(tape, 13, 160, 40, table=True, **options)
+    assert sum(line.count("■") for line in table) == 4
+
+
+def test_a_log_with_no_flags_says_nothing_of_them(alone):
+    assert "flags" not in shown(alone, 8, width=200)[-1]
+    assert "flagged" not in "\n".join(shown(alone, 8, help=True))
+    assert pressing(alone, "m").said == "No scan after this one is flagged."
 
 
 def test_what_a_run_prints_is_on_the_screen_and_then_on_the_terminal(desk, follow):

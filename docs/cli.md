@@ -501,6 +501,7 @@ GPS that was on for an hour and a half.
 | `s` | with the names of the streets, or without them |
 | `a` | with the access points, or without them |
 | `o` | the other block it could be on and what says which, or the readings again |
+| `m`, `M` | the next scan that was flagged as the run went on, or the one before |
 | `?` | the keys, and what the marks are |
 | `q`, or Ctrl+C | leave |
 
@@ -614,6 +615,8 @@ something else here:
 |---|---|
 | Space | stay at this scan, or go back to the run as it goes |
 | `←` `→`, PgUp, PgDn, Home, `j`, `n`, `p` | go to another scan and stay there. At the last one, which is where End goes, it follows the run again |
+| `m` | flag the scan on the screen in the log, to come back to |
+| `M` | go back to the last scan flagged before this one |
 | `-`, `+` | nothing, since a run goes at its own pace |
 | `q` | end the run, when it is pressed again within ten seconds |
 | Ctrl+C | end it at once |
@@ -623,6 +626,11 @@ something else here:
   Until then the panel keeps what it said of the scan before, and the time it was at. After five
   seconds with no new position the diamond is taken away, and the panel says how long the GPS has
   been quiet.
+- **When something looks wrong**, press `m`. With `--log` that writes down which scan was on the
+  screen, and the run goes on. At home `enodia --locate watch.jsonl --tui` has a `■` at each scan
+  flagged, and `m` goes from one to the next, with all that the run had to go by at each and at the
+  ones around it. A flag cannot be taken back, and the answers do not go by it. Use the same map and
+  the same options as the run did, since the log has the scans and not what they were set against.
 - **What the run has to say of itself**, that the card was calibrated or that no position has come
   from the GPS yet, is under the map for ten seconds, and is printed when the screen closes. What
   other programs write on the terminal meanwhile, as the sound system may each time the voice
