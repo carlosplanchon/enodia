@@ -500,6 +500,7 @@ GPS that was on for an hour and a half.
 | `g` | with the GPS, or without it |
 | `s` | with the names of the streets, or without them |
 | `a` | with the access points, or without them |
+| `o` | the other block it could be on and what says which, or the readings again |
 | `?` | the keys, and what the marks are |
 | `q`, or Ctrl+C | leave |
 
@@ -555,6 +556,16 @@ GPS that was on for an hour and a half.
   that the map has, brighter where there are more of them. Those that the map does not know have no
   place to be drawn at, and "Known / in view" in the panel counts them. When an answer is in doubt,
   look at where the triangles are: they are what it goes by.
+- **With `o`** the other block that the answer could be on is in pink, with its `○`, and the panel
+  sets the two side by side. With no other named, it is the next most like the scan. The percentage
+  of each is how alike the scan and the part of that block most like it are, an average as with `c`,
+  and not how likely it is that you are there. "Settled by" is what put the answer on the first: the
+  match, the scans before, or the levels, which do not take the doubt away. Under it is what each
+  network says, the most telling first: `▲` that it is the block given and `▼` that it is the other,
+  and by how many points of similarity the difference between the two would change without it. One
+  "not heard" says something too, since the map has it at one of them. They do not add up to the
+  difference, because each is taken out alone. The networks go by the end of their address, and the
+  ones heard are on the map with the same marks, empty when their place is loose (`△`, `▽`).
 - **Diagnostics** (`d`) also show the speed, the travel mode, how many walks agree and
   the estimated distance within which two answers in three fall, where available. Of the GPS
   they have what it says of the answer, how far from it the answers were on average up to that

@@ -2417,6 +2417,33 @@ class Step:
     shown: Location | None
 
 
+@dataclass(frozen=True)
+class Side:
+    """One of two stretches a scan could be on, and how alike the two are."""
+
+    place: Place
+    score: float
+
+
+@dataclass(frozen=True)
+class Says:
+    """What one network says of two stretches: above nought for the first, below for the other."""
+
+    key: str
+    heard: bool  # by the scan, or only by the map at one of the two
+    level: float | None
+    leans: float
+
+
+@dataclass(frozen=True)
+class Apart:
+    """Two stretches a scan could be on, and what tells them apart (`LiveRun.tell_apart`)."""
+
+    one: Side
+    other: Side
+    says: tuple[Says, ...]  # the ones that say the most first
+
+
 class LiveRun:
     """What `--locate --watch` makes of its scans, one after another.
 
@@ -2561,6 +2588,81 @@ class LiveRun:
             for at, (low, high) in zip(walk, reach, strict=True):
                 around[at] = (running[high] - running[low]) / (high - low)
         return around
+
+    def tell_apart(
+        self, look: InView, one: tuple[str, str], other: tuple[str, str] | None = None
+    ) -> Apart | None:
+        """How alike a scan and two stretches are, and which networks say one or the other.
+
+        `one` and `other` are the keys of the two (`Place.key`), and without the second it is
+        the stretch most like the scan but for the first. None where the map has not both.
+
+        Each is as alike as the part of it that is most like the scan (`alike`), which is what
+        the stretches are ranked on. What a network says is how much of the difference between
+        the two goes when it is left out, of the scan and of the map alike, so it is of the
+        matching and not beside it. One that the scan did not hear, on a frequency it listened
+        on, says something as well: that this is not where the map has it.
+        """
+        around = self.alike(look)
+        best: dict[tuple[str, str], int] = {}
+        for at, score in enumerate(around):
+            key = self.fingerprints[at].place.key
+            if key not in best or score > around[best[key]]:
+                best[key] = at
+        rest = [key for key in best if key != one] if other is None else [other]
+        if one not in best or not rest or rest[0] not in best:
+            return None
+        second = max(rest, key=lambda key: around[best[key]])
+        reach = {
+            walk[at]: [walk[near] for near in range(*ends)]
+            for walk, looks in self._around
+            for at, ends in enumerate(looks)
+            if walk[at] in (best[one], best[second])
+        }
+        query, heard_on = _asked(look)
+        weights = self.weigh if isinstance(self.weigh, Rarity) else None
+
+        def mean_without(key: str, near: Sequence[Fingerprint]) -> float:
+            rest = {name: level for name, level in query.items() if name != key}
+            fewer = [
+                replace(each, networks=tuple(n for n in each.networks if n.key != key))
+                for each in near
+            ]
+            scores = [similarity(rest, each, self.by_signal, weights, heard_on) for each in fewer]
+            return sum(scores) / len(scores)
+
+        sides, nears = [], []
+        for key in (one, second):
+            near = [self.fingerprints[at] for at in reach[best[key]]]
+            score = around[best[key]]
+            # Weighed as a look is (`_look`), and in the middle of it where none is alike.
+            scores = [
+                similarity(query, each, self.by_signal, weights, heard_on) or 1e-9 for each in near
+            ]
+            place, _ = _gather(
+                [(alike, each.place) for alike, each in zip(scores, near, strict=True)]
+            )
+            sides.append(Side(place, score))
+            nears.append(near)
+        there = set(query).union(
+            *(
+                each.keys if heard_on is None else each.keys_on(heard_on)
+                for near in nears
+                for each in near
+            )
+        )
+        whole = sides[0].score - sides[1].score
+        says = [
+            Says(
+                key,
+                key in query,
+                query.get(key),
+                whole - (mean_without(key, nears[0]) - mean_without(key, nears[1])),
+            )
+            for key in there
+        ]
+        says.sort(key=lambda each: (-abs(each.leans), each.key))
+        return Apart(sides[0], sides[1], tuple(says))
 
 
 def scans_from_log(

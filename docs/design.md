@@ -1101,6 +1101,14 @@ rest were heard about as well all along, or once or twice. So those have an empt
 map would say more than it knows. All the ones it has would be hundreds of marks over the streets
 and the trails, and they are a light behind them instead, which hides nothing.
 
+**What tells two blocks apart is asked of the matching.** `o` sets the block given beside the other
+it could be, and says of each network how much of the difference goes without it. It is worked out by
+leaving the network out of the scan and of the map and comparing again, so it is what the matching
+did and not a second opinion with rules of its own. That counts what was not heard as well: a network
+that the map has at one block, on a channel that was listened on, and that is not there now. It is of
+the match alone. The levels and the scans before, which can choose the less alike of the two, are
+named as what settled it.
+
 It could have been hills, in perspective, and that was drawn and left out. A hill hides what is
 behind it, whichever side it is looked at from. And there is hardly a landscape: a block with no
 corner in common with the brightest is nearly as alike in 1 to 3 scans of a hundred. What a scan

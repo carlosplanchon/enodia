@@ -218,6 +218,61 @@ def test_how_alike_a_place_is_goes_by_what_the_same_walk_heard_around_it():
     assert run.alike(look) == pytest.approx([alone[0], two, two, *alone[3:]])
 
 
+@pytest.mark.parametrize("how", [{}, {"by_rarity": False}, {"by_signal": True}])
+def test_what_a_network_says_of_two_blocks_is_what_the_matching_would_lose_without_it(how):
+    def seen(name, dbm=-60, frequency=2412):
+        bssid = f"02:00:00:00:00:{ord(name):02x}"
+        one = {"ssid": name, "bssid": bssid, "frequency": frequency, "signal_dbm": dbm}
+        return network_from_json(one)
+
+    def block(ends, walk, *networks):
+        return [
+            Fingerprint(
+                Place(*ends, along / 100, *spot(along), 100.0), networks, "", walk, at(when)
+            )
+            for when, along in ((0, 40), (5, 60))
+        ]
+
+    one, other, far = ("A", "B"), ("B", "C"), ("C", "D")
+    both, away = seen("s"), seen("x", frequency=5180)
+    known = [
+        *block(one, "uno", both, seen("p"), seen("m"), away),
+        *block(other, "dos", both, seen("q")),
+        *block(far, "tres", seen("z")),
+    ]
+    one, other = known[0].place.key, known[2].place.key
+    look = InView([both, seen("p")], frozenset({2412}))
+    run = LiveRun(known, **how)
+    apart = run.tell_apart(look, one, other)
+    alike = run.alike(look)
+    assert (apart.one.score, apart.other.score) == pytest.approx((alike[0], alike[2]))
+    assert (apart.one.place.key, apart.other.place.key) == (known[0].place.key, known[2].place.key)
+    assert apart.one.place.fraction == pytest.approx(0.5)
+    says = {name.key[-2:]: name for name in apart.says}
+    # What it did not listen for says nothing, and neither does a block that is not of the two.
+    p, q, m = (f"{ord(name):02x}" for name in "pqm")
+    assert says.keys() == {f"{ord('s'):02x}", p, q, m}
+    assert says[p].heard and says[p].leans > 0 and says[p].level == -60
+    # One that is at the other and was not heard says it is not that one, and so the other way.
+    assert not says[q].heard and says[q].leans > 0 and says[q].level is None
+    assert not says[m].heard and says[m].leans < 0
+    assert [abs(each.leans) for each in apart.says] == sorted(
+        (abs(each.leans) for each in apart.says), reverse=True
+    )
+    # It is the difference there is, less the one there is with that network nowhere.
+    if run.weigh is False:
+        assert says[p].leans == pytest.approx((2 / 3 - 1 / 3) - (1 / 2 - 1 / 2))
+    # Asked the other way round it is the same, of the other.
+    back = {name.key[-2:]: name.leans for name in run.tell_apart(look, other, one).says}
+    assert back == pytest.approx({name: -each.leans for name, each in says.items()})
+    # With no other named it is the next most like the scan, and one that is not there is none.
+    assert run.tell_apart(look, one) == apart
+    assert (
+        run.tell_apart(look, one, ("X", "Y")) is None and run.tell_apart(look, ("X", "Y")) is None
+    )
+    assert LiveRun(known[:2], **how).tell_apart(look, one) is None
+
+
 # --- what it is set against -----------------------------------------------------
 
 

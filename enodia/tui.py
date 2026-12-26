@@ -51,6 +51,7 @@ from enodia.draw import (
 )
 from enodia.fingerprint import (
     SIMILARITY_FLOOR,
+    Apart,
     InView,
     LiveRun,
     Location,
@@ -192,6 +193,12 @@ FIELD_INKS = {
 PINNED, LOOSE = "▲", "△"
 HEARD = f"{PINNED} APs heard"
 FAINT_DBM, LOUD_DBM = -90.0, -55.0
+# With the other block an answer could be on, the ones that say the answer and that say the other.
+SAYS_ONE, SAYS_OTHER = PINNED + LOOSE, "▼▽"
+ROSE = "#f07ac0"
+# The least of a similarity that a network has to make a difference of to be said to say either,
+# and how many of them there are at the most.
+SAYS_LEAST, SAYS_MOST = 0.005, 12
 # What there is behind a cell for each access point that the map has there, and the most.
 GLOW, GLOWS = 0.05, 0.3
 
@@ -318,6 +325,7 @@ class Tape:
         self._off, self._given = 0.0, 0
         self._looks: dict[tuple[int, int, bool], tuple[State, float | None]] = {}
         self._alike: tuple[InView, dict[Tenth, float]] | None = None
+        self._apart: tuple[InView, Location, Apart | None] | None = None
 
     @property
     def total(self) -> int:
@@ -381,6 +389,25 @@ class Tape:
                 best[where] = max(best.get(where, 0.0), score)
             self._alike = look, best
         return self._alike[1]
+
+    def apart(self, index: int) -> Apart | None:
+        """The block a scan was put on and the other it could be, and what tells them apart.
+
+        The other is the one the run names, in doubt or not, and with none named the next most
+        like the scan (`LiveRun.tell_apart`). None with no answer or no scan. It is kept as
+        `alike` is.
+        """
+        moment = self.moments[index]
+        look, shown = moment.look, moment.shown
+        if look is None or shown is None:
+            return None
+        if self._apart is None or self._apart[0] is not look or self._apart[1] is not shown:
+            named = shown.alternative or shown.alone
+            found = self.run.tell_apart(look, shown.place.key, None if named is None else named.key)
+            if found is not None and named is not None:
+                found = replace(found, other=replace(found.other, place=named))
+            self._apart = look, shown, found
+        return self._apart[2]
 
     def spread(self, width: int) -> int:
         """How many scans a line of so many cells is for."""
@@ -589,6 +616,7 @@ class View:
     matches: bool = False  # what else the scan is like, instead of where the run has been
     names: bool = True  # of the streets
     access: bool = False  # the access points, where each is heard best
+    other: bool = False  # the other block an answer could be on, and what says which
     help: bool = False
     # An answer to the last key, until the next one, or until so long in a run that goes on.
     said: str = ""
@@ -716,6 +744,8 @@ def press(key: str, view: View, tape: Tape, now: float) -> bool:
         view.names, view.table = view.table or not view.names, False
     elif key == "a":
         view.access, view.table = view.table or not view.access, False
+    elif key == "o":
+        view.other, view.table = view.table or not view.other, False
     elif key == "g" and tape.gps:
         view.gps = not view.gps
     elif key == "?":
@@ -1395,6 +1425,19 @@ def _heard_at(moment: Moment, plan: Plan, window: Window) -> dict[Dot, tuple[flo
     return found
 
 
+def _saying(apart: Apart, plan: Plan, window: Window) -> dict[Dot, tuple[float, bool]]:
+    """The cells of the access points a scan heard that say one block or the other, each with how
+    much the one that says the most there does, and whether that is one place (`_heard_at`)."""
+    found: dict[Dot, tuple[float, bool]] = {}
+    for one in apart.says:
+        if one.heard and abs(one.leans) >= SAYS_LEAST and one.key in plan.access:
+            place, pinned = plan.access[one.key]
+            cell, away = window.cell(place)
+            if away is None:
+                found.setdefault(cell, (one.leans, pinned))
+    return found
+
+
 def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> None:
     """Where the run had somebody, on the blocks of the map, and where the GPS was."""
     moment = tape.moments[view.index]
@@ -1453,11 +1496,21 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         for x, y in shade.cells:
             canvas.tint(box.x + x, box.y + y, blend(here_ink, paper, 0.3))
 
+    apart = tape.apart(view.index) if view.other else None
+    if apart is not None and apart.other.place.key in plan.block_of:
+        # The other block, all of it, in the colour of what says that it is that one.
+        for x, y in _under(window, [plan.block_of[apart.other.place.key]]):
+            canvas.tint(box.x + x, box.y + y, blend(ROSE, paper, 0.25))
+
     if view.access:
         for (x, y), (level, pinned) in _heard_at(moment, plan, window).items():
             share = (level - FAINT_DBM) / (LOUD_DBM - FAINT_DBM)
             ink = blend(MINT, paper, 0.6 + 0.4 * min(max(share, 0.0), 1.0))
             canvas.mark(box.x + x, box.y + y, PINNED if pinned else LOOSE, ink, bold=True)
+    if apart is not None:
+        for (x, y), (leans, pinned) in _saying(apart, plan, window).items():
+            one = (SAYS_ONE if leans > 0 else SAYS_OTHER)[not pinned]
+            canvas.mark(box.x + x, box.y + y, one, here_ink if leans > 0 else ROSE, bold=True)
 
     if view.names:
         # The street the answer is on has its name by it and in its colour. Lost, the name stays
@@ -1496,8 +1549,10 @@ def _draw_map(canvas: Canvas, box: Box, tape: Tape, plan: Plan, view: View) -> N
         return cell
 
     other = shown.alternative if shown is not None and shown.uncertain else None
+    if apart is not None:
+        other = apart.other.place
     if other is not None and other.coordinates is not None:
-        mark(other.coordinates, "○", DARK_UNSURE)
+        mark(other.coordinates, "○", DARK_UNSURE if apart is None else ROSE)
     under = None if gps is None else mark(gps, "◆", gps_ink)
     if last is not None:
         cell = mark(last, "●", DARK_LOST if here is None else here_ink)
@@ -1594,6 +1649,8 @@ def _panel(tape: Tape, view: View, width: int) -> list[Row]:
         ]
     if view.gps:
         rows += [RULED, *_by_the_gps(tape, view)]
+    if view.other:
+        return [*rows, RULED, *_the_other(tape, view, state.ink, MUTED, MUTED)]
     swept = None if moment.scan.swept is None else len(moment.scan.swept)
     rows += [
         RULED,
@@ -1617,6 +1674,61 @@ def _panel(tape: Tape, view: View, width: int) -> list[Row]:
         Row("SIMILARITY", f"last {counted(width, 'scan')}", figure=MUTED, spare=9),
         Row(spare=9, bars=tape.moments[max(view.index + 1 - width, 0) : view.index + 1]),
     ]
+    return rows
+
+
+def _settled(moment: Moment, apart: Apart) -> str:
+    """What put an answer on one block and not on the other."""
+    shown = moment.shown
+    if shown is None or moment.found is None:
+        return "an earlier scan"
+    if shown.settled:
+        many = "scan" if shown.settled == 1 else counted(shown.settled, "scan")
+        return f"the {many} before"
+    if shown.alternative is None:
+        return "the match"
+    if not shown.uncertain:
+        return "one corner, both"
+    # A tie goes to the one the levels fit, which may be the less alike of the two.
+    return "the levels, in doubt" if apart.one.score < apart.other.score else "nothing, in doubt"
+
+
+def _the_other(tape: Tape, view: View, one_ink: str, title: str, muted: str) -> list[Row]:
+    """The two blocks an answer could be on, how alike the scan and each are, and the networks
+    that say which, the ones that say the most first."""
+    apart = tape.apart(view.index)
+    rows = [Row("ONE BLOCK OR THE OTHER", ink=title, bold=True)]
+    if apart is None:
+        return [*rows, Row("No scan with an answer to set beside another", ink=muted)]
+    shared = {*apart.one.place.stretch} & {*apart.other.place.stretch}
+    for mark, side, ink in (("●", apart.one, one_ink), ("○", apart.other, ROSE)):
+        street, start, end = named(*side.place.stretch)
+        # The crossing that only this one has goes first, since it is the end that is cut.
+        if end and side.place.stretch[0] in shared:
+            start, end = end, start
+        between = f"{start} · {end}" if end else start
+        rows += [
+            Row(f"{mark} {street or 'Between marks'}", f"{side.score:.0%}", ink, ink, bold=True),
+            Row(f"  {between}", ink=muted),
+        ]
+    here, there = apart.one.place.coordinates, apart.other.place.coordinates
+    off = None if here is None or there is None else hypot(*east_north(here, there))
+    rows += [
+        Row("Apart", _metres(off), muted),
+        Row("Settled by", _settled(tape.moments[view.index], apart), muted),
+        Row("─", ink=RULE if view.details else HAIRLINE, spare=1),
+        Row("WHAT EACH NETWORK SAYS", "points", title, muted, bold=True),
+    ]
+    says = [one for one in apart.says if abs(one.leans) >= SAYS_LEAST][:SAYS_MOST]
+    for at, one in enumerate(says, 2):
+        mark, ink = (SAYS_ONE[0], one_ink) if one.leans > 0 else (SAYS_OTHER[0], ROSE)
+        level = "" if one.level is None else f"{one.level:.0f} dBm"
+        # The end of its address, which is enough to find it in the log, and not its name: a
+        # screen is shown to people.
+        said = f"{mark} …{one.key[-5:]}  {level if one.heard else 'not heard'}"
+        rows.append(Row(said, f"{100 * abs(one.leans):.1f}", ink, ink, spare=at))
+    if not says:
+        rows.append(Row("None says one more than the other", ink=muted))
     return rows
 
 
@@ -1838,6 +1950,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             ("g", "no GPS" if view.gps else "GPS", 4),
             ("s", "no names" if view.names and not view.table else "names", 6),
             ("a", "no APs" if view.access and not view.table else "APs", 7),
+            ("o", "readings" if view.other and not view.table else "other", 7),
             ("d", "field", 5),
             ("?", "help", 0),
             ("q", "end" if tape.live else "quit", 0),
@@ -1856,6 +1969,7 @@ def _keys(tape: Tape, view: View) -> list[tuple[str, str, int]]:
             ("z", "zoom", 2),
             ("s", "names", 7),
             ("a", "APs", 8),
+            ("o", "other", 8),
             ("d", "details", 1),
             ("?", "help", 0),
             ("q", "end" if tape.live else "quit", 0),
@@ -1898,8 +2012,8 @@ HELP = (
     ("c", "What this scan by itself is like, or the trails"),
     ("g", "With the GPS, or without it"),
     ("s a", "The names of the streets, or the access points heard"),
-    ("d", "Field view or full diagnostics"),
-    ("J", "Jump to a scan by number, then Enter"),
+    ("o", "The other block it could be on, and what says which"),
+    ("J d", "Jump to a scan by number, or the full diagnostics"),
     ("q", "Leave"),
 )
 # What some of them do to a run that is going on.
@@ -2037,6 +2151,8 @@ def _field_rows(tape: Tape, view: View, width: int, note: str) -> list[Row]:
             else Row(),
         ]
     rows += [gap, rule]
+    if view.other:
+        return [*rows, *_the_other(tape, view, AMBER, AMBER, FAINT)]
     if view.gps:
         of = tape.told_of(view.index, view.playing)
         told = tape.moments[of]

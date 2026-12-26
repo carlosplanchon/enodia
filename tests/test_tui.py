@@ -27,6 +27,7 @@ from enodia.draw import (
 from enodia.fingerprint import (
     ON_FOOT,
     TRAVELS,
+    Apart,
     Fingerprint,
     InView,
     LiveRun,
@@ -34,6 +35,7 @@ from enodia.fingerprint import (
     Pace,
     Place,
     RadioBlocked,
+    Side,
     read_map,
     write_map,
 )
@@ -1593,6 +1595,68 @@ def test_the_access_points_are_there_when_they_are_asked_for(tape, details):
     assert not marks(canvas_of(tape, 13, 140, 40, access=True, **options))
 
 
+# --- one block or the other ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("details", [True, False])
+def test_the_other_block_is_on_the_map_and_what_says_which_is_in_the_panel(tape, details):
+    assert not pressing(tape).other and pressing(tape, "o").other
+    assert not pressing(tape, "o", "o").other
+    for keys in (("tab", "o"), ("o", "tab", "o")):
+        assert (pressing(tape, *keys).other, pressing(tape, *keys).table) == (True, False)
+    options = {"details": details, "gps": False, "names": False}
+    canvas = canvas_of(tape, 9, 140, 44, other=True, **options)
+    lines, apart = canvas.text(), tape.apart(8)
+    assert tape.apart(8) is apart and apart.other.place.key != apart.one.place.key
+    said = "\n".join(lines)
+    assert "ONE BLOCK OR THE OTHER" in said and "WHAT EACH NETWORK SAYS" in said
+    assert "Walks that agree" not in said
+    for mark, side in (("●", apart.one), ("○", apart.other)):
+        assert any(
+            f"{mark} " in line[90:] and line.rstrip().endswith(f"{side.score:.0%}")
+            for line in lines
+        )
+    first = apart.says[0]
+    line = next(line for line in lines if f"…{first.key[-5:]}" in line)
+    assert ("▲" if first.leans > 0 else "▼") in line
+    assert line.rstrip().endswith(f"{100 * abs(first.leans):.1f}")
+    # The other block is on the map in its own colour, and is not without being asked for.
+    bare = canvas_of(tape, 9, 140, 44, **options)
+    for one, there in ((canvas, True), (bare, False)):
+        inks = {cell[1] for row in one.rows[4:36] for cell in row[:88] if cell[0] in "○▼▽"}
+        assert (tui.ROSE in inks) == there
+
+
+@pytest.mark.parametrize("details", [True, False])
+def test_with_no_scan_there_is_no_other_block_to_tell_apart(tape, details):
+    # The radio was off at this one.
+    assert tape.moments[12].look is None and tape.apart(12) is None
+    said = "\n".join(shown(tape, 13, 140, 44, other=True, details=details, gps=False))
+    assert "ONE BLOCK OR THE OTHER" in said and "No scan with an answer" in said
+
+
+def test_what_settled_it_is_what_the_run_went_by():
+    here, there = Place("A y B", "A y C", 0.5), Place("A y C", "A y D", 0.5)
+    even = Apart(Side(here, 0.3), Side(there, 0.2), ())
+    less = Apart(Side(here, 0.2), Side(there, 0.3), ())
+    clear = Location(here, 0.4, 1, 0.0)
+    torn = replace(clear, alternative=there)
+    corner = replace(
+        torn, place=replace(here, fraction=1.0), alternative=replace(there, fraction=0.0)
+    )
+
+    def settled(answer, apart=even, found=True):
+        scan = LogRecord(event="scan")
+        return tui._settled(Moment(scan, found=answer if found else None, shown=answer), apart)
+
+    assert settled(clear) == "the match"
+    assert settled(torn) == "nothing, in doubt" and settled(torn, less) == "the levels, in doubt"
+    assert settled(replace(torn, settled=2)) == "the 2 scans before"
+    assert settled(replace(torn, settled=1)) == "the scan before"
+    assert settled(corner) == "one corner, both"
+    assert settled(clear, found=False) == "an earlier scan"
+
+
 # --- how near it is seen ------------------------------------------------------------
 
 
@@ -1852,6 +1916,8 @@ def test_the_keys_that_change_the_map_say_what_comes_of_them(tape):
     assert "s no names" in shown(tape, 8, width=140)[-1]
     assert "s names" in shown(tape, 8, width=140, names=False)[-1]
     assert "s names" in shown(tape, 8, width=140, table=True)[-1]
+    assert "o other" in shown(tape, 8, width=160)[-1]
+    assert "o readings" in shown(tape, 8, width=160, other=True)[-1]
     assert "a APs" in shown(tape, 8, width=160)[-1]
     assert "a no APs" in shown(tape, 8, width=160, access=True)[-1]
     for names in (True, False):
