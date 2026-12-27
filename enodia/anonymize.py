@@ -68,6 +68,7 @@ from enodia.netlog import (
     one_line,
     outings,
     read_log_counting,
+    readable,
     records_for_outing,
 )
 from enodia.reconcile import (
@@ -813,7 +814,10 @@ def what_went_in(
     # this never looked into.
     for raw in lines_of(log.read_text(encoding="utf-8", errors="replace")):
         try:
-            fields = json.loads(raw)
+            # As the walk is read (`readable`): a name that a line spells with half of a
+            # pair goes out, where it goes out, with a mark for the half, and looked for
+            # as the line has it there would be nothing to find.
+            fields = readable(json.loads(raw), raw)
         except ValueError:
             continue
         if not isinstance(fields, dict):

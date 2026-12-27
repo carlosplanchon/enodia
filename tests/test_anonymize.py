@@ -1206,6 +1206,47 @@ def test_what_survived_is_found_as_a_line_of_the_log_spells_it(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize("how", ["remove", "pseudonym", "keep"])
+def test_a_walk_with_half_of_a_pair_in_a_name_is_published_like_any_other(tmp_path, how):
+    # A line of JSON may spell out one of a pair of `\uXXXX` and not the other, and what
+    # Python reads there is text that no file takes. The export ended in Python's words
+    # for that, where it made a pseudonym of such a name and where it wrote one out, and
+    # nothing of a walk that had one could be shared.
+    half = [
+        network("Casa \ud83d Rivas", "aa:bb:cc:dd:ee:ff"),
+        network("ANTEL_4821", "11:22:33:44:55:66"),
+    ]
+    card = json.loads(scan(46, [network("ANTEL_4821", "11:22:33:44:55:66")]))
+    rows = [scan(45, half), json.dumps(card | {"interface": "wl\udcf10"})]
+    assert "Casa \\ud83d Rivas" in rows[0] and "wl\\udcf10" in rows[1]
+    done, log, _ = exported(tmp_path, files=outing(tmp_path, rows=rows), ssid=how)
+    assert (done.scans, done.networks, done.withheld, done.survived) == (2, 2, 0, ())
+    back = read_log(done.log)
+    names = {one.ssid for one in back[0].networks}
+    if how == "keep":
+        # With a mark for the half, as a byte that is no UTF-8 is read in such a name.
+        assert names == {"Casa \ufffd Rivas", "ANTEL_4821"}
+    else:
+        assert "Rivas" not in log
+        # And it is looked for as it would go out, which is with the mark.
+        assert "Casa \ufffd Rivas" in what_went_in(*outing(tmp_path, rows=rows), how)
+    # The card is under a pseudonym, and under the same one the next time.
+    again = export_outing(*outing(tmp_path, rows=rows), tmp_path / "again", KEY, ssid=how)
+    assert back[1].interface.startswith("radio-")
+    assert read_log(again.log)[1].interface == back[1].interface != back[0].interface
+
+
+def test_what_survived_with_half_of_a_pair_in_it_is_found_with_its_mark(tmp_path, monkeypatch):
+    # What goes out has a mark where the half was, so that is how it is looked for.
+    leaking(monkeypatch)
+    row = json.loads(scan(45, [network("Casa", "aa:bb:cc:dd:ee:ff")]))
+    done, log, _ = exported(
+        tmp_path, files=outing(tmp_path, rows=[json.dumps(row | {"interface": "wl\udcf1an0"})])
+    )
+    assert json.loads(log)["interface"] == "wl\ufffdan0"
+    assert done.survived == (("wl\ufffdan0", 1),)
+
+
+@pytest.mark.parametrize("how", ["remove", "pseudonym", "keep"])
 def test_a_network_named_with_the_end_of_a_line_is_published_like_any_other(tmp_path, how):
     # Its scan was two lines to whoever read the log, and neither a record. It was left
     # out of the copy, and nothing said that the copy was shorter than the walk, which

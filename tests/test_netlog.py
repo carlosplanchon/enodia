@@ -28,6 +28,7 @@ from enodia.netlog import (
     parse_timestamp,
     read_log,
     read_log_counting,
+    readable,
     record_to_json,
     records_for_outing,
     scan_fields,
@@ -277,6 +278,78 @@ def test_what_no_file_takes_is_a_mark_where_it_was():
         "cards": ["wl\ufffd", 3, True],
     }
     json.dumps(writable(told), ensure_ascii=False).encode("utf-8")
+
+
+def test_half_of_a_pair_that_a_line_spells_out_is_read_as_a_mark(tmp_path):
+    # JSON spells a character out as `\uXXXX`, and one beyond the first 65,536 as a pair
+    # of them. A line with one of a pair and not the other is JSON to Python, which reads
+    # the half as it stands: text that no file takes. The scan was read, and the map it
+    # was to be added to was not written, nor the copy of the walk made to share.
+    half = {
+        "time": "2026-09-05T00:00:00-03:00",
+        "event": "scan",
+        "interface": "wl\udcf10",
+        "capture": {"equipment": "antena, se\udcf1al", "radios": [{"interface": "wl\udcf10"}]},
+        "networks": [
+            {"ssid": "caf\ud83d", "bssid": "aa:bb:cc:dd:ee:01", "signal_dbm": -60},
+            {"ssid": "\ude00 last", "bssid": "aa:bb:cc:dd:ee:02", "signal_dbm": -61},
+            # A whole pair is the character it spells, and a backslash that is spelled
+            # out before a `u` is a backslash and a `u`.
+            {"ssid": "whole \U0001f600", "bssid": "aa:bb:cc:dd:ee:03", "signal_dbm": -62},
+            {"ssid": "said \\ud83d", "bssid": "aa:bb:cc:dd:ee:04", "signal_dbm": -63},
+        ],
+    }
+    path = tmp_path / "walk.jsonl"
+    path.write_text(json.dumps(half) + "\n", encoding="ascii")
+    assert "caf\\ud83d" in path.read_text() and "whole \\ud83d\\ude00" in path.read_text()
+    (record,), lost = read_log_counting(path)
+    assert lost == 0 and record.interface == "wl\ufffd0"
+    assert [one.ssid for one in record.networks] == [
+        "caf\ufffd",
+        "\ufffd last",
+        "whole \U0001f600",
+        "said \\ud83d",
+    ]
+    assert record.capture == {
+        "equipment": "antena, se\ufffdal",
+        "radios": [{"interface": "wl\ufffd0"}],
+    }
+    # So it is written again, which nothing with half of a pair in it is.
+    assert one_line(record_to_json(record)).encode("utf-8")
+    # Wherever it is in what the line said, the name of a field among them.
+    said = {"k\ud83d": ["a\ud83d", {"b": "\udc00"}, 3, None, True]}
+    assert readable(said, json.dumps(said)) == {
+        "k\ufffd": ["a\ufffd", {"b": "\ufffd"}, 3, None, True]
+    }
+    # In the order it had, and with a number or nothing left as it was.
+    kept = {"z": 1, "a\ud83d": None, "m": 2.5}
+    assert list(readable(kept, json.dumps(kept))) == ["z", "a\ufffd", "m"]
+    assert readable(None, '"\\ud83d"') is None and readable("x\ud83d", '"x\\ud83d"') == "x\ufffd"
+    # And a line that spells none out is not gone through: a syllable of Korean is spelled
+    # with a `d` too.
+    plain = {"ssid": "\ud55c\uae00 caf\u00e9"}
+    assert "\\ud55c" in json.dumps(plain) and readable(plain, json.dumps(plain)) is plain
+
+
+def test_a_line_nested_deeper_than_python_calls_is_gone_through_all_the_same(tmp_path):
+    # JSON is read however deep it is nested, by a Python that has the room for it, and
+    # what looks through it afterwards for half of a pair is not to be what gives up: a
+    # line that was read would have ended the reading of the whole log.
+    deep = 3000
+    nested = "[" * deep + '"caf\\ud83d"' + "]" * deep
+    try:
+        said = json.loads(nested)
+    except RecursionError:
+        pytest.skip("this Python reads no JSON nested so deep")
+    told = readable(said, nested)
+    for _ in range(deep - 1):
+        (told,) = told
+    assert told == ["caf\ufffd"]
+    path = tmp_path / "walk.jsonl"
+    scan = '{"time": "2026-09-05T00:00:00-03:00", "event": "scan", "networks": [], "odd": %s}'
+    path.write_text(scan % nested + "\n" + scan % "1" + "\n", encoding="ascii")
+    records, lost = read_log_counting(path)
+    assert (len(records), lost) == (2, 0)
 
 
 def test_a_number_that_is_none_is_written_as_nothing(tmp_path):

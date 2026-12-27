@@ -430,6 +430,59 @@ def writable(value: Any) -> Any:
     return value
 
 
+# How a line of JSON spells out half of a pair, whichever half it is.
+SPELLS_HALF = re.compile(r"\\u[dD][89a-fA-F]")
+
+
+def _marked(said: Any) -> Any:
+    """What a line said, with a mark for each half of a pair: in a name, in the name of a
+    field, and however far inside.
+
+    It is changed as it stands, being nobody else's yet, and gone through with no call
+    inside another: JSON is read nested far deeper than Python calls, and a line that was
+    read is not to be lost to being looked at.
+    """
+    if isinstance(said, str):
+        return UNWRITABLE.sub("\ufffd", said)
+    inside = [said]
+    while inside:
+        holder = inside.pop()
+        if isinstance(holder, dict):
+            for key, one in list(holder.items()):
+                del holder[key]
+                holder[UNWRITABLE.sub("\ufffd", key)] = (
+                    _marked(one) if isinstance(one, str) else one
+                )
+                if isinstance(one, dict | list):
+                    inside.append(one)
+        elif isinstance(holder, list):
+            for index, one in enumerate(holder):
+                if isinstance(one, str):
+                    holder[index] = _marked(one)
+                elif isinstance(one, dict | list):
+                    inside.append(one)
+    return said
+
+
+def readable(said: Any, line: str) -> Any:
+    """What a line of JSON said, with nothing in it that cannot be written again.
+
+    JSON spells any character out as `\\uXXXX`, and one beyond the first 65,536 as two
+    of them, a pair. A line may spell out one of a pair and not the other: a name cut
+    in the middle of one by whatever wrote the file, or a file somebody made up. That
+    is a line of JSON to Python, which reads the half as it stands, and it is text that
+    cannot be written again. The scan it came in was read, and then the map it was to
+    be added to was not written, nor the copy of the walk made to share, and what was
+    written of it for another program stopped at the name.
+
+    So half of a pair is read as the mark of a character that could not be read, which
+    is what a byte that is no UTF-8 is read as in the same name, and what a recording
+    writes for one (`writable`). The scan is kept, and the name is one a file takes.
+    A line is gone through only where it spells one out, which next to none does.
+    """
+    return _marked(said) if SPELLS_HALF.search(line) else said
+
+
 # What ends a line to `str.splitlines`, and to whatever reads a file with it, and that
 # JSON leaves as it is inside a name: the "next line" of the old control characters, and
 # the two separators Unicode has, of lines and of paragraphs. The other seven that end a
@@ -1131,7 +1184,7 @@ def read_log_counting(path: str | Path) -> tuple[list[LogRecord], int]:
             lost += _unusable(line)
             continue
         if isinstance(fields, dict):
-            records.append(_record_from_json(fields))
+            records.append(_record_from_json(readable(fields, line)))
         else:
             # JSON, and not a record. `[1, 2, 3]` is a line this cannot use as
             # much as one carrying a NaN is, and counting only the second made

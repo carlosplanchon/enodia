@@ -291,7 +291,9 @@ because the export drops them whole and nothing downstream would ever notice one
 Each is looked for as the file would have it. The notebook has a name as it is, and a line of
 the log spells out a quote, a backslash, a tab and whatever would end the line, so that is how
 a name is looked for there. Looked for only as it is, a name with any of those in it went out
-unseen, in exactly the field nobody had substituted.
+unseen, in exactly the field nobody had substituted. And a name that a line of the walk spells
+with half of a pair is looked for with U+FFFD where the half was, which is how it is read and
+the only way it could go out.
 
 It reports and does not refuse. A substring search cannot tell a leak from a coincidence: a
 network called `date` matches every directive in the exported notebook and one called `2402`

@@ -1003,6 +1003,21 @@ def test_geojson_from_the_command_line(tmp_path, capsys):
     assert out.read_text().startswith("{")
 
 
+def test_a_network_named_with_half_of_a_pair_keeps_no_walk_from_a_map_or_a_file(tmp_path, capsys):
+    # A line of JSON may spell out one of a pair and not the other, and the name read
+    # there was text that no file takes. The map was not added to and the GeoJSON
+    # stopped at the name, and each said so in the words of Python.
+    log, nb = reconcilable(tmp_path)
+    log.write_text(log.read_text().replace('"ssid": "A"', '"ssid": "caf\\ud83d"'))
+    assert log.read_text().count("caf\\ud83d") == 2
+    out, mapa = tmp_path / "walk.geojson", tmp_path / "map.jsonl"
+    assert cli.main(["--reconcile", str(log), str(nb), "--geojson", str(out)]) == 0
+    assert cli.main(["--map-add", str(log), str(nb), "--map", str(mapa)]) == 0
+    capsys.readouterr()
+    assert "caf\ufffd" in out.read_text(encoding="utf-8")
+    assert "caf\ufffd" in mapa.read_text(encoding="utf-8")
+
+
 def test_the_default_log_is_one_file_per_outing(monkeypatch, capsys, tmp_path):
     ButtonFakeMonitor.used = None
     monkeypatch.setattr(cli, "WifiMonitor", ButtonFakeMonitor)

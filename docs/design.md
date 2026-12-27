@@ -1610,6 +1610,20 @@ as an arithmetic error from inside an estimate. A plausible-looking 500 never ra
 and simply wins every weighting it is in, which is the worse of the two. Both the file and the
 live scan go through the same door.
 
+A name can hold what is no character. JSON spells any character out as `\uXXXX`, and one beyond
+the first 65,536 as a pair of them, and a line with one of a pair and not the other is still a
+line of JSON to Python, which reads the half as it stands. That is text that no file takes, and
+it went a long way before anything noticed: the scan was read and counted, and then `--map-add`
+wrote no map, `--reconcile --geojson` a file that stops at the name and `--export-public` no
+copy of the walk, each ending in Python's own words for it. None of the logs kept so far has
+one. It was found by reading the export. Such a name is not refused, since a stranger's network
+would then cost the scan that heard it. The half is read as U+FFFD, the mark of a character that
+could not be read, which is what a byte that is no UTF-8 is read as in the same name, and what a
+recording writes for one (*What a walk was made with*). A line is gone through for it only where
+it spells one out, and looking for that is a hundredth of what reading the log takes. The search
+for what went into an export and came out reads the names the same way, since with the half as
+the line has it there would be nothing to find.
+
 The map is a file that gets copied about and edited by hand, so every number in it is checked on
 the way back in rather than trusted: a latitude has to be a number and to be finite and to fall
 between -90 and 90, a fraction between 0 and 1, and half a coordinate is no coordinate. JSON
@@ -1675,6 +1689,15 @@ OpenStreetMap has it. The log of a GPS is read by the same lines, so a report wi
 three in it, which was a position to the reading that follows a log while it grows and none to
 the reading of the whole file, is one to both. A notebook is not one of these. It is a text
 somebody writes by hand, and a line of it ends wherever a line of text does.
+
+One reader went on cutting a file for itself. A dataset of one walk, out of a log that holds
+several, keeps the records of that walk as they were written, and it found them by the lines of
+the bytes, set one to one against the records as they were read. Among bytes a line with a
+no-break space and nothing else is a line like any other, where to whoever reads text it is
+blank, and two records with a form feed between them are one line. So there was a line too many
+or too few, and what `--dataset-create` said of it was `zip() argument 2 is longer than
+argument 1`. It goes by the lines the records were read by now, and keeps each as it was
+written, a line to each.
 
 ## One record, and two ways of writing it down
 

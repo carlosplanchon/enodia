@@ -201,6 +201,39 @@ def test_multiple_outings_require_a_choice_and_keep_even_unknown_fields(walk, tm
     assert dataset.verify(out)["captures"][0]["enodia_version"] is None
 
 
+@pytest.mark.parametrize(
+    "laid",
+    [
+        "{}\n\u00a0\n{}\n",
+        "{}\n\x1c\n{}\n",
+        "{}\n\x85\n{}\n",
+        "{}\n\u2028\n{}\n",
+        "{}\x0c{}\n",
+        "{}\r\n{}\r\n",
+        "{}\n\n{}\n",
+    ],
+)
+def test_one_walk_of_several_is_chosen_by_the_lines_its_records_were_read_by(walk, tmp_path, laid):
+    # A line that holds a no-break space and nothing else is blank to whoever reads text
+    # and a line like any other among bytes, and a form feed between two records ends a
+    # line to the one and not to the other. The walk was chosen by the lines of the
+    # bytes, so there was a line too many or too few to set against the records, and
+    # what was said of it was `zip() argument 2 is longer than argument 1`.
+    log, _, _ = walk
+    mine = log.read_text()
+    first, last = scan(1, "second"), scan(3, "second")
+    first["extension"] = 5
+    theirs = [json.dumps(first), json.dumps(last)]
+    log.write_bytes((mine + laid.format(*theirs)).encode("utf-8"))
+    out = tmp_path / "chosen"
+    assert command("--dataset-create", log, "--outing", "second", "--out", out) == 0
+    # Each record as it was written, a line to each.
+    assert (out / "outing.jsonl").read_bytes() == "".join(f"{one}\n" for one in theirs).encode()
+    assert dataset.verify(out)["summary"]["scans"] == 2
+    dataset.create(log, tmp_path / "other", outing="private-run")
+    assert (tmp_path / "other" / "outing.jsonl").read_text() == mine
+
+
 def test_a_network_named_with_the_end_of_a_line_keeps_no_walk_out_of_a_dataset(walk, tmp_path):
     # A log up to Enodia 0.15.0 has such a name as it was heard, and its scan was two
     # lines to whoever read it, neither of them a record. A dataset refuses a log with

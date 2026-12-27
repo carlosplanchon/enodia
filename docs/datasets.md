@@ -48,8 +48,8 @@ none of it is in the manifest or in a public export.
 
 A notebook is optional. Put it after the log to include it. A log with multiple outings needs
 `--outing TOKEN`. Without a choice the command lists the tokens and stops. Selecting an outing
-keeps the original bytes of the records in that outing. A truncated record stops packaging.
-The recording log itself stays untouched.
+keeps the original bytes of the records in that outing, a line to each, ended by a newline. A
+truncated record stops packaging. The recording log itself stays untouched.
 
 ```sh
 enodia --dataset-create walk.jsonl corners.txt --gps phone.jsonl --streets streets.jsonl \

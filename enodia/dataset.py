@@ -137,7 +137,17 @@ def _records(path: Path) -> list[LogRecord]:
 
 
 def _select(path: Path, outing: str | None) -> None:
-    """Keep the original bytes, including fields the current reader does not use."""
+    """Keep each record of the walk as it was written, including fields the current
+    reader does not use.
+
+    By the lines the records were read by (`lines_of`), which `_records` has counted
+    one to a record. They were the lines of the bytes once, which are not the same: a
+    line that holds a no-break space and nothing else is blank to whoever reads text
+    and a line like any other among bytes, and two records with a form feed between
+    them are two lines to the one and one to the other. With either in a log of
+    several walks there was a line too many or too few to set against the records,
+    and what was said of it was that, in the words of Python.
+    """
     records = _records(path)
     names = outings(records)
     if outing is not None and outing not in names:
@@ -146,14 +156,14 @@ def _select(path: Path, outing: str | None) -> None:
         return
     if outing is None:
         raise ValueError(f"several outings, select one with --outing from {names!r}")
-    lines = (line for line in path.read_bytes().splitlines(keepends=True) if line.strip())
+    lines = [line for line in lines_of(path.read_text("utf-8")) if line.strip()]
     active = ""
     keep = []
     for record, line in zip(records, lines, strict=True):
         active = record.outing or active
         if active == outing:
             keep.append(line)
-    path.write_bytes(b"".join(keep))
+    path.write_bytes("".join(f"{line}\n" for line in keep).encode("utf-8"))
 
 
 def _gps_distance(path: Path, start: datetime, end: datetime) -> tuple[int, int | None]:
