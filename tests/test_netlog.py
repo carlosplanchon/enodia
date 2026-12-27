@@ -1489,3 +1489,70 @@ def test_a_machine_without_that_clock_writes_none(tmp_path, monkeypatch):
 def test_milliseconds_survive_the_file_and_a_whole_second_stays_one():
     for stamp in ("2026-09-05T17:00:03.250-03:00", "2026-09-05T17:00:03-03:00"):
         assert record_to_json(_record_from_json({"event": "mark", "time": stamp}))["time"] == stamp
+
+
+def card(interface, **said):
+    return {"interface": interface, "id": "1:2", **said}
+
+
+def cards_of(path):
+    """The scans of a log that say what recorded it, each with its cards, by their place."""
+    return {
+        at: [(radio["interface"], radio["id"]) for radio in one.capture["radios"]]
+        for at, one in enumerate(read_log(path))
+        if one.capture is not None
+    }
+
+
+def test_a_card_that_comes_into_a_walk_is_described_at_its_first_scan(tmp_path):
+    # One plugged in half way was in no description: two cards in the log, and one in what
+    # it said it was made with. One that goes and comes back is looked at again, since
+    # what is back under a name may be another card, and said again only if it is.
+    there, asked = [card("wlan0")], []
+
+    def cards():
+        asked.append(len(there))
+        return {"radios": list(there), "wifi_cards": None}
+
+    said = {"radios": list(there), "wifi_cards": None, "sweep": "busy"}
+    path = tmp_path / "walk.jsonl"
+    log = NetworkLog(path, capture=said, cards=cards)
+    log.record_scan([], "wlan0")
+    log.record_scan([], "wlan0")
+    assert asked == [] and cards_of(path) == {0: [("wlan0", "1:2")]}
+    there.append(card("wlan1"))
+    log.record_scan([], "wlan1")  # 2
+    log.record_scan([], "wlan0")
+    log.record_scan([], "wlan1")
+    assert asked == [2] and cards_of(path)[2] == [("wlan0", "1:2"), ("wlan1", "1:2")]
+    assert read_log(path)[2].capture["sweep"] == "busy"  # and the rest as it was said
+    log.record_scan_failed("wlan1", "gone")
+    log.record_scan([], "wlan1")  # 6: the same, back
+    log.record_scan_failed(None, "no Wi-Fi interface found")
+    log.record_scan([], "wlan0")
+    assert asked == [2, 2, 2] and list(cards_of(path)) == [0, 2]
+    there[1] = card("wlan1", id="3:4")
+    log.record_scan([], "wlan1")  # 9: another, under the name of the first
+    assert cards_of(path)[9] == [("wlan0", "1:2"), ("wlan1", "3:4")]
+    # One that cannot be described is asked about once, and what was said of it stands.
+    del there[1]
+    log.record_scan_failed("wlan1", "gone")
+    log.record_scan([], "wlan1")
+    log.record_scan([], "wlan1")
+    assert asked == [2] * 4 + [1] and list(cards_of(path)) == [0, 2, 9]
+
+
+def test_what_a_scan_says_recorded_it_has_both_what_was_asked_for_and_the_cards(tmp_path):
+    path = tmp_path / "walk.jsonl"
+    both = {"radios": [card("wlan0"), card("wlan1")], "wifi_cards": ["a", "b"]}
+    log = NetworkLog(path, capture={"radios": None, "sweep": "busy"}, cards=lambda: both)
+    log.record_scan([], "wl\udcf1")  # with a name that is no text, and no card of it
+    log.captures({"radios": [card("wlan0")], "sweep": "all"})
+    log.record_scan([], "wlan1")
+    assert [one.capture for one in read_log(path)] == [
+        {"radios": None, "sweep": "busy"},
+        {**both, "sweep": "all"},
+    ]
+    plain = NetworkLog(tmp_path / "plain.jsonl", cards=lambda: both)
+    plain.record_scan([], "wlan0")  # of a log that says nothing of itself, nothing is asked
+    assert read_log(plain.path)[0].capture is None

@@ -599,8 +599,10 @@ Where a run had you with each
   one walk, and that is refused.
 - **What each was made with** is what the first scan of each log says of it, down to the firmware
   and the antennas of each card, and what `--equipment` said. These two say nothing, as every log
-  written by Enodia 0.14.0 or earlier and every log made to share without `--keep-equipment`. When
-  both say it, a line after them says what the two differ in.
+  written by Enodia 0.14.0 or earlier and every log made to share without `--keep-equipment`. A card
+  plugged in on the way is described at its own first scan, and a side that went on with another
+  card says from which scan. In a log written by Enodia 0.16.0 or earlier that card is described
+  nowhere, and the report says so. When both say it, a line after them says what the two differ in.
 - **How each scanned** and **what each heard** are through the time both were scanning. A card that
   hears fewer networks hears the faint ones less: what the other never heard came in at -87 dBm at
   its best here.

@@ -89,6 +89,40 @@ def test_capture_settings_once_per_recording_run_even_when_resuming(tmp_path, mo
     assert (out / "outing.jsonl").read_bytes() == path.read_bytes()
 
 
+def test_a_card_plugged_in_on_the_way_is_in_the_manifest_and_in_what_is_shared(
+    tmp_path, monkeypatch
+):
+    # The manifest had one card, of a walk with the scans of two in its log.
+    net = tmp_path / "net"
+    monkeypatch.setattr(provenance, "NET", net)
+    monkeypatch.setattr(provenance.ifpeek, "wifi_daemon", lambda card: None)
+    for unasked in ("_firmware", "_antennas"):
+        monkeypatch.setattr(provenance, unasked, lambda card: None)
+
+    def plug_in(card, product):
+        (net / card / "wireless").mkdir(parents=True)
+        (net / card / "device").mkdir()
+        (net / card / "device" / "vendor").write_text("0x1234\n")
+        (net / card / "device" / "device").write_text(f"{product}\n")
+
+    plug_in("wlan0", "0x0001")
+    path = tmp_path / "walk.jsonl"
+    log = cli.recording_log(path, cli.build_parser().parse_args([]))
+    log.record_scan([], "wlan0", 1)
+    plug_in("wlan1", "0x0002")
+    for cycle in (2, 3):
+        log.record_scan([], "wlan0", cycle)
+        log.record_scan([], "wlan1", cycle)
+    dataset.create(path, tmp_path / "own")
+    dataset.export(tmp_path / "own", tmp_path / "shared", b"k" * 32, keep_equipment=True)
+    for made in ("own", "shared"):
+        runs = dataset.verify(tmp_path / made)["captures"]
+        assert [(run["first_scan"], [radio["id"] for radio in run["radios"]]) for run in runs] == [
+            (1, ["1234:0001"]),
+            (3, ["1234:0001", "1234:0002"]),
+        ]
+
+
 def test_hardware_fields_use_only_the_selected_radio(tmp_path, monkeypatch):
     monkeypatch.setattr(provenance, "NET", tmp_path)
     for radio in ("wlan0", "wlan1"):

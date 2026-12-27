@@ -16,7 +16,7 @@ import re
 import secrets
 import time
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from itertools import pairwise
@@ -850,14 +850,32 @@ def scan_fields(asked: Iterable[int] | None, took: float | None) -> dict[str, An
     return fields
 
 
+def _radio_of(capture: Mapping[str, Any], interface: str) -> Any:
+    """The card behind `interface` as what recorded a walk describes it, or None."""
+    for radio in capture.get("radios") or ():
+        if radio.get("interface") == interface:
+            return radio
+    return None
+
+
 class NetworkLog:
-    """Append-only JSON Lines log of scans and connection changes."""
+    """Append-only JSON Lines log of scans and connection changes.
+
+    `capture` is what the walk is recorded with, which its first scan says, and `cards`
+    asks what cards there are now (`provenance.described_cards`), for one that comes into
+    the walk later to be described as well.
+    """
 
     def __init__(
-        self, path: str | Path = "networks.jsonl", *, capture: dict[str, Any] | None = None
+        self,
+        path: str | Path = "networks.jsonl",
+        *,
+        capture: dict[str, Any] | None = None,
+        cards: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.path = Path(path)
-        self._capture = capture
+        self._cards = cards
+        self.captures(capture)
         self._ways: dict[str, Any] | None = None
         # One handle on a file is one run of the loop, and that is one walk, so
         # every record it writes says which. `--resume` replaces this with the
@@ -926,10 +944,31 @@ class NetworkLog:
             fields["swept"] = frozenset(swept)
         fields.update(scan_fields(asked, took))
         record = self._append(
-            SCAN_EVENT, interface, capture=self._capture, ways=self._ways, **fields
+            SCAN_EVENT, interface, capture=self._made_with(interface), ways=self._ways, **fields
         )
         self._capture = self._ways = None
         return record
+
+    def _made_with(self, interface: str | None) -> dict[str, Any] | None:
+        """What a scan of `interface` is to say recorded it, or None where that is said.
+
+        The first scan says it, and described the cards there were as the walk began. One
+        plugged in half way was in no description, and whoever set the two against each
+        other was told that both were the first. So a card is looked at when it gives the
+        walk its first scan, and again when it is back after it could not scan: what is back
+        under a name may be another card. It is said again where that is not what was said.
+        """
+        if self._settings is None or self._cards is None or interface is None:
+            return self._capture
+        interface = writable(interface)  # as the description has it
+        if interface not in self._looked_at:
+            self._looked_at.add(interface)
+            now = self._cards()
+            radio = _radio_of(now, interface)
+            # Of one that cannot be described now, what was said of it stands.
+            if radio is not None and radio != _radio_of(self._settings, interface):
+                self._capture = self._settings = {**self._settings, **now}
+        return self._capture
 
     def record_answer(self, cycle: int, said: dict[str, Any]) -> LogRecord:
         """Record what a run that is followed said after the scan of a cycle, and return it.
@@ -989,7 +1028,14 @@ class NetworkLog:
         Without it, a cycle that produced no scan looks like a cycle that never
         happened, and the reconciliation reads the hole as a street with nothing
         on it. `cycle` is which one it was, where a run may be asked to flag it.
+
+        A card that is back after it is looked at again (`_made_with`), and with no card
+        named it was all of them that could not scan.
         """
+        if interface is None:
+            self._looked_at.clear()
+        else:
+            self._looked_at.discard(writable(interface))
         return self._append(SCAN_FAILED_EVENT, interface, reason=reason, cycle=cycle)
 
     def record_suspended(self, seconds: float) -> None:
@@ -1016,9 +1062,12 @@ class NetworkLog:
         """
         self._append(MARK_EVENT, ago=ago, number=number, key=key)
 
-    def captures(self, settings: dict[str, Any]) -> None:
-        """Have the next scan say how it was asked for, which is not as the ones before it were."""
-        self._capture = settings
+    def captures(self, settings: dict[str, Any] | None) -> None:
+        """Have the next scan say what it is recorded with and how it was asked for: the first
+        of a walk, and one that is not asked for as the ones before it were."""
+        self._capture = self._settings = settings
+        # The cards whose description is known to be of the card that is there.
+        self._looked_at = {radio.get("interface") for radio in (settings or {}).get("radios") or ()}
 
     def goes_by(self, ways: dict[str, Any]) -> None:
         """Have the next scan say how the run that is followed goes about its answers from

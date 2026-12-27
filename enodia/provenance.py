@@ -1,4 +1,5 @@
-"""Record the software and radio at acquisition time, once per run.
+"""Record the software and radio at acquisition time: once per run, and the radio again
+when another comes into it.
 
 A log can change hands before anyone builds a dataset. Asking the machine
 that packages it which card heard a network would describe the wrong machine.
@@ -326,6 +327,22 @@ def radios(interfaces: Sequence[str] | None) -> list[dict[str, Any]]:
     return result
 
 
+def described_cards(interfaces: Sequence[str] | None) -> dict[str, Any]:
+    """What a recording says of its cards, as they are now: at its start, and again when
+    one comes into the walk that was not there, or comes back (`NetworkLog`).
+
+    Each asked for as each thing in it is: whatever goes wrong with describing the
+    cards, the recording goes on.
+    """
+    # The name of an interface is bytes to whoever gave it, and need not be text.
+    return writable(
+        {
+            "wifi_cards": _or_none(partial(_cards, interfaces)) or None,
+            "radios": _or_none(partial(radios, interfaces)) or None,
+        }
+    )
+
+
 def capture_settings(
     interfaces: Sequence[str] | None,
     sweep: str,
@@ -345,15 +362,11 @@ def capture_settings(
         **software(),
         "os": system,
         "kernel": platform.release(),
-        "wifi_cards": _cards(interfaces) or None,
-        # Asked for as each thing in it is: whatever went wrong with describing the
-        # cards, the recording starts.
-        "radios": _or_none(partial(radios, interfaces)) or None,
+        **described_cards(interfaces),
         "equipment": equipment,
         "sweep": sweep,
         "requested_interval_s": interval,
         "fresh": fresh,
     }
-    # The name of an interface and the words of `--equipment` are bytes to whoever gave
-    # them, and need not be text that a log takes.
+    # The words of `--equipment` are bytes to whoever gave them as well.
     return writable(said)

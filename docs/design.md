@@ -2258,11 +2258,20 @@ before it is located (*A run gone through again*), since each scan would find it
 two logs of it a scan of one would find the other's of the same moment, taken a metre away. So
 the map is the one without the walk, by the token of either.
 
-**A walk made with two cards is one log.** A second card in the laptop is the nearest second set
-to hand, and Enodia asks every card in turn and writes a scan for each under its interface.
-Taken apart by the card that is two logs on one clock. What recorded the walk is said once, in a
-scan of whichever card was asked first, and describes them both, so each side is told it and has
-of the cards described there the one its scans name.
+**A walk made with two cards is one log.** A second card in the laptop is the nearest second set to
+hand, and Enodia asks every card in turn and writes a scan for each under its interface. Taken apart
+by the card that is two logs on one clock. What recorded the walk is said once, in a scan of
+whichever card was asked first, and describes them both, so each side is told it and has of the
+cards described there the one its scans name.
+
+Said once, it was of the cards there were as the walk began. A second card plugged in half way had
+its scans in the log and was in no description, so the manifest had one card, and the report, which
+took whatever cards were described where a side's own was not, gave it the hardware of the first and
+said that the two were the same. That is the one thing the report is read for. So a card is looked
+at when it gives the walk its first scan, and again when it is back after it could not scan, since
+what is back under a name may be another card. Where it is not what was said, that scan says it all
+again. A card that only went and came back is said once. And a side whose card is described nowhere,
+as in the logs written before this, is told to be one nobody can tell.
 
 **The cards are in the manifest now, a field at a time.** What says what a dataset is without
 opening it is its manifest, and which card made it is part of that. Schema 2 has each card as

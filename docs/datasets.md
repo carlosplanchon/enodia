@@ -31,8 +31,9 @@ enodia --dataset-create walk.jsonl --dataset-id walk-01 --out datasets/walk-01-v
 ```
 
 The first successful scan of each recording run holds its capture settings. That includes
-`--locate --watch --log FILE` and each `--resume`. Packaging can happen later on a different
-computer. A log without a capture record leaves unknown fields null.
+`--locate --watch --log FILE` and each `--resume`. A card plugged in on the way is described at its
+own first scan. Packaging can happen later on a different computer. A log without a capture record
+leaves unknown fields null.
 
 The manifest takes from that record the fields its table lists, and since schema 2 the
 description of each card is among them, down to its firmware and its antennas, with what
@@ -130,7 +131,7 @@ away, and a real name there would.
 | --- | --- |
 | `schema_version` | Integer layout version. Unknown layouts are refused. |
 | `dataset_id`, `dataset_version` | Stable outing ID and independent three-part numeric revision. Starts at `1.0.0` and must increase for a revision. |
-| `captures[]` | One entry per recording run, with a one-based `first_scan` index, Enodia and ifpeek versions, Git revision and dirty flag where available, OS, kernel, Wi-Fi drivers and product IDs (`wifi_cards`), each card as an instrument (`radios`), what `--equipment` said (`equipment`), requested sweep, interval and fresh-scan setting. |
+| `captures[]` | One entry per recording run, and one more from each scan at which its cards or what was asked of them changed, with a one-based `first_scan` index, Enodia and ifpeek versions, Git revision and dirty flag where available, OS, kernel, Wi-Fi drivers and product IDs (`wifi_cards`), each card as an instrument (`radios`), what `--equipment` said (`equipment`), requested sweep, interval and fresh-scan setting. |
 | `captures[].radios[]` | One entry per Wi-Fi card, as [the log](formats.md#log-format) has it: `interface`, `bus`, `id`, `subsystem_id`, `revision`, `driver`, `driver_version`, `firmware`, `antennas` (`available_tx`, `available_rx`, `tx`, `rx`), `daemon` and `takes_frequencies`. Null for a log that describes no card. |
 | `processing` | Software that packaged, built or exported this revision. Includes the operation, pace when building, and whether GPS placed scans. |
 | `notebook_source` | `button` or `gps` when documented, `provided` for a supplied notebook, null if absent. |

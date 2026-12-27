@@ -555,6 +555,48 @@ def test_a_recording_that_says_what_it_was_made_with_again_tells_both_cards_agai
     assert differences(first, second) == []
 
 
+def test_a_card_that_no_recording_describes_is_not_taken_for_the_one_it_does(tmp_path):
+    # Plugged in half way, it was in no description, and the report gave it the hardware
+    # of the first and said that the two were the same. Logs written so are still about.
+    rows = both_cards()
+    rows[0]["capture"] = RECORDED | {"radios": [CARD]}
+    first, second = two_cards("walk", one_log(tmp_path, rows))
+    assert made_with(first)[0][1].startswith("iwlwifi 1234:5678")
+    unsaid = ("card", "its log does not say which")
+    assert made_with(second)[0] == unsaid and "iwlwifi" not in str(made_with(second))
+    assert differences(first, second) == []
+    told = unwrapped(format_comparison(compare_logs(first, second, one_log=True)))
+    assert "Not both logs describe the card, so whether it is another they do not tell." in told
+    assert "say the same of the equipment" not in told
+    # An older log has a line for each card, and one line for two is of nobody knows which.
+    for lines, says in ((["iwlwifi 1234:5678"], [unsaid]), (["a 1:2", "b 3:4"], 2)):
+        rows[0]["capture"] = RECORDED | {"radios": None, "wifi_cards": lines}
+        of_it = [
+            row
+            for row in made_with(two_cards("walk", one_log(tmp_path, rows))[1])
+            if row[0] == "card"
+        ]
+        assert of_it == says or len(of_it) == says
+
+
+def test_a_side_says_from_where_it_went_on_with_another_card(tmp_path):
+    rows = both_cards()
+    another = DONGLE | {"id": "abcd:0003", "firmware": "fw-2025"}
+    rows[61] = recorded(radios=[CARD, another]) | rows[61]
+    first, second = two_cards("walk", one_log(tmp_path, rows))
+    assert [words for label, words in made_with(second) if label in ("card", "firmware")] == [
+        "mt7921u abcd:0002 on usb, driver 1.2",
+        "fw-2024",
+        "from its scan 31, mt7921u abcd:0003 on usb, driver 1.2",
+        "fw-2025",
+    ]
+    assert [label for label, _ in made_with(first)].count("card") == 1
+    # Two cards under one daemon are under the same as one that is.
+    whole = side(tmp_path, "both", walked(first=recorded(radios=[CARD, CARD | {"id": "1:2"}])))
+    alone = side(tmp_path, "one", walked("b", phase=1.0, first=recorded()))
+    assert differences(whole, alone) == ["the card"]
+
+
 @pytest.mark.parametrize(
     ("cards", "says"),
     [

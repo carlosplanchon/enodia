@@ -33,6 +33,7 @@ in turn and writes one log, with a scan for each. That is taken apart by the car
 
 from __future__ import annotations
 
+import json
 import textwrap
 from bisect import bisect_left
 from collections.abc import Iterable, Mapping, Sequence
@@ -799,34 +800,54 @@ def _captures(records: Sequence[LogRecord]) -> list[tuple[int, Mapping[str, Any]
 
 def _radios(capture: Mapping[str, Any], card: str | None) -> Sequence[Mapping[str, Any]]:
     """The cards a recording describes: of one made with more than the `card` of a side,
-    that one alone, where the recording says which it is."""
+    that one alone. Where it is not among them there is none, and the ones it does describe
+    are not it. A card with no name to it, which might be any, is left for the reader."""
     radios = capture.get("radios")
-    described: list[Mapping[str, Any]] = []
-    if isinstance(radios, list):
-        described = [one for one in radios if isinstance(one, dict)]
-    own = [one for one in described if card is not None and one.get("interface") == card]
-    return own or described
+    described = [one for one in radios if isinstance(one, dict)] if isinstance(radios, list) else []
+    if card is None:
+        return described
+    own = [one for one in described if one.get("interface") == card]
+    return own or [one for one in described if _word(one.get("interface")) is None]
+
+
+def _of_the_card(capture: Mapping[str, Any], card: str | None) -> list[tuple[str, str]]:
+    """What a recording says of its cards, or of the `card` of a side, a line to each thing."""
+    radios = _radios(capture, card)
+    if radios:
+        return [row for radio in radios for row in _card(radio)]
+    cards = capture.get("wifi_cards")
+    if capture.get("radios") or not isinstance(cards, list):
+        return []
+    # All that a log written by Enodia 0.15.0 or earlier has of a card, and it does not
+    # say which is whose. Of two cards that make one line, it is not known of which.
+    if card is not None and len(cards) < 2:
+        return []
+    return [("card", one) for card in cards if (one := _word(card)) is not None]
 
 
 def made_with(side: Side) -> list[tuple[str, str]]:
     """What a walk was made with, as the first of its scans to say so does, a line to each
     thing: what it is, and what the log says of it. Nothing where no scan says.
 
-    A walk that was asked to scan otherwise on the way says from which scan, and how.
+    A walk that was asked to scan otherwise on the way says from which scan, and how, and
+    so does one that went on with other cards.
     """
     said = _captures(side.records)
     if not said:
         return []
     _, capture = said[0]
     rows: list[tuple[str, str]] = []
-    radios = _radios(capture, side.card)
-    cards = capture.get("wifi_cards")
-    if radios:
-        for radio in radios:
-            rows += _card(radio)
-    elif isinstance(cards, list):
-        # All that a log written by Enodia 0.15.0 or earlier has of a card.
-        rows += [("card", one) for card in cards if (one := _word(card)) is not None]
+    of_it: list[tuple[str, str]] = []
+    in_full = False  # as `radios` has a card, which says more of the same one than a line
+    for at, one in said:
+        now, fully = _of_the_card(one, side.card), bool(_radios(one, side.card))
+        if now and (not of_it or (in_full and now != of_it)):
+            (label, words), *rest = now
+            rows += [(label, f"from its scan {at}, {words}" if of_it else words), *rest]
+        if now:
+            of_it, in_full = now, fully
+    if side.card is not None and not of_it:
+        rows.append(("card", "its log does not say which"))
     system = [_word(capture.get("os"))]
     kernel = _word(capture.get("kernel"))
     system.append(None if kernel is None else f"kernel {kernel}")
@@ -877,15 +898,10 @@ def differences(first: Side, second: Side) -> list[str] | None:
     if not mine or not theirs:
         return None
     one, other = mine[0][1], theirs[0][1]
-
-    def cards(capture: Mapping[str, Any], side: Side, keys: Sequence[str]) -> list[Any]:
-        return [
-            tuple(_plain(radio.get(key)) for key in keys) for radio in _radios(capture, side.card)
-        ]
-
-    differ = [
-        words for words, keys in OF_A_CARD if cards(one, first, keys) != cards(other, second, keys)
-    ]
+    ours, others = _all_radios(first), _all_radios(second)
+    differ = []
+    if ours and others:  # what one of them does not say is no difference
+        differ = [words for words, keys in OF_A_CARD if _each(ours, keys) != _each(others, keys)]
     differ += [
         words
         for words, keys in OF_A_RECORDING
@@ -897,6 +913,20 @@ def differences(first: Side, second: Side) -> list[str] | None:
 
 
 ASKED = "how they were asked to scan"
+
+
+def _each(radios: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> set[str]:
+    """What some cards say of one thing, as a set to be held against that of others: two
+    cards under one daemon are under the same as one that is. In the words of JSON, since
+    whoever wrote the file wrote that too, and a set takes no list."""
+    return {json.dumps([radio.get(key) for key in keys], sort_keys=True) for radio in radios}
+
+
+def _all_radios(side: Side) -> list[Mapping[str, Any]]:
+    """Every card a side was made with, as often as its log describes it."""
+    return [
+        radio for _, capture in _captures(side.records) for radio in _radios(capture, side.card)
+    ]
 
 
 def _plain(value: Any) -> Any:
@@ -980,6 +1010,10 @@ def _made_with(found: Comparison) -> list[str]:
             if of_them
             else "Their logs say the same of the equipment of both."
         )
+        if not (_all_radios(found.first) and _all_radios(found.second)):
+            told = (
+                f"{told} " if of_them else ""
+            ) + "Not both logs describe the card, so whether it is another they do not tell."
         if ASKED in differ:
             told += (
                 " And they were not asked to scan alike, so what follows is of that as well "
