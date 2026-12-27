@@ -153,7 +153,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ifpeek", extras = ["scan"], specifier = ">=1.7.2" },
+    { name = "ifpeek", extras = ["scan"], specifier = ">=1.8.0" },
     { name = "pysocks", marker = "extra == 'socks'", specifier = ">=1.7.1" },
 ]
 provides-extras = ["socks"]
@@ -168,14 +168,14 @@ dev = [
 
 [[package]]
 name = "ifpeek"
-version = "1.7.2"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pyroute2" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7c/20/d039df9517dec3ba177aa5849b19946c48ac22146ea63f15bc1532f6d6ca/ifpeek-1.7.2.tar.gz", hash = "sha256:baafea8c6069a6eea53b760449d971dbf92e1853749e29039b2bb9000983021e", size = 68726, upload-time = "2026-12-24T23:14:14.201Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/e7/9c4b0a63a7f1ce6924d40154a736516dec4907c66f28171282df36479596/ifpeek-1.8.0.tar.gz", hash = "sha256:1060cd2d36fb1fbf78a1c10145eeefe4b3bd58d8a21dfb8ecf8eae2c90b16b6c", size = 71208, upload-time = "2026-12-27T18:56:13.651Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0f/1b/2c0f9a14715f21e7d1b1092540c2f41f00451130069246c7241e3a760570/ifpeek-1.7.2-py3-none-any.whl", hash = "sha256:332dbe0aa4dac2e88edd43b8478fb79caec1c152c511aea7605af9ef630d6c63", size = 31158, upload-time = "2026-12-24T23:14:13.254Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/20/c67b77f9a0b79166e379650094e9b2f08d59eb5f1c86ba8ac97bf7a68a94/ifpeek-1.8.0-py3-none-any.whl", hash = "sha256:30ba1a710eab3d2ec0f5a8356339e9e58e73ac84c84ec38b70fdf9b30f675da2", size = 32073, upload-time = "2026-12-27T18:56:12.459Z" },
 ]
 
 [package.optional-dependencies]

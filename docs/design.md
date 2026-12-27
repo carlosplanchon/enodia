@@ -1586,26 +1586,20 @@ for the command that creates one: to `--locate` it is an error, since "not on th
 sentence about the street, and on the Dolores outing a path with a typo in it got that
 answer every cycle of a `--watch`.
 
-A scan is the same kind of answer, and there it is the daemon that gives the wrong one. Asked to
-scan with a card it does not have, each of the three answers as it does on a street with no Wi-Fi:
-no networks, and no error. A name typed wrong after `-i` was a walk that wrote down a scan of
-nothing every cycle, and a card named there that came out of its socket was a street gone quiet from
-then on, with nothing in the log to tell either from a street where nothing is heard, which there
-are. `--preflight -i wlan9` listed the card as a radio that was on, warned of a quiet street and
-said it was ready to go.
+A scan is the same kind of answer, and there it was ifpeek, which asks the daemon, that gave the
+wrong one. A daemon asked to scan with a card it does not have has nothing to answer, and up to
+ifpeek 1.7.2 that was what came back from each of the three: no networks, and no error, as on a
+street with no Wi-Fi. A name typed wrong after `-i` was a walk that wrote down a scan of nothing
+every cycle, and a card named there that came out of its socket was a street gone quiet from then
+on, with nothing in the log to tell either from a street where nothing is heard, which there are.
+`--preflight -i wlan9` listed the card as a radio that was on, warned of a quiet street and said it
+was ready to go.
 
-So a scan with nothing in it is not taken at its word. The daemon is asked whether it has the card,
-and where it has none the scan failed: it is said out loud and written as a `scan_failed`, a hole in
-the scans and not a look at an empty street, and to `--locate` it is a card that refused. A daemon
-that cannot be asked that is not believed either. Only an empty answer is doubted, so a scan that
-heard anything costs what it did, and a quiet street a millisecond or two more. The preflight fails
-such a card, and says which Wi-Fi interfaces the machine does have.
-
-The answer is put right where it is given as well. ifpeek, which asks the daemon, raises for a card
-the daemon does not have from the version after 1.7.2, where it answered with no networks. Enodia
-takes that for the same failed scan and says it in the same words, so that a log reads the same
-whichever ifpeek it was made with. And it goes on asking about an empty answer, for as long as 1.7.2
-may be the one installed.
+ifpeek 1.8.0 raises for such a card, and that is the one Enodia asks for. So the scan failed: it is
+said out loud and written as a `scan_failed`, a hole in the scans and not a look at an empty street,
+and to `--locate` it is a card that refused. The preflight fails such a card, and says which Wi-Fi
+interfaces the machine does have. And a scan with nothing in it is a quiet street, and is taken at
+its word: before, Enodia asked the daemon of each one whether it had the card at all.
 
 ## Refused at the door
 

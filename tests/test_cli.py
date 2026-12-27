@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 from conftest import no_room_past
-from ifpeek import AccessPoint, WifiDaemon, WifiScan
+from ifpeek import AccessPoint, WifiScan
 
 import enodia
 from enodia import cli, repair
@@ -1412,9 +1412,6 @@ def watching(monkeypatch, views, switches=None, swept=None, every=None):
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: next(flips, None))
     monkeypatch.setattr(fingerprint.ifpeek, "wifi_scan", scan)
     # A view with nothing in it is a street gone quiet: the daemon has the card it scans with.
-    monkeypatch.setattr(
-        fingerprint.ifpeek, "wifi_daemon", lambda card: WifiDaemon("iwd", card, False)
-    )
     if every is not None:
         monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
 
@@ -3582,9 +3579,6 @@ def test_locate_asks_every_radio_the_walk_would_use(monkeypatch, tmp_path, capsy
             asked.append(interface) or WifiScan([], None)
         ),
     )
-    monkeypatch.setattr(
-        fingerprint.ifpeek, "wifi_daemon", lambda card: WifiDaemon("iwd", card, False)
-    )
     mapa = tmp_path / "mapa.jsonl"
     mapa.write_text("")
     cli.main(["--locate", "--map", str(mapa), "--voice", "none", "-i", "wlan0", "-i", "wlan1"])
@@ -3594,26 +3588,19 @@ def test_locate_asks_every_radio_the_walk_would_use(monkeypatch, tmp_path, capsy
 def test_locate_with_a_card_the_daemon_does_not_have_is_no_look_at_an_empty_street(
     monkeypatch, tmp_path, capsys
 ):
-    # Asked to scan with a card it does not have, the daemon answers that it heard
-    # nothing, and says so as it says it of a street with no Wi-Fi on it. A name typed
+    # It was answered, up to ifpeek 1.7.2, as a street with no Wi-Fi on it is. A name typed
     # wrong after -i was a place off the map, and not a card that is not there.
     from enodia import fingerprint
 
     mapa = two_streets(tmp_path)
-    has = {"wlan0"}
+
+    def wifi_scan(interface=None, fresh=False, frequencies=None):
+        if interface != "wlan0":
+            raise fingerprint.ifpeek.NoWifiInterface("iwd", interface)
+        return WifiScan(heard("Bar"), None)
+
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda card: None)
-    monkeypatch.setattr(
-        fingerprint.ifpeek,
-        "wifi_scan",
-        lambda interface=None, fresh=False, frequencies=None: WifiScan(
-            heard("Bar") if interface in has else [], None
-        ),
-    )
-    monkeypatch.setattr(
-        fingerprint.ifpeek,
-        "wifi_daemon",
-        lambda card: WifiDaemon("iwd", card if card in has else None, False),
-    )
+    monkeypatch.setattr(fingerprint.ifpeek, "wifi_scan", wifi_scan)
     flags = ["--locate", "--map", str(mapa), "--voice", "none"]
     assert cli.main([*flags, "-i", "wlan9"]) == 1
     out = capsys.readouterr().out

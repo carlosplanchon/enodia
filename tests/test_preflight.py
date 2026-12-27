@@ -10,7 +10,7 @@ from typing import ClassVar
 
 import pytest
 from conftest import as_root
-from ifpeek import WifiDaemon, WifiScan
+from ifpeek import NoWifiInterface, WifiScan
 
 from enodia import preflight, system
 from enodia.button import ButtonMarker, InputDevice
@@ -74,9 +74,8 @@ def test_scan_ok_empty_refused_and_impossible(monkeypatch):
     Radio(networks=7).install(monkeypatch)
     assert check_scan() == Check("scan", OK, "wlan0: 7 networks found by a fresh scan")
     # A street with no Wi-Fi on it, which is worth a line and no reason to stay home:
-    # the daemon scanned with the card, and says that it has it.
+    # the daemon scanned with the card, and heard nothing.
     Radio(networks=0).install(monkeypatch)
-    daemons(monkeypatch, wlan0=WifiDaemon("iwd", "wlan0", False))
     assert check_scan() == Check("scan", WARN, "wlan0: the daemon scanned, but found no networks")
     Radio(error=PermissionError("not in group 'network'")).install(monkeypatch)
     failed = check_scan()
@@ -111,12 +110,11 @@ def test_one_radio_that_cannot_scan_is_a_warning_and_not_a_reason_to_stay_home(m
 
 
 def test_a_card_the_daemon_does_not_have_is_no_radio_to_walk_with(monkeypatch):
-    # A daemon asked to scan with a card it does not have answers as one that scanned and
-    # heard nothing. With `-i` and a name typed wrong, the preflight said that the radio
-    # was on, that the daemon scanned but found no networks, and that it was ready to go:
-    # for a walk that wrote down a scan of nothing every cycle.
-    Radio(("wlan0",), networks=0).install(monkeypatch)
-    daemons(monkeypatch, wlan9=WifiDaemon("iwd", None, False))
+    # It was answered, up to ifpeek 1.7.2, as a scan that heard nothing. With `-i` and a
+    # name typed wrong, the preflight said that the radio was on, that the daemon scanned
+    # but found no networks, and that it was ready to go: for a walk that wrote down a scan
+    # of nothing every cycle.
+    Radio(("wlan0",), error=NoWifiInterface("iwd", "wlan9")).install(monkeypatch)
     radios, scan = check_interfaces(["wlan9"]), check_scan(["wlan9"])
     assert radios == Check("interfaces", FAIL, "wlan9 (no such Wi-Fi interface): no radio on")
     assert scan == Check("scan", FAIL, "wlan9: iwd has no such interface to scan with")
@@ -131,12 +129,11 @@ def test_a_card_that_is_there_beside_one_that_is_not_is_a_warning(monkeypatch):
     # As with a card that is blocked beside one that is not: the walk carries on with
     # whichever answers, and says of the other that it cannot scan.
     Radio(("wlan0",), networks=7).install(monkeypatch)
-    daemons(
-        monkeypatch, wlan0=WifiDaemon("iwd", "wlan0", False), wlan9=WifiDaemon("iwd", None, False)
-    )
 
     def scan(interface=None, fresh=False, frequencies=None):
-        return WifiScan([object()] * 7 if interface == "wlan0" else [], None)
+        if interface == "wlan9":
+            raise NoWifiInterface("iwd", interface)
+        return WifiScan([object()] * 7, None)
 
     monkeypatch.setattr(preflight.ifpeek, "wifi_scan", scan)
     radios, found = check_interfaces(["wlan0", "wlan9"]), check_scan(["wlan0", "wlan9"])
@@ -151,8 +148,8 @@ def test_a_card_that_is_there_beside_one_that_is_not_is_a_warning(monkeypatch):
 def test_a_card_of_the_machine_that_the_daemon_does_not_scan_with_cannot_scan(monkeypatch):
     # One that the kernel has and the daemon does not run: no name typed wrong, so what
     # to do about it is to see what the daemon says.
-    Radio(("wlan0", "wlan1"), (None, None), networks=0).install(monkeypatch)
-    daemons(monkeypatch, wlan1=WifiDaemon("iwd", None, False))
+    refused = NoWifiInterface("iwd", "wlan1")
+    Radio(("wlan0", "wlan1"), (None, None), error=refused).install(monkeypatch)
     assert check_interfaces(["wlan1"]) == Check("interfaces", OK, "wlan1 (radio on)")
     scan = check_scan(["wlan1"])
     assert scan == Check("scan", FAIL, "wlan1: iwd has no such interface to scan with")
@@ -163,8 +160,7 @@ def test_a_card_of_the_machine_that_the_daemon_does_not_scan_with_cannot_scan(mo
 
 def test_a_kernel_that_cannot_be_asked_which_cards_there_are_names_none_missing(monkeypatch):
     # Not knowing which cards there are is not knowing that one is missing.
-    Radio(("wlan0",), networks=0).install(monkeypatch)
-    daemons(monkeypatch, wlan9=WifiDaemon("iwd", None, False))
+    Radio(("wlan0",), error=NoWifiInterface("iwd", "wlan9")).install(monkeypatch)
 
     def refuse():
         raise OSError("netlink refused")

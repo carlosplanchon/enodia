@@ -15,7 +15,7 @@ from statistics import mean
 
 import ifpeek
 import pytest
-from ifpeek import AccessPoint, WifiDaemon, WifiScan
+from ifpeek import AccessPoint, WifiScan
 
 from enodia import fingerprint, netlog
 from enodia.channels import ChannelPlanner
@@ -2175,23 +2175,18 @@ def test_a_card_that_refuses_does_not_stop_the_others(monkeypatch):
 
 
 def test_a_card_the_daemon_does_not_have_is_no_part_of_the_look(monkeypatch):
-    # The daemon answers a scan with a card it does not have as it answers one that
-    # heard nothing. Taken at its word, the card was one that looked and saw an empty
-    # street, and a look with that card alone was a place with no Wi-Fi.
+    # It was answered, up to ifpeek 1.7.2, as a scan that heard nothing. Taken at its word,
+    # the card was one that looked and saw an empty street, and a look with that card alone
+    # was a place with no Wi-Fi.
     views = {"wlan0": WifiScan([], None), "wlan1": WifiScan([ap("Casa")], frozenset({2412}))}
+
+    def wifi_scan(interface=None, fresh=False, frequencies=None):
+        if interface not in views:
+            raise ifpeek.NoWifiInterface("iwd", interface)
+        return views[interface]
+
     monkeypatch.setattr(ifpeek, "interface_rfkill", lambda card: None)
-    monkeypatch.setattr(
-        ifpeek,
-        "wifi_scan",
-        lambda interface=None, fresh=False, frequencies=None: views.get(
-            interface, WifiScan([], None)
-        ),
-    )
-    monkeypatch.setattr(
-        ifpeek,
-        "wifi_daemon",
-        lambda card: WifiDaemon("iwd", card if card in views else None, False),
-    )
+    monkeypatch.setattr(ifpeek, "wifi_scan", wifi_scan)
     with pytest.raises(RadioBlocked, match="wlan9: iwd has no such interface to scan with"):
         scan_now("wlan9")
     heard = scan_now(["wlan9", "wlan1"])

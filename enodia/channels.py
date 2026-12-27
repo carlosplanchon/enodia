@@ -90,40 +90,26 @@ def scan_with(
     """What the Wi-Fi daemon hears with `card`, which is what `ifpeek.wifi_scan` answers,
     unless the daemon has no such card: then it is a NoSuchCard, and no scan.
 
-    A daemon asked to scan with a card it does not have answers with no network and
-    not a word more, which is what a street with no Wi-Fi on it answers. A walk begun
-    with `-i` and a name typed wrong wrote down a scan of nothing every cycle, all the
-    way round, and so does one whose card comes unplugged in the backpack: networks
-    that were there are then gone to whatever reads the log, and the stretch is one
-    where nothing is heard. `--preflight` said of such a card that the daemon scanned
-    and found no networks, and that it was ready to go.
+    A daemon asked to scan with a card it does not have has no network to answer with,
+    and ifpeek up to 1.7.2 gave that for the answer, which is what a street with no Wi-Fi
+    on it gives. A walk begun with `-i` and a name typed wrong wrote down a scan of nothing
+    every cycle, all the way round, and so did one whose card came unplugged in the
+    backpack: networks that were there are then gone to whatever reads the log, and the
+    stretch is one where nothing is heard. `--preflight` said of such a card that the
+    daemon scanned and found no networks, and that it was ready to go.
 
-    So an answer with nothing in it is asked about before it is taken for a street: the
-    daemon says which card it would scan with by that name, and with none there was no
-    scan. One that cannot be asked is not taken at its word either, and whatever it
-    raises is the reason. An answer with a network in it is asked nothing, which is
-    every scan but the rare one, so a walk is no slower for this.
-
-    An ifpeek after 1.7.2 says so itself, by raising `NoWifiInterface` where it answered
-    with nothing. That is the same card that cannot scan, and it is said in the same
-    words, so that a walk reads the same whichever ifpeek it was made with. The one
-    before it is still asked, for as long as it may be the one installed.
+    An ifpeek from 1.8.0 on, which is what Enodia asks for, raises `NoWifiInterface`
+    instead. It is said here in the words a log has always had for it, without the name of
+    the card, which whoever says it says beside. So an answer with nothing in it is a
+    street where nothing is heard, and is taken for one.
 
     This is the scan of the walk, of `--locate` and of `--preflight`, which has to try
     what the walk will try.
     """
     try:
-        found = ifpeek.wifi_scan(interface=card, fresh=fresh, frequencies=frequencies)
-    except getattr(ifpeek, "NoWifiInterface", ()) as told:
-        # Both by `getattr`: 1.7.2 is an ifpeek that may be the one installed, and it has
-        # neither the error nor, to whatever checks these lines, the `daemon` it names.
-        daemon = getattr(told, "daemon")  # noqa: B009
-        raise NoSuchCard(f"{daemon} has no such interface to scan with") from told
-    if not found.access_points:
-        daemon = ifpeek.wifi_daemon(card)
-        if daemon.interface is None:
-            raise NoSuchCard(f"{daemon.name} has no such interface to scan with")
-    return found
+        return ifpeek.wifi_scan(interface=card, fresh=fresh, frequencies=frequencies)
+    except ifpeek.NoWifiInterface as told:
+        raise NoSuchCard(f"{told.daemon} has no such interface to scan with") from told
 
 
 def heard_in(
