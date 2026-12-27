@@ -2544,14 +2544,25 @@ reminded once a minute while it lasts, and closed with "Scanning again" when it 
 healthy walk: "Scanning", the time, "Scanning", the time, over a log filling with nothing.
 
 A cycle with no card to scan with is the same hole, and it was said and never written. Without `-i`
-a walk scans with whichever Wi-Fi interfaces the machine has at each cycle, and one whose only card
-went away, pulled out or let go of by its driver, said "Interface not found" at every cycle while in
-its log the scans stopped and started again, with nothing between them to say that nobody was
-listening. Each of those cycles is a `scan_failed` now. It names no card, there being none to name,
-which is what `--locate --watch` writes of the same thing and in the same words, and how whatever
-goes through a log knows a cycle in which no card could scan. Asking the kernel which cards there
-are can fail as well, and whatever that raised went up through the loop and ended the walk: it is
-such a cycle too, with what was raised for its reason.
+a walk scans with whichever Wi-Fi interfaces the machine has at each cycle, and one in which it had
+none said "Interface not found" while the log had nothing for it. Each such cycle is a `scan_failed`
+now. It names no card, there being none to name, which is what `--locate --watch` writes of the same
+thing and in the same words, and how whatever goes through a log knows a cycle in which no card
+could scan. Asking the kernel which cards there are can fail as well, and whatever that raised went
+up through the loop and ended the walk: it is such a cycle too, with what was raised for its reason.
+
+A card that goes away half way is another matter, since the walk knows which one it was. Without
+`-i` it was only left out of the cycles after. Pulled out of a walk made with two, nothing was said
+of it and nothing written while the other went on scanning, and in the log its scans stopped as if
+they had been asked to. Where it was the only one, the walk said "Interface not found" at every
+cycle, and nothing when it was back. So a walk goes on asking for every card it has scanned with, as
+it does for one named with `-i`, and the card fails as that one does: "Scan failed on wlan1" once
+and the reminders, a `scan_failed` under its name for every cycle, what it was joined to written as
+over, and "Scanning again on wlan1" when it is back. The card that is left sweeps its channels
+meanwhile, as it did when the other was only left out. A card that never gave the walk a scan is not
+kept, since the walk has nothing of it to miss. And one taken out on purpose is asked for all the
+same, to the end of that run: what a run has scanned with is not carried over, and a walk started
+again with `--resume` is made with the cards there are then, which its first scan says.
 
 ## What a real outing falsified
 

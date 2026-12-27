@@ -96,7 +96,8 @@ class WifiMonitor:
         timer: Callable[[], float] = time.perf_counter,
     ) -> None:
         """
-        :param interfaces: Wi-Fi interfaces to watch; None discovers them each cycle.
+        :param interfaces: Wi-Fi interfaces to watch; None is the ones the machine has at
+            each cycle, and the ones scanned with until then that it has no longer.
         :param time_between_scans: seconds from the start of one cycle to the
             start of the next. A finite number, or this raises ValueError. None,
             the default, is `channels.INTERVAL` of them, or with `sweep="busy"`
@@ -210,6 +211,9 @@ class WifiMonitor:
         self._rfkill = rfkill_reader
         self._battery_warned: set[int] = set()
         self._scan_failures: dict[str, int] = {}
+        # The cards this walk has scanned with, in the order it first did: where none is
+        # named, one the machine has no longer is still a card of the walk (`wifi_interfaces`).
+        self._scanned_with: dict[str, None] = {}
         # Taken from the log rather than started at zero: `--resume`, and a
         # `--log FILE` written to a second time, both carry on into a file that
         # already has cycles in it, and a number used twice folds two places
@@ -230,8 +234,25 @@ class WifiMonitor:
         self._stopping.set()
 
     def wifi_interfaces(self) -> list[str]:
-        """The interfaces to watch this cycle."""
-        return list(self.interfaces) if self.interfaces else ifpeek.get_wifi_interfaces()
+        """The interfaces to watch this cycle.
+
+        With none named, the ones the machine has now, and after them the ones this
+        walk has scanned with and the machine has no longer. A card pulled out half
+        way, or let go of by its driver, used to be left out and no more: where
+        another went on scanning nothing was said of it and nothing written, and in
+        the log its scans stopped as if they had been asked to. So it is asked for
+        all the same, as a card named with `-i` is, and fails as that one does: said
+        once and then by the minute, written at every cycle, and said again when it
+        is back. A card that never gave the walk a scan is not kept, since the walk
+        has nothing of it to miss.
+
+        They are the cards of this run, and no further: a walk carried on with
+        `--resume` is made with the ones there are then, which its first scan says.
+        """
+        if self.interfaces:
+            return list(self.interfaces)
+        there = ifpeek.get_wifi_interfaces()
+        return [*there, *(card for card in self._scanned_with if card not in there)]
 
     @staticmethod
     def actual_time(now: datetime | None = None) -> str:
@@ -485,17 +506,20 @@ class WifiMonitor:
     def no_card(self, reason: str) -> None:
         """A cycle with no card to scan with is a hole in the record as well: written as one.
 
-        With no `-i` the cards are whichever the machine has at each cycle. A walk
-        whose only card went away, pulled out or let go of by its driver, said
-        "Interface not found" at every cycle and wrote nothing: in its log the
-        scans stopped and started again, with nothing between them to say that
-        nobody was listening. So it is a `scan_failed` as any other is, for every
-        cycle it costs, and it names no card, there being none to name. That is
-        what `--locate --watch` writes of the same thing, in the same words, and
-        how what goes through a log knows a cycle in which no card could scan.
+        With no `-i` the cards are whichever the machine has at each cycle, and a
+        cycle in which it had none said "Interface not found" and wrote nothing: in
+        the log the scans stopped and started again, with nothing between them to
+        say that nobody was listening. So it is a `scan_failed` as any other is,
+        for every cycle it costs, and it names no card, there being none to name.
+        That is what `--locate --watch` writes of the same thing, in the same
+        words, and how what goes through a log knows a cycle in which no card
+        could scan.
 
-        It is said at every such cycle, as it was before, and not once and then
-        by the minute as a card that fails is: what is heard is as it was.
+        It is of a walk that has not scanned with any card yet, and of a machine
+        that would not say which cards it has. A walk that has scanned goes on
+        asking for the cards it scanned with (`wifi_interfaces`), and what is
+        written then is of each of them. And it is said at every such cycle, as it
+        was before, and not once and then by the minute as a card that fails is.
         """
         print(f"Scan failed: {reason}")
         self.log.record_scan_failed(None, reason)
@@ -580,6 +604,7 @@ class WifiMonitor:
                 took = self._answered_in
             if found is None:
                 continue
+            self._scanned_with[interface] = None
             ap_list = found.access_points
             heard = counted(len(ap_list), "network")
             if self.sweep == "busy" and found.swept is not None:

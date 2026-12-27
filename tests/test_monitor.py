@@ -902,6 +902,38 @@ def test_the_cards_share_out_the_interval_and_the_channels(net, tmp_path, monkey
     assert len(first) == len(second) == 2 and not first & second
 
 
+def test_the_card_left_takes_over_the_channels_of_one_that_went_away(net, tmp_path, monkeypatch):
+    # A card the walk goes on asking for is asked for a round at every cycle, and has none.
+    # So it has no share of the channels either: the card that is left sweeps them all,
+    # as it did when the one that went away was only left out.
+    walking, _ = busy_walk(net, tmp_path, monkeypatch)
+    net.interfaces = ["wlan0", "wlan1"]
+    for _ in range(3):
+        walking.scan_networks()
+    shared = net.frequencies[-2]
+    assert net.scanned[-2:] == ["wlan0", "wlan1"] and len(shared) == 5  # half of the ten
+    net.interfaces, net.daemon_has = ["wlan0"], ["wlan0"]
+    for _ in range(4):
+        walking.scan_networks()
+    # What the card that is left was asked for in each of the four, the other after it.
+    assert net.scanned[-8:] == ["wlan0", "wlan1"] * 4
+    alone = net.frequencies[-8::2]
+    # One more round of its half, planned while the other still had its turn. Then rounds
+    # of a few channels out of the ten, as one card alone has, which reach the half that
+    # was the other's.
+    assert len(alone[0]) == 5 and all(0 < len(asked) < 5 for asked in alone[1:])
+    assert frozenset().union(*alone[1:]) - shared
+    events = [(one.event, one.interface) for one in log_blocks(walking)][-8:]
+    assert events == [("scan", "wlan0"), ("scan_failed", "wlan1")] * 4
+    # And they share them out again once it is back.
+    net.interfaces, net.daemon_has = ["wlan0", "wlan1"], None
+    for _ in range(3):
+        walking.scan_networks()
+    assert [len(asked) for asked in net.frequencies[-2:]] == [5, 5]
+    assert not net.frequencies[-2] & net.frequencies[-1]
+    assert walking.voice.texts().count("Scanning again on wlan1") == 1
+
+
 def test_a_busy_walk_asked_for_no_interval_keeps_the_one_its_planner_chooses(
     net, tmp_path, monkeypatch, capsys
 ):
@@ -1047,23 +1079,20 @@ def test_a_failed_scan_is_spoken_and_recorded(mon, net):
     assert "scan" not in log_events(mon)  # a failure is not an empty scan
 
 
-def test_a_walk_whose_only_card_goes_away_writes_the_hole_it_is_left_with(mon, net, capsys):
-    # With no `-i` the cards are whichever the machine has at each cycle, and the only one
-    # may be pulled out, or let go of by its driver. That was said at every cycle and never
-    # written: in the log the scans stopped and started again, with nothing between them
-    # to say that nobody was listening.
-    net.aps = [ap("Home")]
-    mon.scan_networks()
+def test_a_walk_with_no_card_to_scan_with_writes_the_hole_it_is_left_with(mon, net, capsys):
+    # With no `-i` the cards are whichever the machine has at each cycle, and a cycle in
+    # which it had none was said and never written: the log had nothing for it, as if
+    # nobody had been there to listen at all.
     net.interfaces = []
     for _ in range(3):
         assert mon.scan_networks() == []
-    net.interfaces = ["wlan0"]
+    net.interfaces, net.aps = ["wlan0"], [ap("Home")]
     mon.scan_networks()
     records = [one for one in log_blocks(mon) if one.event in ("scan", "scan_failed")]
-    assert [one.event for one in records] == ["scan", *["scan_failed"] * 3, "scan"]
+    assert [one.event for one in records] == [*["scan_failed"] * 3, "scan"]
     # It names no card, there being none to name, which is what `--locate --watch` writes
     # of the same thing and in the same words.
-    assert {(one.interface, one.reason) for one in records[1:4]} == {
+    assert {(one.interface, one.reason) for one in records[:3]} == {
         (None, "no Wi-Fi interface found")
     }
     written = [json.loads(line) for line in mon.log.path.read_text().splitlines()]
@@ -1071,21 +1100,151 @@ def test_a_walk_whose_only_card_goes_away_writes_the_hole_it_is_left_with(mon, n
     # Said as it was, and on the screen as any scan that fails is.
     assert mon.voice.texts().count("Interface not found.") == 3
     assert capsys.readouterr().out.count("Scan failed: no Wi-Fi interface found\n") == 3
-    # A hole, and no scan that heard nothing: each scan there is, is of the street.
-    assert net.scanned == ["wlan0", "wlan0"]
-    assert all(one.networks for one in records if one.is_scan)
+    assert net.scanned == ["wlan0"]
     # And what goes through the log has each of them for a cycle in which no card could scan.
     assert [one.event for one in cycles_of(log_blocks(mon))] == [one.event for one in records]
 
 
-def test_a_walk_with_no_card_from_the_start_writes_that_too(mon, net):
-    # Nothing before it to carry on from: the log is the holes, and says why.
-    net.interfaces = []
-    for _ in range(2):
+def gone_with_its_card(net, monkeypatch):
+    """Have a card that the machine has no longer be joined to nothing, as it is."""
+    monkeypatch.setattr(
+        monitor.ifpeek,
+        "access_point_essid",
+        lambda card: net.essid if card in net.interfaces else None,
+    )
+    monkeypatch.setattr(
+        monitor.ifpeek,
+        "access_point_mac_address",
+        lambda card: net.bssid if card in net.interfaces else None,
+    )
+
+
+def test_a_card_that_goes_away_from_a_walk_that_named_none_is_said_and_written(
+    mon, net, monkeypatch, capsys
+):
+    # Named with `-i` it always was. With none named the cards were the ones the machine
+    # had at each cycle, so one pulled out half way was only left out: the other went on
+    # scanning, nothing was said of it and nothing written, and in the log its scans
+    # stopped as if they had been asked to.
+    gone_with_its_card(net, monkeypatch)
+    net.interfaces = ["wlan0", "wlan1"]
+    net.aps = [ap("Home")]
+    mon.scan_networks()
+    net.interfaces, net.daemon_has = ["wlan0"], ["wlan0"]
+    mon.scan_networks()
+    mon.scan_networks()
+    net.interfaces, net.daemon_has = ["wlan0", "wlan1"], None
+    mon.scan_networks()
+    by_card = {
+        card: [one.event for one in log_blocks(mon) if one.interface == card]
+        for card in ("wlan0", "wlan1")
+    }
+    assert by_card["wlan0"] == ["connected", "scan", "scan", "scan", "scan"]
+    # Asked for all the same, after the ones that are there, and failing as a card named
+    # with `-i` does: what it was joined to is over, and each cycle without it is written.
+    assert net.scanned == ["wlan0", "wlan1"] * 4
+    assert by_card["wlan1"] == [
+        "connected",
+        "scan",
+        "disconnected",
+        "scan_failed",
+        "scan_failed",
+        "connected",
+        "scan",
+    ]
+    failed = [one for one in log_blocks(mon) if one.event == "scan_failed"]
+    assert {one.reason for one in failed} == {"iwd has no such interface to scan with"}
+    out = capsys.readouterr().out
+    assert out.count("Scan failed on wlan1: iwd has no such interface to scan with\n") == 2
+    # Said once, and again when it is back. Not as a walk with no card at all is.
+    said = mon.voice.texts()
+    assert said.count("Scan failed on wlan1") == 1 and said.count("Scanning again on wlan1") == 1
+    assert "Interface not found." not in said and "Scan failed on wlan0" not in said
+    assert all(one.networks for one in log_blocks(mon) if one.is_scan)
+
+
+def test_a_walk_whose_only_card_goes_away_goes_on_asking_for_it(mon, net, monkeypatch, capsys):
+    # The same with one card, which is most walks. It was "Interface not found" at every
+    # cycle, with nothing said when the card was back, and before that nothing written.
+    gone_with_its_card(net, monkeypatch)
+    net.aps = [ap("Home")]
+    mon.scan_networks()
+    net.interfaces, net.daemon_has = [], []
+    for _ in range(monitor.SCAN_FAILURE_REMINDER + 1):
         assert mon.scan_networks() == []
-    assert [(one.event, one.interface, one.reason) for one in log_blocks(mon)] == [
-        ("scan_failed", None, "no Wi-Fi interface found")
-    ] * 2
+    net.interfaces, net.daemon_has = ["wlan0"], None
+    mon.scan_networks()
+    records = log_blocks(mon)
+    assert [one.event for one in records] == [
+        "connected",
+        "scan",
+        "new",
+        "disconnected",
+        *["scan_failed"] * (monitor.SCAN_FAILURE_REMINDER + 1),
+        "connected",
+        "scan",
+    ]
+    failed = [one for one in records if one.event == "scan_failed"]
+    assert {(one.interface, one.reason) for one in failed} == {
+        ("wlan0", "iwd has no such interface to scan with")
+    }
+    said = mon.voice.texts()
+    assert "Interface not found." not in said
+    assert [text for text in said if "wlan0" in text or "disconnected" in text] == [
+        "Now disconnected",
+        "Scan failed on wlan0",
+        "Still no scan on wlan0",
+        "Scanning again on wlan0",
+    ]
+    assert "Scan failed on wlan0: iwd has no such interface to scan with" in capsys.readouterr().out
+    # To what goes through the log these are a card's, as a radio switched off is, and
+    # no cycles of their own: only one that names no card is.
+    assert [one.event for one in cycles_of(records)] == ["scan", "scan"]
+
+
+def test_a_card_that_never_gave_the_walk_a_scan_is_not_one_it_misses(mon, net):
+    # Kept for having been there, an interface the daemon never scanned with, which
+    # another program put up for a while, would be asked for to the end of the walk.
+    net.interfaces, net.daemon_has = ["wlan0", "mon0"], ["wlan0"]
+    net.aps = [ap("Home")]
+    mon.scan_networks()
+    net.interfaces = ["wlan0"]
+    mon.scan_networks()
+    mon.scan_networks()
+    assert net.scanned == ["wlan0", "mon0", "wlan0", "wlan0"]
+    failed = [one.interface for one in log_blocks(mon) if one.event == "scan_failed"]
+    assert failed == ["mon0"]  # while it was there, and not after
+
+
+def test_a_walk_carried_on_is_made_with_the_cards_there_are_then(mon, net):
+    # What a run has scanned with is its own. A card taken out on purpose is asked for to
+    # the end of that run, and of the walk carried on from its log it is no card at all.
+    net.interfaces = ["wlan0", "wlan1"]
+    net.aps = [ap("Home")]
+    mon.scan_networks()
+    restarted = WifiMonitor(voice=RecordingVoice(), log=mon.log, sleep=lambda seconds: None)
+    restarted.resume_from_log()
+    net.interfaces, net.daemon_has = ["wlan0"], ["wlan0"]
+    del net.scanned[:]
+    restarted.scan_networks()
+    assert net.scanned == ["wlan0"]
+    assert "scan_failed" not in [one.event for one in log_blocks(mon)]
+
+
+def test_a_walk_with_its_cards_named_asks_for_those_and_no_other(net, tmp_path):
+    # What a walk has scanned with is kept for one that named none. One that named its
+    # cards has them for good, and another the machine has is none of its own.
+    net.interfaces = ["wlan0", "wlan1"]
+    named = WifiMonitor(
+        voice=RecordingVoice(),
+        log=NetworkLog(tmp_path / "named.jsonl"),
+        interfaces=["wlan1"],
+        sleep=lambda seconds: None,
+    )
+    named.scan_networks()
+    net.interfaces = []
+    named.scan_networks()
+    assert net.scanned == ["wlan1", "wlan1"]
 
 
 def test_a_machine_that_cannot_say_which_cards_it_has_ends_no_walk(mon, net, monkeypatch, capsys):

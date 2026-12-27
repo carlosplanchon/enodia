@@ -13,8 +13,12 @@ A name after `-i` that the Wi-Fi daemon has no card by is a card that cannot sca
 `Scan failed` for it and writes a `scan_failed` each cycle, `--locate` leaves it out of the look,
 and `--preflight` says which Wi-Fi interfaces the machine has.
 
-Without `-i` the interfaces are the ones the machine has at each cycle. A cycle in which it has none
-is said, `Interface not found`, and written as a `scan_failed` that names no card.
+Without `-i` the interfaces are the ones the machine has at each cycle, and the ones the walk has
+scanned with and the machine has no longer: a card pulled out half way is asked for all the same,
+and is a card that cannot scan, as one named and not there is. It is asked for to the end of that
+run, taken out on purpose or not: a walk stopped and carried on with `--resume` is made with the
+cards there are then. A cycle of a walk that has had no card to scan with yet is said, `Interface
+not found`, and written as a `scan_failed` that names no card.
 
 Any other word that is no UTF-8, the name of a file as a rule, is taken as it is, and printed with
 the byte spelled out: `Log: wa\udcf1lk.jsonl` for a byte F1. So is one typed at a question of
@@ -1186,9 +1190,9 @@ is only printed unless you pass `--say-status`.
 | "Roaming on ...", between access points of one network | no, printed only | yes |
 | "New network found", or "12 new networks" and "2 open" | yes | yes |
 | The names of the new networks: all of them up to `--say-names` per cycle (default 3), only the open ones past that | yes, as many as speech keeps up with | same |
-| "Interface not found.", at every cycle in which the machine has no Wi-Fi interface to scan with, each of them written as a failed scan | yes | yes |
+| "Interface not found.", at every cycle of a walk that has had no Wi-Fi interface to scan with yet, each of them written as a failed scan | yes | yes |
 | "Radio blocked on wlan0", when rfkill has the Wi-Fi radio switched off, and then "Still no scan" and "Scanning again" as for any failed scan | yes | yes |
-| "Scan failed on wlan0", then "Still no scan on wlan0" once a minute while it lasts, then "Scanning again on wlan0" | yes | yes |
+| "Scan failed on wlan0", then "Still no scan on wlan0" once a minute while it lasts, then "Scanning again on wlan0". A card that went away half way is one of these | yes | yes |
 | "Closing the lid may suspend the laptop", at the start of a run that [cannot keep it awake](setup.md#the-lid) | yes | yes |
 | "The laptop slept for 12 minutes", on waking from a suspend | yes | yes |
 | "Mark 7", on each press of the headset button | yes | yes |

@@ -94,8 +94,8 @@ def cycles_of(records: Sequence[LogRecord]) -> list[LogRecord]:
     """The cycles of a walk in order: the scan of each, or what says that no card could scan.
 
     That is a `scan_failed` that names no card. `--locate --watch` logs one, and so does a
-    walk of a cycle in which the machine had no card at all. Where a walk names the card
-    that failed, another may have heard.
+    walk of a cycle in which it had no card to ask. Where a walk names the card that failed,
+    another may have heard.
     """
     taken = [one for one in records if one.is_scan and one.time is not None]
     # What came before each scan, by the order the log was written in: with times to the
