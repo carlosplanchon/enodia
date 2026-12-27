@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from ifpeek import AccessPoint, WifiScan
+from ifpeek import AccessPoint, WifiDaemon, WifiScan
 
 from enodia import monitor, netlog
 from enodia.button import ButtonMarker
@@ -60,6 +60,9 @@ class FakeNet:
         self.scanned = []
         self.fresh_requests = []
         self.frequencies = []  # what each scan was asked to sweep: None for every channel
+        self.daemon_has = None  # the cards the daemon scans with: None for any it is asked of
+        self.daemon_error = None
+        self.asked_of_the_daemon = []
 
     def get_wifi_interfaces(self):
         return list(self.interfaces)
@@ -88,7 +91,17 @@ class FakeNet:
         self.frequencies.append(frequencies)
         if self.scan_error:
             raise self.scan_error
+        if self.daemon_has is not None and interface not in self.daemon_has:
+            # What a daemon answers of a card it does not have: nothing, and no word of it.
+            return WifiScan([], None)
         return WifiScan(list(self.aps), self.swept)
+
+    def wifi_daemon(self, interface=None):
+        self.asked_of_the_daemon.append(interface)
+        if self.daemon_error:
+            raise self.daemon_error
+        has = self.daemon_has is None or interface in self.daemon_has
+        return WifiDaemon("iwd", interface if has else None, False)
 
 
 @pytest.fixture
@@ -102,6 +115,7 @@ def net(monkeypatch):
         "access_point_signal_dbm",
         "access_point_frequency",
         "wifi_scan",
+        "wifi_daemon",
         "interface_rfkill",
     ):
         monkeypatch.setattr(monitor.ifpeek, name, getattr(fake, name))
@@ -592,6 +606,75 @@ def test_a_healthy_empty_scan_is_an_empty_street(mon, net):
     scan = log_blocks(mon)[-1]
     assert scan.is_scan and scan.networks == []
     assert "Radio blocked on wlan0" not in mon.voice.texts()
+    # Asked about, since it heard nothing, and the daemon has the card it scanned with.
+    assert net.asked_of_the_daemon == ["wlan0"]
+    assert not any("failed" in said for said in mon.voice.texts())
+
+
+def test_a_scan_that_heard_something_is_asked_nothing_about(mon, net):
+    # Which is every scan of a walk but the rare one: the question costs it nothing.
+    net.aps = [ap("Home")]
+    mon.scan_networks()
+    mon.scan_networks()
+    assert net.asked_of_the_daemon == [] and log_events(mon).count("scan") == 2
+
+
+def test_a_card_the_daemon_does_not_have_scans_no_empty_street(net, tmp_path, capsys):
+    # A daemon asked to scan with a card it does not have answers with no network and not
+    # a word more. A walk begun with `-i` and a name typed wrong wrote down a scan of
+    # nothing every cycle: a street with no Wi-Fi on it, to whatever read the log.
+    mon = WifiMonitor(
+        voice=RecordingVoice(),
+        log=NetworkLog(tmp_path / "walk.jsonl"),
+        interfaces=["wlan9"],
+        sleep=lambda seconds: None,
+    )
+    net.daemon_has = ["wlan0"]
+    net.aps = [ap("Home")]
+    for _ in range(3):
+        assert mon.scan_networks() == []
+    records = log_blocks(mon)
+    assert [one.event for one in records] == ["connected", *["scan_failed"] * 3]
+    assert {one.interface for one in records} == {"wlan9"}
+    assert {one.reason for one in records[1:]} == {"iwd has no such interface to scan with"}
+    assert "Scan failed on wlan9: iwd has no such interface to scan with" in capsys.readouterr().out
+    # Said the once, as any scan that fails is, and no network of the card that is there.
+    assert mon.voice.texts().count("Scan failed on wlan9") == 1
+    assert mon.scanned_networks == set()
+
+
+def test_a_card_that_comes_unplugged_is_a_hole_and_not_a_street_gone_quiet(mon, net):
+    # The same answer from the daemon, half way round: the networks that were there are
+    # not gone, the card is. And the walk scans again when it is back.
+    net.interfaces = ["wlan0", "wlan1"]
+    net.aps = [ap("Home")]
+    mon.scan_networks()
+    net.daemon_has = ["wlan0"]
+    mon.scan_networks()
+    mon.scan_networks()
+    net.daemon_has = None
+    mon.scan_networks()
+    by_card = {
+        card: [one.event for one in log_blocks(mon) if one.interface == card]
+        for card in ("wlan0", "wlan1")
+    }
+    assert by_card["wlan0"] == ["connected", "scan", "scan", "scan", "scan"]
+    assert by_card["wlan1"] == ["connected", "scan", "scan_failed", "scan_failed", "scan"]
+    assert all(one.networks for one in log_blocks(mon) if one.is_scan)
+    said = mon.voice.texts()
+    assert said.count("Scan failed on wlan1") == 1 and said.count("Scanning again on wlan1") == 1
+
+
+def test_a_daemon_that_cannot_be_asked_about_a_scan_of_nothing_is_not_taken_at_its_word(mon, net):
+    # It answered the scan, with nothing, and then not the question: whether that was a
+    # street with no Wi-Fi on it is not known, and what is not known is not written down
+    # as one (`NetworkLog.record_scan`).
+    net.aps = []
+    net.daemon_error = RuntimeError("the daemon went away")
+    mon.scan_networks()
+    failed = log_blocks(mon)[-1]
+    assert failed.event == "scan_failed" and failed.reason == "the daemon went away"
+    assert not any(one.is_scan for one in log_blocks(mon))
 
 
 def test_an_unreadable_radio_switch_is_reported_not_fatal(mon, net, capsys, monkeypatch):

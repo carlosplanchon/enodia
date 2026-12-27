@@ -9,6 +9,10 @@ them with, and says what each is for and what it does when you leave it out.
 Short forms: `-i` is `--interface` (repeatable, and without it every Wi-Fi interface is
 watched), `-t` is `--interval`, `-l` is `--log`.
 
+A name after `-i` that the Wi-Fi daemon has no card by is a card that cannot scan: the walk says
+`Scan failed` for it and writes a `scan_failed` each cycle, `--locate` leaves it out of the look,
+and `--preflight` says which Wi-Fi interfaces the machine has.
+
 ## On the walk
 
 ```bash
@@ -116,7 +120,8 @@ write. The plan then carries your neighbours' network names, as the CSV and the 
 already do.
 
 `--csv`, `--geojson` and `--svg` each add a line to the report saying where they wrote. The
-report itself goes to standard output, so capturing it wants a run without them.
+report itself goes to standard output, so capturing it wants a run without them. Each file is
+written whole or not at all: if the disk fills half way, the name keeps the file it had.
 
 ## Does any of it work
 

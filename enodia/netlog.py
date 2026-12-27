@@ -483,11 +483,73 @@ def readable(said: Any, line: str) -> Any:
     return _marked(said) if SPELLS_HALF.search(line) else said
 
 
+# How far inside one another the brackets of a line may go for the line to be read. A
+# scan goes five deep with what the walk was made with in it, so nothing that is written
+# here comes near it, and it is well short of where the Python that reads the least gives up.
+DEEPEST = 100
+JSONS_OWN_BRACKET = re.compile(r"[][{}]")
+
+
+def _goes_too_deep(written: str) -> bool:
+    """Whether some JSON has more than DEEPEST brackets open at once, anywhere along it.
+
+    By counting, and without reading it as JSON, which is the thing to be spared. Text
+    with that many brackets in it at all is rare, and only that is gone through: a
+    bracket inside a name opens nothing, so the names are taken out first, a name being
+    what lies between two quotes that no backslash stands before.
+    """
+    if written.count("[") + written.count("{") <= DEEPEST:
+        return False
+    # A backslash before a backslash is the two of them and says nothing of what follows,
+    # so those go first, and then a quote with one before it is a quote inside a name.
+    plain = written.replace("\\\\", "").replace('\\"', "")
+    open_now = 0
+    for bracket in JSONS_OWN_BRACKET.findall("".join(plain.split('"')[::2])):
+        if bracket in "[{":
+            open_now += 1
+            if open_now > DEEPEST:
+                return True
+        else:
+            open_now -= 1
+    return False
+
+
+def said_in(written: str | bytes, **how: Any) -> Any:
+    """What some JSON says, as `json.loads` reads it, and with `how` handed on to it. A
+    line of a file as a rule, or the whole of a short file.
+
+    A ValueError for what is no JSON, as there, and for JSON that goes deeper than
+    DEEPEST. Python reads JSON with a call inside another for each bracket, and gives up
+    past some depth with a RecursionError, which nothing that reads a file here was
+    looking out for: one line of brackets ended the reading of a whole log, and every
+    command that reads one. The depth is another on each Python, a thousand on 3.11 and
+    over fifty thousand on 3.15, so a line that one of them took for a record, and put
+    in a dataset to share, was a traceback to another. So what is read is as deep as
+    DEEPEST and no deeper, on all of them, which is far past anything written here.
+
+    Bytes are made text of as `json.loads` makes text of them, so that nothing but how
+    deep it goes is read differently here.
+    """
+    if isinstance(written, bytes):
+        written = written.decode(json.detect_encoding(written), "surrogatepass")
+    if _goes_too_deep(written):
+        raise ValueError(f"JSON nested more than {DEEPEST} deep")
+    return json.loads(written, **how)
+
+
 # What ends a line to `str.splitlines`, and to whatever reads a file with it, and that
 # JSON leaves as it is inside a name: the "next line" of the old control characters, and
 # the two separators Unicode has, of lines and of paragraphs. The other seven that end a
 # line to it, the newline among them, JSON spells out.
 ENDS_NO_LINE = re.compile("[\x85\u2028\u2029]")
+# Those three, and half of a pair: all that JSON writes as it is and a line cannot hold.
+NOT_AS_IT_IS = re.compile("[\x85\u2028\u2029\ud800-\udfff]")
+
+
+def _as_a_line_holds_it(found: re.Match[str]) -> str:
+    """One of the three spelled out, or the mark of a character that could not be read."""
+    one = found.group()
+    return "\ufffd" if UNWRITABLE.match(one) else f"\\u{ord(one):04x}"
 
 
 def one_line(fields: Any) -> str:
@@ -499,9 +561,19 @@ def one_line(fields: Any) -> str:
     file back, none of them the scan: it was gone, with every other that heard the
     network, and as a rule no count of the lines that were lost had it. So those three
     are spelled out, as JSON spells out a newline, and the name read back is the name.
+
+    And half of a pair, which no file takes, is written as the mark of a character that
+    could not be read, wherever in the record it is. What a recording says of itself
+    is gone through for one as it is taken (`writable`), and what a line of a file
+    spells out as it is read (`readable`), and the name of the card of every record was
+    neither: a walk begun with `-i` and a name with a byte that is no UTF-8 in it ended
+    at its first scan, with a log of nothing. Whatever else may hold one, the reason a
+    scan failed for or a field nobody has thought of yet, a walk is not ended by it:
+    the line is one a file takes because of what writes it, and not of what it holds.
     """
     spelled = json.dumps(fields, ensure_ascii=False)
-    return ENDS_NO_LINE.sub(lambda found: f"\\u{ord(found.group()):04x}", spelled)
+    # None of them is among the first 128, which is all that most lines are made of.
+    return spelled if spelled.isascii() else NOT_AS_IT_IS.sub(_as_a_line_holds_it, spelled)
 
 
 # All that ends a line to `str.splitlines` and is no newline: the three, and five that
@@ -510,7 +582,13 @@ CUT_A_LINE = "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
 
 
 def _is_json(line: str) -> bool:
-    """Whether a line is JSON as it stands, whatever it is JSON of."""
+    """Whether a line is JSON as it stands, whatever it is JSON of.
+
+    One that goes deeper than is read (`said_in`) is taken to be, unread: it is not
+    looked into on any Python, and so it is one line, and one that was lost, to all.
+    """
+    if _goes_too_deep(line):
+        return True
     try:
         json.loads(line)
     except ValueError:
@@ -1179,7 +1257,7 @@ def read_log_counting(path: str | Path) -> tuple[list[LogRecord], int]:
         if not line.strip():
             continue
         try:
-            fields = json.loads(line, parse_constant=_refuse_constant)
+            fields = said_in(line, parse_constant=_refuse_constant)
         except ValueError:
             lost += _unusable(line)
             continue

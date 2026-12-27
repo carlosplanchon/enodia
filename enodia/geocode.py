@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import http.client
 import importlib
-import json
 import re
 import socket
 import ssl
@@ -44,7 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from enodia import __version__
-from enodia.netlog import counted, read_log, records_for_outing
+from enodia.netlog import counted, read_log, records_for_outing, said_in
 from enodia.reconcile import (
     DATE_DIRECTIVE,
     MARKED_LINE,
@@ -59,6 +58,7 @@ from enodia.reconcile import (
     strip_comment,
 )
 from enodia.streets import SURROUNDINGS_M, Area, Line, Street, StreetMap, joined
+from enodia.system import made_whole
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 USER_AGENT = f"enodia/{__version__}"
@@ -594,7 +594,7 @@ def post_overpass(
     if status != 200:
         raise GeocodeError(f"{url}: the server answered {status}: {_said(raw)}")
     try:
-        found = json.loads(raw)
+        found = said_in(raw)
     except ValueError as exc:
         raise GeocodeError(f"{url}: the answer was not JSON: {_said(raw)}") from exc
     if not isinstance(found, dict):
@@ -1077,6 +1077,9 @@ def write_geocoded(source: str | Path, target: str | Path, result: Geocoding) ->
     asks the same thing earlier, when it is told the target, so as not to send
     a request for an answer that could not be kept; it is asked again here
     because this is where the file is written.
+
+    And it is there whole or it is not there (`made_whole`): one that a disk filling up
+    left half written was the notebook of a shorter walk, and the next run left it alone.
     """
     out = Path(target)
     if out.exists():
@@ -1086,7 +1089,7 @@ def write_geocoded(source: str | Path, target: str | Path, result: Geocoding) ->
         result.crossings,
         {line: (junction.lat, junction.lon) for line, junction in result.found.items()},
     )
-    with out.open("w", encoding="utf-8", newline="") as written:
+    with made_whole(out, newline="") as written:
         written.write(text)
     return changed
 

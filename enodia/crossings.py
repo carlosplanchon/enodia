@@ -55,6 +55,7 @@ from enodia.geotag import (
 from enodia.netlog import MARK_EVENT, LogRecord, counted, read_log, records_for_outing
 from enodia.reconcile import NotebookError, Waypoint, corner_streets, folded, merged_scans
 from enodia.streets import Place, StreetMap, distance_metres, nearest_point
+from enodia.system import made_whole
 
 NEAR_CORNER_M = 15.0  # how near a corner the GPS has to come to have gone past it
 ASTRAY_M = 25.0  # how far from the block between two crossings the GPS may be and be on it
@@ -517,11 +518,12 @@ def notebook_text(crossed: Iterable[Crossed]) -> str:
 
 
 def write_notebook(target: str | Path, result: GpsNotebook) -> None:
-    """Write the notebook, and never over one already there, as `--geotag` never does."""
+    """Write the notebook, and never over one already there, as `--geotag` never does.
+    Whole or not at all, as that one is written too (`made_whole`)."""
     out = Path(target)
     if out.exists():
         raise GeotagError(left_alone(out))
-    with out.open("x", encoding="utf-8", newline="") as written:
+    with made_whole(out, newline="") as written:
         written.write(notebook_text(result.crossed))
 
 

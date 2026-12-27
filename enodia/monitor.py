@@ -11,7 +11,7 @@ from typing import Any, Self
 import ifpeek
 
 from enodia.button import ButtonMarker
-from enodia.channels import INTERVAL, ChannelPlanner
+from enodia.channels import INTERVAL, ChannelPlanner, scan_with
 from enodia.netlog import (
     MARK_EVENT,
     NetworkLog,
@@ -437,10 +437,9 @@ class WifiMonitor:
         speaks before it returns can take seconds over."""
         started = self._timer()
         try:
-            found = ifpeek.wifi_scan(
-                interface=interface, fresh=self.fresh_scan, frequencies=frequencies
-            )
-        # Anything at all: no daemon, no [scan] extra, D-Bus refusing -- the loop must go on.
+            found = scan_with(interface, self.fresh_scan, frequencies)
+        # Anything at all: no daemon, no [scan] extra, D-Bus refusing, a card the daemon
+        # does not have -- the loop must go on.
         except Exception as exc:  # noqa: BLE001
             self.scan_failed(interface, str(exc))
             return None

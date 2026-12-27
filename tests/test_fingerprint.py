@@ -15,7 +15,7 @@ from statistics import mean
 
 import ifpeek
 import pytest
-from ifpeek import AccessPoint, WifiScan
+from ifpeek import AccessPoint, WifiDaemon, WifiScan
 
 from enodia import fingerprint, netlog
 from enodia.channels import ChannelPlanner
@@ -346,6 +346,13 @@ def test_a_map_line_that_is_not_a_fingerprint_is_skipped(tmp_path):
     )
     (only,) = read_map(path)
     assert only.place.fraction == 0.5 and only.networks == ()
+    # Nor is one of brackets deeper than is read, which used to end the reading of the
+    # map, and with it every command that looks a place up in one.
+    deep = "[" * 200_000 + "]" * 200_000
+    with path.open("a") as more:
+        more.write(f'{{"from": "Alfa", "to": "Bravo", "fraction": 0.7, "networks": {deep}}}\n')
+        more.write('{"from": "Alfa", "to": "Bravo", "fraction": 0.9, "networks": []}\n')
+    assert [one.place.fraction for one in read_map(path)] == [0.5, 0.9]
 
 
 def test_adding_an_outing_writes_fingerprints_and_a_second_one_appends(tmp_path, monkeypatch):
@@ -728,7 +735,7 @@ def test_a_live_scan_asks_every_radio_and_puts_their_views_together(monkeypatch)
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: None)
     asked = []
 
-    def scan(interface=None, fresh=False):
+    def scan(interface=None, fresh=False, frequencies=None):
         asked.append((interface, fresh))
         return {
             "wlan0": WifiScan(
@@ -764,7 +771,9 @@ def test_what_a_live_scan_swept_cannot_be_told_if_one_card_cannot_say(monkeypatc
     monkeypatch.setattr(
         ifpeek,
         "wifi_scan",
-        lambda interface=None, fresh=False: WifiScan([ap("Casa")], answers[interface]),
+        lambda interface=None, fresh=False, frequencies=None: WifiScan(
+            [ap("Casa")], answers[interface]
+        ),
     )
     assert scan_now(["wlan0", "wlan1"]).swept is None
     assert scan_now(["wlan0"]).swept == {2412}
@@ -775,7 +784,7 @@ def test_a_live_scan_of_every_channel_says_how_long_its_cards_took(monkeypatch):
     # swept. Every channel was asked for, which is no list of them.
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: None)
 
-    def scan(interface=None, fresh=False):
+    def scan(interface=None, fresh=False, frequencies=None):
         if interface == "wlan2":
             raise RuntimeError("daemon gone")
         return WifiScan([ap("Casa")], frozenset({2412}))
@@ -807,7 +816,9 @@ def test_one_radio_blocked_and_one_working_still_answers(monkeypatch):
     monkeypatch.setattr(
         ifpeek,
         "wifi_scan",
-        lambda interface=None, fresh=False: WifiScan([ap("Casa")], frozenset({2412})),
+        lambda interface=None, fresh=False, frequencies=None: WifiScan(
+            [ap("Casa")], frozenset({2412})
+        ),
     )
     heard = scan_now(["wlan0", "wlan1"])
     assert [one.ssid for one in heard.networks] == ["Casa"] and heard.swept == {2412}
@@ -2124,7 +2135,7 @@ def test_a_card_that_refuses_does_not_stop_the_others(monkeypatch):
     # cards, because wlan0 happens to be asked first, would be strange.
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda card: None)
 
-    def scan(interface=None, fresh=False):
+    def scan(interface=None, fresh=False, frequencies=None):
         if interface == "wlan0":
             raise RuntimeError("daemon refused")
         return WifiScan([ap("Casa")], frozenset({2412}))
@@ -2135,6 +2146,33 @@ def test_a_card_that_refuses_does_not_stop_the_others(monkeypatch):
     assert [one.ssid for one in heard.networks] == ["Casa"] and heard.swept == {2412}
     with pytest.raises(RadioBlocked, match="wlan0: daemon refused"):
         scan_now(["wlan0"])
+
+
+def test_a_card_the_daemon_does_not_have_is_no_part_of_the_look(monkeypatch):
+    # The daemon answers a scan with a card it does not have as it answers one that
+    # heard nothing. Taken at its word, the card was one that looked and saw an empty
+    # street, and a look with that card alone was a place with no Wi-Fi.
+    views = {"wlan0": WifiScan([], None), "wlan1": WifiScan([ap("Casa")], frozenset({2412}))}
+    monkeypatch.setattr(ifpeek, "interface_rfkill", lambda card: None)
+    monkeypatch.setattr(
+        ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False, frequencies=None: views.get(
+            interface, WifiScan([], None)
+        ),
+    )
+    monkeypatch.setattr(
+        ifpeek,
+        "wifi_daemon",
+        lambda card: WifiDaemon("iwd", card if card in views else None, False),
+    )
+    with pytest.raises(RadioBlocked, match="wlan9: iwd has no such interface to scan with"):
+        scan_now("wlan9")
+    heard = scan_now(["wlan9", "wlan1"])
+    assert [one.ssid for one in heard.networks] == ["Casa"] and heard.swept == {2412}
+    # And a card that is there and hears nothing has looked: an empty street is a look.
+    nothing = scan_now("wlan0")
+    assert nothing.networks == [] and nothing.swept is None
 
 
 def test_an_unreadable_radio_switch_does_not_stop_the_other_cards(monkeypatch, capsys):
@@ -2148,7 +2186,9 @@ def test_an_unreadable_radio_switch_does_not_stop_the_other_cards(monkeypatch, c
 
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", switch)
     monkeypatch.setattr(
-        ifpeek, "wifi_scan", lambda interface=None, fresh=False: WifiScan([ap("Casa")], None)
+        ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False, frequencies=None: WifiScan([ap("Casa")], None),
     )
     assert [one.ssid for one in scan_now(["wlan0", "wlan1"]).networks] == ["Casa"]
     assert "Could not read the radio switch of wlan0" in capsys.readouterr().out
@@ -2394,7 +2434,7 @@ def test_a_card_that_hears_two_anonymous_networks_reports_both(monkeypatch):
     monkeypatch.setattr(ifpeek, "get_wifi_interfaces", lambda: ["wlan0", "wlan1"])
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda card: None)
 
-    def scan(interface=None, fresh=False):
+    def scan(interface=None, fresh=False, frequencies=None):
         heard = AccessPoint(
             ssid="",
             bssid=None,
@@ -2492,7 +2532,7 @@ def test_a_map_takes_a_whole_outing_or_none_of_it(tmp_path, monkeypatch):
     assert write_map(mapa, prints[:1]) == 1  # an earlier outing, already in the map
 
     calls = {"n": 0}
-    real = fingerprint.json.dumps
+    real = json.dumps
 
     def flaky(obj, **kwargs):
         calls["n"] += 1
@@ -2500,7 +2540,7 @@ def test_a_map_takes_a_whole_outing_or_none_of_it(tmp_path, monkeypatch):
             raise OSError("disk full")
         return real(obj, **kwargs)
 
-    monkeypatch.setattr(fingerprint.json, "dumps", flaky)
+    monkeypatch.setattr(json, "dumps", flaky)
     with pytest.raises(OSError, match="disk full"):
         write_map(mapa, prints)
     monkeypatch.undo()

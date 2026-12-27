@@ -13,7 +13,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from ifpeek import AccessPoint, WifiScan
+from conftest import no_room_past
+from ifpeek import AccessPoint, WifiDaemon, WifiScan
 
 import enodia
 from enodia import cli, repair
@@ -1050,7 +1051,9 @@ def test_preflight_from_the_command_line(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(preflight.ifpeek, "get_wifi_interfaces", lambda: ["wlan0"])
     monkeypatch.setattr(preflight.ifpeek, "interface_rfkill", lambda i: None)
     monkeypatch.setattr(
-        preflight.ifpeek, "scan_access_points", lambda interface=None, fresh=False: [1, 2]
+        preflight.ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False, frequencies=None: WifiScan([1, 2], None),
     )
     monkeypatch.setattr(
         preflight.ifpeek, "wifi_daemon", lambda card: preflight.ifpeek.WifiDaemon("iwd", card, True)
@@ -1108,7 +1111,9 @@ def test_preflight_checks_the_directory_asked_for(monkeypatch, capsys, tmp_path)
     monkeypatch.setattr(preflight.ifpeek, "get_wifi_interfaces", lambda: ["wlan0"])
     monkeypatch.setattr(preflight.ifpeek, "interface_rfkill", lambda i: None)
     monkeypatch.setattr(
-        preflight.ifpeek, "scan_access_points", lambda interface=None, fresh=False: [1]
+        preflight.ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False, frequencies=None: WifiScan([1], None),
     )
     monkeypatch.setattr(
         preflight.ifpeek, "wifi_daemon", lambda card: preflight.ifpeek.WifiDaemon("iwd", card, True)
@@ -1317,7 +1322,7 @@ def test_locate_scans_live_when_given_no_log(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         fingerprint.ifpeek,
         "wifi_scan",
-        lambda interface=None, fresh=False: WifiScan(in_view, frozenset({2412})),
+        lambda interface=None, fresh=False, frequencies=None: WifiScan(in_view, frozenset({2412})),
     )
     assert cli.main(["--locate", "--map", str(mapa), "--voice", "none", "-i", "wlan0"]) == 0
     assert "You are " in capsys.readouterr().out
@@ -1395,13 +1400,17 @@ def watching(monkeypatch, views, switches=None, swept=None, every=None):
     flips = iter(switches or [])
     now = [0.0]
 
-    def scan(interface=None, fresh=False):
+    def scan(interface=None, fresh=False, frequencies=None):
         now[0] += every or 0.0
         return WifiScan(next(answers), swept)
 
     monkeypatch.setattr(fingerprint.ifpeek, "get_wifi_interfaces", lambda: ["wlan0"])
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: next(flips, None))
     monkeypatch.setattr(fingerprint.ifpeek, "wifi_scan", scan)
+    # A view with nothing in it is a street gone quiet: the daemon has the card it scans with.
+    monkeypatch.setattr(
+        fingerprint.ifpeek, "wifi_daemon", lambda card: WifiDaemon("iwd", card, False)
+    )
     if every is not None:
         monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
 
@@ -2506,7 +2515,7 @@ def test_locate_along_the_levels_puts_a_scan_by_a_corner_at_it(monkeypatch, tmp_
     monkeypatch.setattr(
         fingerprint.ifpeek,
         "wifi_scan",
-        lambda interface=None, fresh=False: WifiScan(at_alfa(), None),
+        lambda interface=None, fresh=False, frequencies=None: WifiScan(at_alfa(), None),
     )
     flags = ["--locate", "--voice", "none", "-i", "wlan0", "--map", str(mapa)]
     assert cli.main([*flags, "--along", "matches"]) == 0
@@ -2537,7 +2546,7 @@ def test_locate_watch_stops_on_ctrl_c_and_keeps_the_cadence(monkeypatch, tmp_pat
     monkeypatch.setattr(cli.time, "sleep", lambda seconds: naps.append(seconds))
     answers = iter([heard("Bar")])
 
-    def scan(interface=None, fresh=False):
+    def scan(interface=None, fresh=False, frequencies=None):
         try:
             return WifiScan(next(answers), None)
         except StopIteration:
@@ -2840,7 +2849,7 @@ def test_a_watch_fills_in_whatever_it_sweeps_as_its_log_is_filled_in_when_read_b
     mapa, live = crowded(tmp_path), tmp_path / "vivo.html"
     sweeps = iter([EIGHT, frozenset({2412, 2437})])
 
-    def scan(interface=None, fresh=False):
+    def scan(interface=None, fresh=False, frequencies=None):
         swept = next(sweeps)
         return WifiScan(
             [
@@ -3538,12 +3547,67 @@ def test_locate_asks_every_radio_the_walk_would_use(monkeypatch, tmp_path, capsy
     monkeypatch.setattr(
         fingerprint.ifpeek,
         "wifi_scan",
-        lambda interface=None, fresh=False: asked.append(interface) or WifiScan([], None),
+        lambda interface=None, fresh=False, frequencies=None: (
+            asked.append(interface) or WifiScan([], None)
+        ),
+    )
+    monkeypatch.setattr(
+        fingerprint.ifpeek, "wifi_daemon", lambda card: WifiDaemon("iwd", card, False)
     )
     mapa = tmp_path / "mapa.jsonl"
     mapa.write_text("")
     cli.main(["--locate", "--map", str(mapa), "--voice", "none", "-i", "wlan0", "-i", "wlan1"])
     assert asked == ["wlan0", "wlan1"]  # both of the ones asked for, not only the first
+
+
+def test_locate_with_a_card_the_daemon_does_not_have_is_no_look_at_an_empty_street(
+    monkeypatch, tmp_path, capsys
+):
+    # Asked to scan with a card it does not have, the daemon answers that it heard
+    # nothing, and says so as it says it of a street with no Wi-Fi on it. A name typed
+    # wrong after -i was a place off the map, and not a card that is not there.
+    from enodia import fingerprint
+
+    mapa = two_streets(tmp_path)
+    has = {"wlan0"}
+    monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda card: None)
+    monkeypatch.setattr(
+        fingerprint.ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False, frequencies=None: WifiScan(
+            heard("Bar") if interface in has else [], None
+        ),
+    )
+    monkeypatch.setattr(
+        fingerprint.ifpeek,
+        "wifi_daemon",
+        lambda card: WifiDaemon("iwd", card if card in has else None, False),
+    )
+    flags = ["--locate", "--map", str(mapa), "--voice", "none"]
+    assert cli.main([*flags, "-i", "wlan9"]) == 1
+    out = capsys.readouterr().out
+    assert "Cannot scan: wlan9: iwd has no such interface to scan with" in out
+    assert "Charlie" not in out and "not on the map" not in out.lower()
+    # Beside a card that is there, it is one card that refused, as any other does.
+    assert cli.main([*flags, "-i", "wlan9", "-i", "wlan0"]) == 0
+    assert 'between "Charlie" and "Delta"' in capsys.readouterr().out
+
+
+def test_a_card_named_with_a_byte_that_is_no_text_is_refused_at_the_door(tmp_path, capsys):
+    # What the shell hands over that is no UTF-8 comes in as half of a pair. A card is
+    # asked for by its name and over D-Bus, which takes text and nothing else, so there
+    # is no scanning with such a name. The walk began all the same, and ended at its
+    # first scan in a traceback, where the name could not be written to the log: a log
+    # of no bytes, and a walk that never was.
+    for mode in ([], ["--locate"], ["--locate", "--watch"], ["--preflight"]):
+        with pytest.raises(SystemExit) as stopped:
+            cli.main([*mode, "-i", "wlan0", "-i", "wl\udcf1", "--voice", "none"])
+        assert stopped.value.code == 2
+        said = capsys.readouterr()
+        assert "-i: wl\\udcf1 holds a byte that is no UTF-8" in said.err and said.out == ""
+    assert not (tmp_path / "xdg").exists()
+    # Text that is not ASCII is text, and a card may well be called by it.
+    assert not cli.UNWRITABLE.search("wlan\u00f1\U0001f4e1")
 
 
 def test_preflight_checks_the_radio_the_walk_will_actually_use(monkeypatch, capsys, tmp_path):
@@ -3553,15 +3617,15 @@ def test_preflight_checks_the_radio_the_walk_will_actually_use(monkeypatch, caps
     monkeypatch.setattr(preflight.ifpeek, "interface_rfkill", lambda i: None)
     asked = []
 
-    def scan(interface=None, fresh=False):
+    def scan(interface=None, fresh=False, frequencies=None):
         asked.append(interface)
-        return [1, 2]
+        return WifiScan([1, 2], None)
 
     def daemon(card):
         asked.append(card)
         return preflight.ifpeek.WifiDaemon("iwd", card, True)
 
-    monkeypatch.setattr(preflight.ifpeek, "scan_access_points", scan)
+    monkeypatch.setattr(preflight.ifpeek, "wifi_scan", scan)
     monkeypatch.setattr(preflight.ifpeek, "wifi_daemon", daemon)
     monkeypatch.setattr(preflight, "battery", lambda *a: (80, "Discharging"))
     cli.main(
@@ -3703,6 +3767,38 @@ def test_a_destination_that_cannot_be_written_to_is_an_error_not_a_traceback(cap
         assert "error:" in capsys.readouterr().err
 
 
+def test_a_file_that_could_not_all_be_written_is_the_one_from_before(capsys, tmp_path):
+    # Written into the name itself, a file is empty before its first line goes in: a disk
+    # that filled half way left a table that stops in the middle where the whole one of
+    # the walk before had been. Half a table reads like the table of a shorter walk, and
+    # half a GeoJSON or half a plan is a file that nothing opens.
+    log, nb = reconcilable(tmp_path)
+    for flag in ("--csv", "--geojson", "--svg"):
+        out = tmp_path / f"walk.{flag.strip('-')}"
+        assert cli.main(["--reconcile", str(log), str(nb), flag, str(out)]) == 0
+        whole = out.read_bytes()
+        assert len(whole) > 500
+        capsys.readouterr()
+        with no_room_past(100):
+            code = cli.main(["--reconcile", str(log), str(nb), flag, str(out)])
+        assert code == 1 and "error:" in capsys.readouterr().err
+        assert out.read_bytes() == whole
+        # Nor is one made that was not there, with the first hundred bytes of it.
+        new = tmp_path / f"new.{flag.strip('-')}"
+        with no_room_past(100):
+            assert cli.main(["--reconcile", str(log), str(nb), flag, str(new)]) == 1
+        capsys.readouterr()
+        assert not new.exists()
+    # And nothing is left beside them, of what was being written.
+    assert sorted(one.name for one in tmp_path.iterdir()) == [
+        "libreta.txt",
+        "networks.jsonl",
+        "walk.csv",
+        "walk.geojson",
+        "walk.svg",
+    ]
+
+
 def test_geocode_reports_a_streets_file_it_cannot_write(monkeypatch, capsys, tmp_path):
     from enodia import geocode
 
@@ -3775,7 +3871,9 @@ def test_the_preflight_closes_the_voice_it_opened(monkeypatch, tmp_path):
     monkeypatch.setattr(preflight.ifpeek, "get_wifi_interfaces", lambda: ["wlan0"])
     monkeypatch.setattr(preflight.ifpeek, "interface_rfkill", lambda i: None)
     monkeypatch.setattr(
-        preflight.ifpeek, "scan_access_points", lambda interface=None, fresh=False: [1]
+        preflight.ifpeek,
+        "wifi_scan",
+        lambda interface=None, fresh=False, frequencies=None: WifiScan([1], None),
     )
     monkeypatch.setattr(
         preflight.ifpeek, "wifi_daemon", lambda card: preflight.ifpeek.WifiDaemon("iwd", card, True)

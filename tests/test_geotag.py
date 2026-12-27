@@ -6,6 +6,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from conftest import no_room_past
 
 from enodia import geotag
 from enodia.geotag import (
@@ -292,6 +293,19 @@ def test_a_walk_with_few_positions_beside_it_gets_every_one_of_them(tmp_path):
     assert [one.time for one in gps_during(log, at(30), at(90))] == [at(30), at(60), at(90)]
     assert [one.time for one in gps_during(log, at(-5), at(0))] == [at(0)]
     assert gps_during(gps(tmp_path, [], "vacio.jsonl"), at(0), at(90)) == []
+
+
+def test_a_report_nested_deeper_than_is_read_costs_only_itself(tmp_path):
+    # Python reads JSON by calling itself and stops at some depth, with an error that is
+    # no ValueError: one line of brackets in the log ended the reading of all of it, by
+    # each of the three ways there are of reading one.
+    deep = '{"class": "SKY", "satellites": ' + "[" * 200_000 + "]" * 200_000 + "}\n"
+    path = gps(tmp_path, [tpv(0, *FREIRE)])
+    live = LiveGps(path)
+    also(path, deep, tpv(1, *SOLARI), deep, tpv(2, *KIOSK))
+    assert live.read() and [fix.time for fix in live.fixes] == [at(1), at(2)]
+    assert [fix.time for fix in read_gps(path)] == [at(0), at(1), at(2)]
+    assert [fix.time for fix in gps_during(path, at(-5), at(5))] == [at(0), at(1), at(2)]
 
 
 def fixes(*seconds_and_places, eph=(None, None)):
@@ -686,6 +700,20 @@ def test_a_notebook_already_there_is_never_written_over(tmp_path):
     with pytest.raises(GeotagError, match="already there and was left alone"):
         write_geotagged(nb, target, result)
     assert target.read_text(encoding="utf-8") == "my own corners\n"
+
+
+def test_a_notebook_that_could_not_all_be_written_is_not_there(tmp_path):
+    # Half of one is the notebook of a shorter walk, and a notebook that is there is
+    # never written over: the run after the disk was made room on left it alone.
+    nb = notebook(tmp_path, "17:00:10 Agraciada y Freire\n17:01:20 Agraciada y Solari\n")
+    result = geotag_notebook(walk(tmp_path), nb, gps(tmp_path, route(THERE_AND_BACK)))
+    target = geotagged_path(nb)
+    before = sorted(one.name for one in tmp_path.iterdir())
+    with no_room_past(30), pytest.raises(OSError, match="File too large"):
+        write_geotagged(nb, target, result)
+    assert sorted(one.name for one in tmp_path.iterdir()) == before
+    assert write_geotagged(nb, target, result) == 2
+    assert target.read_text(encoding="utf-8").count("\n") == 2
 
 
 def test_the_report_says_what_was_placed_and_what_was_not_and_why(tmp_path):

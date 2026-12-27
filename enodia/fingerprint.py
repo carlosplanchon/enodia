@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
-import json
 import os
 import stat
 import tempfile
@@ -46,7 +45,7 @@ from typing import Any, Self, overload
 
 import ifpeek
 
-from enodia.channels import ChannelPlanner
+from enodia.channels import ChannelPlanner, scan_with
 from enodia.geocode import MAX_WALKING_SPEED_MS
 from enodia.netlog import (
     LogRecord,
@@ -60,6 +59,7 @@ from enodia.netlog import (
     parse_timestamp,
     read_log,
     records_for_outing,
+    said_in,
     seen_network,
 )
 from enodia.reconcile import (
@@ -520,7 +520,7 @@ def map_as_read(path: str | Path) -> tuple[list[Fingerprint], str | None]:
         if not line.strip():
             continue
         try:
-            fields = json.loads(line, parse_constant=_refuse_constant)
+            fields = said_in(line, parse_constant=_refuse_constant)
         except ValueError:
             continue
         if isinstance(fields, dict):
@@ -2403,7 +2403,7 @@ def scan_now(
         try:
             if planner is None:
                 started = timer()
-                found = ifpeek.wifi_scan(interface=card, fresh=True)
+                found = scan_with(card, fresh=True)
                 went = (None, timer() - started)
             else:
                 found, note = planner.sweep(card, partial(_fresh_scan, card), clock)
@@ -2441,7 +2441,7 @@ def scan_now(
 
 def _fresh_scan(card: str, frequencies: frozenset[int] | None) -> ifpeek.WifiScan:
     """A fresh scan of `card`, of those frequencies only, or of every one for None."""
-    return ifpeek.wifi_scan(interface=card, fresh=True, frequencies=frequencies)
+    return scan_with(card, fresh=True, frequencies=frequencies)
 
 
 # --- A live run ----------------------------------------------------------

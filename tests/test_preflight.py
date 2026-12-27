@@ -10,6 +10,7 @@ from typing import ClassVar
 
 import pytest
 from conftest import as_root
+from ifpeek import WifiDaemon, WifiScan
 
 from enodia import preflight, system
 from enodia.button import ButtonMarker, InputDevice
@@ -48,12 +49,12 @@ class Radio:
         monkeypatch.setattr(preflight.ifpeek, "get_wifi_interfaces", lambda: list(self.interfaces))
         monkeypatch.setattr(preflight.ifpeek, "interface_rfkill", lambda i: self.blocked.get(i))
 
-        def scan(interface=None, fresh=False):
+        def scan(interface=None, fresh=False, frequencies=None):
             if self.error:
                 raise self.error
-            return [object()] * self.networks
+            return WifiScan([object()] * self.networks, None)
 
-        monkeypatch.setattr(preflight.ifpeek, "scan_access_points", scan)
+        monkeypatch.setattr(preflight.ifpeek, "wifi_scan", scan)
         daemons(monkeypatch, **dict.fromkeys(self.interfaces, RuntimeError("no Wi-Fi daemon")))
         return self
 
@@ -72,8 +73,11 @@ def test_interfaces_radio_on_blocked_and_missing(monkeypatch):
 def test_scan_ok_empty_refused_and_impossible(monkeypatch):
     Radio(networks=7).install(monkeypatch)
     assert check_scan() == Check("scan", OK, "wlan0: 7 networks found by a fresh scan")
+    # A street with no Wi-Fi on it, which is worth a line and no reason to stay home:
+    # the daemon scanned with the card, and says that it has it.
     Radio(networks=0).install(monkeypatch)
-    assert check_scan().status == WARN
+    daemons(monkeypatch, wlan0=WifiDaemon("iwd", "wlan0", False))
+    assert check_scan() == Check("scan", WARN, "wlan0: the daemon scanned, but found no networks")
     Radio(error=PermissionError("not in group 'network'")).install(monkeypatch)
     failed = check_scan()
     assert failed.status == FAIL and "not in group" in failed.detail
@@ -94,16 +98,81 @@ def test_one_radio_that_cannot_scan_is_a_warning_and_not_a_reason_to_stay_home(m
     broken = Radio(("wlan0", "wlan1"), (None, None), networks=7)
     original = broken.install(monkeypatch)
 
-    def scan(interface=None, fresh=False):
+    def scan(interface=None, fresh=False, frequencies=None):
         if interface == "wlan0":
             raise PermissionError("first radio broken")
-        return [object()] * 7
+        return WifiScan([object()] * 7, None)
 
-    monkeypatch.setattr(preflight.ifpeek, "scan_access_points", scan)
+    monkeypatch.setattr(preflight.ifpeek, "wifi_scan", scan)
     found = check_scan()
     assert found.status == WARN
     assert "wlan1: 7 networks" in found.detail and "wlan0: first radio broken" in found.detail
     assert original is broken
+
+
+def test_a_card_the_daemon_does_not_have_is_no_radio_to_walk_with(monkeypatch):
+    # A daemon asked to scan with a card it does not have answers as one that scanned and
+    # heard nothing. With `-i` and a name typed wrong, the preflight said that the radio
+    # was on, that the daemon scanned but found no networks, and that it was ready to go:
+    # for a walk that wrote down a scan of nothing every cycle.
+    Radio(("wlan0",), networks=0).install(monkeypatch)
+    daemons(monkeypatch, wlan9=WifiDaemon("iwd", None, False))
+    radios, scan = check_interfaces(["wlan9"]), check_scan(["wlan9"])
+    assert radios == Check("interfaces", FAIL, "wlan9 (no such Wi-Fi interface): no radio on")
+    assert scan == Check("scan", FAIL, "wlan9: iwd has no such interface to scan with")
+    # And what to do about it says which names it could have been.
+    for check in (radios, scan):
+        assert check.step is not None and check.step.do.endswith(" It has wlan0.")
+        assert "which wlan9 is not" in check.step.do and not check.step.run
+    assert preflight.next_steps([radios, scan]) == [radios.step]
+
+
+def test_a_card_that_is_there_beside_one_that_is_not_is_a_warning(monkeypatch):
+    # As with a card that is blocked beside one that is not: the walk carries on with
+    # whichever answers, and says of the other that it cannot scan.
+    Radio(("wlan0",), networks=7).install(monkeypatch)
+    daemons(
+        monkeypatch, wlan0=WifiDaemon("iwd", "wlan0", False), wlan9=WifiDaemon("iwd", None, False)
+    )
+
+    def scan(interface=None, fresh=False, frequencies=None):
+        return WifiScan([object()] * 7 if interface == "wlan0" else [], None)
+
+    monkeypatch.setattr(preflight.ifpeek, "wifi_scan", scan)
+    radios, found = check_interfaces(["wlan0", "wlan9"]), check_scan(["wlan0", "wlan9"])
+    assert radios.status == WARN
+    assert radios.detail == "wlan0 (radio on), wlan9 (no such Wi-Fi interface)"
+    assert found.status == WARN
+    assert found.detail == (
+        "wlan0: 7 networks found by a fresh scan, wlan9: iwd has no such interface to scan with"
+    )
+
+
+def test_a_card_of_the_machine_that_the_daemon_does_not_scan_with_cannot_scan(monkeypatch):
+    # One that the kernel has and the daemon does not run: no name typed wrong, so what
+    # to do about it is to see what the daemon says.
+    Radio(("wlan0", "wlan1"), (None, None), networks=0).install(monkeypatch)
+    daemons(monkeypatch, wlan1=WifiDaemon("iwd", None, False))
+    assert check_interfaces(["wlan1"]) == Check("interfaces", OK, "wlan1 (radio on)")
+    scan = check_scan(["wlan1"])
+    assert scan == Check("scan", FAIL, "wlan1: iwd has no such interface to scan with")
+    assert scan.step is not None and scan.step.run == (
+        "systemctl status iwd NetworkManager wpa_supplicant",
+    )
+
+
+def test_a_kernel_that_cannot_be_asked_which_cards_there_are_names_none_missing(monkeypatch):
+    # Not knowing which cards there are is not knowing that one is missing.
+    Radio(("wlan0",), networks=0).install(monkeypatch)
+    daemons(monkeypatch, wlan9=WifiDaemon("iwd", None, False))
+
+    def refuse():
+        raise OSError("netlink refused")
+
+    monkeypatch.setattr(preflight.ifpeek, "get_wifi_interfaces", refuse)
+    assert check_interfaces(["wlan9"]) == Check("interfaces", OK, "wlan9 (radio on)")
+    scan = check_scan(["wlan9"])
+    assert scan.status == FAIL and scan.step is not None and scan.step.run
 
 
 def daemons(monkeypatch, **answers):
@@ -404,6 +473,8 @@ def test_asterpipe_is_asked_how_it_is_doing(monkeypatch):
     assert answering(1, "asterpipe up is not running.") is None
     assert answering(out='{"log": null}') == {"log": None}
     assert answering(out="{") == answering(out="[]") == {}
+    # And what goes deeper than is read is not an answer either, nor the end of the check.
+    assert answering(out='{"log": ' + "[" * 200_000 + "]" * 200_000 + "}") == {}
     assert answering(error=subprocess.TimeoutExpired("asterpipe", 10)) == {}
     assert answering(error=OSError("not a program")) == {}
 
@@ -1137,3 +1208,13 @@ def test_the_steps_come_once_each_and_first_what_keeps_the_walk_at_home():
     assert report.endswith("Do not go: battery.")
     assert "\033[1ma\033[0m" in format_preflight(checks, color=True)
     assert "Next steps" not in format_preflight(checks[-1:])
+
+
+def test_the_cards_a_name_could_have_been_are_said_as_a_list_is():
+    def step(*there):
+        return preflight._name_a_card("wlan9", list(there)).do
+
+    assert step().endswith("or leave -i out to walk with every one.")
+    assert step("wlan0").endswith("every one. It has wlan0.")
+    assert step("wlan0", "wlan1").endswith("every one. It has wlan0 and wlan1.")
+    assert step("wlan0", "wlan1", "wlx00").endswith("every one. It has wlan0, wlan1 and wlx00.")

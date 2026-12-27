@@ -9,8 +9,9 @@ and the tests start depending on the machine they run on.
 
 import importlib
 import os
+import resource
 import socket
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import ifpeek
@@ -230,6 +231,24 @@ def no_browser(monkeypatch):
 as_root = pytest.mark.skipif(
     os.geteuid() == 0, reason="root reads a file whose mode is 000, so there is nothing to test"
 )
+
+
+@contextmanager
+def no_room_past(size):
+    """While this lasts a file takes `size` bytes and no more, which is what a disk that
+    fills up half way through a file does to whoever is writing it.
+
+    By the limit the kernel keeps on the size of a file this process writes, so that the
+    write that fails is a real one, in whatever writes the file and however it goes
+    about it. Python has the signal that comes with it ignored, and gets the error.
+    """
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
 
 # The real outing's map check takes minutes, and the rest of the suite seconds.
 # Run with ENODIA_SLOW=1, which one job of the CI does on every push: skipped

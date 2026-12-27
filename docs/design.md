@@ -1586,6 +1586,21 @@ for the command that creates one: to `--locate` it is an error, since "not on th
 sentence about the street, and on the Dolores outing a path with a typo in it got that
 answer every cycle of a `--watch`.
 
+A scan is the same kind of answer, and there it is the daemon that gives the wrong one. Asked to
+scan with a card it does not have, each of the three answers as it does on a street with no Wi-Fi:
+no networks, and no error. A name typed wrong after `-i` was a walk that wrote down a scan of
+nothing every cycle, and a card named there that came out of its socket was a street gone quiet from
+then on, with nothing in the log to tell either from a street where nothing is heard, which there
+are. `--preflight -i wlan9` listed the card as a radio that was on, warned of a quiet street and
+said it was ready to go.
+
+So a scan with nothing in it is not taken at its word. The daemon is asked whether it has the card,
+and where it has none the scan failed: it is said out loud and written as a `scan_failed`, a hole in
+the scans and not a look at an empty street, and to `--locate` it is a card that refused. A daemon
+that cannot be asked that is not believed either. Only an empty answer is doubted, so a scan that
+heard anything costs what it did, and a quiet street a millisecond or two more. The preflight fails
+such a card, and says which Wi-Fi interfaces the machine does have.
+
 ## Refused at the door
 
 Nothing in the file is taken on trust when it is read back. It is a text file that gets copied
@@ -1623,6 +1638,27 @@ recording writes for one (*What a walk was made with*). A line is gone through f
 it spells one out, and looking for that is a hundredth of what reading the log takes. The search
 for what went into an export and came out reads the names the same way, since with the half as
 the line has it there would be nothing to find.
+
+A line can also go deeper than any record does. Python reads JSON by calling itself, once for each
+bracket that is open, and past some depth it stops with a `RecursionError`, which is not the error
+of a line that is no JSON and which nothing that reads a file here was waiting for: one line of
+brackets ended the reading of a log, and the command, in a traceback. The depth is Python's own and
+no one number, about a thousand on 3.11 and past fifty thousand on 3.15, so a line that one of them
+took for a record was a traceback to another, and a dataset made with one could not be read with the
+other. A scan goes five deep, with what the walk was made with in it. So a line is read to a depth
+of a hundred on every Python, and one with more than that open at once is not read. It costs only
+itself, and it is counted with the lines that are JSON and cannot be used, as one carrying a `NaN`
+is, so that a copy to share says it left one out. The brackets are counted without reading the line,
+those inside a name left out, which adds a fortieth to what reading a log takes. The map, the
+streets, the log of a GPS, the manifest of a dataset and what a server answers are read through the
+same door.
+
+The name of a card is asked about there too. What a shell hands over that is no UTF-8 reaches Python
+as half of a pair, and a card is asked for by its name over D-Bus, which takes text and nothing
+else, so there is no scanning with such a name whatever the kernel calls the card. The walk began
+all the same and ended at its first scan in a traceback, at the line that printed the name on a
+Python before 3.15 and at the one that wrote it to the log on that one, and it left a log with
+nothing in it. `-i` with such a name is refused with the rest of what a command line can get wrong.
 
 The map is a file that gets copied about and edited by hand, so every number in it is checked on
 the way back in rather than trusted: a latitude has to be a number and to be finite and to fall
@@ -1676,6 +1712,11 @@ each record was read, and one with the separator of records before each, which i
 `jq --seq` writes them, and putting one thing right is no reason to read either of those any
 less: cut at its newlines alone, each came back with no record in it and no count of what was
 lost.
+
+A line that goes deeper than is read (*Refused at the door*) is taken to be JSON as it stands,
+without being read. Cut where a line that is no JSON is cut, it would be as many lines as a name in
+it has of the three, and to a Python that reads that deep it was one. It is one line to all of them,
+and one that was lost.
 
 What a version that could not read those scans went on to do is in the file as well, and
 reading them does not undo it. A walk taken up again with `--resume` went on from the last
@@ -2008,6 +2049,12 @@ the terminal's, they are text that no file takes, and the scan that said them wo
 been written, nor any scan after it. So nothing goes into that first scan that cannot be
 written, and a letter that could not be read is a mark where it was.
 
+That was done for what the first scan says of the equipment, and one thing in every scan was left:
+the name of its card, which `-i` takes off the same command line. The reason a scan failed for is
+another, in the words of whatever failed. So it is every line now, and not the first scan: half of a
+pair is written as the mark wherever in a record it is, and there is no record that the log cannot
+take.
+
 And each scan says what it asked for and how long it took, beside what it swept. That is the
 instrument too, and the part of it that changes from one scan to the next. iwd started without
 `-E` sweeps every channel whatever it is asked, which the preflight says beforehand and the walk
@@ -2280,6 +2327,39 @@ half-finished map, which the fixed name also allowed.
 
 The log is not written this way and does not need to be. It is opened for append and never
 replaced, so there is no second name and no window.
+
+## What a command writes is there whole, or the file from before is
+
+The table of `--csv`, the map of `--geojson`, the plan of `--svg` and the streets went into the name
+they were given, and opening a file to write it empties it before the first line goes in. A disk
+that filled half way, a quota, a memory stick pulled out: the name was left with a file that stops
+in the middle, and nothing of the one that was there. Half a table reads like the table of a shorter
+walk, and streets cut short are a smaller map that looks like any other.
+
+So each is written beside its name and moved under it, as the map is, under a temporary name made
+the same way for the same reason, and it is on the disk before it is moved. Until then the name
+holds what it held, the file from before or none.
+
+A move changes more than what a file says, and where it would, the file is written in place as it
+always was. Through a link, which would be left pointing at the file from before. Into a pipe or
+`/dev/stdout`, which is no file to move another under. Into a file with a second name, which would
+go on holding the old contents under that one, and into somebody else's file, which would become the
+file of whoever wrote it. Into one with a list of who else may read it, or anything else set on it
+that a new file is made without. A file written again keeps its mode and its group, and a new one
+has what the umask gives it, since these are written for other programs to open, where a new map is
+shut to all but its owner. And a file that may not be written is refused as it was: moving another
+under its name asks nothing of the file, only of the folder, and would have written over what
+somebody had shut.
+
+A notebook that a command writes, with the coordinates of `--geocode` or of `--geotag` or out of a
+GPS alone, is never written over one that is there, since that one may have been put right by hand.
+So half of one was worse than half a table: it was the notebook of a shorter walk, and the run after
+room was made on the disk found it there and left it alone. A move is no way to write one, since a
+move takes a name whether or not it is taken. It is made under the name itself, by the call that
+refuses a name already in use, and taken away again if the writing stops.
+
+The page of `--live-map` was moved into place already, every few seconds. The log is not written
+this way, for the reason it is not when the map is.
 
 ## Adding to the map is a read, a change and a write
 

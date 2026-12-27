@@ -9,6 +9,7 @@ from itertools import pairwise
 from math import dist, exp
 
 import pytest
+from conftest import no_room_past
 
 from enodia import cli, shape
 from enodia.draw import svg_shape
@@ -523,6 +524,13 @@ def test_the_command_says_where_it_was_back_and_draws_it(scans, going, tmp_path,
     assert "It was back somewhere it had been" in said
     assert said.endswith(f"\nShape drawn into {plan}\n")
     assert "no north" in plan.read_text(encoding="utf-8")
+    # A drawing that could not all be written leaves the one from before, whole.
+    whole = plan.read_bytes()
+    with no_room_past(100):
+        assert cli.main(["--shape", str(log), "--svg", str(plan)]) == 1
+    assert "error:" in capsys.readouterr().err
+    assert plan.read_bytes() == whole and len(whole) > 100
+    assert sorted(one.name for one in tmp_path.iterdir()) == ["forma.svg", "paseo.jsonl"]
 
 
 @pytest.mark.parametrize("timed", [True, False])

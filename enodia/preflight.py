@@ -26,6 +26,7 @@ import ifpeek
 
 from enodia.awake import desktop_may_suspend, kept_awake
 from enodia.button import ButtonMarker
+from enodia.channels import NoSuchCard, scan_with
 from enodia.monitor import describe_duration
 from enodia.netlog import counted, number, shown, text
 from enodia.system import (
@@ -104,14 +105,26 @@ def walking_with(interfaces: Sequence[str] | None = None) -> list[str]:
 
 
 def check_interfaces(interfaces: Sequence[str] | None = None) -> Check:
+    """Whether there is a radio to walk with, and whether it is switched on.
+
+    A card that `-i` names and the machine does not have is no radio at all. No switch
+    has it off, so it used to be listed here as a radio that was on.
+    """
+    named = bool(interfaces)
     interfaces = walking_with(interfaces)
     if not interfaces:
         return Check("interfaces", FAIL, "no Wi-Fi interface found")
+    there = _wifi_interfaces() if named else None
     states: list[str] = []
     on: list[str] = []
     blocked: dict[str, str] = {}
     unreadable: list[str] = []
+    missing: list[str] = []
     for interface in interfaces:
+        if there is not None and interface not in there:
+            states.append(f"{interface} (no such Wi-Fi interface)")
+            missing.append(interface)
+            continue
         try:
             block = ifpeek.interface_rfkill(interface)
         # A switch that cannot be read says nothing either way, and saying so is
@@ -126,7 +139,7 @@ def check_interfaces(interfaces: Sequence[str] | None = None) -> Check:
         else:
             on.append(interface)
     detail = ", ".join(states)
-    step = _switch_on(blocked)
+    step = _switch_on(blocked) or (_name_a_card(missing[0], there or []) if missing else None)
     if not on:
         # Every card answered that it was blocked, which is the one answer worth
         # staying home for. A card whose switch could not be read answered
@@ -136,7 +149,27 @@ def check_interfaces(interfaces: Sequence[str] | None = None) -> Check:
         if not unreadable:
             return Check("interfaces", FAIL, detail + ": no radio on", step)
         return Check("interfaces", WARN, detail + ": no radio known to be on", step)
-    return Check("interfaces", WARN if blocked or unreadable else OK, detail, step)
+    return Check("interfaces", WARN if blocked or unreadable or missing else OK, detail, step)
+
+
+def _wifi_interfaces() -> list[str] | None:
+    """The Wi-Fi interfaces of this machine, or None where the kernel cannot be asked."""
+    try:
+        return ifpeek.get_wifi_interfaces()
+    # Anything at all: not knowing which cards there are is not knowing that one is missing.
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _name_a_card(interface: str, there: Sequence[str]) -> Step:
+    """What to do about a card that was named and is not there: a name typed wrong, as a
+    rule, and these are the ones it could have been."""
+    *most, last = map(shown, there or [""])
+    has = f"{', '.join(most)} and {last}" if most else last
+    return Step(
+        f"Name a Wi-Fi interface of this machine after -i, which {shown(interface)} is not, "
+        f"or leave -i out to walk with every one.{f' It has {has}.' if has else ''}"
+    )
 
 
 def _switch_on(blocked: dict[str, str]) -> Step | None:
@@ -172,18 +205,30 @@ def check_scan(interfaces: Sequence[str] | None = None) -> Check:
 
 
 def _one_scan(interface: str) -> Check:
+    """One scan with a card, as the walk scans with it (`scan_with`).
+
+    A daemon that has no such card answers as one that scanned and heard nothing, and
+    that used to be the warning below, with a preflight that said it was ready to go:
+    for a walk that would have written down a scan of nothing every cycle. It is a card
+    that cannot scan, like any other that cannot.
+    """
     try:
-        seen = ifpeek.scan_access_points(interface=interface, fresh=True)
+        seen = scan_with(interface, fresh=True).access_points
     # Anything at all is a failed preflight, and the reason is the message.
     except Exception as exc:  # noqa: BLE001
-        return Check("scan", FAIL, f"{interface}: {exc}", _let_scan(exc))
+        return Check("scan", FAIL, f"{interface}: {exc}", _let_scan(exc, interface))
     if not seen:
         return Check("scan", WARN, f"{interface}: the daemon scanned, but found no networks")
     return Check("scan", OK, f"{interface}: {counted(len(seen), 'network')} found by a fresh scan")
 
 
-def _let_scan(error: Exception) -> Step:
-    """What to do about a scan the daemon refused, or that found no daemon to ask."""
+def _let_scan(error: Exception, interface: str) -> Step:
+    """What to do about a scan the daemon refused, a card it does not have, or no daemon
+    to ask."""
+    if isinstance(error, NoSuchCard):
+        there = _wifi_interfaces()
+        if there and interface not in there:
+            return _name_a_card(interface, there)
     said = str(error).lower()
     if isinstance(error, PermissionError) or "denied" in said or "not authorized" in said:
         return Step(

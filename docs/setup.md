@@ -105,6 +105,12 @@ Group membership is read when a session starts: log out and back in.
 A `scan` line saying the daemon scanned and found no networks is not a permission problem. That
 is a quiet street, and it is reported as a warning rather than a failure for that reason.
 
+A `scan` line saying the daemon has no such interface to scan with is not one either. The daemon
+does not have the card: a name typed wrong after `-i`, as a rule, and then the `interfaces` line
+says `no such Wi-Fi interface` and the next step names the ones the machine has. A card the
+machine has and the daemon has not is one that another daemon runs, or none. Either way no walk
+can scan with it, where it used to be reported as a quiet street.
+
 Two neighbouring lines. `--no-fresh` reads the daemon's cached view instead of asking for a
 scan, which is faster and can be days out of date, so it is not what an outing wants. And
 `scan mac` reports whether the daemon randomises the address it scans with, which is about what

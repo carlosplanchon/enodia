@@ -1320,6 +1320,24 @@ def test_the_check_reads_the_walks_that_were_left_out_of_the_export(tmp_path):
     assert "Vecino" in anonymize.what_went_in(log, paper, "remove")
 
 
+def test_a_line_nested_deeper_than_is_read_keeps_no_walk_from_a_copy_to_share(tmp_path):
+    # Python stops reading JSON at some depth, with an error that is no ValueError: one
+    # line of brackets in the log, and the walk could not be shared. It is a line that
+    # was lost, as it is to every reading of the log, and nothing of it goes out.
+    deep = json.loads(scan(46, [network("Vecino", "11:22:33:44:55:66")]))
+    rows = [
+        scan(45, [network("Casa", "aa:bb:cc:dd:ee:ff")]),
+        json.dumps(deep)[:-1] + ', "said": ' + "[" * 200_000 + "]" * 200_000 + "}",
+        scan(47, [network("Casa", "aa:bb:cc:dd:ee:ff")]),
+    ]
+    files = outing(tmp_path, rows=rows)
+    went = anonymize.what_went_in(*files, "remove")
+    assert "Casa" in went and "Vecino" not in went
+    done, log, _ = exported(tmp_path, files=files)
+    assert done.survived == () and len(log.splitlines()) == 2
+    assert "Vecino" not in log and "11:22:33:44:55:66" not in log and "[[[" not in log
+
+
 def test_a_name_kept_on_purpose_is_not_reported_as_having_survived(tmp_path):
     # With --ssid keep the names are in the output because that was asked for,
     # and reporting them would be reporting the flag back at whoever set it.

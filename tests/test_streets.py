@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from conftest import no_room_past
 
 from enodia.reconcile import Position, Waypoint, block_line, reconcile
 from enodia.streets import (
@@ -181,12 +182,34 @@ def test_the_drawn_streets_survive_a_round_trip_through_the_file(tmp_path):
     assert json.loads(path.read_text(encoding="utf-8"))["street"] == "Curva"
 
 
+def test_streets_that_could_not_all_be_written_leave_the_file_from_before(tmp_path):
+    # Written into the name itself, a disk that filled half way left streets that stop
+    # in the middle under it, and those are read as a smaller map that looks like any
+    # other: every block past the cut back on the straight line between its corners.
+    path = tmp_path / "calles.jsonl"
+    assert write_streets(path, CURVE) == 1
+    before = path.read_bytes()
+    many = StreetMap(streets=tuple(Street(f"Calle {n}", BEND) for n in range(40)))
+    with no_room_past(len(before) + 50), pytest.raises(OSError, match="File too large"):
+        write_streets(path, many)
+    assert path.read_bytes() == before and read_streets(path) == CURVE
+    assert [one.name for one in tmp_path.iterdir()] == ["calles.jsonl"]
+    # And where there was none there is none, with some of the streets in it.
+    new = tmp_path / "otras.jsonl"
+    with no_room_past(100), pytest.raises(OSError, match="File too large"):
+        write_streets(new, many)
+    assert [one.name for one in tmp_path.iterdir()] == ["calles.jsonl"]
+    assert write_streets(new, many) == 40 and read_streets(new) == many
+
+
 def test_a_missing_streets_file_reads_as_no_streets_at_all(tmp_path):
     assert len(read_streets(tmp_path / "todavia-no.jsonl")) == 0
 
 
 def test_a_line_of_the_streets_file_that_is_not_a_street_is_skipped(tmp_path):
     path = tmp_path / "calles.jsonl"
+    # The last is one of brackets deeper than is read, which used to end the reading.
+    deep = "[" * 200_000 + "]" * 200_000
     path.write_text(
         "\n"
         "no es json\n"
@@ -195,6 +218,7 @@ def test_a_line_of_the_streets_file_that_is_not_a_street_is_skipped(tmp_path):
         '{"street": "Sin trazo", "line": "no es una lista"}\n'
         '{"street": "Vacia", "line": []}\n'
         '{"street": "Buena", "line": [[-34.9, -56.2], "torcido", [-34.9, -56.19]]}\n'
+        f'{{"street": "Honda", "line": {deep}}}\n'
     )
     back = read_streets(path)
     assert len(back) == 1 and back.streets[0].name == "Buena"

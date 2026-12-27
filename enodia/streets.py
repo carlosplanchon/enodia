@@ -19,7 +19,6 @@ matched to the two crossings with any confidence.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -27,7 +26,8 @@ from math import cos, degrees, hypot, radians
 from pathlib import Path
 from typing import Any
 
-from enodia.netlog import lines_of, number, one_line
+from enodia.netlog import lines_of, number, one_line, said_in
+from enodia.system import written_whole
 
 EARTH_RADIUS_M = 6_371_000
 NEAR_CROSSING_M = 25.0
@@ -300,7 +300,7 @@ def write_streets(path: str | Path, drawn: StreetMap) -> int:
         *({"river": _drawn(line)} for line in drawn.rivers),
         *({"park": [_drawn(ring) for ring in area]} for area in drawn.parks),
     ]
-    with Path(path).open("w", encoding="utf-8") as out:
+    with written_whole(path) as out:
         for row in rows:
             out.write(one_line(row) + "\n")
     return len(rows)
@@ -327,7 +327,7 @@ def read_streets(path: str | Path) -> StreetMap:
         if not row.strip():
             continue
         try:
-            fields = json.loads(row)
+            fields = said_in(row)
         except ValueError:
             continue
         if not isinstance(fields, dict):

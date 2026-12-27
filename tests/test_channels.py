@@ -4,8 +4,9 @@ import itertools
 import math
 from statistics import mean
 
+import ifpeek
 import pytest
-from ifpeek import AccessPoint, WifiScan
+from ifpeek import AccessPoint, WifiDaemon, WifiScan
 
 from enodia.channels import (
     INTERVAL,
@@ -14,8 +15,10 @@ from enodia.channels import (
     SHARE,
     Card,
     ChannelPlanner,
+    NoSuchCard,
     closeness,
     heard_in,
+    scan_with,
 )
 
 # A card with 2.4 GHz and the 5 GHz channels a card commonly has: 38 of them,
@@ -678,3 +681,62 @@ def test_the_interval_can_be_asked_for_again_and_what_was_learned_stays():
     # Once no card can be told, asking for the busy ones again changes nothing.
     card.full_only = True
     assert planner.cannot and not ChannelPlanner().cannot
+
+
+def daemon_with(monkeypatch, answer, has=("wlan0",), name="iwd"):
+    """A daemon that answers every scan with `answer`, and scans with the cards in `has`.
+    What it was asked comes back: each scan, and each card it was asked whether it has."""
+    scans, cards = [], []
+
+    def wifi_scan(interface=None, fresh=False, frequencies=None):
+        scans.append((interface, fresh, frequencies))
+        return answer if interface in has else WifiScan([], None)
+
+    def wifi_daemon(interface=None):
+        cards.append(interface)
+        return WifiDaemon(name, interface if interface in has else None, False)
+
+    monkeypatch.setattr(ifpeek, "wifi_scan", wifi_scan)
+    monkeypatch.setattr(ifpeek, "wifi_daemon", wifi_daemon)
+    return scans, cards
+
+
+def test_a_scan_is_what_the_daemon_heard_with_the_card(monkeypatch):
+    answer = WifiScan([heard(2437)], frozenset({2437}))
+    scans, cards = daemon_with(monkeypatch, answer)
+    assert scan_with("wlan0", fresh=True, frequencies=frozenset({2437})) is answer
+    assert scan_with("wlan0") is answer
+    assert scans == [("wlan0", True, frozenset({2437})), ("wlan0", False, None)]
+    # It heard something, so there is nothing to doubt, and the daemon is asked nothing.
+    assert cards == []
+
+
+def test_a_scan_that_heard_nothing_is_a_scan_where_the_daemon_has_the_card(monkeypatch):
+    # A street with no Wi-Fi on it, which there are: the answer is kept as it came.
+    for answer in (WifiScan([], None), WifiScan([], frozenset()), WifiScan([], frozenset({2412}))):
+        _, cards = daemon_with(monkeypatch, answer)
+        assert scan_with("wlan0", fresh=True) is answer
+        assert cards == ["wlan0"]
+
+
+@pytest.mark.parametrize("daemon", ["iwd", "NetworkManager", "wpa_supplicant"])
+def test_a_daemon_with_no_such_card_scanned_nothing(monkeypatch, daemon):
+    # It answers as a daemon that scanned and heard nothing does, whichever it is, and
+    # that went into the log as a street with no Wi-Fi on it.
+    scans, cards = daemon_with(monkeypatch, WifiScan([heard(2437)], None), name=daemon)
+    with pytest.raises(NoSuchCard, match=f"^{daemon} has no such interface to scan with$"):
+        scan_with("wlan9", fresh=True)
+    assert scans == [("wlan9", True, None)] and cards == ["wlan9"]
+    # And it is the failure of a scan, to whatever catches one.
+    assert issubclass(NoSuchCard, RuntimeError)
+
+
+def test_a_daemon_that_cannot_say_whether_it_has_the_card_is_not_taken_at_its_word(monkeypatch):
+    daemon_with(monkeypatch, WifiScan([], None))
+
+    def gone(interface=None):
+        raise RuntimeError("no Wi-Fi daemon on D-Bus")
+
+    monkeypatch.setattr(ifpeek, "wifi_daemon", gone)
+    with pytest.raises(RuntimeError, match="no Wi-Fi daemon on D-Bus"):
+        scan_with("wlan0", fresh=True)

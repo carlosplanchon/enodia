@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 
 import pytest
+from conftest import no_room_past
 from test_geotag import START, aboard, arriving, at, gps, jsonl, route, tpv, walk, walk_records
 
 from enodia import cli
@@ -83,6 +84,13 @@ def test_what_is_written_is_a_notebook_the_reconciliation_reads(tmp_path):
     assert len(reconcile(tmp_path / "paseo.jsonl", target, streets=TOWN).placed) == 25
     with pytest.raises(GeotagError, match="already there and was left alone"):
         write_notebook(target, result)
+    # And one that could not all be written is not there, to be left alone the next time.
+    target.unlink()
+    with no_room_past(30), pytest.raises(OSError, match="File too large"):
+        write_notebook(target, result)
+    assert not target.exists()
+    write_notebook(target, result)
+    assert len(read_notebook(target, START.date(), START.tzinfo)) == 3
 
 
 def test_one_street_under_two_names_is_no_corner():

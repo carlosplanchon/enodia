@@ -80,6 +80,7 @@ from enodia.monitor import WifiMonitor
 from enodia.netlog import (
     SCAN_EVENT,
     SCAN_FAILED_EVENT,
+    UNWRITABLE,
     LogRecord,
     NetworkLog,
     SeenNetwork,
@@ -139,7 +140,7 @@ from enodia.replay import (
 )
 from enodia.shape import ShapeError, format_shape, placed, shape_of
 from enodia.streets import StreetMap, read_streets, write_streets
-from enodia.system import data_dir, map_path, session_log_path
+from enodia.system import data_dir, map_path, session_log_path, written_whole
 from enodia.track import GpsTrack
 from enodia.voice import BackgroundVoice, ESpeak, VoiceController, default_voice
 
@@ -1874,7 +1875,8 @@ def run_shape(args: argparse.Namespace) -> int:
         return 1
     if args.svg:
         try:
-            Path(args.svg).write_text(svg_shape(shape, ground, drawn), encoding="utf-8")
+            with written_whole(args.svg) as plan:
+                plan.write(svg_shape(shape, ground, drawn))
         except OSError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -2207,7 +2209,8 @@ def run_reconcile(args: argparse.Namespace) -> int:
                     "\nNothing to draw: a plan needs coordinates on the crossings. See --geocode."
                 )
             else:
-                Path(args.svg).write_text(picture, encoding="utf-8")
+                with written_whole(args.svg) as plan:
+                    plan.write(picture)
                 print(f"\nPlan drawn into {args.svg}")
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -2323,6 +2326,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         checked_path_loss(args.path_loss)
     except ValueError as exc:
         parser.error(f"--path-loss: {exc}")
+    for card in args.interface or ():
+        if UNWRITABLE.search(card):
+            # The same door. A card is asked for by its name, of the Wi-Fi daemon and over
+            # D-Bus, which takes text and nothing else: one with a byte that is no UTF-8 in
+            # its name is a card nobody can scan with from here, whatever the kernel calls
+            # it. The walk used to begin all the same, and ended at its first scan in a
+            # traceback, with a log of nothing, at the line that printed the name on a
+            # Python before 3.15 and at the one that wrote it down on that one.
+            parser.error(
+                f"-i: {shown(card)} holds a byte that is no UTF-8, and a card can only be asked "
+                "for by a name that is text"
+            )
     if args.interval is not None and number(args.interval) is None:
         # The same door, for the same reason. `--interval inf` scanned once and
         # then ended in an OverflowError from inside the wait, and a NaN did not

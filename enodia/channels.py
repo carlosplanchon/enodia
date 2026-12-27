@@ -54,6 +54,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+import ifpeek
 from ifpeek import AccessPoint, WifiScan
 
 from enodia.netlog import counted, seen_network
@@ -77,6 +78,41 @@ def closeness(dbm: float) -> float:
     tenth as fast as at -50.
     """
     return min(1.0, 10 ** ((dbm - NEAR_DBM) / (10 * PATH_LOSS_EXPONENT)))
+
+
+class NoSuchCard(RuntimeError):
+    """The Wi-Fi daemon was asked to scan with a card it does not have."""
+
+
+def scan_with(
+    card: str, fresh: bool = False, frequencies: AbstractSet[int] | None = None
+) -> WifiScan:
+    """What the Wi-Fi daemon hears with `card`, which is what `ifpeek.wifi_scan` answers,
+    unless the daemon has no such card: then it is a NoSuchCard, and no scan.
+
+    A daemon asked to scan with a card it does not have answers with no network and
+    not a word more, which is what a street with no Wi-Fi on it answers. A walk begun
+    with `-i` and a name typed wrong wrote down a scan of nothing every cycle, all the
+    way round, and so does one whose card comes unplugged in the backpack: networks
+    that were there are then gone to whatever reads the log, and the stretch is one
+    where nothing is heard. `--preflight` said of such a card that the daemon scanned
+    and found no networks, and that it was ready to go.
+
+    So an answer with nothing in it is asked about before it is taken for a street: the
+    daemon says which card it would scan with by that name, and with none there was no
+    scan. One that cannot be asked is not taken at its word either, and whatever it
+    raises is the reason. An answer with a network in it is asked nothing, which is
+    every scan but the rare one, so a walk is no slower for this.
+
+    This is the scan of the walk, of `--locate` and of `--preflight`, which has to try
+    what the walk will try.
+    """
+    found = ifpeek.wifi_scan(interface=card, fresh=fresh, frequencies=frequencies)
+    if not found.access_points:
+        daemon = ifpeek.wifi_daemon(card)
+        if daemon.interface is None:
+            raise NoSuchCard(f"{daemon.name} has no such interface to scan with")
+    return found
 
 
 def heard_in(

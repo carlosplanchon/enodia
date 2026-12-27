@@ -37,6 +37,7 @@ from enodia.netlog import (
     outings,
     read_log,
     records_for_outing,
+    said_in,
 )
 from enodia.provenance import software
 from enodia.reconcile import (
@@ -431,7 +432,7 @@ def info(root: Path) -> Manifest:
     path = root / MANIFEST
     if root.is_symlink() or path.is_symlink() or not path.is_file():
         raise ValueError(f"{root}: expected a dataset directory and a regular {MANIFEST}")
-    data = json.loads(path.read_text("utf-8"), object_pairs_hook=_load_object)
+    data = said_in(path.read_text("utf-8"), object_pairs_hook=_load_object)
     if (
         not isinstance(data, dict)
         or type(data.get("schema_version")) is not int

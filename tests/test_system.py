@@ -1,9 +1,14 @@
 """Tests for what Enodia reads about the machine. Every root is a temporary directory."""
 
+import errno
 import json
 import os
+import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import pytest
+from conftest import as_root
 
 from enodia import system
 from enodia.system import (
@@ -12,11 +17,13 @@ from enodia.system import (
     data_dir,
     kind_of,
     lid_switch_setting,
+    made_whole,
     open_page,
     over_ssh,
     scan_mac_setting,
     session_log_path,
     session_logs,
+    written_whole,
 )
 
 TZ = timezone(timedelta(hours=-3))
@@ -322,6 +329,10 @@ def test_a_file_is_told_by_what_is_in_it_and_not_by_its_name(tmp_path):
     file.write_bytes(b"\x1f\x8b\x08\x00\xff\xfe\n")
     assert kind_of(file) is None
     assert kind_of(tmp_path) is None and kind_of(tmp_path / "no-esta.jsonl") is None
+    # Nor does a line of brackets, deeper than any Python reads: telling which file this
+    # is used to end there, with every command that asks.
+    file.write_text("[" * 200_000 + "\n" + json.dumps(ROWS["streets"]) + "\n")
+    assert kind_of(file) == "streets"
 
 
 def test_carrying_on_never_goes_on_inside_the_log_of_a_gps(tmp_path):
@@ -416,3 +427,300 @@ def test_listing_the_logs_of_a_directory_creates_nothing(tmp_path):
     # is a directory with one broken name in it reported as an empty one.
     (here / "roto.jsonl").symlink_to(tmp_path / "se-fue.jsonl")
     assert session_logs(here) == [newer, older]
+
+
+def beside(file):
+    """What there is in the folder of a file apart from it."""
+    return sorted(one.name for one in file.parent.iterdir() if one != file)
+
+
+def test_a_file_written_whole_is_there_once_all_of_it_is(tmp_path):
+    file = tmp_path / "tabla.csv"
+    with written_whole(file, newline="") as out:
+        out.write("ssid,señal\r\n")
+        # Beside the name until it is all written, under a name nobody can guess.
+        assert not file.exists() and len(beside(file)) == 1
+        assert beside(file)[0].startswith(".tabla.csv.") and beside(file)[0].endswith(".part")
+        out.write("Casa,-60\r\n")
+    assert file.read_bytes() == "ssid,señal\r\nCasa,-60\r\n".encode() and beside(file) == []
+    # As any file that is made: the mode is what the umask says, and not the 0600 of a
+    # temporary, since this is for another program to open.
+    made = tmp_path / "hecho-a-mano"
+    made.touch()
+    assert stat.S_IMODE(file.stat().st_mode) == stat.S_IMODE(made.stat().st_mode)
+
+
+def test_what_stops_the_writing_leaves_the_file_from_before(tmp_path):
+    # Opened to be written, a file is empty before its first line goes in. A disk that
+    # filled half way left one that stops in the middle under the name, and nothing of
+    # the one that was there: half a table, which reads like the table of a shorter walk.
+    file = tmp_path / "tabla.csv"
+    file.write_text("the walk of last week\n")
+    file.chmod(0o640)
+    with pytest.raises(OSError, match="No space left"), written_whole(file) as out:
+        out.write("half of the walk of this w")
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    assert file.read_text() == "the walk of last week\n" and beside(file) == []
+    # And one that was not there is not there, with half of it in it.
+    new = tmp_path / "otra.csv"
+    with pytest.raises(ZeroDivisionError), written_whole(new) as out:
+        out.write("half")
+        1 / 0  # noqa: B018
+    assert not new.exists() and beside(file) == []
+    # Written again, it keeps the mode that it had: who may read it is not changed by
+    # writing it.
+    with written_whole(file) as out:
+        out.write("the walk of this week\n")
+    assert file.read_text() == "the walk of this week\n"
+    assert stat.S_IMODE(file.stat().st_mode) == 0o640 and beside(file) == []
+
+
+def test_a_disk_that_takes_no_more_at_the_end_leaves_the_file_from_before(tmp_path, monkeypatch):
+    # What is written is on the disk before the name is given to it, so what cannot be
+    # put there, which some disks say only at the end, is found out while the name still
+    # holds the file from before.
+    file = tmp_path / "plano.svg"
+    file.write_text("<svg>before</svg>")
+
+    def full(descriptor):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(system.os, "fsync", full)
+    with pytest.raises(OSError, match="No space left"), written_whole(file) as out:
+        out.write("<svg>after</svg>")
+    assert file.read_text() == "<svg>before</svg>" and beside(file) == []
+
+
+def test_through_a_link_and_into_what_is_no_file_it_is_written_in_place(tmp_path):
+    # There the name is not the file's own, to move another under: a link would be left
+    # pointing at the file from before, and a pipe is what `--csv /dev/stdout` writes to.
+    real = tmp_path / "donde" / "mapa.geojson"
+    real.parent.mkdir()
+    real.write_text("{}")
+    link = tmp_path / "mapa.geojson"
+    link.symlink_to(real)
+    with written_whole(link) as out:
+        out.write('{"type": "FeatureCollection"}')
+    assert link.is_symlink() and real.read_text() == '{"type": "FeatureCollection"}'
+    assert beside(link) == ["donde"] and beside(real) == []
+    # A link to a file that is not there yet makes it, where it points, as it always did.
+    hanging = tmp_path / "colgado.csv"
+    hanging.symlink_to(tmp_path / "donde" / "nuevo.csv")
+    with written_whole(hanging) as out:
+        out.write("a,b\n")
+    assert hanging.is_symlink() and (tmp_path / "donde" / "nuevo.csv").read_text() == "a,b\n"
+    pipe = tmp_path / "tubo"
+    os.mkfifo(pipe)
+    reader = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        with written_whole(pipe) as out:
+            out.write("a,b\n")
+        assert os.read(reader, 100) == b"a,b\n"
+    finally:
+        os.close(reader)
+    assert stat.S_ISFIFO(pipe.stat().st_mode)
+    with written_whole("/dev/null") as out:
+        out.write("nothing")
+    assert stat.S_ISCHR(os.stat("/dev/null").st_mode)
+
+
+def test_what_could_not_be_written_before_cannot_be_written_now(tmp_path):
+    # Said of the name that was asked for, as it was: a folder that is not there, and a
+    # name that is a folder.
+    with (
+        pytest.raises(FileNotFoundError, match="no-esta/tabla"),
+        written_whole(tmp_path / "no-esta" / "tabla.csv"),
+    ):
+        pass
+    with pytest.raises(IsADirectoryError), written_whole(tmp_path):
+        pass
+    assert list(tmp_path.iterdir()) == []
+    # And a name under what is a file and no folder, which cannot even be looked at.
+    file = tmp_path / "tabla.csv"
+    file.write_text("kept\n")
+    with pytest.raises(NotADirectoryError), written_whole(file / "otra.csv"):
+        pass
+    assert file.read_text() == "kept\n" and beside(file) == []
+
+
+@as_root
+def test_a_file_that_may_not_be_written_is_not_written_by_moving_another_under_its_name(tmp_path):
+    # Moving a file under a name asks nothing of the file that was there, only of the
+    # folder: one that somebody shut against writing would have been written all the same.
+    shut = tmp_path / "tabla.csv"
+    shut.write_text("kept\n")
+    shut.chmod(0o444)
+    with pytest.raises(PermissionError, match="tabla"), written_whole(shut) as out:
+        out.write("written over\n")
+    assert shut.read_text() == "kept\n" and beside(shut) == []
+    # And where the folder takes no new file, a file in it that may be written still is,
+    # in place, as it always was.
+    folder = tmp_path / "cerrada"
+    folder.mkdir()
+    inside = folder / "tabla.csv"
+    inside.write_text("before\n")
+    folder.chmod(0o555)
+    try:
+        with written_whole(inside) as out:
+            out.write("after\n")
+        assert inside.read_text() == "after\n" and beside(inside) == []
+    finally:
+        folder.chmod(0o755)
+
+
+def test_a_file_with_another_name_or_another_owner_is_written_in_place(tmp_path, monkeypatch):
+    # Moving a file under a name leaves behind whatever else the file from before was.
+    # Another name that it had goes on holding what it held, and somebody else's file
+    # becomes the file of whoever wrote it, which its owner may then not write.
+    file, other = tmp_path / "tabla.csv", tmp_path / "otro-nombre.csv"
+    file.write_text("before\n")
+    os.link(file, other)
+    with written_whole(file) as out:
+        out.write("after\n")
+    assert other.read_text() == "after\n" and file.stat().st_ino == other.stat().st_ino
+    other.unlink()
+    # With one name and one owner it is another file that ends up under the name.
+    was = file.stat().st_ino
+    with written_whole(file) as out:
+        out.write("moved under\n")
+    assert file.stat().st_ino != was and file.read_text() == "moved under\n"
+    was, owner = file.stat().st_ino, file.stat().st_uid
+    monkeypatch.setattr(os, "geteuid", lambda: owner + 1)
+    with written_whole(file) as out:
+        out.write("in place\n")
+    assert file.stat().st_ino == was and file.read_text() == "in place\n"
+    assert beside(file) == []
+
+
+def test_a_file_that_cannot_be_left_as_it_was_but_for_what_it_says_is_written_in_place(
+    tmp_path, monkeypatch
+):
+    file = tmp_path / "tabla.csv"
+    file.write_text("before\n")
+    was = file.stat().st_ino
+
+    def refused(descriptor, mode):
+        raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+
+    monkeypatch.setattr(os, "fchmod", refused)
+    with written_whole(file) as out:
+        out.write("after\n")
+    assert file.stat().st_ino == was and file.read_text() == "after\n" and beside(file) == []
+
+
+@pytest.mark.skipif(
+    not set(os.getgroups()) - {os.getegid()}, reason="this user has one group and no other"
+)
+def test_a_file_written_again_keeps_the_group_it_had(tmp_path):
+    # A table left for the others of a group to read is still theirs to read.
+    file = tmp_path / "tabla.csv"
+    file.write_text("before\n")
+    another = min(set(os.getgroups()) - {os.getegid()})
+    os.chown(file, -1, another)
+    file.chmod(0o640)
+    was = file.stat().st_ino
+    with written_whole(file) as out:
+        out.write("after\n")
+    now = file.stat()
+    assert now.st_ino != was and now.st_gid == another and stat.S_IMODE(now.st_mode) == 0o640
+
+
+def test_a_folder_that_will_not_be_flushed_is_no_failure_to_write_the_file(tmp_path, monkeypatch):
+    # The file is whole and under its name by then. Some file systems do not flush a
+    # folder at all, and on those every table would have been an error after it was
+    # written, where writing it in place had worked.
+    file = tmp_path / "tabla.csv"
+    real = os.fsync
+
+    def no_folders(descriptor):
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
+        real(descriptor)
+
+    monkeypatch.setattr(os, "fsync", no_folders)
+    with written_whole(file) as out:
+        out.write("whole\n")
+    assert file.read_text() == "whole\n" and beside(file) == []
+
+
+def test_a_new_file_is_there_whole_or_is_not_there(tmp_path):
+    # A notebook is never written over, since somebody may have put it right by hand.
+    # One that a disk filling up left half written was the notebook of a shorter walk,
+    # and it stayed: the next run found it there and left it alone, as it leaves any.
+    file = tmp_path / "libreta.geo.txt"
+    with pytest.raises(OSError, match="No space left"), made_whole(file, newline="") as out:
+        out.write("17:00:00 Agraciada y Fr")
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    assert list(tmp_path.iterdir()) == []
+    with made_whole(file, newline="") as out:
+        out.write("17:00:00 Agraciada y Freire\r\n")
+    assert file.read_bytes() == b"17:00:00 Agraciada y Freire\r\n" and beside(file) == []
+
+
+def test_what_a_disk_refuses_at_the_end_leaves_no_new_file(tmp_path, monkeypatch):
+    file = tmp_path / "libreta.geo.txt"
+
+    def full(descriptor):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError, match="No space left"), made_whole(file) as out:
+        out.write("17:00:00 Agraciada y Freire\n")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_new_file_is_never_made_over_what_is_there(tmp_path):
+    there = tmp_path / "libreta.geo.txt"
+    there.write_text("put right by hand\n")
+    link, hanging = tmp_path / "enlace.txt", tmp_path / "colgado.txt"
+    link.symlink_to(there)
+    hanging.symlink_to(tmp_path / "ninguno.txt")
+    for taken in (there, link, hanging, tmp_path):
+        with pytest.raises(FileExistsError), made_whole(taken) as out:
+            out.write("written over\n")
+    # Each as it was: what stops the writing takes away the file it made, and no other.
+    assert there.read_text() == "put right by hand\n"
+    assert link.is_symlink() and hanging.is_symlink() and not hanging.exists()
+    assert sorted(one.name for one in tmp_path.iterdir()) == [
+        "colgado.txt",
+        "enlace.txt",
+        "libreta.geo.txt",
+    ]
+
+
+def test_a_file_that_took_the_name_of_one_half_written_is_not_the_one_taken_away(tmp_path):
+    file, other = tmp_path / "libreta.geo.txt", tmp_path / "otra.txt"
+    other.write_text("somebody else's\n")
+    with pytest.raises(ZeroDivisionError), made_whole(file) as out:
+        out.write("half")
+        os.replace(other, file)
+        1 / 0  # noqa: B018
+    assert file.read_text() == "somebody else's\n"
+
+
+def test_a_file_with_more_set_on_it_than_a_new_one_has_is_written_in_place(tmp_path, monkeypatch):
+    # A list of who else may read a file is kept with the file, and so is whatever else
+    # was set on it by name. A file moved under its name would have had none of it.
+    file = tmp_path / "tabla.csv"
+    file.write_text("before\n")
+    was = file.stat().st_ino
+    set_on = {file: ["security.selinux", "system.posix_acl_access"]}
+    monkeypatch.setattr(os, "listxattr", lambda path: set_on.get(Path(path), []))
+    with written_whole(file) as out:
+        out.write("in place\n")
+    assert file.stat().st_ino == was and file.read_text() == "in place\n" and beside(file) == []
+    # The label of SELinux is on every file where there is one, and a new file has its own.
+    set_on[file] = ["security.selinux"]
+    with written_whole(file) as out:
+        out.write("moved under\n")
+    assert file.stat().st_ino != was and file.read_text() == "moved under\n"
+
+    # And a file system that has no such thing to ask about has nothing set on its files.
+    def no_such_thing(path):
+        raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+
+    was = file.stat().st_ino
+    monkeypatch.setattr(os, "listxattr", no_such_thing)
+    with written_whole(file) as out:
+        out.write("moved again\n")
+    assert file.stat().st_ino != was and file.read_text() == "moved again\n"

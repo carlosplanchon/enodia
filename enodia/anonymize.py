@@ -34,7 +34,6 @@ beside a real notebook still says where somebody was walking and when.
 from __future__ import annotations
 
 import hmac
-import json
 import os
 import re
 import secrets
@@ -70,6 +69,7 @@ from enodia.netlog import (
     read_log_counting,
     readable,
     records_for_outing,
+    said_in,
 )
 from enodia.reconcile import (
     DATE_DIRECTIVE,
@@ -817,7 +817,7 @@ def what_went_in(
             # As the walk is read (`readable`): a name that a line spells with half of a
             # pair goes out, where it goes out, with a mark for the half, and looked for
             # as the line has it there would be nothing to find.
-            fields = readable(json.loads(raw), raw)
+            fields = readable(said_in(raw), raw)
         except ValueError:
             continue
         if not isinstance(fields, dict):

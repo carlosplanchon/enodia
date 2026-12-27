@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from conftest import no_room_past
 
 from enodia import geocode
 from enodia.geocode import (
@@ -645,6 +646,12 @@ def test_a_body_that_is_not_json_is_reported_with_what_it_said():
         post_overpass("q", connection=FakeLink(FakeAnswer(body=b"<html>nope</html>")))
     with pytest.raises(GeocodeError, match="not an Overpass result"):
         post_overpass("q", connection=FakeLink(FakeAnswer(body=b"[1, 2]")))
+    # An answer is whatever a server on the network sends. One of brackets deeper than
+    # Python reads was an error of another kind, which nobody here was waiting for.
+    deep = b'{"elements": ' + b"[" * 200_000 + b"]" * 200_000 + b"}"
+    with pytest.raises(GeocodeError, match="not JSON") as stopped:
+        post_overpass("q", connection=FakeLink(FakeAnswer(body=deep)))
+    assert len(str(stopped.value)) < 400
 
 
 def test_a_connection_that_falls_over_is_an_error_and_not_a_traceback():
@@ -715,6 +722,20 @@ def test_a_geocoded_notebook_that_already_exists_is_refused_rather_than_overwrit
     with pytest.raises(GeocodeError, match="already there and was left alone"):
         write_geocoded(path, target, result)
     assert target.read_text(encoding="utf-8") == "lo que arreglé a mano\n"
+
+
+def test_a_geocoded_notebook_that_could_not_all_be_written_is_not_there(tmp_path):
+    # Written into its name, a disk that filled half way left the first crossings of
+    # the walk under it: the notebook of a shorter walk to whatever reads it, and one
+    # that the next run found there and left alone, as it leaves any.
+    path = notebook(tmp_path, WALK)
+    result = geocode_notebook(path, "Montevideo", fetch=answering())
+    target = geocoded_path(path)
+    with no_room_past(60), pytest.raises(OSError, match="File too large"):
+        write_geocoded(path, target, result)
+    assert sorted(one.name for one in tmp_path.iterdir()) == [path.name]
+    assert write_geocoded(path, target, result) == 2
+    assert target.read_text(encoding="utf-8").count("\n") == WALK.count("\n")
 
 
 def test_a_geocoded_notebook_already_there_is_said_before_anything_is_asked(tmp_path):

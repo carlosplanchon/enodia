@@ -31,6 +31,7 @@ from enodia.netlog import (
     readable,
     record_to_json,
     records_for_outing,
+    said_in,
     scan_fields,
     seen_network,
     shown,
@@ -331,25 +332,184 @@ def test_half_of_a_pair_that_a_line_spells_out_is_read_as_a_mark(tmp_path):
     assert "\\ud55c" in json.dumps(plain) and readable(plain, json.dumps(plain)) is plain
 
 
-def test_a_line_nested_deeper_than_python_calls_is_gone_through_all_the_same(tmp_path):
-    # JSON is read however deep it is nested, by a Python that has the room for it, and
-    # what looks through it afterwards for half of a pair is not to be what gives up: a
-    # line that was read would have ended the reading of the whole log.
+def test_what_is_looked_through_for_half_of_a_pair_is_gone_through_however_deep_it_is():
+    # With no call inside another for each level: what looks through a line that was
+    # read is not to be what gives up on it. Made by hand, and not read out of JSON,
+    # since nothing so deep is read any more.
     deep = 3000
-    nested = "[" * deep + '"caf\\ud83d"' + "]" * deep
-    try:
-        said = json.loads(nested)
-    except RecursionError:
-        pytest.skip("this Python reads no JSON nested so deep")
-    told = readable(said, nested)
+    said = told = ["caf\ud83d"]
     for _ in range(deep - 1):
-        (told,) = told
-    assert told == ["caf\ufffd"]
+        said = [said]
+    assert readable(said, '"caf\\ud83d"') is said
+    for _ in range(deep - 1):
+        (said,) = said
+    assert said is told and told == ["caf\ufffd"]
+
+
+A_SCAN = '{"time": "2026-09-05T00:00:%02d-03:00", "event": "scan", "cycle": %d, "networks": []%s}'
+
+
+def nested(levels, inside="1"):
+    """JSON that many brackets deep around `inside`, of both kinds, each with a brother
+    beside what it holds and a bracket in a name."""
+    around = [
+        ("[0, ", ', "]"]') if level % 2 else ('{"a": ', ', "b": "}"}') for level in range(levels)
+    ]
+    opened = "".join(before for before, _ in reversed(around))
+    return opened + inside + "".join(after for _, after in around)
+
+
+@pytest.mark.parametrize("deep", [netlog.DEEPEST + 1, 3_000, 200_000])
+def test_a_line_nested_deeper_than_a_record_goes_costs_only_itself(tmp_path, deep):
+    # Python reads JSON with a call inside another for each bracket and gives up past
+    # some depth, with a RecursionError that nothing here was looking out for: one line
+    # of brackets ended the reading of the log, and with it every command that reads
+    # one. Where it gives up is another depth on each Python, about a thousand on 3.11
+    # and past fifty thousand on 3.15, so a line that one read was a traceback to
+    # another. It is one depth now, and each of these is past it on all of them.
     path = tmp_path / "walk.jsonl"
-    scan = '{"time": "2026-09-05T00:00:00-03:00", "event": "scan", "networks": [], "odd": %s}'
-    path.write_text(scan % nested + "\n" + scan % "1" + "\n", encoding="ascii")
+    lines = [
+        A_SCAN % (0, 1, ""),
+        nested(deep),  # a line of its own
+        A_SCAN % (2, 2, f', "said": {nested(deep - 1)}'),  # and in what a record says
+        "[" * deep,  # one that was never finished
+        A_SCAN % (4, 3, ""),
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
     records, lost = read_log_counting(path)
-    assert (len(records), lost) == (2, 0)
+    assert [one.cycle for one in records] == [1, 3]
+    # Counted, each of them, as a line that was JSON and could not be used: none of
+    # them is looked into, to tell the one that was never finished from the others.
+    assert lost == 3
+    assert [one.cycle for one in read_log(path)] == [1, 3] and last_cycle(path) == 3
+
+
+def test_a_line_as_deep_as_is_read_is_read_as_any_other(tmp_path):
+    # Twenty times as deep as anything written here, and a tenth of where the Python
+    # that reads the least gives up.
+    assert netlog.DEEPEST == 100
+    deep = netlog.DEEPEST
+    path = tmp_path / "walk.jsonl"
+    half = '"caf\\ud83d"'
+    lines = [
+        nested(deep),
+        A_SCAN % (0, 1, f', "said": {nested(deep - 1, half)}'),
+        A_SCAN % (2, 2, f', "said": {nested(deep, half)}'),
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+    records, lost = read_log_counting(path)
+    # The first is JSON and no record, and the last is one level too deep.
+    assert [one.cycle for one in records] == [1] and lost == 2
+    told = records[0].said
+    for _ in range((deep - 1) // 2):
+        told = told["a"][1]
+    # Read all the way down, where half of a pair was waiting to be marked.
+    assert told == {"a": "caf\ufffd", "b": "}"}
+    assert json.loads(one_line(record_to_json(records[0])))["said"] == records[0].said
+
+
+def test_how_deep_a_line_goes_is_counted_without_reading_it():
+    too_deep, most = netlog._goes_too_deep, netlog.DEEPEST
+    assert not too_deep("[" * most + "]" * most) and too_deep("[" * (most + 1) + "]" * (most + 1))
+    assert not too_deep('{"a":' * most + "1" + "}" * most)
+    assert too_deep('{"a":' * (most + 1) + "1" + "}" * (most + 1))
+    # A scan of four hundred networks has four hundred brackets and is three deep.
+    many = json.dumps({"networks": [{"ssid": f"Red {n}", "seen": [n]} for n in range(400)]})
+    assert many.count("{") > most and not too_deep(many)
+    # A bracket in a name opens nothing, whatever stands beside it in the name: a quote,
+    # a backslash, a backslash before a quote, or the end of the name after a backslash.
+    for name in ("[" * 300, '"' + "[" * 300, "\\" + "{" * 300, '\\"' + "[" * 300, "[" * 300 + "\\"):
+        for written in (json.dumps([name, {name: name}]), json.dumps({name: [name]}, indent=2)):
+            assert written.count("[") + written.count("{") > most and not too_deep(written)
+            assert said_in(written) == json.loads(written)
+        deep = json.dumps(name).join(("[" * most + "[", "]" * most + "]"))
+        assert too_deep(deep) and not too_deep(deep[1:-1])
+    # Brothers that were closed are not open: a hundred and fifty one after another.
+    assert not too_deep("[" + ",".join(["[[]]"] * 150) + "]")
+    # And what is no JSON is gone through as far as it goes, for what it opens.
+    assert too_deep("[" * (most + 1)) and not too_deep("]" * 500 + "[" * most)
+
+
+def test_what_some_json_says_is_what_python_reads_in_it():
+    assert said_in('{"a": [1, 2.5, null, "\\u00f1"]}') == {"a": [1, 2.5, None, "ñ"]}
+    # With how it is read handed on, as a log refuses what is no number.
+    with pytest.raises(ValueError, match="NaN"):
+        said_in('{"a": NaN}', parse_constant=netlog._refuse_constant)
+    assert said_in('{"a": 1, "a": 2}', object_pairs_hook=list) == [("a", 1), ("a", 2)]
+    # Bytes are made text of as Python makes text of them: UTF-8 with the mark some
+    # editors begin a file with or without it, and the two other ways JSON may be sent.
+    spelled = '{"a": "ñ", "b": [1, {"c": "\U0001f4e1"}]}'
+    for some in (
+        spelled.encode(),
+        b"\xef\xbb\xbf" + spelled.encode(),
+        spelled.encode("utf-16"),
+        spelled.encode("utf-32-le"),
+        b'{"a": "\xed\xa0\xbd"}',  # half of a pair, as bytes
+    ):
+        assert said_in(some) == json.loads(some)
+    assert said_in(b'{"a": "\xc3\xb1"}') == {"a": "ñ"}
+    for no_json in ("", b"", "{", b'{"a": "\xf1"}', "\ufeff{}"):
+        with pytest.raises(ValueError):
+            said_in(no_json)
+        with pytest.raises(ValueError):
+            json.loads(no_json)
+    # And what goes too deep is no JSON whether or not it is JSON otherwise.
+    for no_json in ("[" * 5000, b"[" * 5000):
+        with pytest.raises(ValueError):
+            said_in(no_json)
+    for deep in ("[" * 101 + "]" * 101, b"[" * 101 + b"]" * 101, ("{" * 101).encode("utf-16")):
+        with pytest.raises(ValueError, match="nested more than 100 deep"):
+            said_in(deep)
+
+
+def test_a_line_too_deep_with_what_ends_a_line_in_it_is_one_line_that_was_lost(tmp_path):
+    # A line that is JSON as it stands is cut at its newline and nowhere else, and one
+    # that is not looked into is taken to be: it is one line to every Python, and not
+    # as many as a name in it has of what `str.splitlines` ends a line at.
+    path = tmp_path / "walk.jsonl"
+    for levels in (netlog.DEEPEST + 1, 200_000):  # past what is read, and past what any reads
+        deep = "[" * levels + '"a\u2028b\x85c"' + "]" * levels
+        assert lines_of(f"{deep}\n{deep}\n") == [deep, deep, ""]
+        path.write_text(f"{A_SCAN % (0, 1, '')}\n{deep}\n{A_SCAN % (2, 2, '')}\n", encoding="utf-8")
+        records, lost = read_log_counting(path)
+        assert [one.cycle for one in records] == [1, 2] and lost == 1
+
+
+def test_a_line_takes_whatever_a_record_holds(tmp_path):
+    # Half of a pair is what Python makes of a byte that is no UTF-8, in a name read off
+    # the system or typed on a command line, and no file takes it. What a recording says
+    # of itself was gone through for one, and the name of the card of every record was
+    # not: a walk begun with `-i` and such a name ended at its first scan with a log of
+    # nothing in it, and so would one whose scan failed for a reason with one in it.
+    path = tmp_path / "walk.jsonl"
+    log = NetworkLog(path)
+    log.record_scan([ap(ssid="Casa")], "wl\udcf1", 1)
+    log.record_scan([], "wl\udcf1", 2)
+    log.record_scan_failed("wl\udcf1", "no such card as wl\udcf1 \ud83d")
+    assert path.read_bytes().count(b"\n") == 3
+    scan, quiet, failed = read_log(path)
+    assert (scan.interface, quiet.interface, failed.interface) == ("wl\ufffd",) * 3
+    assert scan.networks[0].ssid == "Casa" and quiet.is_scan and quiet.networks == []
+    assert failed.reason == "no such card as wl\ufffd \ufffd"
+
+
+def test_one_line_is_a_line_whatever_is_in_it():
+    # Wherever half of a pair is, the name of a field among them, and beside the three
+    # that end a line to whoever reads the file with `str.splitlines`, which are spelled
+    # out as they always were.
+    odd = {"k\udcf1": ["a\ud83d", {"b": "\udc00 \u2028 \x85 \u2029"}], "ñ": "\U0001f600"}
+    line = one_line(odd)
+    assert line == (
+        '{"k\ufffd": ["a\ufffd", {"b": "\ufffd \\u2028 \\u0085 \\u2029"}], "ñ": "\U0001f600"}'
+    )
+    assert line.encode("utf-8") and len(line.splitlines()) == 1
+    assert json.loads(line) == {
+        "k\ufffd": ["a\ufffd", {"b": "\ufffd \u2028 \x85 \u2029"}],
+        "ñ": "\U0001f600",
+    }
+    # And a line of the first 128 characters alone, which most are, is what JSON makes.
+    plain = {"ssid": "Home", "seen": [1, 2.5, None, True], "quote": 'a "b" \\ c\n'}
+    assert one_line(plain) == json.dumps(plain) and one_line(plain).isascii()
 
 
 def test_a_number_that_is_none_is_written_as_nothing(tmp_path):

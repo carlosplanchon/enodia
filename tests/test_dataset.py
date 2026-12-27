@@ -812,6 +812,22 @@ def test_a_key_twice_in_a_manifest_and_a_second_outing_in_its_log_are_refused(wa
         dataset.info(path)
 
 
+def test_a_manifest_nested_deeper_than_is_read_is_no_dataset(walk, tmp_path, capsys):
+    # A dataset is somebody else's to make. Python stops reading JSON at some depth with
+    # an error that is no ValueError, and a manifest of brackets was a traceback to
+    # whoever only asked what the dataset was.
+    path = tmp_path / "new"
+    dataset.create(walk[0], path)
+    manifest = path / "manifest.json"
+    deep = "[" * 200_000 + "]" * 200_000
+    manifest.write_text(f'{{"deep": {deep}, ' + manifest.read_text().lstrip("{"))
+    with pytest.raises(ValueError, match="nested more than 100 deep"):
+        dataset.info(path)
+    for flag in ("--dataset-info", "--dataset-verify"):
+        assert command(flag, path) == 1
+        assert "nested more than 100 deep" in capsys.readouterr().err
+
+
 def test_nothing_is_put_inside_a_dataset_nor_renames_it(walk, tmp_path):
     first = tmp_path / "one"
     dataset.create(walk[0], first)

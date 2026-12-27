@@ -35,7 +35,6 @@ since anywhere in that minute is most of a block away.
 
 from __future__ import annotations
 
-import json
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
@@ -56,6 +55,7 @@ from enodia.netlog import (
     parse_timestamp,
     read_log,
     records_for_outing,
+    said_in,
     text,
 )
 from enodia.reconcile import (
@@ -71,7 +71,7 @@ from enodia.reconcile import (
     strip_comment,
 )
 from enodia.streets import distance_metres
-from enodia.system import kind_of
+from enodia.system import kind_of, made_whole
 
 GPS_GAP_S = 3.0  # the most seconds between the two positions a crossing is placed between
 SAME_PLACE_M = 40.0  # passes of one place farther apart than this are not one place
@@ -137,7 +137,7 @@ def _fix_in(line: str | bytes) -> Fix | None:
     only itself.
     """
     try:
-        fields = json.loads(line)
+        fields = said_in(line)
     except ValueError:
         return None
     return _fix_from(fields) if isinstance(fields, dict) else None
@@ -247,7 +247,7 @@ def gps_during(path: str | Path, began: datetime, ended: datetime) -> list[Fix]:
                 log.readline()
             while row := log.readline():
                 try:
-                    fields = json.loads(row)
+                    fields = said_in(row)
                 except ValueError:
                     continue
                 if isinstance(fields, dict):
@@ -677,13 +677,14 @@ def write_geotagged(source: str | Path, target: str | Path, result: Geotagging) 
     """Write the second notebook and return how many lines gained coordinates.
 
     Refuses a target that already exists, for the reason `write_geocoded` does:
-    the second run is the one after four corners were filled in by hand.
+    the second run is the one after four corners were filled in by hand. And it is
+    there whole or not there, for the reason that one is.
     """
     out = Path(target)
     if out.exists():
         raise GeotagError(left_alone(out))
     text, changed = notebook_with_coordinates(source, result.crossings, result.found)
-    with out.open("x", encoding="utf-8", newline="") as written:
+    with made_whole(out, newline="") as written:
         written.write(text)
     return changed
 

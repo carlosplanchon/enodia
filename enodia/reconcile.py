@@ -54,6 +54,7 @@ from enodia.netlog import (
 )
 from enodia.netlog import number as finite  # `number` is a line's number in `read_notebook`
 from enodia.streets import Line, StreetMap, distance_metres, line_length_m, point_along
+from enodia.system import written_whole
 
 NOTEBOOK_LINE = re.compile(
     r"^(?:(?P<date>\d{4}-\d{2}-\d{2})[ T])?(?P<h>\d{1,2}):(?P<m>\d{2})(?::(?P<s>\d{2}))?"
@@ -1460,13 +1461,13 @@ class Reconciliation:
                     },
                 }
             )
-        with Path(path).open("w", encoding="utf-8") as f:
+        with written_whole(path) as f:
             json.dump(
                 {"type": "FeatureCollection", "features": features}, f, ensure_ascii=False, indent=1
             )
 
     def write_csv(self, path: str | Path) -> None:
-        with Path(path).open("w", newline="", encoding="utf-8") as f:
+        with written_whole(path, newline="") as f:
             writer = csv.writer(f)
             writer.writerow(
                 [

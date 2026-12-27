@@ -10,17 +10,21 @@ exceptions are the clock, whose state the kernel gives only when asked, and
 from __future__ import annotations
 
 import ctypes
-import json
 import os
 import re
+import secrets
 import shutil
+import stat
 import subprocess
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
+
+from enodia.netlog import said_in
 
 SESSION_GAP = timedelta(minutes=30)
 MAP_FILE = "map.jsonl"
@@ -131,7 +135,7 @@ def kind_of(path: Path) -> str | None:
         with path.open("rb") as lines:
             for _ in range(LINES_TO_TELL):
                 try:
-                    fields = json.loads(lines.readline(LONGEST_LINE))
+                    fields = said_in(lines.readline(LONGEST_LINE))
                 except ValueError:
                     continue
                 if isinstance(fields, dict):
@@ -212,6 +216,142 @@ def session_log_path(
         path = directory / f"{stem}-{twice}.jsonl"
         twice += 1
     return path, False
+
+
+def _beside(target: Path) -> tuple[int, Path] | None:
+    """A new file beside `target` to write it into, open, and its name. None where moving
+    a file under the name would change more than what the file says, or cannot be done,
+    and it is to be written in place.
+
+    Through a link, which would be left pointing at the file from before. Into what is no
+    file, a pipe or a terminal. Into a file with another name as well, which would go on
+    holding what it held under that one. Into somebody else's file, which would become
+    this user's, into one with a list of who may read it or anything else set on it that
+    a new file is made without (`_set_apart`), and into one that may not be written,
+    which is refused there as it always was. And in a folder that takes no new file.
+    """
+    try:
+        before = target.lstat()
+    except FileNotFoundError:
+        before = None
+    except OSError:
+        return None
+    if before is not None and not (
+        stat.S_ISREG(before.st_mode)
+        and before.st_nlink == 1
+        and before.st_uid == os.geteuid()
+        and os.access(target, os.W_OK)
+        and not _set_apart(target)
+    ):
+        return None
+    # A name nobody can guess, made with O_EXCL, for the reason the map's own temporary
+    # is: a path that is already there is refused, a link somebody left waiting included.
+    part = target.with_name(f".{target.name}.{secrets.token_hex(8)}.part")
+    try:
+        handle = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    except OSError:
+        return None
+    if before is not None:
+        # Whose it is and who may read it are not changed by writing it again: the group
+        # and the mode of the file from before, where a new one has those of the umask.
+        try:
+            if os.fstat(handle).st_gid != before.st_gid:
+                os.fchown(handle, -1, before.st_gid)
+            os.fchmod(handle, stat.S_IMODE(before.st_mode))
+        except OSError:
+            os.close(handle)
+            part.unlink(missing_ok=True)
+            return None
+    return handle, part
+
+
+def _set_apart(target: Path) -> bool:
+    """Whether a file has something set on it that a new file beside it is made without:
+    an access control list, which is who else may read it, or any other extended
+    attribute. The label SELinux gives every file is not one, since a new file is given
+    its own. Where the file system has no such thing, there is nothing set."""
+    try:
+        return any(name != "security.selinux" for name in os.listxattr(target))
+    except OSError:
+        return False
+
+
+@contextmanager
+def written_whole(path: str | Path, newline: str | None = None) -> Iterator[IO[str]]:
+    """A file to write the whole of `path` into, which is at `path` once all of it is
+    written and on the disk, and not before.
+
+    What a command writes under a name it was given, the table of `--csv`, the map of
+    `--geojson`, a plan, the streets, used to be written into the name itself, and
+    opening a file to write empties it before the first line goes in. A disk that filled
+    half way through, or anything else that stopped the writing, left a file that ends in
+    the middle under the name and nothing of the one that was there. Half a table reads
+    like the table of a shorter walk, and streets cut short are a smaller map that looks
+    like any other. So the file is written beside the name and moved under it, and until
+    then the name holds what it held: the file from before, or none.
+
+    The file keeps the mode and the group the one before had, or has the ones a new file
+    is given, since these are for other programs to open. Where a file cannot be moved
+    under the name and leave all but its contents as they were (`_beside`), it is written
+    in place as it always was.
+    """
+    target = Path(path)
+    made = _beside(target)
+    if made is None:
+        with target.open("w", encoding="utf-8", newline=newline) as out:
+            yield out
+        return
+    handle, part = made
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline=newline) as out:
+            yield out
+            # On the disk before the move, so that the name never has a file under it
+            # whose contents did not arrive.
+            out.flush()
+            os.fsync(handle)
+        os.replace(part, target)
+    finally:
+        # Gone already after a move that worked, and not left beside the file after
+        # one that did not.
+        part.unlink(missing_ok=True)
+    # The move is the folder's to keep, and until it is on the disk too a power cut can
+    # leave the name with the file from before, which is whole as well. A folder that
+    # will not be flushed, as those of some file systems will not, is no failure to
+    # write the file.
+    with suppress(OSError):
+        folder = os.open(target.parent, os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+
+
+@contextmanager
+def made_whole(path: str | Path, newline: str | None = None) -> Iterator[IO[str]]:
+    """A new file to write the whole of `path` into, which is there once all of it is
+    written and is not there otherwise. A FileExistsError where there is one already, a
+    link included, and that one is left as it is.
+
+    For a file that is never written over, a notebook somebody may have put right by
+    hand. One of those written half way, by a disk that filled, was the notebook of a
+    shorter walk to whatever read it, and it stayed: the next run found it there and
+    left it alone, as it leaves any. So it is made under its own name, which is what
+    refuses a name that is taken, and taken away again if the writing stops.
+    """
+    target = Path(path)
+    with target.open("x", encoding="utf-8", newline=newline) as out:
+        try:
+            yield out
+            # Now, and not as the file is shut, where what the disk refuses would be
+            # found out with the file already left under its name.
+            out.flush()
+            os.fsync(out.fileno())
+        except BaseException:
+            # The one made here, and not another that has taken its name since.
+            with suppress(OSError):
+                if os.path.samestat(os.fstat(out.fileno()), target.lstat()):
+                    target.unlink()
+            raise
 
 
 class Unreadable(str):
@@ -574,7 +714,7 @@ def asterpipe_status() -> dict[str, Any] | None:
     if asked.returncode:
         return None
     try:
-        status = json.loads(asked.stdout)
+        status = said_in(asked.stdout)
     except ValueError:
         return {}
     return status if isinstance(status, dict) else {}
