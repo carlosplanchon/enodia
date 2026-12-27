@@ -65,6 +65,13 @@ the walker was on, which is their home rather than a neighbour's, and it is the 
 walk to the walker. Nothing in a reconciliation reads them, so leaving them out costs the
 dataset nothing.
 
+**Nor does what a run said.** The log of a run that was followed has, after each scan, where
+the run had the walker: a street by its name and how far along it, with its coordinates. And its
+first scan names the map file the run had. Neither is a reading of the walk, and whoever gets
+the scans can work out answers of their own on a map of their own. An `answer` is dropped whole
+and `ways` is not written, with or without `--keep-places`, and neither is counted among what
+the export did not recognise.
+
 **When each network was heard does not leave either.** A log written since Enodia 0.7.0 says,
 for every network, how many milliseconds before its scan was written the radio last heard it,
 and the network the walker was on gives itself away there. The card goes back to that network's

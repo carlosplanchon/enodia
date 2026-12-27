@@ -1916,6 +1916,65 @@ daemons and it does not ask them that. And the description stays in the log: the
 dataset keeps of a card what it kept before, and what is shared keeps none of it, until two
 walks have been set against each other and said what of it is worth carrying.
 
+## What a run said, and how it went about it
+
+The log of a run that was followed had what the run heard, and nothing of what it made of it.
+Going through it again gives answers, and they are the run's own only when they are worked out
+as the run worked them out: on the same map, on foot or on a bicycle, by the networks or by the
+signal. None of that was in the log. It was in a command somebody typed that evening, and the
+map is a file that is another map, under the same name, once an outing is added to it. So a log
+read a month later could be set against a GPS, and not against what was on the screen while it
+was written.
+
+Now the first scan of such a log says how the run went about its answers, beside what it was
+made with: the map, by the name of its file and the SHA-256 of the bytes it was read from, and
+every option that decides what is made of a scan, by the word the command line takes for it. A
+log is read by somebody before it is read by a program, and whoever reads `"travel": "bicycle"`
+knows what to type. The digest is of the bytes and not of the fingerprints read out of them, so
+that `sha256sum` says whether a file at hand is that map, and it takes a few milliseconds of a
+start that takes a tenth of a second to read the map. The name is the file's and not the path
+to it, which says whose home it is in. How the channels are swept is not among them: that
+decides what is heard and not what is made of it, each scan says what it swept, and the first
+says what was asked for.
+
+And after each scan is what the run said of it. It could have been a field of the scan. It is a
+record of its own because the scan is written before anything is made of it, and has to go on
+being: a log is what is left of a run that stopped at a scan, and then that scan is the one that
+is wanted. An answer names its scan by the cycle, as a flag does.
+
+It keeps the two things a run says of a scan, what the scan matched and where the run had you
+after it, since between them they tell apart the four things a run does with one: go by it, hold
+the answer from before over a scan that matched nothing, not go by a match that is not enough
+to say it is back on the map, and say nothing. The third outing on the map of the first does
+them at 1,353, 137, 66 and 227 of its 1,783 scans. In the first of the four the two are one
+answer and it is written twice, which is nearly a third of the 29% that the answers add to such
+a log, and what lets each line be read without the ones before it. With them is what a run works out
+for itself and then goes by, where that is left to it: how it took you to be going (`--travel
+auto`), and what it corrected the card by (`--match signal`). What a panel shows beside an
+answer, how many walks agreed and how many of the networks the map knew, is not kept. It comes
+of going through the scans again in the same ways, and the log now says which those are.
+
+Why write down what can be worked out again? Because it cannot, quite. A run keeps to its pace
+by the moment each answer was worked out, and what the log has is the moment each scan was
+written, which is some thousandths of a second before, now and then some hundredths, and not
+the same each time. The third outing was played back to `--locate --watch --log` as a radio, at
+the times its scans were taken, which the laptop's own log has to the millisecond and the sample
+of it to the second, on the map of each of the other two and in eight sets of ways, and each of
+the sixteen logs was then gone through again from itself alone, on the map it names and in the
+ways it says. With the two moments the same, every answer came out as the log had
+it, all 1,783 of each. With the answer 2 to 10 ms after the scan, up to 661 of them differed in
+some digit, none by more than 0.14 m and none in which of the four it was. With 5 to 60 ms it
+was up to 1,222, by half a metre at most, and on one of the maps one answer was on the map by
+one clock and not enough to go by on the other: a scan that matched nothing, 15.004 s before by
+the log, was still among the fifteen seconds of them that a run takes together, and by the
+log's times it had gone out. So the log says what the run said, and going through it again says
+what the same rules make of the same scans, which is next to it and is not it.
+
+Nothing reads either of them back yet. `--locate LOG` goes by the options it is given, as it
+did, and whoever wants the run as it was reads them off its first scan. They are said once,
+since nothing changes them while a run goes on. And neither leaves with a walk that is shared:
+an answer is a street by its name and how far along it, and the ways name a map.
+
 ## Suggesting a next step without pretending to know one
 
 `--assistant` opens a menu that suggests what to do next, and the whole of that suggestion is a

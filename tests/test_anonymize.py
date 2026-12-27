@@ -199,6 +199,50 @@ def test_the_association_records_are_left_out_because_they_are_the_walkers_own(t
     )
 
 
+def test_what_a_run_said_and_how_it_went_about_it_are_left_out(tmp_path):
+    # The log of a run that was followed says after each scan where the run had somebody:
+    # a street by its name, and where on it. And its first scan names the map that was
+    # used. Neither is a reading of the walk, and neither goes out, nor is counted among
+    # what the export did not know what to do with.
+    here = {
+        "from": "Agraciada y Freire",
+        "to": "Agraciada y Solari",
+        "fraction": 0.4321,
+        "lat": -34.8604321,
+        "lon": -56.2094321,
+        "length_m": 143.0,
+        "score": 0.71,
+        "within_m": 14.3,
+        "uncertain": False,
+    }
+    ways = {"map": {"file": "mi-barrio.jsonl", "sha256": "ab" * 32}, "travel": "bicycle"}
+    first = json.loads(scan(45, [network("ANTEL_4821", "11:22:33:44:55:66")]))
+    rows = [
+        json.dumps({**first, "ways": ways}),
+        json.dumps(
+            {
+                "time": "2026-09-14T17:45:10.031-03:00",
+                "event": "answer",
+                "outing": "3f9a2b10",
+                "cycle": 45,
+                "said": {"found": here, "shown": here, "going": "bicycle"},
+            }
+        ),
+        scan(46, [network("ANTEL_4821", "11:22:33:44:55:66")]),
+    ]
+    done, log, _ = exported(tmp_path, files=outing(tmp_path, rows=rows))
+    out = [json.loads(line) for line in log.splitlines()]
+    assert [row["event"] for row in out] == ["scan", "scan"]
+    assert (done.scans, done.withheld) == (2, 0)
+    assert all("ways" not in row and "said" not in row for row in out)
+    for told in ("Agraciada", "Freire", "mi-barrio", "abab", "bicycle", "4321", "answer"):
+        assert told not in log
+    # With the streets kept as they are, too: what goes out is the walk and its corners.
+    kept = tmp_path / "kept"
+    done, log, _ = exported(tmp_path, files=outing(tmp_path, rows=rows), out=kept, keep_places=True)
+    assert done.withheld == 0 and "answer" not in log and "mi-barrio" not in log
+
+
 def test_when_each_network_was_heard_is_withheld_because_it_names_the_walkers_own(tmp_path):
     # The card goes back to its own network's channel every few hundred
     # milliseconds through a sweep, so the network heard a moment ago, scan

@@ -12,6 +12,7 @@ from test_tui import LEGS, WENT, Someone, cycle_of, known, spot
 from enodia import cli, start
 from enodia.assistant import Session
 from enodia.fingerprint import write_map
+from enodia.netlog import read_log
 from enodia.start import FOLLOW, Start, choose, draw, press
 from enodia.streets import Street, StreetMap, write_streets
 from enodia.system import data_dir, map_path
@@ -232,7 +233,8 @@ def test_the_command_follows_a_walk_from_there(desk, follow, home):
     status, sent = desk(flags, (b"Enter", b"\x1b[C"), (b"a walk as you go", b"\r"))
     assert status == 0 and " live on mapa.jsonl, into " in sent and "FIELD LIVE" in sent
     (kept,) = (home / "watch").glob("*.jsonl")
-    assert len(kept.read_text(encoding="utf-8").splitlines()) == 3
+    # Each of the three scans, and what the run said after it.
+    assert [one.event for one in read_log(kept)] == ["scan", "answer"] * 3
 
 
 def test_it_takes_a_terminal(capsys, home):

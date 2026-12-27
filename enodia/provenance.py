@@ -28,6 +28,7 @@ from typing import Any, TypeVar
 import ifpeek
 
 from enodia import __version__
+from enodia.netlog import writable
 
 ROOT = Path(__file__).resolve().parents[1]
 NET = Path("/sys/class/net")
@@ -42,9 +43,6 @@ DRVINFO = struct.Struct("I32s32s32s32s32s12s5I")
 IFREQ = 40  # bytes, at the most: a name of sixteen, and the largest thing beside it
 # What a driver says where it has nothing to say.
 UNSAID = ("", "N/A")
-# What Python makes of a byte that is no UTF-8, in a name read off the system or in words
-# typed on the command line: half of a pair, which no file takes.
-UNWRITABLE = re.compile(r"[\ud800-\udfff]")
 
 # What `iw phy` asks the kernel: nl80211, over generic netlink. The family of nl80211 has
 # no number of its own, so the controller is asked for it by name, and then the card
@@ -328,23 +326,6 @@ def radios(interfaces: Sequence[str] | None) -> list[dict[str, Any]]:
     return result
 
 
-def _writable(value: Any) -> Any:
-    """What a recording says of itself, with nothing in it that a file does not take.
-
-    The name of an interface is bytes to the kernel, and so are the words of a command
-    line. Where they are no UTF-8 they reach Python as text that cannot be written,
-    and the scan that carried them would not be, nor any scan after it. Each such
-    byte becomes the mark of a character that could not be read.
-    """
-    if isinstance(value, str):
-        return UNWRITABLE.sub("\ufffd", value)
-    if isinstance(value, dict):
-        return {key: _writable(one) for key, one in value.items()}
-    if isinstance(value, list):
-        return [_writable(one) for one in value]
-    return value
-
-
 def capture_settings(
     interfaces: Sequence[str] | None,
     sweep: str,
@@ -373,4 +354,6 @@ def capture_settings(
         "requested_interval_s": interval,
         "fresh": fresh,
     }
-    return _writable(said)
+    # The name of an interface and the words of `--equipment` are bytes to whoever gave
+    # them, and need not be text that a log takes.
+    return writable(said)

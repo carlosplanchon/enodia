@@ -24,6 +24,7 @@ not anything about the matching.
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import stat
@@ -496,12 +497,24 @@ def read_map(path: str | Path) -> list[Fingerprint]:
     each of those comes back as "not on the map", which is a sentence about the
     street when it was really a sentence about the file.
     """
+    return map_as_read(path)[0]
+
+
+def map_as_read(path: str | Path) -> tuple[list[Fingerprint], str | None]:
+    """The fingerprints in a map file as `read_map` gives them, and which map that was:
+    the SHA-256 of the file, as `sha256sum` says it, or None of one that does not exist.
+
+    A map is added to, and is another map after each outing, under the same name. So a
+    run that says how it went about its answers says which one it had, by this. Of the
+    very bytes the fingerprints were read out of: a map somebody adds to meanwhile is
+    then the one or the other, and never the fingerprints of one named by the other.
+    """
     try:
-        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        raw = Path(path).read_bytes()
     except FileNotFoundError:
-        return []
+        return [], None
     prints = []
-    for line in text.splitlines():
+    for line in raw.decode("utf-8", errors="replace").splitlines():
         if not line.strip():
             continue
         try:
@@ -512,7 +525,7 @@ def read_map(path: str | Path) -> list[Fingerprint]:
             found = _fingerprint_from_json(fields)
             if found is not None:
                 prints.append(found)
-    return prints
+    return prints, hashlib.sha256(raw).hexdigest()
 
 
 def add_to_map(

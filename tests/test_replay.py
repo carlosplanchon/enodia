@@ -1,12 +1,13 @@
 """A run of `--locate --watch` set against a GPS: gone through again from its log, or as it goes."""
 
+import json
 import re
 from collections import Counter
 from dataclasses import replace
-from itertools import groupby
+from itertools import groupby, product
 
 import pytest
-from test_cli import heard, two_streets, watching
+from test_cli import heard, placed_streets, two_streets, watching
 from test_geotag import UP, also, arriving, at, gps, jsonl, route
 
 from enodia import cli, fingerprint, netlog
@@ -15,9 +16,11 @@ from enodia.fingerprint import (
     Fingerprint,
     InView,
     LiveRun,
+    Location,
     Pace,
     Place,
     RadioBlocked,
+    Step,
     read_map,
     shifted,
     similarity,
@@ -32,9 +35,15 @@ from enodia.replay import (
     LiveCheck,
     Rerun,
     RunCheckError,
+    Ways,
     check_run,
+    cycles_of,
     format_run_check,
+    go_through,
     replay,
+    said_of,
+    ways_from_json,
+    ways_to_json,
 )
 from enodia.streets import distance_metres
 from enodia.track import GpsTrack
@@ -163,6 +172,254 @@ def test_a_run_read_back_from_its_log_says_what_it_said(monkeypatch, tmp_path, h
     pace = None if "--no-walking-pace" in how else Pace.of(known)
     run = LiveRun(known, pace, along="matches" if "matches" in how else "levels")
     assert [shown for _, shown in replay(run, records_for_outing(read_log(log)))] == showed
+
+
+# --- what its log says of it ------------------------------------------------------
+
+DEFAULTS = {
+    "travel": "foot",
+    "max_speed": None,
+    "walking_pace": True,
+    "along": "levels",
+    "match": "networks",
+    "weigh": "rarity",
+    "sequence": "tie",
+}
+EVERY_WAY = [
+    Ways(*ways)
+    for ways in product(
+        [*TRAVELS.values(), None, replace(TRAVELS["bicycle"], max_speed_ms=5.0)],
+        [True, False],
+        ["tie", "path"],
+        [False, True],
+        [True, False],
+        ["levels", "matches"],
+    )
+]
+
+
+def test_the_ways_of_a_run_are_written_in_the_words_of_the_command():
+    assert ways_to_json(Ways()) == DEFAULTS
+    by_car = replace(TRAVELS["car"], max_speed_ms=12.5)
+    assert ways_to_json(Ways(by_car, False, "path", True, False, "matches")) == {
+        "travel": "car",
+        "max_speed": 12.5,
+        "walking_pace": False,
+        "along": "matches",
+        "match": "signal",
+        "weigh": "alike",
+        "sequence": "path",
+    }
+    # The most the speed is taken for is said only where it is not the travel's own.
+    assert ways_to_json(Ways(TRAVELS["car"])) == {**DEFAULTS, "travel": "car"}
+    assert ways_to_json(Ways(None)) == {**DEFAULTS, "travel": "auto"}
+
+
+def test_every_way_there_is_comes_back_from_a_log_as_it_was():
+    assert len(set(EVERY_WAY)) == 160
+    for ways in EVERY_WAY:
+        assert ways_from_json(json.loads(json.dumps(ways_to_json(ways)))) == ways
+    # What else a log says beside them, as which map it was, is not theirs to read.
+    on = {"file": "mapa.jsonl", "sha256": "0f" * 32}
+    assert ways_from_json({"map": on, **DEFAULTS}) == Ways()
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        None,
+        "foot",
+        [DEFAULTS],
+        {},
+        *[{key: value for key, value in DEFAULTS.items() if key != left} for left in DEFAULTS],
+        {**DEFAULTS, "travel": "scooter"},
+        {**DEFAULTS, "travel": None},
+        {**DEFAULTS, "travel": ["foot"]},
+        {**DEFAULTS, "max_speed": 0},
+        {**DEFAULTS, "max_speed": -2.5},
+        {**DEFAULTS, "max_speed": "5"},
+        {**DEFAULTS, "max_speed": True},
+        {**DEFAULTS, "max_speed": float("inf")},
+        # There is no most to take the speed for where the run works out how somebody goes.
+        {**DEFAULTS, "travel": "auto", "max_speed": 5.0},
+        {**DEFAULTS, "walking_pace": "yes"},
+        {**DEFAULTS, "walking_pace": 1},
+        {**DEFAULTS, "along": "guesses"},
+        {**DEFAULTS, "along": ["levels"]},
+        {**DEFAULTS, "match": "names"},
+        {**DEFAULTS, "match": {"signal": True}},
+        {**DEFAULTS, "weigh": True},
+        {**DEFAULTS, "weigh": ["rarity"]},
+        {**DEFAULTS, "sequence": None},
+        # A way that a later Enodia has and this one does not know, with the map or without.
+        {**DEFAULTS, "floor": 0.3},
+        {"map": {"file": "mapa.jsonl", "sha256": "0f" * 32}, **DEFAULTS, "hold": "long"},
+    ],
+)
+def test_ways_that_are_not_all_there_or_not_all_known_make_no_run(said):
+    # Half of them read is other ways, and a run made of those would pass for the log's.
+    assert ways_from_json(said) is None
+
+
+def test_a_travel_that_is_none_of_the_three_is_said_by_its_own_name_and_not_read_back():
+    scooter = replace(TRAVELS["bicycle"], said="by scooter")
+    said = ways_to_json(Ways(scooter))
+    assert said == {**DEFAULTS, "travel": "by scooter"} and ways_from_json(said) is None
+
+
+@pytest.mark.parametrize("by", ["foot", "car", None])
+def test_a_run_is_made_of_its_ways(by):
+    known = fingerprints(blocks=2)
+    travel = by if by is None else TRAVELS[by]
+    run = Ways(travel, True, "path", False, False, "matches").run(known)
+    starts = travel or TRAVELS["foot"]
+    assert run.fingerprints is known and run.travel is starts
+    assert (run.speedometer is None) == (by is not None)
+    assert (run.pace.max_speed_ms, run.pace.acceleration_ms2) == (
+        starts.max_speed_ms,
+        starts.acceleration_ms2,
+    )
+    assert (run.sequence, run.weigh, run.levels, run.calibration) == ("path", False, None, None)
+    by_signal = Ways(travel, False, "tie", True, True, "levels").run(known)
+    assert by_signal.pace is None and by_signal.by_signal
+    assert by_signal.levels is not None and by_signal.calibration is not None
+
+
+HERE = Location(
+    Place("Alfa", "Bravo", 0.123456, -34.9061234567, -56.1901234567, 96.74),
+    0.712345,
+    2,
+    0.05,
+    within_m=14.2567,
+)
+SAID_HERE = {
+    "from": "Alfa",
+    "to": "Bravo",
+    "fraction": 0.1235,
+    "lat": -34.906123,
+    "lon": -56.190123,
+    "length_m": 96.7,
+    "score": 0.7123,
+    "within_m": 14.3,
+    "uncertain": False,
+}
+
+
+def test_what_a_run_said_is_what_its_scan_matched_and_where_it_had_somebody():
+    run = LiveRun(fingerprints(blocks=1))
+    held = replace(HERE, within_m=19.26)
+    # The run goes by the scan, holds the answer before over one that matched nothing,
+    # does not go by one that matched, and has nothing to say.
+    assert said_of(run, Step(HERE, HERE)) == {"found": SAID_HERE, "shown": SAID_HERE}
+    assert said_of(run, Step(None, held)) == {
+        "found": None,
+        "shown": {**SAID_HERE, "within_m": 19.3},
+    }
+    assert said_of(run, Step(HERE, None)) == {"found": SAID_HERE, "shown": None}
+    assert said_of(run, Step(None, None)) == {"found": None, "shown": None}
+    # A tie that nothing settled is said, and what a map does not have is not made up:
+    # a place it gave no coordinates, a stretch nobody measured, a band nobody measured.
+    bare = Location(Place("Alfa", "Bravo", 0.5), 0.4, 1, 0.0, Place("Charlie", "Delta", 0.5))
+    assert said_of(run, Step(bare, bare))["shown"] == {
+        "from": "Alfa",
+        "to": "Bravo",
+        "fraction": 0.5,
+        "lat": None,
+        "lon": None,
+        "length_m": None,
+        "score": 0.4,
+        "within_m": None,
+        "uncertain": True,
+    }
+    # And it is what a log takes.
+    assert json.loads(json.dumps(said_of(run, Step(HERE, held)))) == said_of(run, Step(HERE, held))
+
+
+def test_what_a_run_works_out_for_itself_is_said_beside_its_answers():
+    known = fingerprints(blocks=1)
+    # How somebody goes, of a run that nobody told.
+    untold = LiveRun(known, travel=None)
+    assert said_of(untold, Step(None, None)) == {"found": None, "shown": None, "going": "foot"}
+    untold.travel = TRAVELS["car"]
+    assert said_of(untold, Step(None, None))["going"] == "car"
+    assert "going" not in said_of(LiveRun(known, travel=TRAVELS["car"]), Step(None, None))
+    # And what the levels of the scan were corrected by, of one that matches by the signal:
+    # nothing while it learns the card, and nothing where that is too far to be a card.
+    by_signal = LiveRun(known, by_signal=True)
+    assert said_of(by_signal, Step(None, None)) == {
+        "found": None,
+        "shown": None,
+        "card_offset_db": None,
+    }
+    by_signal.calibration.pairs.extend([-6.26] * 30)
+    assert said_of(by_signal, Step(None, None))["card_offset_db"] == -6.3
+    by_signal.calibration.pairs.extend([40.0] * 100)
+    assert said_of(by_signal, Step(None, None))["card_offset_db"] is None
+
+
+HOW = [
+    [],
+    ["--no-walking-pace"],
+    ["--along", "matches"],
+    ["--weigh", "alike"],
+    ["--sequence", "path"],
+    ["--match", "signal"],
+    ["--travel", "auto"],
+    ["--travel", "bicycle", "--max-speed", "5"],
+]
+
+
+@pytest.mark.parametrize("how", HOW, ids=" ".join)
+def test_a_log_gone_through_again_in_its_own_ways_says_what_it_says_the_run_said(
+    monkeypatch, tmp_path, how
+):
+    # Off the map for a while, a scan that matches and is not enough to go by, one that is,
+    # one that matches nothing and is held, the radio off for a cycle, and on again.
+    mapa, log = placed_streets(tmp_path), tmp_path / "corrida.jsonl"
+    here, bar = heard("Casa", "Kiosco"), heard("Bar")
+    views = [*[[]] * 8, bar, bar, [], here, [], here]
+    watching(monkeypatch, views, switches=[None] * 12 + ["soft"], every=2.0)
+
+    def told(ago=0.0):
+        return at(cli.time.monotonic() - ago).isoformat(timespec="milliseconds")
+
+    monkeypatch.setattr(netlog, "now_iso", told)
+    lived, real = [], LiveRun.follow
+
+    def watched(self, scans, ticking):
+        for step in real(self, scans, ticking):
+            lived.append(said_of(self, step))
+            yield step
+
+    monkeypatch.setattr(LiveRun, "follow", watched)
+    flags = ["--locate", "--watch", "--voice", "none", "-i", "wlan0", "-t", "0", "--sweep", "all"]
+    ran = [*flags, *how, "--cycles", "15", "--map", str(mapa), "--log", str(log)]
+    assert cli.main(ran) == 0
+    records = records_for_outing(read_log(log))
+    scans = [one for one in records if one.is_scan]
+    answers = [one for one in records if one.event == "answer"]
+    # Each scan is followed by what the run said of it, as the run said it.
+    assert [one.cycle for one in answers] == [one.cycle for one in scans] == [*range(1, 13), 14, 15]
+    assert [one.said for one in answers] == lived
+    if not how:
+        assert [(one.said["found"] is None, one.said["shown"] is None) for one in answers] == [
+            *[(True, True)] * 8,
+            (False, True),
+            (False, False),
+            (True, False),
+            (False, False),
+            (True, True),
+            (False, False),
+        ]
+    # How it went about them is on its first scan, and is the command as it was given.
+    assert [one.ways is not None for one in scans] == [True] + [False] * 13
+    ways = ways_from_json(scans[0].ways)
+    assert ways == cli.ways_of(cli.build_parser().parse_args(ran))
+    # And from the log alone, on the map it names, the same is said again.
+    lived.clear()
+    run, cycles = ways.run(read_map(mapa)), cycles_of(records)
+    again = [said_of(run, step) for step in go_through(run, cycles) if step is not None]
+    assert again == [one.said for one in answers]
 
 
 @pytest.mark.parametrize("how", [{}, {"by_rarity": False}, {"by_signal": True}])
@@ -695,9 +952,10 @@ def test_a_run_says_how_far_off_it_is_while_it_goes_and_reports_when_it_ends(
     report = out.partition("\n\nMap: ")[2]
     assert "58 scans from 17:00:01 to 17:00:58 on 2026-09-05" in unwrapped(report)
     assert "  given a place            58 (100%)             -             -\n" in report
-    # The same that is said of its log afterwards, but for the two that were left out.
+    # The same that is said of its log afterwards, but for the two that were left out,
+    # each of them a scan and what the run said of it.
     kept = tmp_path / "corrida.jsonl"
-    kept.write_text("".join(kept.read_text(encoding="utf-8").splitlines(True)[:-2]))
+    kept.write_text("".join(kept.read_text(encoding="utf-8").splitlines(True)[:-4]))
     where = ["--gps", beside_a_gps.gps, "--map", beside_a_gps.map]
     assert cli.main(["--locate", beside_a_gps.log, *where]) == 0
     assert capsys.readouterr().out == f"Map: {report}"
@@ -715,6 +973,11 @@ def test_a_run_says_how_you_seem_to_be_going_each_time_that_it_changes(
         "by car",
     ]
     assert re.search(r"<div>Going by car at \d+\.\d m/s</div>", page.read_text(encoding="utf-8"))
+    # In its log, after each scan, is how it took you to be going at that one.
+    records = read_log(beside_a_gps.log)
+    assert records[0].ways["travel"] == "auto"
+    went = [one.said["going"] for one in records if one.event == "answer"]
+    assert len(went) == 175 and [said for said, _ in groupby(went)] == ["foot", "bicycle", "car"]
     # In the report as well, and in that of its log.
     share = r"you went on foot for \d+% of the scans, by bicycle for \d+%, by car for \d+%\."
     said = re.search(share, unwrapped(out))

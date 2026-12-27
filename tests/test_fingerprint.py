@@ -1,5 +1,6 @@
 """Tests for the fingerprint map: building it, looking yourself up in it, measuring it."""
 
+import hashlib
 import itertools
 import json
 import os
@@ -44,6 +45,7 @@ from enodia.fingerprint import (
     listened,
     locate_scan,
     locate_sequence,
+    map_as_read,
     map_summary,
     otherwise,
     outing_name,
@@ -257,6 +259,27 @@ def test_a_fingerprint_with_nothing_but_a_place_round_trips_too(tmp_path):
 
 def test_a_missing_map_file_reads_as_an_empty_map(tmp_path):
     assert read_map(tmp_path / "todavia-no.jsonl") == []
+
+
+def test_a_map_is_read_with_which_map_it_was(tmp_path):
+    # By the bytes the fingerprints were read out of, as sha256sum says them, so that a
+    # run can say which map it had: the same name is another map once it is added to.
+    path = tmp_path / "mapa.jsonl"
+    row = '{"from": "Alfa", "to": "Bravo", "fraction": 0.5, "networks": []}'
+    # As it stands in the file, with what is not a fingerprint and what is no UTF-8 at all.
+    raw = f"{row}\r\nno es json\n".encode() + b"\xf1\n" + f"{row}\n".encode()
+    path.write_bytes(raw)
+    known, sealed = map_as_read(path)
+    assert known == read_map(path) and len(known) == 2
+    assert sealed == hashlib.sha256(raw).hexdigest()
+    path.write_bytes(raw + f"{row}\n".encode())
+    grown, other = map_as_read(path)
+    assert len(grown) == 3 and other != sealed
+    # A map nobody has made yet is empty and is no map to name, and one that cannot be
+    # read is still not an empty map.
+    assert map_as_read(tmp_path / "todavia-no.jsonl") == ([], None)
+    with pytest.raises(OSError):
+        map_as_read(tmp_path)
 
 
 def test_a_map_line_that_is_not_a_fingerprint_is_skipped(tmp_path):

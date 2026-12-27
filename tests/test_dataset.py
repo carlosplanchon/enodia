@@ -296,6 +296,31 @@ def test_what_describes_the_equipment_stays_in_the_log_and_out_of_what_is_shared
     assert [(one.capture, one.asked, one.took_ms) for one in shared] == [(None, None, None)] * 3
 
 
+def test_what_a_run_said_stays_in_the_log_and_out_of_what_is_shared(walk, tmp_path):
+    # The log of a run that was followed is packaged as it is, with how the run went about
+    # its answers and what it said after each scan. What is made to share has the scans.
+    log, _, _ = walk
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    here = {"from": "private-corner", "to": "private-square", "fraction": 0.5, "score": 0.7}
+    rows[0] |= {"cycle": 1, "ways": {"map": {"file": "private-map.jsonl"}, "travel": "foot"}}
+    said = {"found": here, "shown": here}
+    answer = {"time": rows[0]["time"], "event": "answer", "outing": "private-run", "cycle": 1}
+    rows.insert(1, {**answer, "said": said})
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    raw, public = tmp_path / "raw", tmp_path / "public"
+    dataset.create(log, raw, dataset_id="private-project")
+    assert dataset.verify(raw)["captures"]
+    assert (raw / "outing.jsonl").read_bytes() == log.read_bytes()
+    first, told, *_ = read_log(raw / "outing.jsonl")
+    assert first.ways["map"] == {"file": "private-map.jsonl"} and told.said == said
+    assert command("--dataset-export", raw, "--key-file", tmp_path / "key", "--out", public) == 0
+    dataset.verify(public)
+    text = "".join(file.read_text() for file in public.iterdir())
+    for withheld in ("private-", "answer", '"ways"', '"said"', '"found"', '"shown"'):
+        assert withheld not in text
+    assert [one.event for one in read_log(public / "outing.jsonl")] == ["scan"] * 3
+
+
 @pytest.mark.parametrize("damage", ["alter", "delete", "extra", "metadata", "symlink", "schema"])
 def test_verification_is_fail_closed(walk, tmp_path, damage):
     path = tmp_path / "new"

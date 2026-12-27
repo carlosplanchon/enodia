@@ -12,6 +12,7 @@ mark that has to be parsed back into nothing.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 import unicodedata
@@ -31,6 +32,11 @@ SUSPENDED_EVENT = "suspended"
 MARK_EVENT = "mark"
 # A scan that somebody following a run asked to come back to. Not a `mark`, which is a crossing.
 FLAG_EVENT = "flag"
+# What a run that is followed said after a scan: where it had somebody, if anywhere. A record
+# of its own, after the scan it is of, and not a field of it: a scan is what the radio heard
+# and is written as soon as it is, before anything is made of it, so that one the run fell
+# over is in the log to be gone through again.
+ANSWER_EVENT = "answer"
 # The kernel said it threw input away. A mark is a street corner, so a mark
 # that never arrived moves every crossing after it, and the hole belongs in
 # the file rather than only in whatever the operator happened to hear.
@@ -236,6 +242,15 @@ class LogRecord:
     # one from where somebody changed how it scans.
     # Private metadata. public_record deliberately leaves this field out.
     capture: dict[str, Any] | None = None
+    # How a run that is followed goes about its answers from this scan on: on which map, and
+    # with which of the options of `--locate --watch` for that (`enodia.replay.ways_to_json`).
+    # On the first scan of each run that keeps a log. None in every scan after it, in the log
+    # of a walk, which answers nothing, and in every log written by Enodia 0.15.0 or earlier.
+    ways: dict[str, Any] | None = None
+    # What the run said after the scan of this `cycle`, in an `answer`: what the scan matched
+    # and where the run had somebody after it (`enodia.replay.said_of`).
+    # Both name streets, so `public_record` leaves the one out and the export the other.
+    said: dict[str, Any] | None = None
 
     @property
     def is_scan(self) -> bool:
@@ -386,6 +401,34 @@ def shown(name: str) -> str:
     )
 
 
+# What Python makes of a byte that is no UTF-8, in a name read off the system or in words
+# typed on the command line: half of a pair, which no file takes.
+UNWRITABLE = re.compile(r"[\ud800-\udfff]")
+
+
+def writable(value: Any) -> Any:
+    """What a recording says of itself, with nothing in it that a file does not take.
+
+    The name of an interface is bytes to the kernel, and so are the words of a command
+    line, the name of a file among them. Where they are no UTF-8 they reach Python as
+    text that cannot be written, and the scan that carried them would not be, nor any
+    scan after it. Each such byte becomes the mark of a character that could not be read.
+    So does half of a pair that a file of JSON spelled out, as the name of a place may be.
+
+    And a number that is none, an infinity or a NaN, is nothing: JSON has no word for it,
+    Python writes one all the same, and whoever reads the log refuses the whole line.
+    """
+    if isinstance(value, str):
+        return UNWRITABLE.sub("\ufffd", value)
+    if isinstance(value, float) and number(value) is None:
+        return None
+    if isinstance(value, dict):
+        return {key: writable(one) for key, one in value.items()}
+    if isinstance(value, list):
+        return [writable(one) for one in value]
+    return value
+
+
 def text(value: Any) -> str | None:
     """A string, or None. A number where a name belongs is not a name.
 
@@ -455,8 +498,16 @@ def _record_from_json(fields: dict[str, Any]) -> LogRecord:
         took_ms=whole(fields.get("took_ms"), *SEEN_MS_AGO),
         boottime=number(fields.get("boottime"), 0.0),
         boot_id=text(fields.get("boot_id")),
-        capture=fields["capture"] if isinstance(fields.get("capture"), dict) else None,
+        capture=_described(fields.get("capture")),
+        ways=_described(fields.get("ways")),
+        said=_described(fields.get("said")),
     )
+
+
+def _described(value: Any) -> dict[str, Any] | None:
+    """What a record says in words of its own making, as it was written, or None for
+    anything that is not that: whoever reads one of its fields checks it as it is read."""
+    return value if isinstance(value, dict) else None
 
 
 def record_to_json(record: LogRecord) -> dict[str, Any]:
@@ -485,6 +536,7 @@ def record_to_json(record: LogRecord) -> dict[str, Any]:
         ("boottime", record.boottime),
         ("boot_id", record.boot_id),
         ("capture", record.capture),
+        ("ways", record.ways),
         ("outing", record.outing),
         ("interface", record.interface),
         ("cycle", record.cycle),
@@ -500,6 +552,7 @@ def record_to_json(record: LogRecord) -> dict[str, Any]:
         ("asked", None if record.asked is None else sorted(record.asked)),
         ("swept", None if record.swept is None else sorted(record.swept)),
         ("took_ms", record.took_ms),
+        ("said", record.said),
     )
     out.update({name: value for name, value in named if value is not None})
     if record.event in (SCAN_EVENT, NEW_EVENT):
@@ -612,6 +665,7 @@ class NetworkLog:
     ) -> None:
         self.path = Path(path)
         self._capture = capture
+        self._ways: dict[str, Any] | None = None
         # One handle on a file is one run of the loop, and that is one walk, so
         # every record it writes says which. `--resume` replaces this with the
         # token already in the file, since that run is the same walk continuing.
@@ -680,9 +734,24 @@ class NetworkLog:
         if swept is not None:
             fields["swept"] = frozenset(swept)
         fields.update(scan_fields(asked, took))
-        record = self._append(SCAN_EVENT, interface, capture=self._capture, **fields)
-        self._capture = None
+        record = self._append(
+            SCAN_EVENT, interface, capture=self._capture, ways=self._ways, **fields
+        )
+        self._capture = self._ways = None
         return record
+
+    def record_answer(self, cycle: int, said: dict[str, Any]) -> LogRecord:
+        """Record what a run that is followed said after the scan of a cycle, and return it.
+
+        After the scan and apart from it: the scan is in the log before anything is made of
+        it. Its time is when the answer was given, which is the scan's and what it took to
+        work out.
+
+        A place is named by whoever made the map, and a map can spell out half of a pair
+        (`"\\udc80"`), which is a name that no file takes. The answer is written all the
+        same, with a mark where that was, as what a recording says of itself is.
+        """
+        return self._append(ANSWER_EVENT, cycle=cycle, said=writable(said))
 
     def record_new_networks(
         self, new_networks: Iterable[Any], interface: str | None = None
@@ -759,6 +828,15 @@ class NetworkLog:
     def captures(self, settings: dict[str, Any]) -> None:
         """Have the next scan say how it was asked for, which is not as the ones before it were."""
         self._capture = settings
+
+    def goes_by(self, ways: dict[str, Any]) -> None:
+        """Have the next scan say how the run that is followed goes about its answers from
+        it on: the first of the run, and the first after it is had to go about them otherwise.
+
+        With nothing in them that a file does not take: the map is named by its file, and
+        the name of a file is bytes.
+        """
+        self._ways = writable(ways)
 
     def record_flag(self, cycle: int) -> None:
         """Record that somebody following the run wants to come back to the scan of a cycle.

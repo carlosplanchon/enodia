@@ -286,6 +286,7 @@ a map with coordinates.
 
 `--max-speed` is the most your speed is taken for, where the one of `--travel` is not yours: 2.5 m/s
 on foot, 8 on a bicycle and 17 in a car. The speed the live map gives never says more than that.
+It is a finite number above nought, here and with `--geocode`, and anything else is refused.
 With `--travel auto` there is no one speed to say it of, and the two are refused together.
 `--no-walking-pace` is as near as `--travel car` in a car, and jumps nearly half as much again from
 one scan to the next. A map built on foot and used from a bicycle matches a little worse whatever
@@ -312,8 +313,14 @@ With `--log FILE` it also records what it scanned, one scan record per cycle in 
 format, so the run can be located again later with `--locate FILE`, against another map or with
 other flags, or [set against a GPS](#checking-a-run-against-a-gps) that went along, which `--gps`
 also does as the run goes. Its first scan says what it was made with, as a walk's does, and
-`--equipment` adds to it what the laptop cannot tell. Without `--log` nothing is written, and
-`--dir` is refused: a run that only locates is not an outing, and does not belong among them.
+`--equipment` adds to it what the laptop cannot tell. It says how the run went about its answers
+as well, which is the map it had and the options on this page that decide what is made of a
+scan, and after each scan the log has what the run said of it: what the scan matched, and where
+the run had you. So where a run had you is in its log, beside what it heard, and not only in
+whoever was looking at the screen. Nothing reads that back yet, and `--locate FILE` goes by the
+options it is given. [The formats](formats.md#log-format) have both. Without `--log` nothing is
+written, and `--dir` is refused: a run that only locates is not an outing, and does not belong
+among them.
 
 ```bash
 enodia --locate --watch --live-map live.html --streets streets.jsonl
@@ -1217,8 +1224,8 @@ The commands themselves do not combine either. `--preflight`, `--reconcile`, `--
 `--locate`, `--check-map`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and
 `--button list` are each a whole run, so two of them on one line are refused the same way, instead of one of
 them running and the other being dropped without a word. And a number that cannot be used is
-refused there too, before anything is read: `--path-loss` has to be above zero, and
-`--interval` and `--card-offset` have to be finite.
+refused there too, before anything is read: `--path-loss` has to be above zero,
+`--interval` and `--card-offset` have to be finite, and `--max-speed` both.
 
 ## Where things are written
 

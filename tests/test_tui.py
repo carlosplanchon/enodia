@@ -3305,6 +3305,11 @@ def test_how_it_scans_is_changed_while_it_goes_on(desk, follow, tapes):
     assert said == {1: "busy", 4: "all"}
     # With what it is made with, which nobody changed.
     assert [one.capture["equipment"] for one in scans if one.capture] == [made_with[1]] * 2
+    # And how it goes about its answers is said once, since it scans otherwise and
+    # answers as it did, after each of its scans.
+    assert [one.cycle for one in scans if one.ways] == [1]
+    assert scans[0].ways["map"]["file"] == "mapa.jsonl"
+    assert [one.cycle for one in read_log(follow.log) if one.event == "answer"] == [1, 2, 3, 4, 5]
 
 
 def test_the_same_of_a_run_that_keeps_nothing(desk, follow, tapes):
@@ -3351,7 +3356,11 @@ def test_a_scan_flagged_as_the_run_goes_is_found_again_in_its_log(desk, follow):
     status, _ = desk([*follow.command, *follow.kept], *keys)
     assert status == 0
     records = read_log(follow.log)
-    assert [(one.event, one.cycle) for one in records][-2:] == [("scan", 3), ("flag", 3)]
+    assert [(one.event, one.cycle) for one in records][-3:] == [
+        ("scan", 3),
+        ("answer", 3),
+        ("flag", 3),
+    ]
     assert rerun_of(follow.log).flagged == {2}
 
 

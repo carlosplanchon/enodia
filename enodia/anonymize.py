@@ -50,6 +50,7 @@ from typing import Any
 
 from enodia.geocode import corner_streets
 from enodia.netlog import (
+    ANSWER_EVENT,
     BUTTON_LOST_EVENT,
     CONNECTED_EVENT,
     DISCONNECTED_EVENT,
@@ -91,7 +92,11 @@ ORIGIN = (0.0, 0.0)
 # The association records name the operator's own network rather than a
 # neighbour's, which makes them the line that ties a walk to the walker. Nothing
 # in a reconciliation reads them, so they are left out rather than dressed up.
-LEFT_OUT = (CONNECTED_EVENT, DISCONNECTED_EVENT)
+# And what a run that was followed said after each scan is the street somebody
+# was on, by its name and by its coordinates, as the map of that run has them.
+# It is no reading of the walk, and what is made of the readings that go out
+# is made again by whoever has them.
+LEFT_OUT = (CONNECTED_EVENT, DISCONNECTED_EVENT, ANSWER_EVENT)
 # What goes in the place of a string whose value is not one this knows.
 WITHHELD = "withheld by --export-public"
 # The only reasons Enodia writes in its own words. Everything else in that field
@@ -104,8 +109,8 @@ PLAIN_REASONS = (
     "radio hard blocked (rfkill)",
     "SYN_DROPPED",
 )
-# The events this knows how to publish: every event Enodia writes except the two
-# associations, and nothing else. Naming fields off a type stops a field nobody
+# The events this knows how to publish: every event Enodia writes except the ones
+# left out above, and nothing else. Naming fields off a type stops a field nobody
 # named from leaving, and does nothing about a field whose type is `str` and
 # whose value came out of a file somebody could have edited. `event` is the
 # plainest case: the value is Enodia's own vocabulary, so one outside it is not
@@ -145,7 +150,8 @@ IDENTIFYING = ("bssid", "ssid", "interface", "reason")
 # the values outside the domain are looked for: a known one is in the export on
 # purpose, and searching for it would report `open` forty times on every walk.
 # `LEFT_OUT` counts as known here, because an association is a record this drops
-# deliberately, and `connected` is also the name of a field on every network.
+# deliberately, as an answer is, and `connected` is also the name of a field on
+# every network.
 BOUNDED = (("event", PUBLIC_EVENTS + LEFT_OUT), ("security", PLAIN_SECURITY))
 # `strip_comment` keeps a leading `#7 ` because it names a button mark rather
 # than starting a comment. The same two cases, from the other side: this wants

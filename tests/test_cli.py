@@ -1,5 +1,6 @@
 """Tests for the command line."""
 
+import hashlib
 import importlib.metadata
 import inspect
 import json
@@ -41,7 +42,7 @@ from enodia.fingerprint import (
 from enodia.netlog import SeenNetwork, read_log
 from enodia.preflight import OK, WARN, Check, Step
 from enodia.reconcile import check_passes, reconcile
-from enodia.replay import Rerun, check_run
+from enodia.replay import Rerun, check_run, ways_from_json, ways_to_json
 from enodia.voice import ESpeak
 
 
@@ -334,7 +335,7 @@ def test_what_a_followed_run_is_made_with_is_written_in_the_log_it_keeps(
     kept = ["--map", str(mapa), "--cycles", "2", "--log", str(log)]
     assert cli.main([*WATCH, *kept, "--equipment", "card on a cable"]) == 0
     capsys.readouterr()
-    first, second = read_log(log)
+    first, second = cycles_in(log)
     assert first.capture["equipment"] == "card on a cable" and second.capture is None
 
 
@@ -388,7 +389,7 @@ def test_a_run_that_is_followed_takes_the_equipment_whatever_a_walk_would_leave_
     said = ["--equipment", "card on a cable", "--no-log-every-scan"]
     assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "1", "--log", str(log), *said]) == 0
     capsys.readouterr()
-    (scan,) = read_log(log)
+    (scan,) = cycles_in(log)
     assert scan.capture["equipment"] == "card on a cable"
     ran = []
     monkeypatch.setattr(cli, "on_a_terminal", lambda: True)
@@ -532,6 +533,9 @@ def test_a_path_loss_exponent_that_cannot_weigh_anything_is_a_bad_command_line(
         assert "--path-loss: a path loss exponent is a number greater than zero, not" in err
 
 
+NO_SPEED = "--max-speed: the most you move at is a finite number of metres a second, above nought"
+
+
 @pytest.mark.parametrize(
     ("flags", "said"),
     [
@@ -559,6 +563,17 @@ def test_a_path_loss_exponent_that_cannot_weigh_anything_is_a_bad_command_line(
             ["--check-map", "--card-offset=-inf"],
             "--card-offset: a card's offset is a finite number of decibels, not -inf",
         ),
+        *(
+            ([*flags, f"--max-speed={speed}"], f"{NO_SPEED}, not {said}")
+            for flags in (["--locate", "--watch"], ["--geocode", "libreta.txt"])
+            for speed, said in [
+                ("inf", "inf"),
+                ("nan", "nan"),
+                ("1e400", "inf"),
+                ("0", "0"),
+                ("-3", "-3"),
+            ]
+        ),
     ],
 )
 def test_a_number_that_is_not_finite_is_a_bad_command_line(flags, said, capsys, monkeypatch):
@@ -566,11 +581,15 @@ def test_a_number_that_is_not_finite_is_a_bad_command_line(flags, said, capsys, 
     # inside the wait, and `--check-map --card-offset nan` read the whole map
     # and ended in a ValueError from inside the rounding of the first level.
     # Both are refused where `--path-loss 0` is, before anything is built or read.
+    # So is a `--max-speed` that is no speed. With `inf` a run that keeps to a pace
+    # had every answer after its first at the far end of its stretch, and its log
+    # said `Infinity` on the first scan, which no reader of a log takes.
     def built(*args, **kwargs):  # pragma: no cover - the point is that it is never called
         raise AssertionError("something ran before the command line was refused")
 
     monkeypatch.setattr(cli, "WifiMonitor", built)
     monkeypatch.setattr(cli, "read_map", built)
+    monkeypatch.setattr(cli, "map_as_read", built)
     with pytest.raises(SystemExit) as stopped:
         cli.main(["--voice", "none", "--button", "off", *flags])
     assert stopped.value.code == 2
@@ -1331,6 +1350,12 @@ def two_streets(tmp_path):
     return mapa
 
 
+def cycles_in(log):
+    """The cycles of a run that was followed, as its log has them: the scan of each, or what
+    says that none could be taken. What the run said after each scan is beside them."""
+    return [one for one in read_log(log) if one.event != "answer"]
+
+
 def heard(*names):
     """What a fake radio hears: access points by the names two_streets uses."""
     addresses = {
@@ -1596,7 +1621,8 @@ def test_locate_watch_keeps_the_run_through_a_blocked_radio(monkeypatch, tmp_pat
 def test_locate_watch_records_every_cycle_to_the_log_it_is_given(monkeypatch, tmp_path, capsys):
     # One scan record per cycle, in the walk's format, and a scan_failed where
     # the radio was blocked, so the file can be located again afterwards and
-    # says the same thing the run said as it happened.
+    # says the same thing the run said as it happened. After each scan is what
+    # the run said of it, and after a cycle with none there is nothing said.
     mapa = two_streets(tmp_path)
     log = tmp_path / "watch.jsonl"
     views = [heard("Casa", "Kiosco"), heard("Casa", "Pan")]
@@ -1604,9 +1630,14 @@ def test_locate_watch_records_every_cycle_to_the_log_it_is_given(monkeypatch, tm
     assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "3", "--log", str(log)]) == 0
     out = capsys.readouterr().out
     assert f"Recording scans to {log}" in out
-    records = read_log(log)
-    assert [record.event for record in records] == ["scan", "scan_failed", "scan"]
-    assert [record.cycle for record in records] == [1, 2, 3]
+    assert [(record.event, record.cycle) for record in read_log(log)] == [
+        ("scan", 1),
+        ("answer", 1),
+        ("scan_failed", 2),
+        ("scan", 3),
+        ("answer", 3),
+    ]
+    records = cycles_in(log)
     assert records[1].reason == "wlan0: radio soft blocked (rfkill)"
     assert len({record.outing for record in records}) == 1
     assert [sorted(one.ssid for one in record.networks) for record in records] == [
@@ -1619,6 +1650,156 @@ def test_locate_watch_records_every_cycle_to_the_log_it_is_given(monkeypatch, tm
     live = [line[10:] for line in out.splitlines() if line[:2].isdigit() and line[2] == ":"]
     assert cli.main(["--locate", str(log), "--map", str(mapa), "--voice", "none"]) == 0
     assert live[-1] in capsys.readouterr().out
+
+
+def test_the_log_of_a_run_says_which_map_it_had_and_how_it_went_about_it(
+    monkeypatch, tmp_path, capsys
+):
+    # On its first scan, in the words of the command, so that the run can be gone through
+    # again as it was. The map by its name and by the bytes it was read out of, since it
+    # is another map, under the same name, once an outing is added to it.
+    mapa, log = two_streets(tmp_path), tmp_path / "watch.jsonl"
+    as_it_was = hashlib.sha256(mapa.read_bytes()).hexdigest()
+    watching(monkeypatch, [heard("Casa", "Kiosco"), heard("Casa", "Pan")])
+    how = ["--travel", "bicycle", "--sequence", "path", "--weigh", "alike"]
+    kept = ["--map", str(mapa), "--cycles", "2", "--log", str(log)]
+    assert cli.main([*WATCH, *kept, *how]) == 0
+    first, second = cycles_in(log)
+    assert first.ways == {
+        "map": {"file": "mapa.jsonl", "sha256": as_it_was},
+        "travel": "bicycle",
+        "max_speed": None,
+        "walking_pace": False,
+        "along": "levels",
+        "match": "networks",
+        "weigh": "alike",
+        "sequence": "path",
+    }
+    assert second.ways is None
+    # A map that has been added to since is said to be another.
+    with mapa.open("a") as more:
+        more.write(mapa.read_text().splitlines(True)[0])
+    watching(monkeypatch, [heard("Casa", "Kiosco")])
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "1", "--log", str(log)]) == 0
+    capsys.readouterr()
+    later = cycles_in(log)[2].ways
+    assert later["map"] == {
+        "file": "mapa.jsonl",
+        "sha256": hashlib.sha256(mapa.read_bytes()).hexdigest(),
+    }
+    assert later["map"]["sha256"] != as_it_was and later["travel"] == "foot"
+
+
+def test_every_word_the_command_takes_for_a_way_is_the_word_its_log_says():
+    parser = cli.build_parser()
+    words = {
+        "--travel": ["foot", "bicycle", "car", "auto"],
+        "--along": ["levels", "matches"],
+        "--match": ["networks", "signal"],
+        "--weigh": ["rarity", "alike"],
+        "--sequence": ["tie", "path"],
+    }
+    # Every one the command knows, and no other.
+    takes = {one.option_strings[0]: list(one.choices) for one in parser._actions if one.choices}
+    assert {flag: takes[flag] for flag in words} == words
+    for flag, known in words.items():
+        for word in known:
+            said = ways_to_json(cli.ways_of(parser.parse_args([flag, word])))
+            assert said[flag.lstrip("-")] == word
+            assert ways_from_json(said) == cli.ways_of(parser.parse_args([flag, word]))
+    slower = ways_to_json(cli.ways_of(parser.parse_args(["--travel", "car", "--max-speed", "9"])))
+    assert (slower["travel"], slower["max_speed"]) == ("car", 9.0)
+    assert (
+        ways_to_json(cli.ways_of(parser.parse_args(["--no-walking-pace"])))["walking_pace"] is False
+    )
+
+
+def test_what_a_run_said_after_each_scan_is_in_its_log(monkeypatch, tmp_path, capsys):
+    # On the map, held over four scans that match nothing with the answer further off at
+    # each, lost, twice a match that is not enough to go by, and on the map again: what
+    # each scan matched, and where the run had somebody after it.
+    mapa, log = placed_streets(tmp_path), tmp_path / "watch.jsonl"
+    alfa, bar = heard("Casa", "Kiosco"), heard("Bar")
+    watching(monkeypatch, [alfa, *[[]] * 15, bar, [], bar, [], bar], every=1.0)
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "21", "--log", str(log)]) == 0
+    out = capsys.readouterr().out
+    answers = [one for one in read_log(log) if one.event == "answer"]
+    assert [one.cycle for one in answers] == list(range(1, 22))
+    said = [one.said for one in answers]
+    here = {
+        "from": "Alfa",
+        "to": "Bravo",
+        "fraction": 0.2,
+        "lat": -34.906,
+        "lon": -56.19,
+        "length_m": 100.0,
+        "score": 1.0,
+        "within_m": 10.0,
+        "uncertain": False,
+    }
+    there = {**here, "from": "Charlie", "to": "Delta", "fraction": 0.5, "lon": -56.1892}
+    nowhere = {"found": None, "shown": None}
+    assert said[0] == {"found": here, "shown": here}
+    assert said[1:5] == [
+        {"found": None, "shown": {**here, "within_m": off}} for off in (12.5, 15.0, 17.5, 20.0)
+    ]
+    assert said[5:16] == [nowhere] * 11
+    assert said[16:] == [
+        {"found": there, "shown": None},
+        nowhere,
+        {"found": there, "shown": None},
+        nowhere,
+        {"found": there, "shown": there},
+    ]
+    # Which is what each line of the run said, in its own words.
+    lines = [line[10:] for line in out.splitlines() if line[:2].isdigit() and line[2] == ":"]
+    charlie = 'between "Charlie" and "Delta", 50% of the way'
+    assert lines[16:] == [
+        f"{charlie}, not enough to go by",
+        "not on the map",
+        f"{charlie}, not enough to go by",
+        "not on the map",
+        charlie,
+    ]
+    # An answer is given when it is worked out, which is after its scan was written.
+    scans = cycles_in(log)
+    assert all(scan.time <= answer.time for scan, answer in zip(scans, answers, strict=True))
+
+
+def test_a_scan_is_in_the_log_before_anything_is_made_of_it(monkeypatch, tmp_path, capsys):
+    # Which is what an answer is a record of its own for. A run that stops while it
+    # works out an answer leaves the scan it was working on, to be gone through again.
+    mapa, log = two_streets(tmp_path), tmp_path / "watch.jsonl"
+    watching(monkeypatch, [heard("Casa", "Kiosco"), heard("Casa", "Pan"), heard("Casa")])
+    there, real = [], LiveRun._heard
+
+    def taken_in(self, scan):
+        # The first thing a run does with a scan.
+        there.append([(one.event, one.cycle) for one in read_log(log)])
+        if len(there) == 2:
+            raise KeyboardInterrupt
+        return real(self, scan)
+
+    monkeypatch.setattr(LiveRun, "_heard", taken_in)
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "3", "--log", str(log)]) == 0
+    assert "Stopped." in capsys.readouterr().out
+    assert there == [[("scan", 1)], [("scan", 1), ("answer", 1), ("scan", 2)]]
+    assert [(one.event, one.cycle) for one in read_log(log)] == there[-1]
+
+
+def test_a_map_whose_name_no_file_takes_does_not_keep_the_scans_out_of_the_log(
+    monkeypatch, tmp_path, capsys
+):
+    # Named in another encoding than the terminal's, which is a name all the same. The
+    # scan that says which map it was is written, with a mark where the letter was.
+    mapa, log = tmp_path / "ma\udcf1ana.jsonl", tmp_path / "watch.jsonl"
+    two_streets(tmp_path).rename(mapa)
+    watching(monkeypatch, [heard("Casa", "Kiosco"), heard("Casa", "Pan")])
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "2", "--log", str(log)]) == 0
+    capsys.readouterr()
+    first, second = cycles_in(log)
+    assert first.ways["map"]["file"] == "ma\ufffdana.jsonl" and second.ways is None
+    assert first.ways["map"]["sha256"] == hashlib.sha256(mapa.read_bytes()).hexdigest()
 
 
 def test_locate_watch_writes_nothing_without_a_log(monkeypatch, tmp_path, capsys):
@@ -2493,7 +2674,7 @@ def test_a_busy_watch_plans_its_rounds_and_locates_each_one_filled_in(
     first, chosen = asked
     assert first is None and chosen is not None and len(chosen) == 3
     assert not chosen & {5180, 5220}
-    records = read_log(log)
+    records = cycles_in(log)
     assert [record.swept for record in records] == [EIGHT, chosen]
     assert [sorted(one.ssid for one in record.networks) for record in records] == [
         ["Casa", "Dos", "Kiosco", "Uno"],
@@ -2518,10 +2699,11 @@ def test_a_busy_watch_writes_what_each_round_asked_for_and_how_long_it_took(
     mapa, log = crowded(tmp_path), tmp_path / "watch.jsonl"
     asked = busy_card(monkeypatch)
     assert cli.main([*BUSY, "--cycles", "2", "--map", str(mapa), "--log", str(log)]) == 0
-    first, second = read_log(log)
+    first, second = cycles_in(log)
     assert (first.asked, first.swept, first.took_ms) == (None, EIGHT, 1000)
     assert (second.asked, second.swept, second.took_ms) == (asked[1], asked[1], 375)
     rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    rows = [row for row in rows if row["event"] == "scan"]
     assert "asked" not in rows[0] and rows[1]["asked"] == sorted(asked[1])
     capsys.readouterr()
 
@@ -2533,7 +2715,7 @@ def test_a_daemon_that_cannot_be_told_what_to_sweep_is_in_the_log_of_a_watch_as_
     mapa, log = crowded(tmp_path), tmp_path / "watch.jsonl"
     asked = busy_card(monkeypatch, told=False)
     assert cli.main([*BUSY, "--cycles", "2", "--map", str(mapa), "--log", str(log)]) == 0
-    second = read_log(log)[1]
+    second = cycles_in(log)[1]
     assert second.asked == asked[1] and len(second.asked) == 3
     assert (second.swept, second.took_ms) == (EIGHT, 1000)
     capsys.readouterr()
@@ -2550,7 +2732,7 @@ def test_a_watch_of_every_channel_writes_how_long_each_scan_took(monkeypatch, tm
     monkeypatch.setattr(cli, "scan_now", timed)
     watching(monkeypatch, [heard("Casa", "Kiosco")], swept=frozenset({2412, 5180}))
     assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "1", "--log", str(log)]) == 0
-    (kept,) = read_log(log)
+    (kept,) = cycles_in(log)
     assert (kept.asked, kept.took_ms) == (None, 2500)
     made, real = [], cli.record_now
     monkeypatch.setattr(

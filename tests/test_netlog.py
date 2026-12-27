@@ -29,6 +29,7 @@ from enodia.netlog import (
     scan_fields,
     seen_network,
     shown,
+    writable,
 )
 
 
@@ -166,6 +167,152 @@ def test_a_scan_writes_what_it_asked_for_and_how_long_it_took(tmp_path, monkeypa
     assert (first.asked, first.took_ms) == ({2412, 2437, 5180}, 334)
     assert (second.asked, second.took_ms) == (None, None)
     assert record_to_json(first) == rows[0]
+
+
+WAYS = {
+    "map": {"file": "mapa.jsonl", "sha256": "0f" * 32},
+    "travel": "bicycle",
+    "max_speed": 5.0,
+    "walking_pace": True,
+    "along": "levels",
+    "match": "networks",
+    "weigh": "rarity",
+    "sequence": "tie",
+}
+HERE = {
+    "from": "Alfa",
+    "to": "Bravo",
+    "fraction": 0.2,
+    "lat": -34.906,
+    "lon": -56.19,
+    "length_m": 100.0,
+    "score": 0.71,
+    "within_m": 14.3,
+    "uncertain": False,
+}
+
+
+def test_a_run_says_how_it_goes_about_its_answers_on_its_first_scan(tmp_path, monkeypatch):
+    monkeypatch.setattr(netlog, "now_iso", lambda ago=0.0: "2026-09-14T17:45:03-03:00")
+    path = tmp_path / "watch.jsonl"
+    log = NetworkLog(path, capture={"sweep": "busy"})
+    log.goes_by(WAYS)
+    log.record_scan([ap()], cycle=1)
+    log.record_scan([ap()], cycle=2)
+    # And on the first after it is had to go about them otherwise, as `capture` is.
+    log.goes_by({**WAYS, "travel": "car"})
+    log.record_scan([ap()], cycle=3)
+    rows = written(path)
+    assert [row.get("ways", {}).get("travel") for row in rows] == ["bicycle", None, "car"]
+    # What it was recorded with, and then how it was answered, ahead of what was heard.
+    assert list(rows[0])[:6] == ["time", "event", "boot_id", "capture", "ways", "outing"]
+    first, second, third = read_log(path)
+    assert (first.ways, second.ways, third.capture) == (WAYS, None, None)
+    assert record_to_json(first) == rows[0]
+    # A walk answers nothing, and says nothing of how.
+    walk = tmp_path / "walk.jsonl"
+    NetworkLog(walk).record_scan([ap()], "wlan0", 1)
+    assert "ways" not in written(walk)[0]
+
+
+def test_ways_that_could_not_be_written_are_said_by_the_next_scan_that_is(tmp_path):
+    # As what the recording was made with is: a disk that was full for one scan is no
+    # reason for the log never to say how the run went about it.
+    log = NetworkLog(tmp_path / "gone" / "watch.jsonl", capture={"sweep": "busy"})
+    log.goes_by(WAYS)
+    try:
+        log.record_scan([ap()], cycle=1)
+    except OSError:
+        log.path = tmp_path / "watch.jsonl"
+    kept = log.record_scan([ap()], cycle=2)
+    assert kept.ways == WAYS and kept.capture == {"sweep": "busy"}
+    assert log.record_scan([ap()], cycle=3).ways is None
+
+
+def test_what_a_run_said_is_a_record_of_its_own_after_the_scan_it_is_of(tmp_path, monkeypatch):
+    monkeypatch.setattr(netlog, "now_iso", lambda ago=0.0: "2026-09-14T17:45:03.250-03:00")
+    path = tmp_path / "watch.jsonl"
+    log = NetworkLog(path)
+    scan = log.record_scan([ap()], cycle=7)
+    said = {"found": HERE, "shown": None}
+    kept = log.record_answer(7, said)
+    assert (kept.event, kept.cycle, kept.said, kept.outing) == ("answer", 7, said, log.outing)
+    assert not kept.is_scan and kept.networks == []
+    rows = written(path)
+    # The scan is as it was without one, and the answer names it by its cycle.
+    assert "said" not in rows[0] and "networks" not in rows[1]
+    assert list(rows[1]) == ["time", "event", "boot_id", "outing", "cycle", "said"]
+    assert rows[1]["said"] == said
+    assert read_log(path) == [scan, kept]
+
+
+def test_ways_and_an_answer_that_are_no_objects_say_nothing(tmp_path):
+    # Whatever is inside one is read by whoever goes by it. A string where it belongs is
+    # not ways with one word in them.
+    path = tmp_path / "watch.jsonl"
+    base = {"time": "2026-09-14T17:45:03-03:00", "event": "scan", "networks": []}
+    rows = [
+        {**base, "ways": "foot", "said": [HERE]},
+        {**base, "ways": None, "said": 7},
+        {**base, "ways": WAYS, "said": {"found": None, "shown": None}},
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert [(one.ways, one.said) for one in read_log(path)] == [
+        (None, None),
+        (None, None),
+        (WAYS, {"found": None, "shown": None}),
+    ]
+
+
+def test_what_no_file_takes_is_a_mark_where_it_was():
+    # A byte that is no UTF-8, in the name of a file or an interface or in words typed
+    # on a command line, is half of a pair to Python, and a log is UTF-8.
+    told = {"map": {"file": "ma\udcf1a.jsonl", "sha256": None}, "cards": ["wl\udcf1", 3, True]}
+    assert writable(told) == {
+        "map": {"file": "ma\ufffda.jsonl", "sha256": None},
+        "cards": ["wl\ufffd", 3, True],
+    }
+    json.dumps(writable(told), ensure_ascii=False).encode("utf-8")
+
+
+def test_a_number_that_is_none_is_written_as_nothing(tmp_path):
+    # JSON has no word for an infinity or a NaN, Python writes one all the same, and a
+    # line with one in it is refused whole by whoever reads the log: the scan that said
+    # how the run went about its answers, and what the run was made with.
+    odd = {"most": float("inf"), "least": float("-inf"), "score": float("nan")}
+    fine = {"speed": 2.5, "scans": 3, "paced": True, "word": "inf"}
+    assert writable({**odd, **fine, "each": [float("nan"), 1.0]}) == {
+        "most": None,
+        "least": None,
+        "score": None,
+        **fine,
+        "each": [None, 1.0],
+    }
+    path = tmp_path / "watch.jsonl"
+    log = NetworkLog(path)
+    log.goes_by({**WAYS, "max_speed": float("inf")})
+    log.record_scan([ap()], cycle=1)
+    log.record_answer(1, {"found": {**HERE, "score": float("nan")}, "shown": None})
+    (first, said), lost = netlog.read_log_counting(path)
+    assert lost == 0 and first.ways == {**WAYS, "max_speed": None}
+    assert said.said["found"] == {**HERE, "score": None}
+
+
+def test_a_log_takes_the_name_of_a_map_and_of_a_place_whatever_they_are(tmp_path):
+    # The file of a map is named in bytes, and a map can spell out half of a pair as the
+    # name of a place. Neither keeps a scan or an answer out of the log, nor the ones after.
+    path = tmp_path / "watch.jsonl"
+    log = NetworkLog(path)
+    log.goes_by({**WAYS, "map": {"file": "ma\udcf1ana.jsonl", "sha256": None}})
+    log.record_scan([ap()], cycle=1)
+    there = {**HERE, "from": json.loads('"Al\\udc80fa"')}
+    kept = log.record_answer(1, {"found": there, "shown": there})
+    log.record_scan([ap()], cycle=2)
+    first, said, second = read_log(path)
+    assert first.ways["map"] == {"file": "ma\ufffdana.jsonl", "sha256": None}
+    assert said == kept and said.said["found"] == {**HERE, "from": "Al\ufffdfa"}
+    assert said.said["shown"] == said.said["found"] and second.cycle == 2
+    assert writable("mañana, señal 日本") == "mañana, señal 日本"
 
 
 def test_how_long_a_scan_took_is_whole_milliseconds_or_is_not_said():
@@ -758,6 +905,23 @@ def test_a_record_written_and_read_again_is_the_same_record():
             asked=frozenset({2412, 5180}),
             swept=frozenset({2412, 2437, 5180}),
             took_ms=334,
+        ),
+        # The first scan of a run that is followed, and what the run said after it.
+        LogRecord(
+            event="scan",
+            time=when,
+            outing="3f9a2b10",
+            cycle=1,
+            networks=networks,
+            capture={"sweep": "busy"},
+            ways=WAYS,
+        ),
+        LogRecord(
+            event="answer",
+            time=when,
+            outing="3f9a2b10",
+            cycle=1,
+            said={"found": HERE, "shown": HERE, "going": "bicycle"},
         ),
         LogRecord(event="new", time=when, outing="3f9a2b10", interface="wlan0", networks=networks),
         LogRecord(

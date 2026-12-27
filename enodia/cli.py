@@ -48,6 +48,7 @@ from enodia.fingerprint import (
     format_map_check,
     how_sure,
     locate_sequence,
+    map_as_read,
     map_state,
     otherwise,
     read_map,
@@ -128,8 +129,11 @@ from enodia.replay import (
     LiveCheck,
     Rerun,
     RunCheckError,
+    Ways,
     format_run_check,
     moment_of,
+    said_of,
+    ways_to_json,
 )
 from enodia.shape import ShapeError, format_shape, placed, shape_of
 from enodia.streets import StreetMap, read_streets, write_streets
@@ -223,6 +227,18 @@ def travel_of(args: argparse.Namespace) -> Travel | None:
     return travel if args.max_speed is None else replace(travel, max_speed_ms=args.max_speed)
 
 
+def ways_of(args: argparse.Namespace) -> Ways:
+    """How a run goes about its answers, by the options of the command for that."""
+    return Ways(
+        travel_of(args),
+        args.walking_pace,
+        args.sequence,
+        args.match == "signal",
+        args.weigh == "rarity",
+        args.along,
+    )
+
+
 def notes_on(args: argparse.Namespace, walking: bool) -> list[str]:
     """What to know about the options asked for, before anything is run with them.
 
@@ -280,7 +296,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="FILE",
         help="write this one log file, as JSON Lines, instead of one file per outing; with "
-        "--locate --watch, record what the run scanned (default there: nothing is written)",
+        "--locate --watch, record what the run scanned and what it said of each scan "
+        "(default there: nothing is written)",
     )
     where.add_argument(
         "--dir",
@@ -958,6 +975,7 @@ def run_watch(
     known: Sequence[Fingerprint],
     voice: BackgroundVoice,
     shown: Callable[[Path], object] | None = None,
+    sealed: str | None = None,
 ) -> int:
     """`--locate --watch`: a fresh scan every interval, and where each one puts you.
 
@@ -1011,8 +1029,13 @@ def run_watch(
     what it was filled in with, as on the walk, and the run fills in the very
     record it wrote, so the file is filled in again as the run filled it. The
     run can then be located again from the file, against another map or with
-    other flags. Lines are flushed as they are printed, since a run piped into
-    `tee` is a run somebody is watching.
+    other flags. So the file says which map and which flags this run had, on
+    its first scan (`ways`): the map by its name and by `sealed`, the SHA-256 of
+    the file `known` was read out of. And after each scan it says what the run
+    said (`answer`), which is what another map or other flags are then set
+    against. The scan is written before anything is made of it, and the answer
+    once there is one. Lines are flushed as they are printed, since a run piped
+    into `tee` is a run somebody is watching.
 
     Each answer's place along its stretch is kept to a walking pace by `Pace`,
     so the dot moves the way somebody walks and not the way one scan after
@@ -1047,8 +1070,6 @@ def run_watch(
     next cycle, and the rest of it is as it is without one: what is said, what is
     logged and what the page shows.
     """
-    by_signal = args.match == "signal"
-    by_rarity = args.weigh == "rarity"
     blocked_since: str | None = None
     cycle = 0
     planner = ChannelPlanner(args.interval, asked_for=args.sweep is not None)
@@ -1099,11 +1120,9 @@ def run_watch(
     # How many channels the last scan swept, and how many its look covers once
     # filled in, for the panel; None when there was nothing to fill in.
     filled: tuple[int, int] | None = None
-    travel, pace = travel_of(args), None
-    if args.walking_pace:
-        starts = travel or ON_FOOT  # as a run that works it out does
-        pace = Pace.of(known, starts.max_speed_ms, starts.acceleration_ms2)
-    run = LiveRun(known, pace, args.sequence, by_signal, by_rarity, args.along, travel)
+    ways = ways_of(args)
+    run = ways.run(known)
+    travel, pace = ways.travel, run.pace
     live = None if args.live_map is None else Path(args.live_map)
     drawn = None
     trail: deque[tuple[float, float]] = deque(maxlen=TRAIL)
@@ -1130,6 +1149,7 @@ def run_watch(
         print(f"Setting each answer against the GPS in {args.gps}", flush=True)
     log = None if args.log is None else recording_log(Path(args.log), args)
     if log is not None:
+        log.goes_by({"map": {"file": map_file.name, "sha256": sealed}, **ways_to_json(ways)})
         print(f"Recording scans to {log.path}", flush=True)
     if live is not None:
         print(f"Live map at {live}: open it in a browser", flush=True)
@@ -1319,6 +1339,8 @@ def run_watch(
             # One answer for each scan handed in, which is what keeps `cycle`, `scan` and
             # `run.look` those of the scan each answer is for.
             for step in run.follow(fresh(watching), time.monotonic):
+                if log is not None:
+                    log.record_answer(cycle, said_of(run, step))
                 if run.calibration is not None:
                     tell_of_the_card(run.calibration)
                 if run.travel is not going:
@@ -1948,12 +1970,12 @@ def run_map(
     voice = make_voice(args.voice)
     try:
         try:
-            known = read_map(map_file)
+            known, sealed = map_as_read(map_file)
         except OSError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         if args.watch:
-            return run_watch(args, map_file, known, voice, shown)
+            return run_watch(args, map_file, known, voice, shown, sealed)
         try:
             # A fresh scan stands alone, unless `--watch` keeps the run. A log
             # has the scans before its last one, and they are what settles a
@@ -2221,6 +2243,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(
             "--card-offset: a card's offset is a finite number of decibels, "
             f"not {args.card_offset:g}"
+        )
+    if args.max_speed is not None and not (number(args.max_speed) or 0.0) > 0.0:
+        # And again. With `--max-speed inf`, or nan, a run that keeps to a pace had every
+        # answer after its first at the far end of its stretch, and with nought or less it
+        # kept to no speed anybody has. Its log says the speed on the first scan (`ways`),
+        # and `Infinity` is a line no reader of a log takes, so that scan was lost with
+        # what the run was made with.
+        parser.error(
+            "--max-speed: the most you move at is a finite number of metres a second, "
+            f"above nought, not {args.max_speed:g}"
         )
     geocode_only = [
         flag

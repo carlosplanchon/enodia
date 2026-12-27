@@ -12,7 +12,9 @@ be the GPS set against itself. And a walk that is in the map already is left out
 first, since each of its scans would find itself there.
 
 A log that `--locate --watch` wrote (`--log`) gives what the run showed. The log of any
-other walk gives what it would have shown.
+other walk gives what it would have shown. Such a log says how the run went about its
+answers (`ways_to_json`) and what it said after each scan (`said_of`), so that what is
+made of it afterwards can be set against what was made of it then.
 
 Gone through again, a run gives its answers one at a time and as they are asked for
 (`Rerun`), so that somebody can be looking at the first of them while the last are still
@@ -30,8 +32,10 @@ from datetime import datetime, timedelta
 from functools import cached_property
 from math import hypot, inf, sqrt
 from statistics import mean, median
+from typing import Any
 
 from enodia.fingerprint import (
+    AUTO,
     ON_FOOT,
     TRAVELS,
     Fingerprint,
@@ -48,7 +52,7 @@ from enodia.fingerprint import (
     without_walk,
 )
 from enodia.geotag import Fix, LiveGps
-from enodia.netlog import FLAG_EVENT, SCAN_FAILED_EVENT, LogRecord, counted
+from enodia.netlog import FLAG_EVENT, SCAN_FAILED_EVENT, LogRecord, counted, number
 from enodia.reconcile import Estimate, LastHeard, estimate_from, merged_scans, signal_weight
 from enodia.streets import Line, distance_metres, east_north, line_length_m, nearest_point
 from enodia.track import DOUBTFUL, Beside, GpsTrack
@@ -467,6 +471,156 @@ class Ways:
     by_rarity: bool = True
     along: str = "levels"
 
+    def run(self, fingerprints: Sequence[Fingerprint]) -> LiveRun:
+        """A run against a map that goes about its answers so, and has heard nothing yet."""
+        first = self.travel or ON_FOOT  # as a run that works it out starts
+        pace = None
+        if self.paced:
+            pace = Pace.of(fingerprints, first.max_speed_ms, first.acceleration_ms2)
+        return LiveRun(
+            fingerprints,
+            pace,
+            self.sequence,
+            self.by_signal,
+            self.by_rarity,
+            self.along,
+            self.travel,
+        )
+
+
+# The ways of a run as a log says them, each by the option of the command it is, in that
+# option's own words. What each word stands for in `Ways`:
+MATCH = {"networks": False, "signal": True}  # by_signal
+WEIGH = {"rarity": True, "alike": False}  # by_rarity
+ALONG = ("levels", "matches")
+SEQUENCE = ("tie", "path")
+WAYS = ("travel", "max_speed", "walking_pace", "along", "match", "weigh", "sequence")
+
+
+def _travel_name(travel: Travel) -> str | None:
+    """Which of the travels there are one is, whatever the most its speed is taken for."""
+    return next((name for name, one in TRAVELS.items() if one.said == travel.said), None)
+
+
+def ways_to_json(ways: Ways) -> dict[str, Any]:
+    """How a run goes about its answers as its log says it, on the first of its scans.
+
+    By the options of `--locate --watch` and in their words, so that the command can be
+    read off it: `travel`, `walking_pace`, `along`, `match`, `weigh` and `sequence`, and
+    `max_speed`, in metres a second, where the most the speed is taken for is not the one
+    `travel` has, and None where it is. The inverse of `ways_from_json`.
+
+    Only the words: what each of them does is in the version of Enodia the same scan
+    names (`capture`). A travel that is none of the three there are is written by what it
+    calls itself, which no log can be read back to.
+    """
+    travel, most = ways.travel, None
+    if travel is None:
+        named = AUTO
+    else:
+        named = _travel_name(travel)
+        if named is None:
+            named = travel.said
+        elif travel.max_speed_ms != TRAVELS[named].max_speed_ms:
+            most = travel.max_speed_ms
+    return {
+        "travel": named,
+        "max_speed": most,
+        "walking_pace": ways.paced,
+        "along": ways.along,
+        "match": "signal" if ways.by_signal else "networks",
+        "weigh": "rarity" if ways.by_rarity else "alike",
+        "sequence": ways.sequence,
+    }
+
+
+def ways_from_json(fields: Any) -> Ways | None:
+    """The ways a log says a run went about its answers (`LogRecord.ways`), or None where
+    it says none, or some that this cannot make a run of.
+
+    Every one of them has to be there and be one this knows, and there may be no other
+    but the map they were for. Ways that are half read are other ways, and a run made of
+    them would be taken for the one the log is of: so would one made without a way that a
+    later Enodia has and this does not know.
+    """
+    if not isinstance(fields, dict) or set(fields) - {"map"} != set(WAYS):
+        return None
+    named, most = fields.get("travel"), fields.get("max_speed")
+    if named == AUTO:
+        travel = None
+    elif isinstance(named, str) and named in TRAVELS:
+        travel = TRAVELS[named]
+    else:
+        return None
+    if most is not None:
+        speed = number(most)
+        # As the command has it: a speed is more than nought, and there is none to
+        # take for the most where the run works out how somebody goes.
+        if speed is None or speed <= 0 or travel is None:
+            return None
+        travel = replace(travel, max_speed_ms=speed)
+    paced, along, sequence = (fields.get(key) for key in ("walking_pace", "along", "sequence"))
+    match, weigh = fields.get("match"), fields.get("weigh")
+    known = (
+        isinstance(paced, bool)
+        and along in ALONG
+        and sequence in SEQUENCE
+        and isinstance(match, str)
+        and match in MATCH
+        and isinstance(weigh, str)
+        and weigh in WEIGH
+    )
+    if not known:
+        return None
+    return Ways(travel, paced, sequence, MATCH[match], WEIGH[weigh], along)
+
+
+def _answer(location: Location | None) -> dict[str, Any] | None:
+    """An answer as a log says it: the place as a map file has one, and how sure it is."""
+    if location is None:
+        return None
+    place = location.place
+    lat, lon = place.coordinates or (None, None)
+    return {
+        "from": place.name_from,
+        "to": place.name_to,
+        "fraction": round(place.fraction, 4),
+        "lat": None if lat is None else round(lat, 6),
+        "lon": None if lon is None else round(lon, 6),
+        "length_m": None if place.length_m is None else round(place.length_m, 1),
+        "score": round(location.score, 4),
+        "within_m": None if location.within_m is None else round(location.within_m, 1),
+        "uncertain": location.uncertain,
+    }
+
+
+def said_of(run: LiveRun, step: Step) -> dict[str, Any]:
+    """What a run said after a scan, as its log keeps it, taken down before the run goes on
+    to the next one.
+
+    `found` is what the scan matched and `shown` where the run had somebody after it, each
+    None or an answer: the place as a map file has one (`from`, `to`, `fraction`, `lat`,
+    `lon`, `length_m`), the `score` it matched by, how far off it may be (`within_m`) and
+    whether another stretch matched as well (`uncertain`). They are one answer while the
+    run goes by its scans. `shown` alone is the answer before, held over a scan that
+    matched nothing, and `found` alone a match that was not enough to go by.
+
+    Beside them is what the run works out for itself and goes by from then on, where it
+    is left to: `going`, how it took somebody to be going, of a run nobody told
+    (`--travel auto`), and `card_offset_db`, what it corrected the levels of the scan by,
+    or None while it corrects nothing, of one that matches by the signal.
+
+    What a panel says beside an answer, how many walks agreed and how many networks the
+    map knew, is not kept: it comes of going through the scans again in the same ways.
+    """
+    said: dict[str, Any] = {"found": _answer(step.found), "shown": _answer(step.shown)}
+    if run.speedometer is not None:
+        said["going"] = _travel_name(run.travel)
+    if run.calibration is not None:
+        offset = run.calibration.offset
+        said["card_offset_db"] = None if offset is None else round(offset, 1)
+    return said
+
 
 class Rerun:
     """A walk gone through again as `--locate --watch` goes through its scans, one at a time.
@@ -516,20 +670,8 @@ class Rerun:
         """Have a run that has heard nothing yet, and a GPS that has been asked nothing."""
         if ways.travel is None and not self._placed:
             raise RunCheckError("the map has no coordinates to tell how fast you went by")
-        first = ways.travel or ON_FOOT  # as a run that works it out starts
-        pace = None
-        if ways.paced:
-            pace = Pace.of(self._rest, first.max_speed_ms, first.acceleration_ms2)
         self.ways = ways
-        self.run = LiveRun(
-            self._rest,
-            pace,
-            ways.sequence,
-            ways.by_signal,
-            ways.by_rarity,
-            ways.along,
-            ways.travel,
-        )
+        self.run = ways.run(self._rest)
         track = self._track
         self.beside = None
         if track is not None:

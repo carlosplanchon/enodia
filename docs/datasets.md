@@ -38,6 +38,10 @@ The manifest takes from that record the fields its table lists. The rest of it s
 packaged log: the description of each card down to its firmware and its antennas, and what
 `--equipment` said. A public export has none of it.
 
+The log of a run that was followed also says which map the run had and how it went about its
+answers, and what it said after each scan. All of that stays in the packaged log as well, and
+none of it is in the manifest or in a public export.
+
 A notebook is optional. Put it after the log to include it. A log with multiple outings needs
 `--outing TOKEN`. Without a choice the command lists the tokens and stops. Selecting an outing
 keeps the original bytes of the records in that outing. A truncated record stops packaging.
