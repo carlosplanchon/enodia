@@ -1823,6 +1823,17 @@ engine that is not installed is given up on, since that is not a matter of waiti
 of any of this while it lasts, there being nothing to say it with, but silence where the time is due
 is heard, and the voice is back as soon as it can be.
 
+An espeak-ng that neither fails nor ends was waited for without a limit, and that was the same
+silence. It waits for the sound system to take what it says, and one that takes nothing has it wait
+for good, with everything said after it waiting behind, and nothing printed of why. It has ten
+seconds now and one more for each byte of the text, and is ended then. That is a great deal: a
+phrase of a walk is about a tenth of a second a byte. But a name is up to 32 bytes of anything, and
+a letter of a script that the voice does not read is said by what it is called. The slowest of
+26,400 names made of one character over and over was 35 seconds long, a Ukrainian letter in the
+Spanish voice, and it has 43. What was waiting behind a phrase that got stuck is dropped, since it
+is as late as that took and the time may be in it, which the notebook is written from. A failed scan
+that was dropped is said again by the minute, and what the next cycle has to say is current.
+
 That is the other half of the same argument. Refusing bad input at the door is worth doing
 because the alternative is a wrong answer. Refusing to carry on when a peripheral read fails
 is not, because the alternative is four hours in a bag with nothing recorded. Which of the two

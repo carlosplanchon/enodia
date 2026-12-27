@@ -1211,7 +1211,9 @@ is what the notebook is written from, so a status that arrives while speech is b
 and the next cycle brings a current one. Events are never skipped.
 
 What the engine fails to say is printed, `could not say`, with the reason, and the next thing is
-tried. An engine that is not installed is the one that is given up on, `voice disabled`.
+tried. An engine that does not finish is ended, ten seconds and one more for each byte of the text
+after it began, and what was waiting behind it is not said, since it would be late. An engine that
+is not installed is the one that is given up on, `voice disabled`.
 
 `--quiet` turns the table around: nothing about networks or connections is spoken (it is all in
 the log), and what remains is the time, every cycle or every `--say-time-every` seconds, the

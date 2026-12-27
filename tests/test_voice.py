@@ -2,6 +2,7 @@
 
 import errno
 import io
+import os
 import subprocess
 import sys
 import threading
@@ -111,7 +112,7 @@ def test_run_translates_missing_binary(monkeypatch):
 
     monkeypatch.setattr(voice.subprocess, "run", missing)
     with pytest.raises(VoiceUnavailable):
-        voice._run(["nope"])
+        voice._run(["nope"], "hi")
 
 
 def test_run_includes_stderr_in_the_error(monkeypatch):
@@ -120,7 +121,7 @@ def test_run_includes_stderr_in_the_error(monkeypatch):
 
     monkeypatch.setattr(voice.subprocess, "run", failing)
     with pytest.raises(VoiceError, match="status 2: something went wrong"):
-        voice._run(["/usr/bin/espeak-ng"], capture_output=True)
+        voice._run(["/usr/bin/espeak-ng"], "hi")
 
 
 def test_engine_failure_raises_voice_error(monkeypatch, engines):
@@ -371,7 +372,7 @@ def test_background_voice_generate_file_is_synchronous(monkeypatch, tmp_path):
     controller = VoiceController(ESpeak())
     monkeypatch.setattr(voice, "_which", lambda *names: "/usr/bin/espeak-ng")
     calls = []
-    monkeypatch.setattr(voice, "_run", lambda argv, **kw: calls.append(argv))
+    monkeypatch.setattr(voice, "_run", lambda argv, text: calls.append(argv))
     BackgroundVoice(controller).generate_file(tmp_path / "out.wav", "hello")
     assert calls and "-w" in calls[0]
 
@@ -451,7 +452,7 @@ def test_an_engine_the_system_does_not_start_is_not_one_that_is_not_installed(mo
 
     monkeypatch.setattr(voice.subprocess, "run", refused)
     with pytest.raises(VoiceError, match="espeak-ng could not be run: Resource temp") as info:
-        voice._run(["/usr/bin/espeak-ng"])
+        voice._run(["/usr/bin/espeak-ng"], "hi")
     assert not isinstance(info.value, VoiceUnavailable)
 
 
@@ -476,6 +477,44 @@ def test_a_voice_that_could_not_start_its_engine_once_says_the_next_thing(
     out = capsys.readouterr().out
     assert f"could not say 'Scan failed on wlan0': {engine} could not be run: " in out
     assert speaking.available
+
+
+def test_an_engine_that_never_ends_is_ended_and_what_waited_behind_it_is_not_said(
+    monkeypatch, tmp_path, capsys
+):
+    # The sound system takes nothing, say, and the engine waits for it for good. So did the
+    # walk's voice, with everything after it waiting behind and nothing printed of why.
+    said, began, engine = tmp_path / "said.txt", tmp_path / "began", tmp_path / "espeak-ng"
+    engine.write_text(f'#!/bin/sh\necho $$ > "{began}"\nexec sleep 60\n')
+    engine.chmod(0o755)
+    monkeypatch.setattr(voice.shutil, "which", lambda name: str(engine))
+    monkeypatch.setattr(voice, "STUCK_AFTER_S", 0.5)
+    monkeypatch.setattr(voice, "STUCK_PER_BYTE_S", 0.0)
+    speaking = BackgroundVoice(VoiceController(ESpeak()))
+    speaking.say("Scan failed on wlan0. And the rest of it.")
+    speaking.say("12 hours, 30 minutes")  # as `--say-time-every` has it: an event, that waits
+    with speaking._cv:
+        assert speaking._cv.wait_for(lambda: not speaking._queue and not speaking._speaking, 10)
+    assert speaking.dropped == 1
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(began.read_text()), 0)  # and nothing of it is left running
+    engine.write_text(f'#!/bin/sh\ncat >> "{said}"\n')
+    speaking.say("12 hours, 31 minutes")
+    speaking.close()
+    assert said.read_text(encoding="utf-8") == "12 hours, 31 minutes\n"
+    out = capsys.readouterr().out
+    assert out.count("could not say") == 1  # the rest of it would be as late, and is not tried
+    assert f"could not say 'Scan failed on wlan0.': {engine} had not finished after" in out
+    assert speaking.available
+
+
+def test_an_engine_has_the_time_that_the_slowest_name_takes(run, engines):
+    # A network's name is 32 bytes of anything. Sixteen of a letter that the voice says by
+    # what it is called were 34.7 seconds of audio, measured, and are not to be cut short.
+    ESpeak().say("\u0454" * 16, lang="es-ES")
+    assert run.calls[-1][1]["timeout"] == pytest.approx(43)
+    ESpeak().say("mark 3")
+    assert run.calls[-1][1]["timeout"] == pytest.approx(17)
 
 
 class Raising:

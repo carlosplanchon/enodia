@@ -26,6 +26,13 @@ from enodia.netlog import shown, writable
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
+# How long an engine may take over a text before it is taken to be stuck: so many seconds,
+# and so many more for each byte of it. What it takes is the audio, and a phrase of a walk
+# has about a tenth of a second of that to a byte. A name may be 32 bytes of anything, though,
+# and one letter of another script is said by its own name, and more: 1.08 seconds a byte is the
+# most espeak-ng 1.52 took over such a name, of the 26,400 it was given, 35 seconds in all.
+STUCK_AFTER_S, STUCK_PER_BYTE_S = 10.0, 1.0
+
 
 class Speaker(Protocol):
     """What the monitor needs from a voice: `say`, and nothing else.
@@ -52,6 +59,10 @@ class VoiceUnavailable(VoiceError):
     """The speech engine is not installed."""
 
 
+class VoiceStuck(VoiceError):
+    """The speech engine did not finish in any time that what it was given can take."""
+
+
 def split_into_sentences(text: str) -> list[str]:
     """Split text where '.', '!' or '?' is followed by whitespace."""
     return [sentence for sentence in _SENTENCE_END.split(text.strip()) if sentence]
@@ -76,15 +87,24 @@ def _which(*names: str) -> str | None:
     return None
 
 
-def _run(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess:
-    """Run `argv` (never through a shell) and translate failures into VoiceError.
+def _run(argv: Sequence[str], text: str) -> subprocess.CompletedProcess:
+    """Run `argv` (never through a shell) on `text`, and translate failures into VoiceError.
 
     One that could not be started is a failure as well: a machine that has no process or
     no open file left to give for a moment, or a binary that is not for it. It is not an
     engine that is not installed, which is given up on, since the next time it may start.
+
+    And one that does not end is ended. An engine waits for the sound system to take what
+    it says, and one that takes nothing has it wait for good.
     """
+    given = _piped(text)
+    limit = STUCK_AFTER_S + STUCK_PER_BYTE_S * len(given.encode("utf-8"))
     try:
-        return subprocess.run(list(argv), check=True, **kwargs)
+        return subprocess.run(
+            list(argv), check=True, input=given, text=True, encoding="utf-8", timeout=limit
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise VoiceStuck(f"{argv[0]} had not finished after {limit:.0f} seconds") from exc
     except FileNotFoundError as exc:
         raise VoiceUnavailable(f"{argv[0]} is not installed") from exc
     except subprocess.CalledProcessError as exc:
@@ -168,12 +188,11 @@ class ESpeak:
 
     def say(self, text: str, lang: str = "en-US") -> None:
         """Speak `text` through the engine's audio output."""
-        _run([*self._argv(lang), "--stdin"], input=_piped(text), text=True, encoding="utf-8")
+        _run([*self._argv(lang), "--stdin"], text)
 
     def try_silently(self, lang: str = "en-US") -> None:
         """Have the engine work a word out in `lang` without a sound, or raise as `say` would."""
-        argv = [*self._argv(lang), "-q", "--stdin"]
-        _run(argv, input=_piped("Preflight"), text=True, encoding="utf-8")
+        _run([*self._argv(lang), "-q", "--stdin"], "Preflight")
 
     def generate_file(
         self,
@@ -182,8 +201,7 @@ class ESpeak:
         lang: str = "en-US",
     ) -> subprocess.CompletedProcess:
         """Write `text` as a WAV file at `destiny_path`."""
-        argv = [*self._argv(lang), "-w", str(destiny_path), "--stdin"]
-        return _run(argv, input=_piped(text), text=True, encoding="utf-8")
+        return _run([*self._argv(lang), "-w", str(destiny_path), "--stdin"], text)
 
 
 def default_voice() -> ESpeak | None:
@@ -200,6 +218,8 @@ class VoiceController:
         self.selected_voice: Any = None
         self.prefix = prefix
         self.disabled_reason: str | None = None
+        # Whether the engine got stuck over the last thing said, for whoever has more waiting.
+        self.stuck = False
         if voice is not None:
             self.load_voice(voice)
 
@@ -228,7 +248,8 @@ class VoiceController:
         """Say `text` with the loaded voice.
 
         What cannot be said is printed with the reason, whatever the engine raised, and
-        the next thing is tried: nothing an engine does is where a walk ends.
+        the next thing is tried: nothing an engine does is where a walk ends. Of a text
+        the engine got stuck over (`VoiceStuck`) the rest is not said.
 
         :param silent: only print, do not speak.
         :param say_silent: do not print the "Say (...) > text" line.
@@ -244,6 +265,7 @@ class VoiceController:
             say_print(text, silent, silent_text)
         if silent or not text or not self.available:
             return
+        self.stuck = False
         statements = split_into_sentences(text) if split_sentences else [text]
         for statement in statements:
             if print_statement:
@@ -253,6 +275,10 @@ class VoiceController:
             except VoiceUnavailable as exc:
                 self.disabled_reason = str(exc)
                 print(f"{self.prefix}voice disabled: {exc}")
+                return
+            except VoiceStuck as exc:
+                self.stuck = True
+                print(f"{self.prefix}could not say {statement!r}: {exc}")
                 return
             except VoiceError as exc:
                 print(f"{self.prefix}could not say {statement!r}: {exc}")
@@ -404,6 +430,10 @@ class BackgroundVoice:
         thing raised that was no `VoiceError`, an engine that the system would not start
         for a moment, and nothing started another: the walk went on, its log filling as
         it should, and nothing of it was heard from there to the end.
+
+        What was waiting behind something the engine got stuck over is not said. It has
+        waited for as long as that took, up to a minute, and the time is one of the things
+        that wait: said late it is wrong, and the notebook is written from it.
         """
         while True:
             with self._cv:
@@ -423,6 +453,9 @@ class BackgroundVoice:
                     print(f"{self.controller.prefix}could not say {text!r}: {exc!r}")
             finally:
                 with self._cv:
+                    if self.controller.stuck:
+                        self.dropped += len(self._queue)
+                        self._queue.clear()
                     self._speaking = False
                     self._cv.notify_all()
 
