@@ -850,6 +850,10 @@ def scan_fields(asked: Iterable[int] | None, took: float | None) -> dict[str, An
     return fields
 
 
+# No number of an interface: that of one that was never looked at.
+NEVER = ""
+
+
 def _radio_of(capture: Mapping[str, Any], interface: str) -> Any:
     """The card behind `interface` as what recorded a walk describes it, or None."""
     for radio in capture.get("radios") or ():
@@ -863,7 +867,8 @@ class NetworkLog:
 
     `capture` is what the walk is recorded with, which its first scan says, and `cards`
     asks what cards there are now (`provenance.described_cards`), for one that comes into
-    the walk later to be described as well.
+    the walk later to be described as well. `number` is what the kernel has an interface by
+    (`provenance.interface_number`), which is another when it is another card.
     """
 
     def __init__(
@@ -872,9 +877,10 @@ class NetworkLog:
         *,
         capture: dict[str, Any] | None = None,
         cards: Callable[[], dict[str, Any]] | None = None,
+        number: Callable[[str], str | None] = lambda interface: None,
     ) -> None:
         self.path = Path(path)
-        self._cards = cards
+        self._cards, self._number = cards, number
         self.captures(capture)
         self._ways: dict[str, Any] | None = None
         # One handle on a file is one run of the loop, and that is one walk, so
@@ -955,7 +961,8 @@ class NetworkLog:
         # Of several cards that scan as one, one that is not in this is one that could not,
         # and nothing else says so.
         if interface is None and heard_by:
-            self._looked_at.intersection_update(writable(card) for card in heard_by)
+            for card in self._looked_at.keys() - {writable(card) for card in heard_by}:
+                del self._looked_at[card]
         self._capture = self._ways = None
         return record
 
@@ -966,14 +973,17 @@ class NetworkLog:
         plugged in half way was in no description, and whoever set the two against each
         other was told that both were the first. So a card is looked at when it gives the
         walk its first scan, and again when it is back after it could not scan: what is back
-        under a name may be another card. It is said again where that is not what was said.
+        under a name may be another card. One changed for another between two scans, with
+        none failed, is told by the number the kernel has its interface by. It is said again
+        where that is not what was said.
         """
         if self._settings is None or self._cards is None:
             return self._capture
         # By their names as the description has them.
-        new = {writable(card) for card in cards} - self._looked_at
+        numbers = {writable(card): self._number(card) for card in cards}
+        new = {card for card, one in numbers.items() if self._looked_at.get(card, NEVER) != one}
         if new:
-            self._looked_at |= new
+            self._looked_at |= numbers
             now, said = self._cards(), self._settings
             # Of one that cannot be described now, what was said of it stands.
             if any(
@@ -1048,7 +1058,7 @@ class NetworkLog:
         if interface is None:
             self._looked_at.clear()
         else:
-            self._looked_at.discard(writable(interface))
+            self._looked_at.pop(writable(interface), None)
         return self._append(SCAN_FAILED_EVENT, interface, reason=reason, cycle=cycle)
 
     def record_suspended(self, seconds: float) -> None:
@@ -1079,8 +1089,12 @@ class NetworkLog:
         """Have the next scan say what it is recorded with and how it was asked for: the first
         of a walk, and one that is not asked for as the ones before it were."""
         self._capture = self._settings = settings
-        # The cards whose description is known to be of the card that is there.
-        self._looked_at = {radio.get("interface") for radio in (settings or {}).get("radios") or ()}
+        # The cards whose description is known to be of the card that is there, each with the
+        # number of its interface when it was looked at.
+        described = [radio.get("interface") for radio in (settings or {}).get("radios") or ()]
+        self._looked_at: dict[str, str | None] = {
+            name: self._number(name) for name in described if isinstance(name, str)
+        }
 
     def goes_by(self, ways: dict[str, Any]) -> None:
         """Have the next scan say how the run that is followed goes about its answers from

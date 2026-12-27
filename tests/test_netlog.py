@@ -1542,6 +1542,28 @@ def test_a_card_that_comes_into_a_walk_is_described_at_its_first_scan(tmp_path):
     assert asked == [2] * 4 + [1] and list(cards_of(path)) == [0, 2, 9]
 
 
+def test_a_card_changed_for_another_between_two_scans_is_told_by_its_number(tmp_path):
+    # With a scan a minute there is time for it, and none fails to say that it was gone.
+    numbers, there, asked = {"wlan0": "3"}, [card("wlan0")], []
+
+    def cards():
+        asked.append(numbers["wlan0"])
+        return {"radios": list(there), "wifi_cards": None}
+
+    path = tmp_path / "walk.jsonl"
+    log = NetworkLog(path, capture={"radios": there[:]}, cards=cards, number=numbers.get)
+    log.record_scan([], "wlan0")
+    there[0] = card("wlan0", id="3:4")
+    numbers["wlan0"] = "7"
+    log.record_scan([], "wlan0")  # 1
+    log.record_scan([], "wlan0")
+    assert asked == ["7"] and cards_of(path)[1] == [("wlan0", "3:4")]
+    numbers["wlan0"] = "8"  # the same one, taken out and put back, or its driver loaded again
+    log.record_scan([], heard_by=("wlan0",))
+    log.record_scan([], heard_by=("wlan0",))
+    assert asked == ["7", "8"] and list(cards_of(path)) == [0, 1]
+
+
 def test_a_card_that_comes_among_others_that_scan_as_one_is_described_there(tmp_path):
     # The scans of `--locate --watch` name no card: they are what all of them heard. The
     # ones that answered are told apart, and one that is not among them could not scan.

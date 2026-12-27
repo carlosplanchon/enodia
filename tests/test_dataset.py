@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -104,6 +105,7 @@ def test_a_card_plugged_in_on_the_way_is_in_the_manifest_and_in_what_is_shared(
         (net / card / "device").mkdir()
         (net / card / "device" / "vendor").write_text("0x1234\n")
         (net / card / "device" / "device").write_text(f"{product}\n")
+        (net / card / "ifindex").write_text(f"{int(product, 16)}\n")
 
     plug_in("wlan0", "0x0001")
     path = tmp_path / "walk.jsonl"
@@ -113,6 +115,10 @@ def test_a_card_plugged_in_on_the_way_is_in_the_manifest_and_in_what_is_shared(
     for cycle in (2, 3):
         log.record_scan([], "wlan0", cycle)
         log.record_scan([], "wlan1", cycle)
+    # And one changed for another under its name, with no scan failed to say so.
+    shutil.rmtree(net / "wlan1")
+    plug_in("wlan1", "0x0003")
+    log.record_scan([], "wlan1", 4)
     dataset.create(path, tmp_path / "own")
     dataset.export(tmp_path / "own", tmp_path / "shared", b"k" * 32, keep_equipment=True)
     for made in ("own", "shared"):
@@ -120,6 +126,7 @@ def test_a_card_plugged_in_on_the_way_is_in_the_manifest_and_in_what_is_shared(
         assert [(run["first_scan"], [radio["id"] for radio in run["radios"]]) for run in runs] == [
             (1, ["1234:0001"]),
             (3, ["1234:0001", "1234:0002"]),
+            (6, ["1234:0001", "1234:0003"]),
         ]
 
 

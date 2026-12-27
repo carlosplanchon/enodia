@@ -327,6 +327,16 @@ def radios(interfaces: Sequence[str] | None) -> list[dict[str, Any]]:
     return result
 
 
+def interface_number(interface: str) -> str | None:
+    """The number the kernel has an interface by, or None where it has none of that name.
+
+    It gives each one that appears a number of its own, so one that went and came back has
+    another, under the same name. That is read in a few microseconds, at every scan, where
+    describing the card again takes some milliseconds and is asked of its driver.
+    """
+    return _line(NET / interface / "ifindex")
+
+
 def described_cards(interfaces: Sequence[str] | None) -> dict[str, Any]:
     """What a recording says of its cards, as they are now: at its start, and again when
     one comes into the walk that was not there, or comes back (`NetworkLog`).

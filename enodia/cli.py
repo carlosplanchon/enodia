@@ -106,7 +106,7 @@ from enodia.preflight import (
     run_preflight,
     shutting_the_lid,
 )
-from enodia.provenance import capture_settings, described_cards
+from enodia.provenance import capture_settings, described_cards, interface_number
 from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
     LastHeard,
@@ -943,7 +943,12 @@ def recording_log(path: Path, args: argparse.Namespace) -> NetworkLog:
     settings = capture_settings(
         args.interface, sweep_of(args), args.interval, args.fresh, equipment_of(args)
     )
-    return NetworkLog(path, capture=settings, cards=partial(described_cards, args.interface))
+    return NetworkLog(
+        path,
+        capture=settings,
+        cards=partial(described_cards, args.interface),
+        number=interface_number,
+    )
 
 
 @contextmanager

@@ -2269,11 +2269,13 @@ its scans in the log and was in no description, so the manifest had one card, an
 took whatever cards were described where a side's own was not, gave it the hardware of the first and
 said that the two were the same. That is the one thing the report is read for. So a card is looked
 at when it gives the walk its first scan, and again when it is back after it could not scan, since
-what is back under a name may be another card. Where it is not what was said, that scan says it all
-again. A card that only went and came back is said once. The scans of a run that is followed are
-what all its cards heard between them, and name none. So the look says which cards answered, and a
-card that is in one and was not in the one before is looked at. And a side whose card is described
-nowhere, as in the logs written before this, is told to be one nobody can tell.
+what is back under a name may be another card. With a scan a minute there is time to change one for
+another and have none fail, so the number the kernel has the interface by is read at every scan: it
+gives a new one to each that appears, whatever its name. Where it is not what was said, that scan
+says it all again. A card that only went and came back is said once. The scans of a run that is
+followed are what all its cards heard between them, and name none. So the look says which cards
+answered, and a card that is in one and was not in the one before is looked at. And a side whose
+card is described nowhere, as in the logs written before this, is told to be one nobody can tell.
 
 **The cards are in the manifest now, a field at a time.** What says what a dataset is without
 opening it is its manifest, and which card made it is part of that. Schema 2 has each card as
