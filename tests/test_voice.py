@@ -420,6 +420,36 @@ def test_espeak_gets_a_final_newline_so_a_trailing_number_is_said(run, engines):
     assert run.calls[-1][1]["input"] == "mark 3\n"
 
 
+def test_a_name_that_no_pipe_takes_is_said_and_ends_no_thread_that_speaks(monkeypatch, tmp_path):
+    # Half of a pair is text that no pipe writes, and a place had one, in a map made by
+    # another program. The engine was handed it on its standard input, the pipe refused
+    # it in the thread that speaks, and that was the end of the thread: the run went on
+    # and nothing of it was said from there to the end. An engine that is a pipe, then,
+    # and no recorder standing in for one.
+    said = tmp_path / "said.txt"
+    engine = tmp_path / "espeak-ng"
+    engine.write_text(f'#!/bin/sh\ncat >> "{said}"\n')
+    engine.chmod(0o755)
+    monkeypatch.setattr(voice.shutil, "which", lambda name: str(engine))
+    speaking = BackgroundVoice(VoiceController(ESpeak()))
+    speaking.prints = False
+    speaking.say("Middle to Sta\ud83drt")
+    speaking.say("60 percent")
+    speaking.close()
+    # The mark of a character that could not be read, for which espeak-ng says nothing.
+    assert said.read_text(encoding="utf-8") == "Middle to Sta\ufffdrt\n60 percent\n"
+
+
+def test_what_an_engine_is_given_is_text_whoever_asks(run, engines, tmp_path):
+    from enodia.voice import _piped
+
+    assert _piped("Sta\ud83drt") == "Sta\ufffdrt\n" and _piped("mark 3\n") == "mark 3\n"
+    assert _piped("Ñandú 東京 \U0001f4e1") == "Ñandú 東京 \U0001f4e1\n"  # which is text
+    ESpeak().say("wl\udcf1")
+    ESpeak().generate_file(tmp_path / "x.wav", "wl\udcf1")
+    assert [kwargs["input"] for _, kwargs in run.calls] == ["wl\ufffd\n", "wl\ufffd\n"]
+
+
 def test_a_muted_voice_says_nothing_of_what_it_missed(capsys):
     controller = BlockingController()
     voice = BackgroundVoice(controller)

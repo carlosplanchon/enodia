@@ -2298,6 +2298,76 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
     return 0
 
 
+# The ways a stream has with what it cannot write, and with what it cannot read, that refuse
+# none of it. Left to itself Python gives its standard output none of them, and its input
+# only the one it is given here. So a stream found with another was given it on purpose, by
+# PYTHONIOENCODING or by a program that calls `main`, and is left as it was chosen.
+WRITES_ANYTHING = frozenset(
+    {"backslashreplace", "ignore", "namereplace", "replace", "xmlcharrefreplace"}
+)
+READS_ANYTHING = frozenset({"backslashreplace", "ignore", "replace", "surrogateescape"})
+
+
+@contextmanager
+def _handling(stream: Any, errors: str, as_good: frozenset[str]) -> Iterator[None]:
+    """A stream that does as `errors` says with what it cannot write, or read, for a while.
+
+    Unless what it was found doing is `as_good`. Then it is as it was found: it may be
+    that of a program that called `main`, and goes on after. What such a program or a
+    test has put in the place of one, and is no stream of bytes, takes any text as it is.
+    One that is closed is left alone, and so is one that has been read from and is not at
+    its end, which cannot be changed, before or after: a stream set to read whatever comes
+    stays that way for as long as more may come.
+    """
+    found = getattr(stream, "errors", None)
+    change = getattr(stream, "reconfigure", None)
+    if change is None or found in as_good:
+        yield
+        return
+    try:
+        change(errors=errors)
+    except (OSError, ValueError):
+        yield
+        return
+    try:
+        yield
+    finally:
+        with suppress(OSError, ValueError):
+            change(errors=found)
+
+
+@contextmanager
+def refusing_nothing() -> Iterator[None]:
+    """Have a command print whatever it has to, and read whatever is typed, while it runs.
+
+    A word of the command line is bytes, the name of a file among them, and where it is
+    no UTF-8 it reaches Python as text that no UTF-8 writes. A walk logged into a file so
+    named went well and ended in a traceback at its last line, the one that says where
+    the log is, and a log so named with two walks in it was never reconciled, for the
+    line that says which of them is read. That was a Python before 3.15, whose standard
+    output refuses such text in every locale but C. The one after writes it as the bytes
+    it was, and refused the rest as the others did: half of a pair, which a map made by
+    another program spelled in the name of a place, at the line that says where you are,
+    and whatever the terminal has no letter for, a network named in Japanese on one that
+    is not UTF-8.
+
+    So standard output writes what it cannot the way Python spells it, `\\udcf1` or
+    `\\u30c6`, and refuses nothing. It is what the error stream of every Python does, so
+    a name is the same in what a command prints and in what it complains of, and what
+    `shown` does with a name that is printed for what it holds. One that was set to write
+    it all some other way, a `?` for each with `PYTHONIOENCODING=utf-8:replace`, does so.
+
+    What is typed is the same the other way round. A Python before 3.15 refuses to read
+    a byte that is no UTF-8, and one typed at a question of `--assistant` ended it in a
+    traceback. It is read as 3.15 reads it and as a word of the command line is, as half
+    of a pair, by which the name of a file typed there is still the name of that file.
+    """
+    written = _handling(sys.stdout, "backslashreplace", WRITES_ANYTHING)
+    with written, _handling(sys.stdin, "surrogateescape", READS_ANYTHING):
+        yield
+
+
+@refusing_nothing()
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)

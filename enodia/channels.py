@@ -104,10 +104,21 @@ def scan_with(
     raises is the reason. An answer with a network in it is asked nothing, which is
     every scan but the rare one, so a walk is no slower for this.
 
+    An ifpeek after 1.7.2 says so itself, by raising `NoWifiInterface` where it answered
+    with nothing. That is the same card that cannot scan, and it is said in the same
+    words, so that a walk reads the same whichever ifpeek it was made with. The one
+    before it is still asked, for as long as it may be the one installed.
+
     This is the scan of the walk, of `--locate` and of `--preflight`, which has to try
     what the walk will try.
     """
-    found = ifpeek.wifi_scan(interface=card, fresh=fresh, frequencies=frequencies)
+    try:
+        found = ifpeek.wifi_scan(interface=card, fresh=fresh, frequencies=frequencies)
+    except getattr(ifpeek, "NoWifiInterface", ()) as told:
+        # Both by `getattr`: 1.7.2 is an ifpeek that may be the one installed, and it has
+        # neither the error nor, to whatever checks these lines, the `daemon` it names.
+        daemon = getattr(told, "daemon")  # noqa: B009
+        raise NoSuchCard(f"{daemon} has no such interface to scan with") from told
     if not found.access_points:
         daemon = ifpeek.wifi_daemon(card)
         if daemon.interface is None:

@@ -3,8 +3,11 @@
 import hashlib
 import importlib.metadata
 import inspect
+import io
 import json
+import os
 import re
+import sys
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
@@ -1897,6 +1900,33 @@ def test_locate_watch_draws_every_cycle_onto_a_live_map(monkeypatch, tmp_path, c
     assert left == ["calles.jsonl", "mapa.jsonl", "vivo.html"]  # nothing half-written behind
 
 
+def test_a_place_or_a_street_spelled_with_half_of_a_pair_ends_no_run(monkeypatch, tmp_path, capsys):
+    # JSON spells a character beyond the first 65,536 as a pair, and a map or a streets
+    # file made by another program may spell one of a pair and not the other in a name.
+    # Read as it stood, the name was text that no file takes: the run ended in a
+    # traceback at the first page it drew the place on, and at the first one with the
+    # street. Each is read with the mark of a character that could not be read.
+    mapa = placed_streets(tmp_path)
+    mapa.write_text(mapa.read_text().replace('"Alfa"', '"Al\\ud83dfa"'))
+    calles = tmp_path / "calles.jsonl"
+    calles.write_text(
+        '{"road": "Riv\\udc00era", "line": [[-34.906, -56.19], [-34.906, -56.188]]}\n'
+    )
+    assert "\\ud83d" in mapa.read_text() and "\\udc00" in calles.read_text()
+    live = tmp_path / "vivo.html"
+    watching(monkeypatch, [heard("Casa", "Kiosco"), heard("Bar")], every=5.0)
+    flags = ["--map", str(mapa), "--cycles", "2", "--live-map", str(live), "--streets", str(calles)]
+    assert cli.main([*WATCH, *flags]) == 0
+    assert 'between "Al\ufffdfa" and "Bravo"' in capsys.readouterr().out
+    page = live.read_text(encoding="utf-8")
+    assert ">Riv\ufffdera</text>" in page and 'between "Charlie" and "Delta"' in page
+    assert sorted(one.name for one in tmp_path.iterdir()) == [
+        "calles.jsonl",
+        "mapa.jsonl",
+        "vivo.html",
+    ]
+
+
 def test_the_live_map_is_shown_once_and_only_when_there_is_a_page(monkeypatch, tmp_path):
     # The menu opens it in the browser, and there is nothing to open until the
     # first scan has been placed and drawn.
@@ -3608,6 +3638,202 @@ def test_a_card_named_with_a_byte_that_is_no_text_is_refused_at_the_door(tmp_pat
     assert not (tmp_path / "xdg").exists()
     # Text that is not ASCII is text, and a card may well be called by it.
     assert not cli.UNWRITABLE.search("wlan\u00f1\U0001f4e1")
+
+
+def refusing(monkeypatch, encoding="utf-8", errors="strict"):
+    """A standard output that refuses what it cannot write, as that of a terminal may.
+
+    What pytest has in its place while a test runs is its own, and how that one is made
+    is nothing for a test to hang on.
+    """
+    out = io.TextIOWrapper(io.BytesIO(), encoding=encoding, errors=errors, newline="\n")
+    monkeypatch.setattr(sys, "stdout", out)
+    return out
+
+
+def printed(out):
+    """What was printed on it, by the bytes that went out."""
+    out.flush()
+    return out.buffer.getvalue().decode(out.encoding)
+
+
+def test_a_log_named_with_a_byte_that_is_no_text_ends_no_walk_where_it_is_named(
+    monkeypatch, tmp_path
+):
+    # What the shell hands over that is no UTF-8 comes in as half of a pair, the name of
+    # a file as any other word, and the standard output of a Python before 3.15 refuses
+    # to write it. The walk went well and ended in a traceback, at its last line, the
+    # one that says where the log is.
+    class FakeMonitor:
+        marks = 0
+
+        def __init__(self, **kwargs):
+            pass
+
+        def resume_from_log(self):
+            return 0
+
+        def close(self, timeout=5.0):
+            pass
+
+        def scan_networks_loop(self, cycles=0):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "WifiMonitor", FakeMonitor)
+    out = refusing(monkeypatch)
+    log = tmp_path / "wa\udcf1lk.jsonl"
+    assert cli.main(["--voice", "none", "--button", "off", "--log", str(log)]) == 0
+    # Spelled as the error stream of every Python spells it, so that a name is the same
+    # in what a command prints and in what it complains of.
+    assert printed(out).endswith(f"\nStopped.\nLog: {tmp_path}/wa\\udcf1lk.jsonl\n")
+    assert out.errors == "strict"  # and the stream is as it was found
+
+
+def test_a_name_the_terminal_has_no_letter_for_is_spelled_out(monkeypatch, tmp_path):
+    # Nor is it only what is no text. A terminal that is not UTF-8 has no letter for a
+    # network named in Japanese, and the list of the open ones ended in a traceback at
+    # the first of them, on every Python.
+    log = tmp_path / "networks.jsonl"
+    log.write_text(
+        '{"time": "2026-09-05T00:14:03-03:00", "event": "scan", "networks": ['
+        '{"ssid": "\\u30c6\\u30b9\\u30c8", "bssid": "11:22:33:44:55:66", "security": "open",'
+        ' "signal_dbm": -60},'
+        '{"ssid": "Caf\\u00e9", "bssid": "11:22:33:44:55:77", "security": "open",'
+        ' "signal_dbm": -70}]}\n'
+    )
+    out = refusing(monkeypatch, encoding="latin-1")
+    assert cli.main(["--open-networks", str(log)]) == 0
+    assert printed(out).splitlines() == [
+        "2026-09-05T00:14:03-03:00\t-60 dBm\t11:22:33:44:55:66\t\\u30c6\\u30b9\\u30c8",
+        "2026-09-05T00:14:03-03:00\t-70 dBm\t11:22:33:44:55:77\tCaf\u00e9",  # which it has
+    ]
+
+
+def test_what_cannot_be_written_is_spelled_out_whatever_the_stream_did_with_it(monkeypatch):
+    # Python 3.15 writes a byte that was no UTF-8 as the byte it was, where the ones
+    # before it refuse. Half of a pair that is none of those it refuses as they do, and
+    # a map made by another program spelled one in the name of a place: `--locate` ended
+    # in a traceback at the line that says where you are. Now nothing is refused, and
+    # the same is printed by all of them.
+    for errors in ("strict", "surrogateescape"):
+        out = refusing(monkeypatch, errors=errors)
+        with cli.refusing_nothing():
+            print("Sta\ud83drt, wa\udcf1lk")
+        assert printed(out) == "Sta\\ud83drt, wa\\udcf1lk\n"
+        assert out.errors == errors
+
+
+def test_a_stream_set_to_refuse_nothing_some_other_way_is_left_to(monkeypatch):
+    # Python sets its own streams to none of these, so one found so was set so: by
+    # PYTHONIOENCODING, or by a program that calls `main`. It writes everything already,
+    # or reads it, and the way it does is the one that was chosen.
+    for chosen, written in (
+        ("replace", b"wa?lk ?\n"),
+        ("ignore", b"walk \n"),
+        ("xmlcharrefreplace", b"wa&#56561;lk &#12486;\n"),
+        ("namereplace", b"wa\\udcf1lk \\N{KATAKANA LETTER TE}\n"),
+        ("backslashreplace", b"wa\\udcf1lk \\u30c6\n"),
+    ):
+        out = refusing(monkeypatch, encoding="ascii", errors=chosen)
+        with cli.refusing_nothing():
+            assert out.errors == chosen
+            print("wa\udcf1lk \u30c6")
+        assert printed(out).encode("ascii") == written
+    for chosen, read in (
+        ("replace", "wa\ufffdlk\n"),
+        ("ignore", "walk\n"),
+        ("backslashreplace", "wa\\xf1lk\n"),
+        ("surrogateescape", "wa\udcf1lk\n"),
+    ):
+        typed = io.TextIOWrapper(io.BytesIO(b"wa\xf1lk\n"), encoding="utf-8", errors=chosen)
+        monkeypatch.setattr(sys, "stdin", typed)
+        with cli.refusing_nothing():
+            assert typed.errors == chosen and sys.stdin.readline() == read
+    # One that only writes all of it, and reads none, is no way to be left reading.
+    for chosen in ("xmlcharrefreplace", "namereplace", "strict", "surrogatepass"):
+        typed = io.TextIOWrapper(io.BytesIO(b"wa\xf1lk\n"), encoding="utf-8", errors=chosen)
+        monkeypatch.setattr(sys, "stdin", typed)
+        with cli.refusing_nothing():
+            assert sys.stdin.readline() == "wa\udcf1lk\n"
+    # Nor is one that writes half of a pair and not what the terminal has no letter for.
+    for chosen in ("strict", "surrogateescape", "surrogatepass"):
+        out = refusing(monkeypatch, encoding="ascii", errors=chosen)
+        with cli.refusing_nothing():
+            print("wa\udcf1lk \u30c6")
+        assert printed(out) == "wa\\udcf1lk \\u30c6\n" and out.errors == chosen
+
+
+def test_standard_output_is_as_it_was_found_however_a_command_ends(monkeypatch, capsys):
+    # It may be the stream of a program that called `main`, and prints of its own after.
+    out = refusing(monkeypatch)
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--no-such-flag"])
+    assert stopped.value.code == 2 and "--no-such-flag" in capsys.readouterr().err
+    assert out.errors == "strict"
+    with pytest.raises(RuntimeError), cli.refusing_nothing():
+        assert out.errors == "backslashreplace"
+        raise RuntimeError("whatever a command ends in")
+    assert out.errors == "strict"
+
+
+def test_what_stands_in_for_standard_output_is_left_as_it_is(monkeypatch):
+    # What a test, or a program that calls `main`, has put in its place and is no stream
+    # of bytes takes any text as it is.
+    kept = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", kept)
+    with cli.refusing_nothing():
+        print("wa\udcf1lk")
+    assert kept.getvalue() == "wa\udcf1lk\n"
+    # A program may have none, or have closed the one it had: there is nothing to print on.
+    monkeypatch.setattr(sys, "stdout", None)
+    with cli.refusing_nothing():
+        print("to nobody")
+    closed = refusing(monkeypatch)
+    closed.close()
+    with cli.refusing_nothing():
+        assert closed.errors == "strict"
+    # And one that spells out already is not asked to.
+    spelling = refusing(monkeypatch, errors="backslashreplace")
+    spelling.reconfigure = lambda **how: pytest.fail(f"asked for {how}")
+    with cli.refusing_nothing():
+        print("wa\udcf1lk")
+    assert printed(spelling) == "wa\\udcf1lk\n" and spelling.errors == "backslashreplace"
+
+
+def test_a_byte_that_is_no_text_is_read_as_it_was_typed(monkeypatch):
+    # The same the other way round. The standard input of a Python before 3.15 refuses
+    # to read a byte that is no UTF-8. It is read as 3.15 reads it, and as a word of the
+    # command line is: half of a pair, by which the name of a file that is typed is
+    # still the name of that file.
+    def typed(sent):
+        stream = io.TextIOWrapper(io.BytesIO(sent), encoding="utf-8", errors="strict")
+        monkeypatch.setattr(sys, "stdin", stream)
+        return stream
+
+    typed(b"wa\xf1lk.jsonl\n")
+    with pytest.raises(UnicodeDecodeError):
+        sys.stdin.readline()
+    stream = typed(b"wa\xf1lk.jsonl\nsecond\n")
+    with cli.refusing_nothing():
+        answer = sys.stdin.readline().rstrip("\n")
+    assert answer == "wa\udcf1lk.jsonl" and os.fsencode(answer) == b"wa\xf1lk.jsonl"
+    # A stream that has been read from, and is not at its end, cannot be changed again,
+    # and goes on reading whatever comes. One that was not read from is as it was found,
+    # and so is one read to its end.
+    assert stream.errors == "surrogateescape" and stream.readline() == "second\n"
+    untouched = typed(b"")
+    with cli.refusing_nothing():
+        assert untouched.errors == "surrogateescape"
+    assert untouched.errors == "strict"
+    ended = typed(b"wa\xf1lk\n")
+    with cli.refusing_nothing():
+        assert ended.read() == "wa\udcf1lk\n"
+    assert ended.errors == "strict"
+    # And nothing is asked of what stands in for one, or of none at all.
+    for stand_in in (io.StringIO("typed\n"), None):
+        monkeypatch.setattr(sys, "stdin", stand_in)
+        with cli.refusing_nothing():
+            pass
 
 
 def test_preflight_checks_the_radio_the_walk_will_actually_use(monkeypatch, capsys, tmp_path):

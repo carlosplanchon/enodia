@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
-from enodia.netlog import shown
+from enodia.netlog import shown, writable
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -104,6 +104,21 @@ def _terminated(text: str) -> str:
     return text if text.endswith("\n") else text + "\n"
 
 
+def _piped(text: str) -> str:
+    """The text as an engine is given it on its standard input, which takes all of it.
+
+    Half of a pair is text that no pipe writes, and a name held one: a place,
+    read out of a map that another program made. The pipe refused it where the
+    name was to be said, in the thread that speaks, and that was the end of the
+    thread: the run went on, and nothing of it was said from there to the end.
+    A map is read without one now, and whoever else hands a name over, each is
+    the mark of a character that could not be read, as it is in a log
+    (`writable`), which espeak-ng says nothing for. The name is said in the two
+    parts it is left in.
+    """
+    return _terminated(writable(text))
+
+
 class ESpeak:
     """eSpeak NG, falling back to the classic `espeak` binary.
 
@@ -145,12 +160,12 @@ class ESpeak:
 
     def say(self, text: str, lang: str = "en-US") -> None:
         """Speak `text` through the engine's audio output."""
-        _run([*self._argv(lang), "--stdin"], input=_terminated(text), text=True, encoding="utf-8")
+        _run([*self._argv(lang), "--stdin"], input=_piped(text), text=True, encoding="utf-8")
 
     def try_silently(self, lang: str = "en-US") -> None:
         """Have the engine work a word out in `lang` without a sound, or raise as `say` would."""
         argv = [*self._argv(lang), "-q", "--stdin"]
-        _run(argv, input=_terminated("Preflight"), text=True, encoding="utf-8")
+        _run(argv, input=_piped("Preflight"), text=True, encoding="utf-8")
 
     def generate_file(
         self,
@@ -160,7 +175,7 @@ class ESpeak:
     ) -> subprocess.CompletedProcess:
         """Write `text` as a WAV file at `destiny_path`."""
         argv = [*self._argv(lang), "-w", str(destiny_path), "--stdin"]
-        return _run(argv, input=_terminated(text), text=True, encoding="utf-8")
+        return _run(argv, input=_piped(text), text=True, encoding="utf-8")
 
 
 def default_voice() -> ESpeak | None:

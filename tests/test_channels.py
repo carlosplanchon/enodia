@@ -731,6 +731,40 @@ def test_a_daemon_with_no_such_card_scanned_nothing(monkeypatch, daemon):
     assert issubclass(NoSuchCard, RuntimeError)
 
 
+def test_an_ifpeek_that_says_so_itself_is_the_same_card_that_cannot_scan(monkeypatch):
+    # ifpeek after 1.7.2 raises for a card the daemon does not have, where it answered
+    # with a scan of nothing. It is said in the same words, so that a walk reads the
+    # same whichever ifpeek it was made with, and the daemon is not asked a second time.
+    class NoWifiInterface(RuntimeError):
+        def __init__(self, daemon, interface=None):
+            super().__init__(daemon, interface)
+            self.daemon, self.interface = daemon, interface
+
+        def __str__(self):
+            return f"{self.daemon} has no Wi-Fi interface named {self.interface!r} to scan with"
+
+    def wifi_scan(interface=None, fresh=False, frequencies=None):
+        raise NoWifiInterface("wpa_supplicant", interface)
+
+    monkeypatch.setattr(ifpeek, "NoWifiInterface", NoWifiInterface, raising=False)
+    monkeypatch.setattr(ifpeek, "wifi_scan", wifi_scan)
+    monkeypatch.setattr(ifpeek, "wifi_daemon", lambda card: pytest.fail("asked a second time"))
+    with pytest.raises(NoSuchCard, match=r"^wpa_supplicant has no such interface to scan with$"):
+        scan_with("wlan9", fresh=True)
+
+    # Whatever else it raises is the reason as it stands, and no card that is not there.
+    def silent(interface=None, fresh=False, frequencies=None):
+        raise RuntimeError("D-Bus call failed: no answer from the daemon in 10 s")
+
+    monkeypatch.setattr(ifpeek, "wifi_scan", silent)
+    for known in (True, False):
+        if not known:  # the ifpeek that has no such error, as 1.7.2
+            monkeypatch.delattr(ifpeek, "NoWifiInterface")
+        with pytest.raises(RuntimeError, match="no answer from the daemon") as raised:
+            scan_with("wlan0", fresh=True)
+        assert not isinstance(raised.value, NoSuchCard)
+
+
 def test_a_daemon_that_cannot_say_whether_it_has_the_card_is_not_taken_at_its_word(monkeypatch):
     daemon_with(monkeypatch, WifiScan([], None))
 

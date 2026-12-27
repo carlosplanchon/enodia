@@ -1601,6 +1601,12 @@ that cannot be asked that is not believed either. Only an empty answer is doubte
 heard anything costs what it did, and a quiet street a millisecond or two more. The preflight fails
 such a card, and says which Wi-Fi interfaces the machine does have.
 
+The answer is put right where it is given as well. ifpeek, which asks the daemon, raises for a card
+the daemon does not have from the version after 1.7.2, where it answered with no networks. Enodia
+takes that for the same failed scan and says it in the same words, so that a log reads the same
+whichever ifpeek it was made with. And it goes on asking about an empty answer, for as long as 1.7.2
+may be the one installed.
+
 ## Refused at the door
 
 Nothing in the file is taken on trust when it is read back. It is a text file that gets copied
@@ -1638,6 +1644,15 @@ recording writes for one (*What a walk was made with*). A line is gone through f
 it spells one out, and looking for that is a hundredth of what reading the log takes. The search
 for what went into an export and came out reads the names the same way, since with the half as
 the line has it there would be nothing to find.
+
+The map and the streets are read the same way. Enodia writes neither with half of a pair in it,
+since it writes the mark for one, and either may be made by another program that spells one out, in
+the name of a place or of a street. Read as it stood, such a name went on until something could not
+write it. `--locate` ended in a traceback at the line that says where you are. A run with
+`--live-map` ended at the first page it drew the place on, or the street. And a run that speaks lost
+its voice at the first such place it said: the pipe to espeak-ng refused the name in the thread that
+speaks, that was the end of the thread, and the run went on with nothing of it said from there. The
+pipe is given the mark as well, whatever hands it a name, and espeak-ng says nothing for one.
 
 A line can also go deeper than any record does. Python reads JSON by calling itself, once for each
 bracket that is open, and past some depth it stops with a `RecursionError`, which is not the error
@@ -2360,6 +2375,38 @@ refuses a name already in use, and taken away again if the writing stops.
 
 The page of `--live-map` was moved into place already, every few seconds. The log is not written
 this way, for the reason it is not when the map is.
+
+## Nothing printed is refused, and nothing typed
+
+What a command prints can hold what its standard output cannot write. A word of the command line is
+bytes, the name of a file among them, and where it is no UTF-8 it reaches Python as half of a pair,
+which no UTF-8 writes. A Python before 3.15 refuses to print it, in every locale but C. A walk
+logged into a file so named went well and ended in a traceback at its last line, the one that says
+where the log is, and a log so named with two walks in it could not be reconciled, for the line that
+says which of them is read. Python 3.15 writes such a byte as it came, and refused the rest as the
+others did: half of a pair of any other kind, which a map made by another program spelled in the
+name of a place (*Refused at the door*), and whatever the terminal has no letter for, so that on one
+that is not UTF-8 the list of open networks ended at the first one named in Japanese.
+
+So for as long as a command runs, its standard output spells out what it cannot write, the way
+Python writes it in a string: `\udcf1` for a byte F1 that was no UTF-8, `\u30c6` for a letter the
+terminal lacks. Nothing is refused, and every Python prints the same. It is what the error stream of
+each does already, so the name of a file is the same in what a command prints and in what it
+complains of, and it is how the name of a network is printed where it holds what is not to be
+obeyed. When the command ends the stream is as it was found, since `main` may have been called by a
+program that prints of its own after. And one that was set to write everything some other way is
+left to: Python sets its own to no such way, so that one was chosen, a `?` for each with
+`PYTHONIOENCODING=utf-8:replace`.
+
+On 3.15 this takes something away: the byte no longer goes to the terminal as it came. It was of
+little use there, where there is no letter for it either, and what is printed is for somebody to
+read, who can now see which byte it was.
+
+What is typed is the same the other way round. A Python before 3.15 refuses to read a byte that is
+no UTF-8, which a terminal that is not UTF-8 sends for every letter with an accent, and one typed at
+a question of `--assistant` ended it in a traceback. It is read as 3.15 reads it and as a word of
+the command line is, as half of a pair, by which the name of a file typed there is still the name of
+that file.
 
 ## Adding to the map is a read, a change and a write
 

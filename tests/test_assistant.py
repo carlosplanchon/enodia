@@ -1,7 +1,10 @@
 """Tests for the guided menu: the screens, the keys, and what it refuses to claim."""
 
+import builtins
+import io
 import json
 import os
+import sys
 from datetime import timedelta, timezone
 from pathlib import Path
 
@@ -160,6 +163,25 @@ def test_the_assistant_refuses_a_pipe_because_it_has_nothing_to_ask_on(capsys, t
     assert run_assistant(args, ask=scripted(), isatty=lambda: False) == 2
     out = capsys.readouterr().out
     assert "no terminal here to ask on" in out and "enodia --help" in out
+
+
+def test_a_byte_that_is_no_text_typed_at_the_menu_ends_no_assistant(capsys, tmp_path, monkeypatch):
+    # The standard input of a Python before 3.15 refuses to read a byte that is no
+    # UTF-8, and one typed at the menu ended the assistant in a traceback. A terminal
+    # that is not UTF-8 sends one for every letter with an accent. So it is the real
+    # `input` that asks here, of a stream that refuses as that one does.
+    class Typed(io.TextIOWrapper):
+        def isatty(self):
+            return True
+
+    typed = Typed(io.BytesIO(b"\xf1\nq\n"), encoding="utf-8", errors="strict")
+    monkeypatch.setattr(sys, "stdin", typed)
+    monkeypatch.setattr(assistant, "input", builtins.input, raising=False)
+    monkeypatch.setattr(assistant, "machine_checks", lambda args: READY)
+    where = ["--dir", str(tmp_path / "logs"), "--map", str(tmp_path / "mapa.jsonl")]
+    assert cli.main(["--assistant", "--voice", "none", "--button", "off", *where]) == 0
+    # Read as the half of a pair that a word of the command line is, and said back so.
+    assert "'\\udcf1' is not one of these." in capsys.readouterr().out
 
 
 def test_quitting_the_main_menu_leaves_with_nothing_done(capsys, tmp_path, monkeypatch):

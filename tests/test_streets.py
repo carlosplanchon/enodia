@@ -381,6 +381,26 @@ def test_the_neighbourhood_goes_into_the_file_and_comes_back_out_whole(tmp_path)
     ]
 
 
+def test_a_street_spelled_with_half_of_a_pair_is_read_with_the_mark_of_it(tmp_path):
+    # None is written here: `write_streets` puts the mark of a character that could not
+    # be read where a name has half of a pair. A file made by another program may spell
+    # one out, and it was read as it stood, a name no file takes: the run that drew the
+    # street on its page ended there.
+    path = tmp_path / "calles.jsonl"
+    line = json.dumps([list(place) for place in BEND])
+    path.write_text(
+        f'{{"street": "Paso\\ud83d de los Toros", "line": {line}}}\n'
+        f'{{"road": "Rambla\\udcf1", "line": {line}}}\n'
+        f'{{"street": "Curva", "line": {line}}}\n',
+        encoding="utf-8",
+    )
+    back = read_streets(path)
+    assert [one.name for one in back.streets] == ["Paso\ufffd de los Toros", "Curva"]
+    assert [one.name for one in back.roads] == ["Rambla\ufffd"]
+    assert write_streets(tmp_path / "otra.jsonl", back) == 3
+    assert read_streets(tmp_path / "otra.jsonl") == back
+
+
 def test_a_street_named_with_the_end_of_a_line_is_still_a_street(tmp_path):
     # A name is OpenStreetMap's, which is anybody's to write. What ends a line to
     # `str.splitlines` and is no newline made two lines of the street, and neither one.

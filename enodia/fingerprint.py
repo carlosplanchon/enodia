@@ -58,6 +58,7 @@ from enodia.netlog import (
     one_line,
     parse_timestamp,
     read_log,
+    readable,
     records_for_outing,
     said_in,
     seen_network,
@@ -510,6 +511,11 @@ def map_as_read(path: str | Path) -> tuple[list[Fingerprint], str | None]:
     run that says how it went about its answers says which one it had, by this. Of the
     very bytes the fingerprints were read out of: a map somebody adds to meanwhile is
     then the one or the other, and never the fingerprints of one named by the other.
+
+    The names in it are read as those of a log are (`readable`). None written here holds
+    half of a pair, and a map another program made may spell one out in a place. Read as
+    it stood, that place was one no file takes and no pipe: a run on the map ended where
+    it first drew it on its page, and the thread that speaks ended where it first said it.
     """
     try:
         raw = Path(path).read_bytes()
@@ -524,7 +530,7 @@ def map_as_read(path: str | Path) -> tuple[list[Fingerprint], str | None]:
         except ValueError:
             continue
         if isinstance(fields, dict):
-            found = _fingerprint_from_json(fields)
+            found = _fingerprint_from_json(readable(fields, line))
             if found is not None:
                 prints.append(found)
     return prints, hashlib.sha256(raw).hexdigest()

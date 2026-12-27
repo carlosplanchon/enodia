@@ -26,7 +26,7 @@ from math import cos, degrees, hypot, radians
 from pathlib import Path
 from typing import Any
 
-from enodia.netlog import lines_of, number, one_line, said_in
+from enodia.netlog import lines_of, number, one_line, readable, said_in
 from enodia.system import written_whole
 
 EARTH_RADIUS_M = 6_371_000
@@ -315,6 +315,9 @@ def read_streets(path: str | Path) -> StreetMap:
     evidence that there are no streets. Swallowing a permission error here hands
     back an empty map, and an empty map means every block is placed on the
     chord, which is a quietly worse answer wearing the same face as a good one.
+
+    A name is read as one of a log is (`readable`): a street spelled with half of
+    a pair, in a file another program made, ended the run that drew it on its page.
     """
     try:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
@@ -327,7 +330,7 @@ def read_streets(path: str | Path) -> StreetMap:
         if not row.strip():
             continue
         try:
-            fields = said_in(row)
+            fields = readable(said_in(row), row)
         except ValueError:
             continue
         if not isinstance(fields, dict):

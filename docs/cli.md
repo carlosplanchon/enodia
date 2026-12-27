@@ -13,6 +13,10 @@ A name after `-i` that the Wi-Fi daemon has no card by is a card that cannot sca
 `Scan failed` for it and writes a `scan_failed` each cycle, `--locate` leaves it out of the look,
 and `--preflight` says which Wi-Fi interfaces the machine has.
 
+Any other word that is no UTF-8, the name of a file as a rule, is taken as it is, and printed with
+the byte spelled out: `Log: wa\udcf1lk.jsonl` for a byte F1. So is one typed at a question of
+`--assistant`.
+
 ## On the walk
 
 ```bash

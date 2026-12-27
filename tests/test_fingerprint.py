@@ -281,6 +281,32 @@ def test_a_network_named_with_the_end_of_a_line_costs_the_map_no_fingerprint(tmp
     assert read_map(old) == [*back, *read_map(old)[2:]] and len(read_map(old)) == 3
 
 
+def test_a_place_spelled_with_half_of_a_pair_is_read_with_the_mark_of_it(tmp_path):
+    # No map written here holds half of a pair, which is written as the mark of a
+    # character that could not be read. One made by another program may spell it out,
+    # and it was read as it stood: a place that no file takes, and no pipe. The run on
+    # that map ended where it first drew the place on its page, and the thread that
+    # speaks where it first said it.
+    path = tmp_path / "mapa.jsonl"
+    here = Fingerprint(Place("Alfa", "Bravo", 0.25), (net("Bar", -70),), "paseo", "paseo#0")
+    there = Fingerprint(Place("Bravo", "Charlie", 0.5), (net("Bar", -60),), "paseo", "paseo#0")
+    assert write_map(path, [here, there]) == 2
+    spelled = path.read_text(encoding="utf-8").replace('"Alfa"', '"Al\\ud83dfa"')
+    spelled = spelled.replace('"paseo"', '"pa\\udcf1seo"')
+    path.write_text(spelled, encoding="utf-8")
+    back = read_map(path)
+    assert [one.place.name_from for one in back] == ["Al\ufffdfa", "Bravo"]
+    assert {one.outing for one in back} == {"pa\ufffdseo"}
+    for one in back:  # each is text a file takes, and a pipe
+        f"{one.place.name_from} {one.place.name_to} {one.outing} {one.walk}".encode()
+    # Which map it was is said of the file as it is, not of what was read out of it.
+    assert map_as_read(path) == (back, hashlib.sha256(path.read_bytes()).hexdigest())
+    # And the name of a place is still set against the same name: an outing that is in
+    # the map with it is in the map, however the file spelled it.
+    assert write_map(path, back[:1]) == 1
+    assert [one.place.name_from for one in read_map(path)] == ["Al\ufffdfa", "Bravo", "Al\ufffdfa"]
+
+
 @pytest.mark.parametrize("ends", [b"\r\n", b"\r"])
 def test_a_map_that_went_through_another_system_reads_the_same(tmp_path, ends):
     # A map is read as the bytes it is, for saying which map it was, so nothing has made
