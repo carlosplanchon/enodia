@@ -34,6 +34,8 @@ from enodia.netlog import (
     LogRecord,
     lines_of,
     number,
+    outing_called,
+    outing_shown,
     outings,
     read_log,
     records_for_outing,
@@ -151,18 +153,20 @@ def _select(path: Path, outing: str | None) -> None:
     """
     records = _records(path)
     names = outings(records)
-    if outing is not None and outing not in names:
+    wanted = None if outing is None else outing_called(names, outing)
+    if wanted is not None and wanted not in names:
         raise ValueError(f"no outing {outing!r} in the log")
     if len(names) == 1:
         return
-    if outing is None:
-        raise ValueError(f"several outings, select one with --outing from {names!r}")
+    if wanted is None:
+        listed = ", ".join(outing_shown(name) or "(unnamed)" for name in names)
+        raise ValueError(f"several outings, select one with --outing from {listed}")
     lines = [line for line in lines_of(path.read_text("utf-8")) if line.strip()]
     active = ""
     keep = []
     for record, line in zip(records, lines, strict=True):
         active = record.outing or active
-        if active == outing:
+        if active == wanted:
             keep.append(line)
     path.write_bytes("".join(f"{line}\n" for line in keep).encode("utf-8"))
 

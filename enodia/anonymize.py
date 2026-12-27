@@ -65,6 +65,7 @@ from enodia.netlog import (
     lines_of,
     number,
     one_line,
+    outing_shown,
     outings,
     read_log_counting,
     readable,
@@ -908,7 +909,7 @@ def export_outing(
         # A command for publishing does not guess at what was meant to go out.
         raise ExportError(
             f"{log} holds {len(walks)} walks and an export is one walk. "
-            "Name it with --outing: " + ", ".join(one or "(unnamed)" for one in walks)
+            "Name it with --outing: " + ", ".join(outing_shown(one) or "(unnamed)" for one in walks)
         )
     walk = outing if outing is not None else (walks[0] if walks else "")
     records = records_for_outing(whole, walk)

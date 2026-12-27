@@ -1,6 +1,6 @@
 # Dolores, a real outing
 
-## Dataset `dolores-20260922-01` · 1.0.2
+## Dataset `dolores-20260922-01` · 1.0.3
 
 [Manifest](manifest.json) · Schema 2 · Capture Enodia unknown · Processing Enodia unknown
 
@@ -70,6 +70,9 @@ commands name it.
     --streets samples/dolores/dolores-streets.jsonl --pace movement \
     --map samples/dolores/dolores-map.jsonl
   ```
+
+  Its first line says which files it was made from, how, and by which Enodia. That last was noted
+  nowhere when this one was made, so here it is null, and what the command writes differs in it alone.
 
 - `dolores-report.txt`: the reconciliation of the outing, with every scan placed
 

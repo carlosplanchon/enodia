@@ -1874,6 +1874,17 @@ already in the file because that is the same walk continuing rather than a secon
 the pages. It goes on every record and not only on the scans, because the button marks need it
 just as much.
 
+It is drawn at random when the walk begins and is never worked out from anything, so nothing that is
+put right later can change it. Up to Enodia 0.16.0 it was four bytes, which is plenty for the walks
+of one person. A map can have the walks of many, though, and two that share a name are one walk to
+whatever goes by it: the menu has the second on the map already when it never went in, and a run set
+against a GPS has them both left out of the map. Among ten thousand walks there are two like that in
+one map of eighty-six, by the arithmetic of birthdays. So it is sixteen bytes, and then it does not
+happen. That is thirty-two digits, which nobody types and no menu has room for, so a walk is told by
+its first eight wherever a person reads it, and `--outing` takes the beginning of a name for the
+whole of it, as git does with its commits: where two walks of a file begin alike it is taken for
+neither. The walks there were keep the names they have.
+
 A scan record is always what the radio heard: a cycle without a trustworthy scan is a
 `scan_failed` record with its `reason` (`radio soft blocked (rfkill)` among them), never an
 empty scan. Records that belong to one interface carry `interface`, which is what keeps scans
@@ -2372,6 +2383,101 @@ half-written walk unrepairable: the map would hold a third of it, call the outin
 add nothing on a second run. The log is the opposite case and is appended line by line, since
 there everything already written is worth keeping.
 
+Where the map is a link, the place is that of the file it leads to. Up to Enodia 0.16.0 it was the
+link's: a map kept in a synchronised folder and called from where maps go got a file of its own
+there with the new walk in it, and the one in the folder never had it.
+
+## A map says where each walk in it came from
+
+A map was its fingerprints, and what each says is where a scan was and what was in view there.
+Which log that scan is in, what the notebook said of the corners, whether the walk was shared out by
+the clock or by the networks: whoever added it knew, for as long as they remembered. Of the three
+maps of Dolores that come with Enodia two were made one way and the other another, and nothing in
+them said so. A place that looked wrong could not be followed back to a line of anything.
+
+So a map is a set of walks, and each has a line of its own, a source, before the first of its
+fingerprints. It says two kinds of thing, which are not alike. What was recorded happened once: a
+walk has the name it was given as it began, and its log is what it is. Where its scans were is
+worked out, and is worked out again when a corner of the notebook is put right or when Enodia gets
+better at it. The first kind is named at random and never changes. The second is named by what it
+was worked out from, so that the same files gone about the same way have the same name wherever that
+is done, and any other have another.
+
+Two things are left out of that name on purpose. One is what the files are called, since a log that
+was moved is the same log. The other is which Enodia did it, which is written beside it. With the
+version in the name, a map made again after each update would have a new one on every line, and the
+few fingerprints that had moved would be lost among thousands that had not. Without it they are the
+only lines that differ, and a new version can be set against the old one by comparing two files.
+
+The log is known by the digest of the lines of that walk and not of the file. `--log walk.jsonl`
+reused every week is another file each time, with the same walk in it. For a file of one walk it is
+the digest `sha256sum` gives, so nothing of Enodia's is needed to check it, and a dataset, which
+keeps those very lines, has the same one in its manifest. And every digest is of the bytes the
+scans were placed by and not of the file read again afterwards: somebody who saves the notebook in
+between gets a map of the one or of the other, and never the places of one under the digest of the
+other.
+
+A fingerprint says which cycle of the log it is, which with the log at hand is the line, or one for
+each card where several scanned at once. It says where it listened too, because a network that is
+missing from it means one thing on a channel that was swept and nothing at all on one that was not.
+A walk that sweeps some channels a cycle is filled in with what the scans before heard on the
+others, and those networks say which scan it was that heard them. Of the 2,507 fingerprints of the
+second walk of Dolores every one had listened on the same 26 frequencies in the end, and with those
+on each line the file was an eighth longer, so the source says them once and only one that listened
+on others says so itself. All of it makes the three maps of Dolores 1.5, 3.5 and 3.2% longer than
+they were.
+
+What a walk was made with goes in as well, as its log has it. The levels of a map are the levels of
+the card that made it, and a map of several walks had no way to say that they were several cards.
+
+The sources are lines among the others, and not the head of the file or a file beside it. A map gets
+copied, cut and put together with `cat`, and `--map-add` of an older version goes on adding to one,
+and what that does to a line among others is nothing. A source is of the fingerprints after it until
+it is said again, so two maps that both have a walk can be one file and each half goes by its own.
+In a file that was sorted, one that comes after its fingerprints is of them all the same. And a
+fingerprint whose source is missing is one of which nothing more is known, and finds you as well as
+any other. Every version up to 0.16.0 skips a line it cannot use, so each of them reads this as the
+map it is. A source has no field by which a log is told from a map, and least of all an `event`:
+with one, a map kept beside the logs was the newest log there to 0.16.0, and its `--resume` would
+have carried the walk on inside it.
+
+## Finding out where an older map came from
+
+The maps there were say none of that, and the files they were made from are mostly still there. The
+one thing nobody can be asked is which way each was made, months later, and there is no need to. A
+walk placed by the wrong notebook or by the wrong pace does not come out as it is in the map. So
+`--map-upgrade` places it every way there is until one does, and that is the way it was made, or
+one that makes no difference.
+
+Every way there is sounds like a lot, and most of it goes at a glance. Which stretch each scan is on
+and how long that stretch is are the same whichever way the scans are shared out along it, and they
+take milliseconds to look up. The notebook of another day falls there, and so do streets that are
+not the ones. What is left is one or two notebooks, two paces, and the GPS logs that were on during
+that walk, tried last because reading one takes seconds and most walks had none. A map of the three
+walks takes some five seconds with every file of theirs at hand.
+
+It has to know what Enodia did otherwise at the time, where that shows. Before 0.7.0 a scan of some
+channels went in with those alone, before 0.9.0 no network had its frequency, and before 0.13.0 a
+scan at a stop had how much of the wait had gone by as a share of the block. None of those is
+another way of placing a walk, and each would have looked like one. How a street was followed before
+0.1.5 is not carried along to be able to tell, nor how the pace by movement took a log of a later
+Enodia before 0.7.0: those walks come out as placed nobody knows how, with their log and their
+cycles found. Every version published made a map of each of the three walks of Dolores, each way it
+had, and from 0.7.0 on every one was found out exactly.
+
+What cannot be found out is written as not known, and never as the likeliest. One reason for it is a
+good one: a corner of the notebook was put right after its walk had gone in, and the map refuses the
+walk a second time and keeps the places it had. The notebook there is now is not the one those
+places came from, and the map says so, which until now nobody could have told.
+
+And it never moves a fingerprint. Placing them again with the notebook that is right is worth doing,
+and it is another thing to ask for. Somebody who runs this on the only copy of a map, with half of
+the logs gone, has to be able to know beforehand that the worst it can do is nothing. So what it is
+going to write is read back and set against what there was, every scan, place and level of it, and
+if one of them differs the map is left as it was. The lines it has nothing to say of go through as
+bytes, the ones that are not even text included, and so does whatever somebody else had put in a
+line. What a later Enodia wrote is not touched: this one cannot tell what it would be losing.
+
 ## A temporary file is a name somebody else can get to first
 
 The map is added to whole or not at all, which means writing it beside itself and moving it
@@ -2475,11 +2581,11 @@ error, no warning, a map quietly missing an outing somebody actually walked. It 
 writers arriving at the same instant to see it, which is to say it takes a bad afternoon rather
 than a malicious one.
 
-So the three steps happen with the map held. The lock is a file beside it rather than the map
-itself, because the map is replaced and not written in place, and a lock on the old file
-protects nothing once the name points at a new one. Holding it across all three closes the
-other half of the same window too, where both runs find the outing absent and both add it, and
-a doubled outing pulls every answer towards itself.
+So the three steps happen with the map held, here and in `--map-upgrade`. The lock is a file
+beside it rather than the map itself, because the map is replaced and not written in place, and a
+lock on the old file protects nothing once the name points at a new one. Holding it across all
+three closes the other half of the same window too, where both runs find the outing absent and
+both add it, and a doubled outing pulls every answer towards itself.
 
 The log has no equivalent problem. It is appended to and never replaced, and two walks writing
 into one file is a thing the `outing` token already sorts out afterwards.

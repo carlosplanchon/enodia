@@ -1,0 +1,510 @@
+"""Where the fingerprints of a map came from, as the map itself says it."""
+
+import hashlib
+import json
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+from test_geotag import at, gps, jsonl, route
+
+from enodia import fingerprint
+from enodia.fingerprint import (
+    add_to_map,
+    as_added,
+    fingerprints_from,
+    outing_name,
+    read_map,
+    read_sources,
+    write_map,
+)
+from enodia.netlog import read_log, read_walk, records_for_outing
+from enodia.provenance import software
+from enodia.reconcile import reconcile
+from enodia.sources import (
+    PLACED_BY,
+    FileRead,
+    Placing,
+    Source,
+    how_placed,
+    source_from_json,
+    source_name,
+    source_to_json,
+)
+from enodia.streets import Street, StreetMap, read_streets, write_streets
+from enodia.system import kind_of, session_logs
+from enodia.track import GpsTrack
+
+WEST, MIDDLE, EAST = (-34.900, -56.200), (-34.900, -56.199), (-34.900, -56.198)
+NOTEBOOK = (
+    "17:00:10 A y B @ -34.900000, -56.200000\n"
+    "17:01:50 A y C @ -34.900000, -56.199000\n"
+    "17:02:50 A y D @ -34.900000, -56.198000\n"
+)
+# The first block goes round something, and is longer than from corner to corner.
+BENT = StreetMap((Street("A", (WEST, (-34.9004, -56.1995), MIDDLE, EAST)),))
+# Halfway down the first block at 30 s, stood there until 90, and off again.
+STOPPED = [
+    (0, WEST),
+    (10, WEST),
+    (30, (-34.900, -56.1995)),
+    (90, (-34.900, -56.1995)),
+    (110, MIDDLE),
+    (170, EAST),
+    (300, EAST),
+]
+NAME = "3f9a2c1d5b7e80461c2d3e4f5a6b7c8d"
+MADE_WITH = {"sweep": "busy", "os": "Linux"}
+
+
+def heard(address, frequency=2412, dbm=-60):
+    return {"ssid": "Red", "bssid": address, "frequency": frequency, "signal_dbm": dbm}
+
+
+def scans(outing=NAME, start=0, **capture):
+    """A walk of five minutes with a scan every five seconds: one band each time and the other
+    every third, from the first. What is in view changes with each scan, but for the minute in
+    which whoever carried it stood still."""
+    found = []
+    for cycle, second in enumerate(range(0, 300, 5), 1):
+        both, still = cycle % 3 == 1, 30 <= second < 90
+        here = 6 if still else second // 5
+        networks = [heard(f"02:00:00:00:00:{one:02x}", dbm=-60 - one) for one in (here, here + 1)]
+        if both:
+            networks.append(heard(f"06:00:00:00:00:{here // 4:02x}", 5180, -70 - here // 4))
+        found.append(
+            {
+                "time": at(start + second).isoformat(),
+                "event": "scan",
+                "interface": "wlan0",
+                "cycle": cycle,
+                "swept": [2412, 5180] if both else [2412],
+                "networks": networks,
+            }
+        )
+    if outing:
+        found = [{**one, "outing": outing} for one in found]
+    if capture:
+        found[0]["capture"] = capture
+    return found
+
+
+def files(folder):
+    """The log of that walk, its notebook, the streets it went along and what a GPS had of it."""
+    folder.mkdir(exist_ok=True)
+    note, streets = folder / "libreta.txt", folder / "calles.jsonl"
+    note.write_text(NOTEBOOK, encoding="utf-8")
+    write_streets(streets, BENT)
+    return (
+        jsonl(folder / "paseo.jsonl", scans(**MADE_WITH)),
+        note,
+        streets,
+        gps(folder, route(STOPPED)),
+    )
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def lines(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_a_map_says_which_files_a_walk_came_from_and_how_it_was_placed(tmp_path):
+    log, note, streets, track = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note, True, read_streets(streets), gps=GpsTrack(track, True))
+    first, *rows = lines(mapa)
+    ran = software()
+    assert first == {
+        "source": first["source"],
+        "schema": 2,
+        "outing": NAME,
+        "log": {"file": "paseo.jsonl", "sha256": digest(log)},
+        "placed": {
+            "pace": "movement",
+            "notebook": {"file": "libreta.txt", "sha256": digest(note)},
+            "streets": {"file": "calles.jsonl", "sha256": digest(streets)},
+            "gps": {"file": "gps.jsonl", "sha256": digest(track), "trust_clock": True},
+            **{key: ran[key] for key in PLACED_BY},
+        },
+        "swept": [2412, 5180],
+        "captures": [{"first_cycle": 1, **MADE_WITH}],
+    }
+    assert len(first["source"]) == 16
+    assert len(rows) == 33 and {row["source"] for row in rows} == {first["source"]}
+    said = "from paseo.jsonl and libreta.txt, by movement, along the streets of calles.jsonl, "
+    assert how_placed(*read_sources(mapa).values()) == f"{said}where the GPS of gps.jsonl was"
+
+
+def test_a_walk_placed_by_its_notebook_alone_says_so(tmp_path):
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note)
+    placed = lines(mapa)[0]["placed"]
+    assert (placed["pace"], placed["streets"], placed["gps"]) == ("clock", None, None)
+    # `--streets` may name a file that is not there yet, which is no streets at all.
+    other = tmp_path / "otro.jsonl"
+    add_to_map(other, log, note, streets=read_streets(tmp_path / "nada.jsonl"))
+    assert other.read_bytes() == mapa.read_bytes()
+    assert how_placed(*read_sources(mapa).values()) == (
+        "from paseo.jsonl and libreta.txt, by the clock"
+    )
+
+
+def test_what_was_given_and_came_from_no_file_is_said_to_be_there(tmp_path):
+    # A program can have the streets from anywhere, and place the scans by a GPS of its own.
+    log, note, _, track = files(tmp_path)
+
+    class Whereabouts:
+        read_from, trust_clock = None, False
+
+        def place(self, records, scans, positions):
+            return GpsTrack(track).place(records, scans, positions)
+
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note, streets=BENT, gps=Whereabouts())
+    placed = lines(mapa)[0]["placed"]
+    assert placed["streets"] == {"file": None, "sha256": None}
+    assert placed["gps"] == {"file": None, "sha256": None, "trust_clock": False}
+    said = how_placed(*read_sources(mapa).values())
+    assert said.endswith("along the streets of no file, where the GPS of no file was")
+
+
+def test_a_fingerprint_says_which_scan_it_was_and_which_one_heard_what_it_did_not(tmp_path):
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note)
+    records = {one.cycle: one for one in read_log(log)}
+    rows = lines(mapa)[1:]
+    # From 17:00:10 to 17:02:50, which are the third scan and the thirty-fifth.
+    assert [row["cycle"] for row in rows] == list(range(3, 36))
+    for row in rows:
+        assert row["time"] == records[row["cycle"]].time.isoformat()
+        here = {one.bssid for one in records[row["cycle"]].networks}
+        for network in row["networks"]:
+            if network["bssid"] in here:
+                assert "cycle" not in network
+            else:
+                earlier = row["cycle"] - (row["cycle"] - 1) % 3
+                assert network["cycle"] == earlier and network["frequency"] == 5180
+                assert network["bssid"] in {one.bssid for one in records[earlier].networks}
+    assert sum("cycle" in one for row in rows for one in row["networks"]) == 22
+
+
+def test_what_the_scans_listened_on_is_said_once_and_by_those_that_did_otherwise(tmp_path):
+    # Filled in with the ones before it each scan of a walk has listened everywhere, but the
+    # ones that had none to look back to, and one of a radio that could not say.
+    said = scans()
+    for one in said[:7]:
+        one["swept"] = [2412]
+        one["networks"] = one["networks"][:2]
+    del said[20]["swept"]
+    log, note, *_ = files(tmp_path)
+    jsonl(log, said)
+    mapa = tmp_path / "mapa.jsonl"
+    result = reconcile(log, note)
+    add_to_map(mapa, log, note)
+    first, *rows = lines(mapa)
+    assert first["swept"] == [2412, 5180]
+    otherwise = {row["cycle"]: row["swept"] for row in rows if "swept" in row}
+    assert otherwise == {**{cycle: [2412] for cycle in range(3, 10)}, 21: None}
+    # And each is read back with what it listened on, whoever it was that said it.
+    built = fingerprints_from(result, outing_name(result))
+    assert [one.swept for one in read_map(mapa)] == [one.swept for one in built]
+
+
+def test_a_map_reads_back_as_what_was_added_to_it(tmp_path):
+    log, note, streets, _ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    result = reconcile(log, note, streets=read_streets(streets))
+    prints = fingerprints_from(result, outing_name(result))
+    assert write_map(mapa, prints, sources=[as_added(result.source, prints)]) == 33
+    kept = {"security": None, "connected": False, "seen_ms_ago": None}
+    for one, built in zip(read_map(mapa), prints, strict=True):
+        assert one.place == built.place.kept and one.place != built.place
+        assert (one.time, one.cycle, one.source) == (built.time, built.cycle, built.source)
+        assert one.networks == tuple(replace(network, **kept) for network in built.networks)
+    assert read_sources(mapa) == {result.source.name: as_added(result.source, prints)}
+
+
+def test_a_source_is_of_the_fingerprints_after_it_until_it_is_said_again(tmp_path):
+    # `cat ayer.jsonl hoy.jsonl > mapa.jsonl`, with a walk that both have and a later Enodia
+    # filled in from further back. Each has what it listened on in the file it was in.
+    log, note, *_ = files(tmp_path)
+    ayer, hoy, mapa = (tmp_path / f"{name}.jsonl" for name in ("ayer", "hoy", "mapa"))
+    add_to_map(ayer, log, note)
+    source, *rows = lines(ayer)
+    later = {**source, "swept": [2412], "placed": {**source["placed"], "enodia_version": "9"}}
+    jsonl(hoy, [later, *rows])
+    mapa.write_bytes(ayer.read_bytes() + hoy.read_bytes())
+    swept = [one.swept for one in read_map(mapa)]
+    assert swept == [frozenset({2412, 5180})] * 33 + [frozenset({2412})] * 33
+    assert read_sources(mapa)[source["source"]].placed.software["enodia_version"] == "9"
+    # One that comes before any of it, as in a file that was sorted, has the one there is.
+    jsonl(mapa, [*rows, source])
+    assert {one.swept for one in read_map(mapa)} == {frozenset({2412, 5180})}
+
+
+def test_fingerprints_added_to_a_source_the_map_has_go_by_the_one_it_has(tmp_path):
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note)
+    (source,) = read_sources(mapa).values()
+    prints = read_map(mapa)
+    other = replace(source, swept=frozenset({5180}))
+    write_map(mapa, [replace(prints[0], swept=frozenset({5180}))], sources=[other])
+    assert lines(mapa)[-1]["swept"] == [5180] and len(read_sources(mapa)) == 1
+    assert read_map(mapa)[-1].swept == {5180}
+
+
+def test_a_walk_that_was_taken_out_and_is_back_says_which_enodia_placed_it_now(tmp_path):
+    # Its fingerprints were deleted by hand and the line of its source was not.
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note)
+    source, *rows = lines(mapa)
+    jsonl(mapa, [{**source, "placed": {**source["placed"], "enodia_version": "0.0.1"}}])
+    assert add_to_map(mapa, log, note)[0] == 33
+    assert lines(mapa)[1:] == [source, *rows]
+    (now,) = read_sources(mapa).values()
+    assert now.placed.software == {key: software()[key] for key in PLACED_BY}
+
+
+def test_a_source_goes_in_once_and_before_the_first_of_its_fingerprints(tmp_path):
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    result = reconcile(log, note)
+    prints = fingerprints_from(result, "paseo")
+    lone = replace(prints[0], source="", cycle=None, swept=None)
+    nobodys = replace(result.source, name="f" * 16)
+    assert write_map(mapa, [lone, *prints[:2]], sources=[nobodys, result.source]) == 3
+    assert write_map(mapa, prints[2:4], sources=[result.source]) == 2
+    kinds = ["source" if "schema" in one else "fingerprint" for one in lines(mapa)]
+    assert kinds == ["fingerprint", "source", *["fingerprint"] * 4]
+    # An older Enodia adds fingerprints that name none, and one is read that names a source
+    # the map has lost.
+    assert [bool(one.source) for one in read_map(mapa)] == [False, True, True, True, True]
+    text = mapa.read_text(encoding="utf-8").splitlines(keepends=True)
+    mapa.write_text("".join(line for line in text if '"schema"' not in line), encoding="utf-8")
+    assert read_sources(mapa) == {} and len(read_map(mapa)) == 5
+    # Further down than its fingerprints it is their source all the same.
+    mapa.write_text("".join([text[0], *text[2:], text[1]]), encoding="utf-8")
+    assert list(read_sources(mapa)) == [result.source.name] and len(read_map(mapa)) == 5
+
+
+def test_a_walk_in_two_notebooks_is_two_sources(tmp_path):
+    log, *_ = files(tmp_path)
+    first, second = tmp_path / "ida.txt", tmp_path / "vuelta.txt"
+    corners = NOTEBOOK.splitlines(keepends=True)
+    first.write_text("".join(corners[:2]), encoding="utf-8")
+    second.write_text("17:01:51 A y C @ -34.9, -56.199\n" + corners[2], encoding="utf-8")
+    mapa = tmp_path / "mapa.jsonl"
+    assert [add_to_map(mapa, log, one)[0] for one in (first, second)] == [21, 12]
+    one, other = read_sources(mapa).values()
+    assert one.outing == other.outing == NAME and one.log == other.log
+    assert one.name != other.name
+    assert (one.placed.notebook.file, other.placed.notebook.file) == ("ida.txt", "vuelta.txt")
+
+
+# --- what a source is called ---------------------------------------------------
+
+
+LOG, NOTE = FileRead("paseo.jsonl", "a" * 64), FileRead("libreta.txt", "b" * 64)
+STREETS, TRACK = FileRead("calles.jsonl", "c" * 64), FileRead("gps.jsonl", "d" * 64)
+PLACED = Placing("clock", NOTE, STREETS, TRACK, False, {"enodia_version": "1.0.0"})
+
+
+def test_the_same_walk_placed_the_same_way_has_the_same_name_wherever_it_was_done():
+    name = source_name(NAME, LOG, PLACED)
+    renamed = replace(PLACED, notebook=replace(NOTE, file="otra.txt"), software={})
+    assert source_name(NAME, replace(LOG, file="walk.jsonl"), renamed) == name
+    assert name == "".join(one for one in name if one in "0123456789abcdef") and len(name) == 16
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        ("otro", LOG, PLACED),
+        (NAME, replace(LOG, sha256="e" * 64), PLACED),
+        (NAME, LOG, None),
+        *(
+            (NAME, LOG, replace(PLACED, **change))
+            for change in (
+                {"pace": "movement"},
+                {"notebook": replace(NOTE, sha256="e" * 64)},
+                {"streets": None},
+                {"streets": replace(STREETS, sha256="e" * 64)},
+                {"gps": None},
+                {"gps": replace(TRACK, sha256="e" * 64)},
+                {"trust_clock": True},
+            )
+        ),
+    ],
+)
+def test_whatever_moves_a_scan_is_another_source(other):
+    assert source_name(*other) != source_name(NAME, LOG, PLACED)
+
+
+def test_the_name_of_a_source_is_not_another_one_with_the_next_enodia():
+    # It is written on each line of a map. Were it worked out another way, a map made again
+    # from the same files would share no line with the one before.
+    assert source_name(NAME, LOG, PLACED) == "c3081add9a19affc"
+    assert source_name("", LOG, replace(PLACED, gps=None)) == "f0f88da12e0d52e3"
+    assert (
+        source_name(NAME, LOG, None, [["2026-09-05T17:00:10-03:00", "A", "B", 0.5]])
+        == "a29b0abcafa654f6"
+    )
+
+
+# --- a source as it is read ------------------------------------------------------
+
+
+def test_a_source_is_the_same_once_written_and_read():
+    placed = replace(
+        PLACED, software=dict(zip(PLACED_BY, ("0.17.0", "e" * 40, False), strict=True))
+    )
+    for one in (
+        Source("f" * 16, NAME, LOG, placed, frozenset({2412, 5180}), ({"first_cycle": 1},)),
+        Source("f" * 16, "", LOG),
+        Source("f" * 16, NAME, LOG, schema=3),  # of a later Enodia, and copied to another map
+    ):
+        assert source_from_json(json.loads(json.dumps(source_to_json(one)))) == one
+
+
+def test_what_is_not_what_it_should_be_in_a_source_is_not_known():
+    whole = source_to_json(Source("f" * 16, NAME, LOG, PLACED, frozenset({2412}), ({"a": 1},)))
+    for junk in ({"source": 7}, {"source": ""}, {"schema": 1}, {"schema": "2"}, {"schema": None}):
+        assert source_from_json({**whole, **junk}) is None
+    broken = source_from_json(
+        {
+            "source": "f" * 16,
+            "schema": 3,
+            "outing": 7,
+            "log": "paseo.jsonl",
+            "placed": {"pace": 3},
+            "swept": "2412",
+            "captures": {"first_cycle": 1},
+        }
+    )
+    assert broken == Source("f" * 16, "", FileRead(), schema=3)
+    odd = source_from_json(
+        {
+            **whole,
+            "log": {"file": 3, "sha256": "a" * 64 + "\n"},
+            "placed": {"pace": "clock", "gps": {"trust_clock": 1}, "git_dirty": "no"},
+            "captures": [1, {"a": 1}],
+        }
+    )
+    assert odd.log == FileRead() and odd.captures == ({"a": 1},)
+    assert odd.placed.notebook == odd.placed.gps == FileRead() and odd.placed.streets is None
+    assert odd.placed.trust_clock is False and set(odd.placed.software.values()) == {None}
+
+
+def test_what_is_not_the_number_of_a_scan_in_a_fingerprint_is_none(tmp_path):
+    row = {"from": "A y B", "to": "A y C", "fraction": 0.5}
+    for junk in ("3", 0, -1, 2.5, True, None, [3]):
+        network = {"ssid": "Red", "bssid": "02:00:00:00:00:01", "cycle": junk}
+        jsonl(tmp_path / "mapa.jsonl", [{**row, "cycle": junk, "networks": [network]}])
+        (one,) = read_map(tmp_path / "mapa.jsonl")
+        assert one.cycle is None and one.networks[0].cycle is None
+
+
+def test_how_a_walk_was_placed_is_told_with_nothing_the_terminal_would_obey():
+    # The words are out of a file, and a map changes hands.
+    said = how_placed(Source("f" * 16, NAME, LOG, replace(PLACED, pace="\x1b[2J")))
+    assert "\x1b" not in said and "by " in said
+
+
+def test_a_map_that_is_not_there_has_no_sources(tmp_path):
+    assert read_sources(tmp_path / "nada.jsonl") == {}
+
+
+def test_a_map_kept_beside_the_logs_is_not_taken_for_one_of_them(tmp_path):
+    # `--resume` goes on with the newest log there is, inside the file it is in, and the first
+    # line of a map is a source now.
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "2026-12-27.jsonl"
+    add_to_map(mapa, log, note)
+    assert kind_of(mapa) == "map" and mapa not in session_logs(tmp_path)
+    assert log in session_logs(tmp_path)
+    # `sort` puts them all at the top, and of many walks they are more than it looks at.
+    source, *_ = lines(mapa)
+    assert kind_of(jsonl(mapa, [source] * 30)) == "map"
+
+
+# --- the walk of a log that a source is of -----------------------------------------
+
+
+def test_the_digest_of_a_walk_is_that_of_its_file_and_of_its_lines_in_a_longer_one(tmp_path):
+    alone = jsonl(tmp_path / "uno.jsonl", scans())
+    records, said = read_walk(alone)
+    assert said == digest(alone) and len(records) == 60
+    # The same walk with others around it, as `--log walk.jsonl` leaves it week after week.
+    whole = tmp_path / "varios.jsonl"
+    before, after = scans("aaaa1111", -4000), scans("bbbb2222", 4000)
+    jsonl(whole, [*before, *scans(), *after])
+    assert read_walk(whole, NAME) == (records, said)
+    assert read_walk(whole, "bbbb2222")[1] == read_walk(whole)[1] != said
+    assert read_walk(whole, "3f9a") == (records, said)
+    assert read_walk(whole, "cccc")[0] == []
+
+
+def test_a_line_that_cannot_be_read_is_of_the_walk_it_is_in_the_middle_of(tmp_path):
+    ours = [json.dumps(one) for one in scans()]
+    other = [json.dumps(one) for one in scans("aaaa1111", 4000)]
+    log = tmp_path / "varios.jsonl"
+    log.write_text("\n".join(["{half", *ours[:30], "{half", "", *ours[30:], *other]) + "\n")
+    alone = tmp_path / "uno.jsonl"
+    alone.write_text("\n".join(["{half", *ours[:30], "{half", *ours[30:]]) + "\n")
+    records, said = read_walk(log, NAME)
+    assert said == digest(alone) and len(records) == 60
+    assert (
+        read_walk(log, "aaaa1111")[1]
+        == read_walk(jsonl(tmp_path / "otro.jsonl", scans("aaaa1111", 4000)))[1]
+    )
+    empty = tmp_path / "vacio.jsonl"
+    empty.write_text("{half\n")
+    assert read_walk(empty) == ([], digest(empty))
+
+
+def test_each_run_of_a_walk_is_said_with_the_cycle_it_began_at(tmp_path):
+    # `--resume` goes on with the walk, with another card perhaps, and says so on its first scan.
+    said = scans(**MADE_WITH)
+    said[25]["capture"] = {"sweep": "all"}
+    log, note, *_ = files(tmp_path)
+    source = reconcile(jsonl(log, said), note).source
+    assert source.captures == ({"first_cycle": 1, **MADE_WITH}, {"first_cycle": 26, "sweep": "all"})
+
+
+# --- adding to a map --------------------------------------------------------------
+
+
+def test_a_byte_that_is_no_text_in_a_map_is_no_obstacle_to_adding_to_it(tmp_path):
+    # Every other command read such a map, and this one ended in a traceback.
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    broken = b'{"from": "A y B", "to": "A y C", "fraction": 0.5, "networks": [{"ssid": "Caf\xe9"}]}'
+    mapa.write_bytes(broken)
+    assert add_to_map(mapa, log, note)[0] == 33
+    assert mapa.read_bytes().startswith(broken + b'\n{"source": ')
+    assert len(read_map(mapa)) == 34
+
+
+def test_a_place_keeps_the_digits_that_a_map_has_of_it():
+    place = fingerprint.Place("A", "B", 1 / 3, -34.90000049, -56.19999951, 91.449)
+    assert place.kept == fingerprint.Place("A", "B", 0.3333, -34.9, -56.2, 91.4)
+    assert place.kept.kept == place.kept
+    bare = fingerprint.Place("A", "B", 0.25, -34.9, None)
+    assert bare.kept == fingerprint.Place("A", "B", 0.25)
+
+
+def test_a_walk_is_found_by_the_beginning_of_its_name(tmp_path):
+    log = jsonl(tmp_path / "varios.jsonl", [*scans("3f9b0000", 4000), *scans()])
+    records = read_log(log)
+    assert len(records_for_outing(records, "3f9a2c1d")) == 60
+    assert records_for_outing(records, "3f9a")[0].time == at(0)
+    assert records_for_outing(records, "3f9b")[0].time == at(0) + timedelta(seconds=4000)
+    # The beginning of both is the name of neither.
+    assert records_for_outing(records, "3f9") == []

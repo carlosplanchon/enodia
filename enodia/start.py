@@ -43,7 +43,7 @@ from enodia.assistant import (
     with_flags,
 )
 from enodia.fingerprint import AUTO, TRAVELS, map_summary
-from enodia.netlog import counted
+from enodia.netlog import counted, outing_shown
 from enodia.system import map_path, session_log_path
 from enodia.terminal import Canvas
 from enodia.tui import (
@@ -253,7 +253,7 @@ class Start:
             one, track = self.walk.value, self.gps.value
             said += ["--locate", "LOG" if one is None else str(one.log)]
             if one is not None and not one.alone:
-                said += ["--outing", one.token]
+                said += ["--outing", outing_shown(one.token)]
             if track is not None:
                 said += ["--gps", str(track.log)]
         else:

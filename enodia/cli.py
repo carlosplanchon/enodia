@@ -90,6 +90,8 @@ from enodia.netlog import (
     find_open_networks,
     how_long,
     number,
+    outing_called,
+    outing_shown,
     outings,
     read_log,
     record_now,
@@ -141,8 +143,9 @@ from enodia.replay import (
 )
 from enodia.shape import ShapeError, format_shape, placed, shape_of
 from enodia.streets import StreetMap, read_streets, write_streets
-from enodia.system import data_dir, map_path, session_log_path, written_whole
+from enodia.system import data_dir, kind_of, map_path, session_log_path, written_whole
 from enodia.track import GpsTrack
+from enodia.upgrade import UpgradeError, format_upgrade, says_how, upgrade_map
 from enodia.voice import BackgroundVoice, ESpeak, VoiceController, default_voice
 
 if TYPE_CHECKING:
@@ -732,6 +735,16 @@ def build_parser() -> argparse.ArgumentParser:
         metavar=("LOG", "NOTEBOOK"),
         help="reconcile an outing and add its scans to the map, as fingerprints of the "
         "places they were taken from; an outing already in the map is not added twice",
+    )
+    parser.add_argument(
+        "--map-upgrade",
+        nargs="*",
+        metavar="PATH",
+        help="find out where each walk in the map came from, for a map that an Enodia up to "
+        "0.16.0 made and that does not say: from which log and notebook, along which streets, "
+        "by which pace. Each PATH is one of those files or a folder that has some; without any, "
+        "they are looked for where the walks are logged, beside the map and here. No "
+        "fingerprint is moved by it",
     )
     parser.add_argument(
         "--locate",
@@ -1698,9 +1711,12 @@ def say_which_walk(log_path: str | None, wanted: str | None) -> str | None:
         return wanted  # the command itself will report this, with its own message
     if len(walks) < 2:
         return wanted
-    chosen = wanted if wanted is not None else walks[-1]
-    others = ", ".join(walk or "(unnamed)" for walk in walks if walk != chosen)
-    print(f"{log_path} holds {len(walks)} walks. Reading {chosen or '(unnamed)'}, not {others}.")
+    chosen = walks[-1] if wanted is None else outing_called(walks, wanted)
+    reading, *others = (
+        outing_shown(walk) or "(unnamed)"
+        for walk in (chosen, *(walk for walk in walks if walk != chosen))
+    )
+    print(f"{log_path} holds {len(walks)} walks. Reading {reading}, not {', '.join(others)}.")
     return chosen
 
 
@@ -1964,6 +1980,10 @@ def run_compare(args: argparse.Namespace) -> int:
 
 
 NO_TERMINAL = "error: --tui draws on the whole terminal, and there is none here"
+NO_SUCH_MAP = (
+    "no such map. --map-add builds one from an outing and its notebook, and --map names one "
+    "somewhere else."
+)
 
 
 def on_a_terminal() -> bool:
@@ -2012,14 +2032,15 @@ def run_map(
             return 1
         if added and result.gps is not None:
             print("\n".join(format_gps(result.gps, len(result.placed))))
+        name = outing_shown(outing)
         if added:
-            print(
-                f"{counted(added, 'fingerprint')} from the outing of {outing} added to {map_file}"
-            )
+            print(f"{counted(added, 'fingerprint')} from the outing of {name} added to {map_file}")
         elif not outing:
             print("Nothing added: no scan of that log fell between two crossings.")
         else:
-            print(f"The outing of {outing} is already in {map_file}: nothing added.")
+            print(f"The outing of {name} is already in {map_file}: nothing added.")
+            if not says_how(map_file, outing):
+                print("The map does not say how it was placed, which --map-upgrade finds out.")
         return 0
 
     if args.check_map:
@@ -2060,11 +2081,7 @@ def run_map(
     # a typo in it answered that way every five seconds of a `--watch`, for as
     # long as you cared to walk.
     if not map_file.exists():
-        print(
-            f"error: {map_file}: no such map. --map-add builds one from an outing and its "
-            "notebook, and --map names one somewhere else.",
-            file=sys.stderr,
-        )
+        print(f"error: {map_file}: {NO_SUCH_MAP}", file=sys.stderr)
         return 1
     if args.tui and not on_a_terminal():
         print(NO_TERMINAL, file=sys.stderr)
@@ -2106,6 +2123,35 @@ def run_map(
         return 0
     finally:
         voice.close()
+
+
+def run_upgrade(args: argparse.Namespace, map_file: Path) -> int:
+    """Have a map say where each of its walks came from, and print what was found out."""
+    from enodia.assistant import logs_dir  # not at the top, as `carry_out` says of its own
+
+    places = [Path(one) for one in args.map_upgrade]
+    if places and all(kind_of(one) == "map" for one in places):
+        print(
+            f"error: {places[0]}: that is a map. The one to upgrade is given with --map, and here "
+            "the files its walks came from, or the folders they are in",
+            file=sys.stderr,
+        )
+        return 1
+    if not map_file.exists():
+        print(f"error: {map_file}: {NO_SUCH_MAP}", file=sys.stderr)
+        return 1
+    here = [one for one in (logs_dir(args), map_file.parent, Path.cwd()) if one.is_dir()]
+    try:
+        walks = upgrade_map(map_file, places or here)
+    except (UpgradeError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(format_upgrade(str(map_file), walks))
+    if not places and any(walk.source is None or walk.source.placed is None for walk in walks):
+        # Where that was, for whoever has them somewhere else and never said so.
+        looked = ", ".join(dict.fromkeys(str(one.resolve()) for one in here))
+        print(f"Looked in {looked}. --map-upgrade takes other folders, and files, after it.")
+    return 0
 
 
 def run_preflight_command(args: argparse.Namespace, ask: Callable[[str], str] | None = None) -> int:
@@ -2655,7 +2701,8 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         parser.error("--geocode: --area is needed, to say which city the notebook walks")
     mapping = bool(args.map_add) or args.locate is not None or args.check_map
     # The assistant reaches the map too, so naming one is meaningful with it.
-    chooses_a_map = mapping or args.assistant or starting or comparing
+    upgrading = args.map_upgrade is not None
+    chooses_a_map = mapping or upgrading or args.assistant or starting or comparing
     if args.pace is not None and not (args.reconcile or args.map_add):
         parser.error("--pace: only meaningful together with --reconcile or --map-add")
     if args.gps is not None and args.locate == "" and not args.watch:
@@ -2695,7 +2742,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if map_only and not chooses_a_map:
         parser.error(
             f"{', '.join(map_only)}: only meaningful together with "
-            "--map-add, --locate, --check-map or --compare"
+            "--map-add, --map-upgrade, --locate, --check-map or --compare"
         )
     if comparing and args.map is None:
         # A map of one's own is where --locate looks when it is given none. Two logs are
@@ -2737,6 +2784,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             ("--shape", args.shape is not None),
             ("--reconcile", args.reconcile is not None),
             ("--map-add", args.map_add is not None),
+            ("--map-upgrade", upgrading),
             ("--locate", args.locate is not None),
             ("--check-map", args.check_map),
             ("--compare", comparing),
@@ -2860,8 +2908,11 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if comparing:
         return run_compare(args)
 
+    map_file = Path(args.map) if args.map else map_path()
+    if upgrading:
+        return run_upgrade(args, map_file)
     if mapping:
-        return run_map(args, Path(args.map) if args.map else map_path())
+        return run_map(args, map_file)
 
     return run_walk(args)
 

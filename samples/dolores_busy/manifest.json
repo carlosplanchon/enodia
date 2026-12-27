@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
   "dataset_id": "dolores-20261203-01",
-  "dataset_version": "1.0.2",
-  "parent_sha256": "78eaf1b720e96029b58ef48e2dd278584941e7cd9ba2ab732211b786718456fa",
+  "dataset_version": "1.0.3",
+  "parent_sha256": "d81f9eccac104c17d26b1ad1945a7b1fd3030ce69a7b90c279986557325274c1",
   "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
   "captures": [
     {
@@ -66,8 +66,8 @@
     },
     "dolores-busy-map.jsonl": {
       "role": "map",
-      "bytes": 3354179,
-      "sha256": "6e26b6f39d0bfdc00f62e4d2b24fa86d896dd5723bf9ec3039f897483aec6974"
+      "bytes": 3469952,
+      "sha256": "17f655c18cdc45b2a6b0e37bf2957a3e9a841886c4a366163e2af06e86134913"
     },
     "dolores-busy-networks.csv": {
       "role": "result",
@@ -111,9 +111,9 @@
     },
     "README.md": {
       "role": "readme",
-      "bytes": 6986,
-      "sha256": "8dfd2e70a2ff884fc101a7471cf4393d2132a9b4ac433b2e90ded5a10c45a9b1"
+      "bytes": 7188,
+      "sha256": "7f26b1dff500514e4307900601a4b9e9aecda8ef919807d31e318b5473d30810"
     }
   },
-  "manifest_sha256": "d81f9eccac104c17d26b1ad1945a7b1fd3030ce69a7b90c279986557325274c1"
+  "manifest_sha256": "bd1fcae3bba18cf8fc2678d82a586e5923cc62e65f921b663086b83df5b9ecae"
 }

@@ -20,13 +20,14 @@ matched to the two crossings with any confidence.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from math import cos, degrees, hypot, radians
 from pathlib import Path
 from typing import Any
 
 from enodia.netlog import lines_of, number, one_line, readable, said_in
+from enodia.sources import FileRead
 from enodia.system import written_whole
 
 EARTH_RADIUS_M = 6_371_000
@@ -216,6 +217,9 @@ class StreetMap:
     rivers: tuple[Line, ...] = ()
     parks: tuple[Area, ...] = ()
     roads: tuple[Street, ...] = ()
+    # The file they were read from, for a map to say what its scans were placed along. Two
+    # drawings that are the same are the same wherever each came from.
+    read_from: FileRead | None = field(default=None, compare=False)
 
     @property
     def surroundings(self) -> bool:
@@ -320,9 +324,10 @@ def read_streets(path: str | Path) -> StreetMap:
     a pair, in a file another program made, ended the run that drew it on its page.
     """
     try:
-        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        written = Path(path).read_bytes()
     except FileNotFoundError:
         return StreetMap()
+    text = written.decode("utf-8", errors="replace")
     kept: dict[str, list[Any]] = {
         kind: [] for kind in ("street", "road", "building", "water", "river", "park")
     }
@@ -365,6 +370,7 @@ def read_streets(path: str | Path) -> StreetMap:
         rivers=tuple(kept["river"]),
         parks=tuple(kept["park"]),
         roads=tuple(kept["road"]),
+        read_from=FileRead.of(path, written),
     )
 
 

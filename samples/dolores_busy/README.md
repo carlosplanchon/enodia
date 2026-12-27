@@ -1,6 +1,6 @@
 # Dolores with `--sweep busy`, a second real outing
 
-## Dataset `dolores-20261203-01` · 1.0.2
+## Dataset `dolores-20261203-01` · 1.0.3
 
 [Manifest](manifest.json) · Schema 2 · Capture Enodia unknown · Processing Enodia unknown
 
@@ -68,6 +68,9 @@ movement`, the default up to Enodia 0.12.0 and legacy now, and the commands name
     samples/dolores_busy/dolores-busy-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
     --pace movement --map samples/dolores_busy/dolores-busy-map.jsonl
   ```
+
+  Its first line says which files it was made from, how, and by which Enodia. That last was noted
+  nowhere when this one was made, so here it is null, and what the command writes differs in it alone.
 
 - `dolores-busy-report.txt`: the reconciliation of the outing, with every scan placed
 

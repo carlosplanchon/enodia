@@ -68,7 +68,8 @@ enodia --dataset-verify datasets/survey-v1
 - `--dataset-build` uses the notebook to write a new `map.jsonl` and `report.txt`.
   It uses street geometry if supplied. The default pace is `clock`. Use `--pace movement`
   to reproduce older maps. The GPS track stays out of placement. A notebook made from
-  GPS still uses GPS-derived crossings.
+  GPS still uses GPS-derived crossings. The map [says where it came
+  from](methodology.md#what-the-map-file-is), by the names and the SHA-256s that the files have here.
 - Keep private datasets outside source control. The raw files can identify people and
   places. Only the export below removes identifiers.
 

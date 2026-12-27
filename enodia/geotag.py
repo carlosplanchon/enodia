@@ -164,8 +164,13 @@ def read_gps(path: str | Path) -> list[Fix]:
     sessions is one track, since nothing in a position depends on the session it
     came in, and sorting puts back in order whatever a phone sent late.
     """
+    return fixes_in(Path(path).read_bytes())
+
+
+def fixes_in(written: bytes) -> list[Fix]:
+    """`read_gps` of what a gpsd log says, for whoever has read it already."""
     found: dict[datetime, Fix] = {}
-    for line in lines_of(Path(path).read_text(encoding="utf-8", errors="replace")):
+    for line in lines_of(written.decode("utf-8", errors="replace")):
         fix = _fix_in(line)
         if fix is not None:
             earlier = found.get(fix.time)

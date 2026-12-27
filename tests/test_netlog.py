@@ -1,6 +1,7 @@
 """Tests for the JSON Lines log, the reader for the old text format, and open networks."""
 
 import json
+import re
 import sys
 import unicodedata
 from datetime import datetime
@@ -24,6 +25,8 @@ from enodia.netlog import (
     lines_of,
     network_from_json,
     one_line,
+    outing_called,
+    outing_shown,
     outings,
     parse_timestamp,
     read_log,
@@ -1232,6 +1235,50 @@ def test_a_log_of_several_walks_is_read_one_walk_at_a_time(tmp_path):
     assert len(records_for_outing(records)) == 1  # the last one, with none asked for
     assert records_for_outing(records, "no-existe") == []
     assert records_for_outing([]) == []
+
+
+def test_a_walk_is_named_at_random_and_keeps_its_name(tmp_path):
+    # Four bytes of it were enough for the walks of one person, and a map can have those of
+    # many: among ten thousand, two would have shared one once in eighty-six maps.
+    names = {NetworkLog(tmp_path / "paseo.jsonl").outing for _ in range(100)}
+    assert len(names) == 100
+    assert all(re.fullmatch("[0-9a-f]{32}", name) for name in names)
+
+
+WALKS = ("3f9a2c1d5b7e80461c2d3e4f5a6b7c8d", "3f9b0000", "", "old11111")
+
+
+@pytest.mark.parametrize(
+    ("wanted", "found"),
+    [
+        (WALKS[0], WALKS[0]),
+        ("3f9a2c1d", WALKS[0]),
+        ("3f9a", WALKS[0]),
+        ("o", "old11111"),
+        # The beginning of two is the name of neither, and so is that of none.
+        ("3f9", "3f9"),
+        ("cccc", "cccc"),
+        # A walk from before they were named, and not the only one that begins with nothing.
+        ("", ""),
+    ],
+)
+def test_a_walk_is_meant_by_the_beginning_of_its_name(wanted, found):
+    assert outing_called(WALKS, wanted) == found
+    assert outing_called(WALKS[:1], "") == ""
+    assert outing_called(["3f9a", WALKS[0]], "3f9a") == "3f9a"
+
+
+def test_a_name_is_told_by_its_first_digits_where_it_is_one_of_ours():
+    whole = WALKS[0]
+    assert outing_shown(whole) == "3f9a2c1d"
+    assert outing_shown(f"2026-12-27T19:04:34-03:00/{whole}") == (
+        "2026-12-27T19:04:34-03:00/3f9a2c1d"
+    )
+    # Whatever is shown is what `--outing` takes.
+    assert outing_called(WALKS, outing_shown(whole)) == whole
+    for other in ("3f9b0000", "outing-ae6c33f3ab5f", "", "otra vez/2", f"{whole}0", f"x{whole}"):
+        assert outing_shown(other) == other
+    assert outing_shown(f"\x1b[2J/{whole}") == "\\x1b[2J/3f9a2c1d"
 
 
 def test_a_log_written_before_the_token_existed_holds_one_walk_called_nothing(tmp_path):

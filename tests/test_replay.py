@@ -920,6 +920,8 @@ def test_a_walk_that_is_in_the_map_is_left_out_of_it(tmp_path):
     assert check.summary.fingerprints == 300
     said = format_run_check(check)
     assert "This walk is in the map too, as 2026-09-05T17:00:00-03:00/o1, and was left" in said
+    named = replace(check, itself=("2026-09-05/3f9a2c1d5b7e80461c2d3e4f5a6b7c8d",))
+    assert "too, as 2026-09-05/3f9a2c1d, and was left" in format_run_check(named)
     with pytest.raises(RunCheckError, match="holds nothing but this walk"):
         checked(tmp_path, two_a_second, WALKED, mine)
 

@@ -237,9 +237,13 @@ def test_multiple_outings_require_a_choice_and_keep_even_unknown_fields(walk, tm
     assert command("--dataset-create", log, "--out", out) == 1
     assert command("--dataset-create", log, "--outing", "missing", "--out", out) == 1
     assert not out.exists()
-    assert command("--dataset-create", log, "--outing", "second", "--out", out) == 0
+    assert command("--dataset-create", log, "--outing", "sec", "--out", out) == 0
     assert (out / "outing.jsonl").read_text() == raw
     assert dataset.verify(out)["captures"][0]["enodia_version"] is None
+    with log.open("a") as writer:
+        writer.write(json.dumps(scan(2, "3f9a2c1d5b7e80461c2d3e4f5a6b7c8d")) + "\n")
+    with pytest.raises(ValueError, match=r"with --outing from private-run, second, 3f9a2c1d$"):
+        dataset.create(log, tmp_path / "other")
 
 
 @pytest.mark.parametrize(

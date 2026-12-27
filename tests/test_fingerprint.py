@@ -2653,6 +2653,21 @@ def test_a_map_can_be_counted_without_being_checked(tmp_path):
     assert map_summary([]) == MapSummary(0, 0, 0, ())
 
 
+def test_a_map_that_is_a_link_is_the_file_it_leads_to(tmp_path):
+    # A map in a folder that is synchronised, called from where maps go. The walk went into a
+    # file in the place of the link, and the map in the folder never had it.
+    folder = tmp_path / "sincronizada"
+    folder.mkdir()
+    link, mapa = tmp_path / "mapa.jsonl", folder / "barrio.jsonl"
+    link.symlink_to(mapa)
+    for walks in (1, 2):  # and the first time there is none there yet
+        assert write_map(link, [Fingerprint(Place("A", "B", 0.5), ())]) == 1
+        assert link.is_symlink() and len(read_map(mapa)) == walks
+    # One lock for both names, or two runs would each hold their own.
+    assert sorted(one.name for one in tmp_path.iterdir()) == ["mapa.jsonl", "sincronizada"]
+    assert sorted(one.name for one in folder.iterdir()) == ["barrio.jsonl", "barrio.jsonl.lock"]
+
+
 def test_the_map_is_never_written_through_a_link_somebody_left_waiting(tmp_path):
     # The temporary was named after the map, so anybody who could write in that
     # directory could leave a symlink under the name it was about to use. The

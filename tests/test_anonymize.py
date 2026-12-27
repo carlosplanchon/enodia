@@ -955,12 +955,20 @@ def test_a_file_of_several_walks_is_refused_rather_than_guessed_at(tmp_path):
 
 def test_the_walk_that_was_asked_for_is_the_only_one_that_leaves(tmp_path):
     log, paper = two_walks(tmp_path)
-    done = export_outing(log, paper, tmp_path / "public", KEY, outing="new22222")
+    done = export_outing(log, paper, tmp_path / "public", KEY, outing="new")
     rows = [json.loads(line) for line in done.log.read_text(encoding="utf-8").splitlines()]
     assert len({row["outing"] for row in rows}) == 1
     assert len(rows) == 2  # the two scans of that walk and nothing more
     addresses = {one["bssid"] for row in rows for one in row["networks"]}
     assert addresses == {Names(key=KEY).of("bssid", "22:22:22:22:22:22")}
+
+
+def test_the_walks_of_a_file_are_listed_by_the_first_digits_of_their_names(tmp_path):
+    log, paper = two_walks(tmp_path)
+    text = log.read_text(encoding="utf-8")
+    log.write_text(text.replace("old11111", "3f9a2c1d5b7e80461c2d3e4f5a6b7c8d"), encoding="utf-8")
+    with pytest.raises(ExportError, match=r"with --outing: 3f9a2c1d, new22222$"):
+        export_outing(log, paper, tmp_path / "public", KEY)
 
 
 def test_a_walk_the_file_does_not_hold_is_said_and_not_guessed_at(tmp_path):
@@ -972,7 +980,8 @@ def test_a_walk_the_file_does_not_hold_is_said_and_not_guessed_at(tmp_path):
 def test_choosing_the_walk_from_the_command_line(capsys, tmp_path):
     log, paper = two_walks(tmp_path)
     assert cli.main(["--export-public", str(log), str(paper), "--out", str(tmp_path / "a")]) == 1
-    assert "holds 2 walks" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "holds 2 walks" in err and "Name it with --outing: old11111, new22222" in err
 
     code = cli.main(
         [

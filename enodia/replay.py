@@ -61,6 +61,7 @@ from enodia.netlog import (
     SeenNetwork,
     counted,
     number,
+    outing_shown,
 )
 from enodia.reconcile import Estimate, LastHeard, estimate_from, merged_scans, signal_weight
 from enodia.streets import Line, distance_metres, east_north, line_length_m, nearest_point
@@ -982,8 +983,8 @@ def format_run_check(check: RunCheck) -> str:
     lines = [check.summary.describe()]
     if check.itself:
         kept = (
-            f"This walk is in the map too, as {' and '.join(check.itself)}, and was left out of "
-            "it: each scan would have found itself."
+            f"This walk is in the map too, as {' and '.join(map(outing_shown, check.itself))}, "
+            "and was left out of it: each scan would have found itself."
         )
         lines.append(textwrap.fill(kept, 90, break_on_hyphens=False))
     lines += ["", textwrap.fill(ran, 90), ""]

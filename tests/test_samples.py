@@ -14,6 +14,7 @@ from conftest import slow
 from enodia import cli, dataset
 from enodia import reconcile as reconciled
 from enodia.reconcile import read_notebook, route_stretches
+from enodia.sources import PLACED_BY
 from enodia.streets import read_streets
 from enodia.track import GpsTrack
 
@@ -75,6 +76,19 @@ def build_map(target):
         log, notebook = MONTEVIDEO / f"{outing}.jsonl", MONTEVIDEO / f"{outing}.txt"
         command = ["--map-add", str(log), str(notebook), *MOVEMENT]
         assert cli.main([*command, "--map", str(target), *STREETS]) == 0
+
+
+def lines_of_the_map(path):
+    """The lines of a map, in order, with no word of which Enodia placed its walks: the ones
+    published say none, as the manifests beside them do not, and each release is another."""
+    lines = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        said = json.loads(line)
+        if "fraction" not in said:
+            said["placed"].update(dict.fromkeys(PLACED_BY))
+            line = json.dumps(said, ensure_ascii=False)
+        lines.append(line)
+    return sorted(lines)
 
 
 def test_rivera_sample_rebuilds_the_readme_location(tmp_path, capsys):
@@ -164,9 +178,7 @@ def test_the_sample_map_is_what_the_two_outings_build(tmp_path):
     # disagree with the logs it claims to come from.
     mapa = tmp_path / "map.jsonl"
     build_map(mapa)
-    built = sorted(mapa.read_text(encoding="utf-8").splitlines())
-    kept = sorted((MONTEVIDEO / "rivera-map.jsonl").read_text(encoding="utf-8").splitlines())
-    assert built == kept
+    assert lines_of_the_map(mapa) == lines_of_the_map(MONTEVIDEO / "rivera-map.jsonl")
 
 
 # --- The Dolores outings, published -----------------------------------------------
@@ -227,9 +239,7 @@ def test_the_real_outing_map_is_what_its_outing_builds(folder, prefix, tmp_path)
     mapa = tmp_path / "map.jsonl"
     command = ["--map-add", *outing_files(folder, prefix), "--map", str(mapa), *DOLORES_STREETS]
     assert cli.main([*command, *MOVEMENT]) == 0
-    built = sorted(mapa.read_text(encoding="utf-8").splitlines())
-    kept = sorted((folder / f"{prefix}-map.jsonl").read_text(encoding="utf-8").splitlines())
-    assert built == kept
+    assert lines_of_the_map(mapa) == lines_of_the_map(folder / f"{prefix}-map.jsonl")
 
 
 def reconcile_real(folder, prefix, *extra):
@@ -319,9 +329,7 @@ def test_the_gps_outing_artifacts_are_what_the_commands_produce(tmp_path, capsys
     clock = [*DOLORES_STREETS, "--pace", "clock"]
     files = outing_files(DOLORES_GPS, "dolores-gps")
     assert cli.main(["--map-add", *files, "--map", str(mapa), *clock]) == 0
-    built = sorted(mapa.read_text(encoding="utf-8").splitlines())
-    kept = (DOLORES_GPS / "dolores-gps-map.jsonl").read_text(encoding="utf-8").splitlines()
-    assert built == sorted(kept)
+    assert lines_of_the_map(mapa) == lines_of_the_map(DOLORES_GPS / "dolores-gps-map.jsonl")
     capsys.readouterr()
     for flag, name in (("--scans", "report"), ("--check-passes", "pass-check")):
         assert cli.main(["--reconcile", *files, *clock, flag]) == 0

@@ -5,6 +5,7 @@ import io
 import json
 import os
 import sys
+from dataclasses import replace
 from datetime import timedelta, timezone
 from pathlib import Path
 
@@ -1134,6 +1135,10 @@ def test_each_walk_of_one_log_gets_a_notebook_of_its_own(capsys, tmp_path, monke
     }
     nameless = Outing(logs / "paseo.jsonl", "", None, None, 0, 0, None, alone=False)
     assert nameless.notebook.name == "paseo.unnamed.notebook.txt"
+    # A name is thirty-two digits now, and a file and a line of a menu have the first eight.
+    long = replace(nameless, token="3f9a2c1d5b7e80461c2d3e4f5a6b7c8d")
+    assert long.notebook.name == "paseo.3f9a2c1d.notebook.txt"
+    assert "  3f9a2c1d  " in long.describe()
 
 
 def test_the_gps_can_be_chosen_typed_in_or_left_out(capsys, tmp_path, monkeypatch):

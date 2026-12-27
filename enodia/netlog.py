@@ -16,9 +16,10 @@ import re
 import secrets
 import time
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from hashlib import sha256
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -132,6 +133,11 @@ class SeenNetwork:
     # from the first record of a cycle instead, and a network that a later card
     # heard after that first record was written comes out below nought.
     seen_ms_ago: int | None = None
+    # The cycle of the scan that heard it, for one put into a later scan that did not
+    # listen on its channel (`filled_in`), and None for one that its own scan heard. A log
+    # has every network in the scan that heard it, so this is written in a map and never in
+    # a log.
+    cycle: int | None = None
 
     @property
     def channel(self) -> int | None:
@@ -1124,10 +1130,48 @@ def new_outing() -> str:
     clock has one second of resolution, so two walks that began inside the same
     second were one outing: the map refused the second as already added, and
     `check_map` held the two out together and called it one walk. It is the
-    lesson `cycle` taught one layer down, arriving one layer up. Four random
-    bytes are not a clock and cannot collide by two people being quick.
+    lesson `cycle` taught one layer down, arriving one layer up. Random bytes
+    are not a clock and cannot collide by two people being quick.
+
+    Four of them, up to Enodia 0.16.0, were enough for the walks of one person.
+    A map can have those of many, and two of one name in it are one walk to
+    whatever goes by the name: the menu has the second on the map already when
+    it never went in, and a run set against a GPS has them both left out. Among
+    ten thousand walks of four bytes each there are two like that in one map of
+    eighty-six. With sixteen it is not a thing that happens. A walk is named once
+    and keeps its name, so the ones there are keep theirs.
     """
-    return secrets.token_hex(4)
+    return secrets.token_hex(16)
+
+
+def outing_called(walks: Iterable[str], wanted: str) -> str:
+    """Which walk somebody means: the one of that name, or else the only one whose name
+    begins as they wrote it.
+
+    A name is thirty-two digits, where up to Enodia 0.16.0 it was eight, and nobody types
+    that many. The first few tell a walk from the others of a file, as they tell a commit
+    from the others of a repository. What begins none of them, or several, comes back as it
+    was written, and is then the name of no walk to whoever looks for it, or of the one that
+    is called just that.
+    """
+    begun = [name for name in dict.fromkeys(walks) if name.startswith(wanted)]
+    return begun[0] if wanted and len(begun) == 1 else wanted
+
+
+# A name as `new_outing` makes them.
+A_WALK = re.compile(r"\b([0-9a-f]{8})[0-9a-f]{24}\b")
+
+
+def outing_shown(name: str) -> str:
+    """The name of a walk as a person is told it, in a log or in a map: with the first eight
+    of its thirty-two digits, which is all that the longest name had up to Enodia 0.16.0.
+
+    A menu of walks with the whole of each was too wide for the terminal it is on, and nobody
+    would compare them past the first few. `--outing` takes these for the whole
+    (`outing_called`). A name that was not made so is told as it is, but for what a terminal
+    would obey (`shown`): it is out of a file, and a map changes hands.
+    """
+    return shown(A_WALK.sub(r"\1", name))
 
 
 def last_outing(path: str | Path) -> str | None:
@@ -1182,13 +1226,19 @@ def records_for_outing(records: Sequence[LogRecord], outing: str | None = None) 
     fell outside it. And the button marks of the two walks both counted from
     one, so the second walk's mark 1 took the place of the first walk's, and a
     notebook of `#1` and `#2` was given times from a walk on another day.
+
+    The beginning of a name does for the whole of it (`outing_called`).
     """
     walks = _walks(records)
-    if outing is None:
-        wanted = walks[-1][0] if walks else ""
-    else:
-        wanted = outing
+    wanted = _the_one(walks, outing)
     return steadied([record for name, record in walks if name == wanted])
+
+
+def _the_one(walks: Sequence[tuple[str, LogRecord]], outing: str | None) -> str:
+    """The walk that is meant by `outing`, or the last one of the file without it."""
+    if outing is None:
+        return walks[-1][0] if walks else ""
+    return outing_called((name for name, _ in walks), outing)
 
 
 CLOCK_SET_S = 0.25  # the time of day moving this much at once was set
@@ -1327,29 +1377,57 @@ def read_log_counting(path: str | Path) -> tuple[list[LogRecord], int]:
     `--export-public` publishes a copy of a walk, and a copy quietly shorter
     than the walk is the thing that command exists not to do.
     """
-    records = []
-    lost = 0
+    read = list(_lines_read(path))
+    # JSON, and not a record. `[1, 2, 3]` is a line this cannot use as much as one
+    # carrying a NaN is, and counting only the second made the number smaller than
+    # the reason for having it.
+    lost = sum(_unusable(line) for line, record in read if record is None)
+    return [record for _, record in read if record is not None], lost
+
+
+def _lines_read(path: str | Path) -> Iterator[tuple[str, LogRecord | None]]:
+    """Each line of a log that has something on it, with the record it is, or None."""
     for line in lines_of(Path(path).read_text(encoding="utf-8", errors="replace")):
         if not line.strip():
             continue
         try:
             fields = said_in(line, parse_constant=_refuse_constant)
         except ValueError:
-            lost += _unusable(line)
-            continue
+            fields = None
+        record = None
         if isinstance(fields, dict):
-            records.append(_record_from_json(readable(fields, line)))
-        else:
-            # JSON, and not a record. `[1, 2, 3]` is a line this cannot use as
-            # much as one carrying a NaN is, and counting only the second made
-            # the number smaller than the reason for having it.
-            lost += 1
-    return records, lost
+            record = _record_from_json(readable(fields, line))
+        yield line, record
 
 
 def read_log(path: str | Path) -> list[LogRecord]:
     """Parse a log, skipping any line that is not a whole JSON object."""
     return read_log_counting(path)[0]
+
+
+def read_walk(path: str | Path, outing: str | None = None) -> tuple[list[LogRecord], str]:
+    """The records of one walk of a log, as `records_for_outing` has them, and which log of
+    it that was: the SHA-256 of the lines of that walk, each ended by a newline.
+
+    For a log that holds no other walk that is the file, and what `sha256sum` says of it. Of
+    the walk's own lines and not of the file, since `--log walk.jsonl` reused every week is
+    another file after each walk, while what it has of the ones before is what it had. It is
+    also what a dataset made of that walk has for a log (`--dataset-create --outing`).
+
+    A line that could not be read is of the walk it is in the middle of, as one that names no
+    walk is, and at the top of a file it is of the first: that walk lost a line, and is not
+    the same as with no line lost.
+    """
+    read = list(_lines_read(path))
+    records = [record for _, record in read if record is not None]
+    walks = _walks(records)
+    wanted, current, digest = _the_one(walks, outing), walks[0][0] if walks else "", sha256()
+    for line, record in read:
+        if record is not None and record.outing:
+            current = record.outing
+        if current == wanted:
+            digest.update(f"{line}\n".encode())
+    return records_for_outing(records, wanted), digest.hexdigest()
 
 
 # --- Open networks -----------------------------------------------------------

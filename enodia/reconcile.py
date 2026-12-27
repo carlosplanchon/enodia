@@ -49,10 +49,12 @@ from enodia.netlog import (
     WalkClock,
     counted,
     read_log,
+    read_walk,
     records_for_outing,
     shown,
 )
-from enodia.netlog import number as finite  # `number` is a line's number in `read_notebook`
+from enodia.netlog import number as finite  # `number` is a line's number in `notebook_in`
+from enodia.sources import FileRead, Placing, Source
 from enodia.streets import Line, StreetMap, distance_metres, line_length_m, point_along
 from enodia.system import written_whole
 
@@ -256,6 +258,18 @@ def read_notebook(
     come with the walk's clock (see `button_marks`) say what it was when a time
     was written off it.
     """
+    return notebook_in(Path(path).read_text(encoding="utf-8"), path, day, tz, marks)
+
+
+def notebook_in(
+    written: str,
+    path: str | Path,
+    day: date,
+    tz: tzinfo | None,
+    marks: Sequence[tuple[int, datetime]] = (),
+) -> list[Waypoint]:
+    """`read_notebook` of what a notebook says, for whoever has read it already. `path` is
+    what it is called where something in it is wrong."""
     clock = marks.clock if isinstance(marks, ButtonMarks) else None
     waypoints: list[Waypoint] = []
     possible: list[list[datetime]] = []  # what each one's time may stand for: one, mostly
@@ -271,7 +285,7 @@ def read_notebook(
         )
     used: set[int] = set()
     last_used = 0
-    for number, raw in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+    for number, raw in enumerate(written.splitlines(), 1):
         line = strip_comment(raw)
         if not line:
             continue
@@ -771,11 +785,11 @@ def filled_in(scans: Sequence[LogRecord], within: timedelta = FILL_WITHIN) -> li
     place. A walk with `--sweep busy` sweeps some channels a cycle, and a
     network on another one was in view all the same, as the last scan that swept
     its channel heard it. That scan's networks on it stand in for the ones this
-    scan did not listen for, with their ages counted from this scan's time, and
-    this scan comes out as having swept the channel too. A scan that swept every
-    channel has nothing to fill in, and neither has one that does not say what it
-    swept, which is every scan of a log written before Enodia 0.7.0: those come
-    out as they went in.
+    scan did not listen for, with their ages counted from this scan's time and
+    the cycle that heard them, and this scan comes out as having swept the
+    channel too. A scan that swept every channel has nothing to fill in, and
+    neither has one that does not say what it swept, which is every scan of a
+    log written before Enodia 0.7.0: those come out as they went in.
 
     Not for the pace, nor for the sightings: both take each network where it was
     heard, and one filled in was heard by another scan, somewhere else.
@@ -827,7 +841,8 @@ class LastHeard:
             for network in heard:
                 if network.identified and network.key not in known:
                     known.add(network.key)
-                    added.append(_counted_from(scan.time, earlier, network))
+                    stood_in = _counted_from(scan.time, earlier, network)
+                    added.append(replace(stood_in, cycle=earlier.cycle))
         if swept == scan.swept:
             return scan
         return replace(scan, networks=[*scan.networks, *added], swept=frozenset(swept))
@@ -1359,6 +1374,9 @@ class GpsPlacing:
 class Whereabouts(Protocol):
     """Something that knows where the walk was: `enodia.track.GpsTrack`."""
 
+    read_from: FileRead | None
+    trust_clock: bool
+
     def place(
         self,
         records: Sequence[LogRecord],
@@ -1384,6 +1402,9 @@ class Reconciliation:
     timed: int = 0
     moved_s: float = 0.0  # how far the laptop's clock was set during the walk
     gps: GpsPlacing | None = None  # what a GPS placed, when one was given
+    # What the scans were placed from, for a map they are added to to say so. None for one
+    # that was put together by a program and not by `reconcile`.
+    source: Source | None = None
 
     def route_order(self, position: Position) -> tuple[int, float]:
         return (self.waypoints.index(position.start), position.fraction)
@@ -1565,7 +1586,7 @@ def reconcile(
         them on, and the rest are shared out between those.
     """
     path_loss = checked_path_loss(path_loss)
-    records = records_for_outing(read_log(log_path), outing)
+    records, log_read = read_walk(log_path, outing)
     if outing is not None and not records:
         raise NotebookError(f"{log_path}: no walk called {outing!r} in it")
     scans = merged_scans(
@@ -1575,7 +1596,10 @@ def reconcile(
         raise NotebookError(f"{log_path}: no timestamped scans found")
     first = _when(scans[0])
     marks = button_marks(records)
-    waypoints = read_notebook(notebook_path, first.date(), first.tzinfo, marks)
+    written = Path(notebook_path).read_bytes()
+    waypoints = notebook_in(
+        written.decode("utf-8"), notebook_path, first.date(), first.tzinfo, marks
+    )
 
     positions = (
         place_by_movement(scans, waypoints, streets)
@@ -1674,8 +1698,30 @@ def reconcile(
     )
     result.gps = placing
     result.moved_s = marks.clock.moved_s if marks.clock is not None else 0.0
+    result.source = Source.of(
+        records,
+        FileRead(Path(log_path).name, log_read),
+        Placing(
+            "movement" if by_movement else "clock",
+            FileRead.of(notebook_path, written),
+            _drawn_from(streets),
+            None if gps is None else gps.read_from or FileRead(),
+            gps is not None and gps.trust_clock,
+        ),
+    )
     result.networks = sorted(located.values(), key=lambda item: result.route_order(item.position))
     return result
+
+
+def _drawn_from(streets: StreetMap | None) -> FileRead | None:
+    """The file whose streets the scans were placed along, or None where there were none.
+
+    `--streets` can name a file that is not there yet, which is read as no streets at all, and
+    a map is not to say that it was placed along those.
+    """
+    if streets is None or (streets.read_from is None and not streets):
+        return None
+    return streets.read_from or FileRead()
 
 
 # --- The report --------------------------------------------------------------

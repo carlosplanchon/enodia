@@ -1,6 +1,6 @@
 # Dolores with a GPS, a third real outing
 
-## Dataset `dolores-20261223-01` · 1.0.3
+## Dataset `dolores-20261223-01` · 1.0.4
 
 [Manifest](manifest.json) · Schema 2 · Capture Enodia unknown · Processing Enodia unknown
 
@@ -79,6 +79,9 @@ was every second of it. The walker chose that.
     samples/dolores_gps/dolores-gps-notebook.txt --streets samples/dolores/dolores-streets.jsonl \
     --pace clock --map samples/dolores_gps/dolores-gps-map.jsonl
   ```
+
+  Its first line says which files it was made from, how, and by which Enodia. That last was noted
+  nowhere when this one was made, so here it is null, and what the command writes differs in it alone.
 
 - `dolores-gps-check.txt`: the measurement the documentation quotes. How far from the GPS the map
   puts its scans, how far off the passes of the nine repeated blocks are placed from the rest of the

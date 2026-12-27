@@ -53,7 +53,7 @@ from enodia.fingerprint import (
     map_summary,
     without_walk,
 )
-from enodia.netlog import SCAN_FAILED_EVENT, LogRecord, number, shown
+from enodia.netlog import SCAN_FAILED_EVENT, LogRecord, number, outing_shown, shown
 from enodia.reconcile import heard_at, merged_scans
 from enodia.replay import (
     OFF_THE_MAP_M,
@@ -1143,9 +1143,10 @@ def _off_it(check: RunCheck) -> str:
 def _located(located: Located) -> list[str]:
     lines = ["Where a run had you with each", _fill(located.summary.describe())]
     if located.itself:
+        names = " and ".join(map(outing_shown, located.itself))
         lines.append(
             _fill(
-                f"This walk is in the map too, as {' and '.join(located.itself)}, and was "
+                f"This walk is in the map too, as {names}, and was "
                 "left out of it: each scan would have found itself, or the other log's."
             )
         )

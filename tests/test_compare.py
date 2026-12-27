@@ -736,6 +736,9 @@ def test_the_walk_itself_is_left_out_of_the_map_by_either_log(tmp_path):
     assert "This walk is in the map too, as 2026-09-05/b, and was left out of it" in unwrapped(
         format_comparison(found)
     )
+    named = replace(found.located, itself=("2026-09-05/3f9a2c1d5b7e80461c2d3e4f5a6b7c8d",))
+    said = unwrapped(format_comparison(replace(found, located=named)))
+    assert "too, as 2026-09-05/3f9a2c1d, and was left out" in said
     with pytest.raises(RunCheckError, match="the map holds nothing but this walk"):
         compare_logs(first, second, today)
 

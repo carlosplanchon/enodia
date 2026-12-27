@@ -112,11 +112,12 @@ def map_path(environ: Mapping[str, str] | None = None, home: Path | None = None)
 
 # What each JSON Lines file of a walk has in every line of it, and the others do
 # not: Enodia's log an event, gpsd's a class, the map how far along a block its
-# scan was taken, and the streets file what each line draws.
+# scan was taken, or which source its fingerprints are of, and the streets file
+# what each line draws.
 KINDS = {
     "log": ("event",),
     "gps": ("class",),
-    "map": ("fraction",),
+    "map": ("fraction", "source"),
     "streets": ("street", "road", "building", "water", "river", "park"),
 }
 LINES_TO_TELL = 20  # a first line cut short tells nothing, and the next one does

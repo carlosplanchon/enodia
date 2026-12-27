@@ -115,6 +115,10 @@ Enodia 0.12.0 and legacy now, so the commands name it.
     --streets samples/synthetic_montevideo/rivera-streets.jsonl --pace movement --map samples/synthetic_montevideo/rivera-map.jsonl
   ```
 
+  Each outing begins with a line that says which files it was made from, how, and by which Enodia.
+  That last is null here, so that the file is the same whichever makes it, and what the commands
+  write differs in it alone.
+
 - `rivera-map-check.txt`: each outing held out and located from the other, by the middle of what
   matched rather than by the levels, which are the default
 

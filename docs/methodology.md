@@ -62,23 +62,37 @@ Read the shift as an upper bound rather than a measurement: it also absorbs what
 
 ## What the map file is
 
-One JSON object per line, like everything else Enodia writes.
+One JSON object per line, like everything else Enodia writes. Each walk in it has a line that says where it came from, its source, and after that a line for each of its scans, a fingerprint: where it was taken, and what was in view there.
 
 ```json
+{"source": "0a0c513d1eb1938b", "schema": 2, "outing": "sample-r14",
+ "log": {"file": "rivera-2026-09-14.jsonl", "sha256": "eab61b417b824ae8…"},
+ "placed": {"pace": "movement", "notebook": {"file": "rivera-2026-09-14.txt", "sha256": "4e90dd1018ee8686…"},
+            "streets": {"file": "rivera-streets.jsonl", "sha256": "9294d733dd3dddb8…"}, "gps": null,
+            "enodia_version": null, "git_commit": null, "git_dirty": null},
+ "swept": null, "captures": []}
 {"time": "2026-09-14T17:00:15-03:00", "outing": "2026-09-14T17:00:00-03:00/sample-r14", "walk": "2026-09-14T17:00:00-03:00/sample-r14#0",
+ "source": "0a0c513d1eb1938b", "cycle": 4,
  "from": "Rivera y Avenida Doctor Francisco Soca", "to": "Rivera y Brito del Pino", "fraction": 0.1354,
  "lat": -34.903126, "lon": -56.156233, "length_m": 142.1,
  "networks": [{"ssid": "sample-ap-01", "bssid": "02:00:00:00:00:01", "frequency": 2437, "signal_dbm": -70}]}
 ```
 
-That is an abbreviated object copied from the checked-in sample map: the place and time are
-real outputs of the sample pipeline, while the `sample-*` radio identity is explicitly fictitious.
+Those are the first source of the checked-in sample map and one of its fingerprints, each on several lines here and with its long parts cut short: the place and time are real outputs of the sample pipeline, while the `sample-*` radio identity is explicitly fictitious.
+
+A source says what was recorded, which happened once, and how it was placed, which can be done again. `log` is the log by its name and the SHA-256 of the lines of that walk in it, which for a log of one walk is what `sha256sum` says of the file. `placed` has everything that decides where a scan is: the `pace`, the `notebook`, the `streets` and the `gps`, with whether its clock was trusted, each file by name and SHA-256, or `null` where there was none. Beside them it has the version and the commit of the Enodia that did it. With those files and that way anybody makes the same map, and the samples are published with the files theirs were made from. `placed` is `null` whole where nobody knows. `captures` is what each run of the recording was [made with](formats.md#log-format), in the words of its log, and the cycle it began at.
+
+`source` is its name, the first sixteen digits of a SHA-256 of what decides where the scans are: the walk's own name, the digests of its files and the pace. Not what the files are called and not which Enodia read them, so the same walk placed again the same way has the same name, and one whose notebook was put right has another. [The design notes](design.md#a-map-says-where-each-walk-in-it-came-from) say why each of these is there.
+
+A fingerprint has the `cycle` of its scan, and with the log beside the map that is the very line it came from, or a line for each card where several scanned at once. A walk that sweeps some channels a cycle is [filled in](design.md#the-busy-channels-more-often) with what the scans before it heard on the others, and each network that came so has the `cycle` of the scan that did hear it. `swept`, in the source, is every frequency its fingerprints listened on, in MHz, between their own scan and the ones that filled it in, and it is `null` where the radio did not say. A fingerprint that listened on others has a `swept` of its own.
 
 `outing` names the walk by when it began and by the token it wrote on its own scans, never by the log's filename. Whether an outing is already in the map is not asked of that name, though: the date in it is when the first scan the notebook placed was taken, and a notebook put right can move it. It is asked of the scans, and a scan of the same walk taken at the same moment is already there. A `walk` is one outing down one stretch, `outing#segment`: the unit `--check-map` holds out, and the unit that speaks when a scan is placed, since each walk gives one look, the part of it that matched best. `from`, `to` and `fraction` are in the sorted frame, while the names stay as the notebook wrote them, and only what matching uses is kept, and one thing more. The security is left out, since it says nothing about where you are. The frequency each network was heard on says nothing about that either, and it is kept all the same, because it says where to listen for the network: a scan of some channels needs it to tell a network it did not hear from one it never asked about. A network heard with no frequency, on a radio that does not report one, is written without it, and so is every network of a map written before the map kept it. [The design notes](design.md) say why the clock alone was not enough to name an outing.
 
+A map made by Enodia 0.16.0 or earlier has the fingerprints and no sources, and is read as it always was. [`--map-upgrade`](cli.md#a-map-from-before-its-walks-had-sources) finds out where its walks came from. The other way round, Enodia 0.16.0 reads a map with sources as the same fingerprints, and one that it adds a walk to is still a map: that walk has no source until it is found out.
+
 A network with nothing to identify it, no BSSID and no name, is kept in the log and left out of the matching: the empty key it would have is the same empty key every other anonymous network in the world has. [The design notes](design.md) say what that cost before it was caught.
 
-Be clear about what this file is. It is a geolocation database of your neighbours' routers, names included, keyed to the street corners they sit near, small enough to mail and easy to grep. A map Enodia creates is readable only by you, and one you have set permissions on keeps them. That is exactly what makes it work and exactly why it is worth keeping to yourself. `.gitignore` excludes `*.jsonl` already. Keeping the SSID is deliberate, because a map you can read by eye is a map you can check.
+Be clear about what this file is. It is a geolocation database of your neighbours' routers, names included, keyed to the street corners they sit near, small enough to mail and easy to grep. A map Enodia creates is readable only by you, and one you have set permissions on keeps them. That is exactly what makes it work and exactly why it is worth keeping to yourself. `.gitignore` excludes `*.jsonl` already. Keeping the SSID is deliberate, because a map you can read by eye is a map you can check. And whoever you give one to has more than the networks: what your files are called, though not the folders they are in, and what recorded each walk, the laptop's Wi-Fi cards and its system among it, with whatever `--equipment` said.
 
 Every number in the map is checked on the way back in rather than trusted, since it is a file that gets copied about and edited by hand, and a BSSID arrives in one spelling of itself. [The design notes](design.md) say what each check refuses and which bug asked for it.
 

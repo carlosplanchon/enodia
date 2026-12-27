@@ -37,7 +37,7 @@ from enodia.draw import mapped_places
 from enodia.fingerprint import AUTO, TRAVELS, Fingerprint, map_summary, outing_token, read_map
 from enodia.geocode import read_crossings
 from enodia.geotag import gps_during
-from enodia.netlog import outings, read_log, records_for_outing
+from enodia.netlog import outing_shown, outings, read_log, records_for_outing
 from enodia.preflight import (
     OK,
     Check,
@@ -102,7 +102,7 @@ class Outing:
 
     @property
     def name(self) -> str:
-        return self.token or self.log.stem
+        return outing_shown(self.token) or self.log.stem
 
     @property
     def notebook(self) -> Path:
@@ -114,7 +114,7 @@ class Outing:
         """
         if self.alone:
             return notebook_path(self.log)
-        walk = re.sub(r"[^\w-]+", "-", self.token) or "unnamed"
+        walk = re.sub(r"[^\w-]+", "-", outing_shown(self.token)) or "unnamed"
         return self.log.with_name(f"{self.log.stem}.{walk}.notebook.txt")
 
     def describe(self) -> str:

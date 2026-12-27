@@ -3041,7 +3041,7 @@ def test_map_flags_without_a_map_command_are_an_error(flags, capsys):
         cli.main(["--voice", "none", "--button", "off", *flags])
     assert stopped.value.code == 2
     err = capsys.readouterr().err
-    assert "only meaningful together with --map-add, --locate, --check-map or --compare" in err
+    assert "only meaningful together with --map-add, --map-upgrade, --locate, " in err
     for flag in (f for f in flags if f.startswith("--")):
         assert flag in err
 
@@ -4045,6 +4045,29 @@ def test_reconcile_says_which_walk_of_the_file_it_read(capsys, tmp_path):
     out = capsys.readouterr().out
     assert "Reading aaaa1111, not bbbb2222." in out
     assert "Casa" in out and "Bar" not in out
+
+
+def test_the_walk_can_be_given_by_the_beginning_of_its_name(capsys, tmp_path):
+    # Thirty-two digits are named by eight, which is what is said of them and what is taken.
+    log, first, _ = two_walk_log(tmp_path)
+    whole = {"aaaa1111": "aaaa1111" + "2c" * 12, "bbbb2222": "bbbb2222" + "3d" * 12}
+    text = log.read_text(encoding="utf-8")
+    for short, name in whole.items():
+        text = text.replace(short, name)
+    log.write_text(text, encoding="utf-8")
+    for wanted in ("aaaa1111", "a", whole["aaaa1111"]):
+        assert cli.main(["--reconcile", str(log), str(first), "--outing", wanted]) == 0
+        out = capsys.readouterr().out
+        assert "holds 2 walks. Reading aaaa1111, not bbbb2222." in out and "Casa" in out
+    mapa = tmp_path / "mapa.jsonl"
+    add = ["--map-add", str(log), str(first), "--map", str(mapa), "--outing", "aaaa"]
+    assert cli.main(add) == 0
+    assert "/aaaa1111 added to" in capsys.readouterr().out
+    assert cli.main(add) == 0
+    assert "/aaaa1111 is already in" in capsys.readouterr().out
+    assert {one.outing for one in read_map(mapa)} == {
+        f"2026-09-17T17:01:00-03:00/{whole['aaaa1111']}"
+    }
 
 
 def test_a_walk_the_file_does_not_hold_is_an_error_not_an_empty_report(capsys, tmp_path):

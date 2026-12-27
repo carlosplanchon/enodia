@@ -123,7 +123,9 @@ outing, six access points of one house at known coordinates came out 28 m off on
 
 `--outing TOKEN` picks one walk out of a file that holds several, which is what `--log
 walk.jsonl` reused every week produces. Without it the last walk in the file is read, and which
-one that was is printed whenever there is a choice.
+one that was is printed whenever there is a choice. TOKEN is the name the walk has in the log, or
+as much of the beginning of it as no other walk in the file shares. A name has 32 digits, 8 up to
+Enodia 0.16.0, and wherever Enodia tells you one it is by the first 8.
 
 `--streets FILE` places each scan along the street's real shape instead of on the straight line
 between two crossings, which is what happens without it, and the report says how many blocks
@@ -192,6 +194,7 @@ enodia --locate --match signal                                 # experimental: s
 enodia --locate --weigh alike                                  # legacy: count every network the same
 enodia --locate --along matches                                # legacy: the middle of what matched, not the levels
 enodia --map other.jsonl --locate                               # a map somewhere else
+enodia --map-upgrade                                           # have an older map say where it came from
 ```
 
 `--match networks` is the default and matches on which networks are in view, each weighed by how
@@ -206,7 +209,10 @@ network the same, which is what the matching did up to Enodia 0.1.9, and on thre
 did about as well.
 
 An outing already in the map is not added twice, and that is asked of its scans and not of its
-name, so it stays true after the notebook's first crossing is put right.
+name, so it stays true after the notebook's first crossing is put right. What goes in says where it
+came from: the log, the notebook, the streets and the GPS it was placed by, each with its SHA-256,
+and the pace. [What the map file is](methodology.md#what-the-map-file-is) has all of it, and a map
+from before that is brought up to it [below](#a-map-from-before-its-walks-had-sources).
 
 `--along levels` is the default. What the map heard along the block becomes, at every point of it,
 how near each network sounds there, each weighed by its rarity unless `--weigh alike`, and the
@@ -400,6 +406,62 @@ directions, and the price of a jump is a number no walk has measured yet. It has
 same: with each of three real outings located from the other two, it put 3,237 of 4,808 scans on
 the right stretch, and `--sequence tie` put 3,232. On the one walk made with it, it came onto a new
 block two scans late once in eighteen turns and was never right where the default was wrong.
+
+## A map from before its walks had sources
+
+```bash
+enodia --map-upgrade                                    # the files are with the walks, by the map or here
+enodia --map-upgrade walks/ corners.txt streets.jsonl   # they are in that folder, and those two
+enodia --map other.jsonl --map-upgrade walks/           # a map somewhere else
+```
+
+What Enodia 0.16.0 or earlier added to a map says where each scan was and nothing of how that was
+worked out. `--map-upgrade` finds out, for each walk that does not say, which log it is from, with
+which notebook it was placed, along which streets, with which GPS and by which pace, and writes it
+in the map. There is nothing to remember and nothing to tell it. It places the walk again with every
+notebook it finds that has those corners, each way there is, until every scan comes out where the
+map has it and with what the map has it hearing. That is how it was placed.
+
+These are the three walks of Dolores, from before they said, in one map, and the files of two of
+them. It takes some four seconds:
+
+```text
+3 walks in map.jsonl did not say where they came from:
+  2026-09-22T19:04:34-03:00/outing-ae6c33f3ab5f, 518 fingerprints
+    from dolores-outing.jsonl and dolores-notebook.txt, by movement, along the streets of
+    dolores-streets.jsonl
+  2026-12-03T20:54:38-03:00/outing-b09716b3fb44, 2507 fingerprints
+    from dolores-busy-outing.jsonl and dolores-busy-notebook.txt, by movement, along the
+    streets of dolores-streets.jsonl
+  2026-12-23T02:06:04-03:00/outing-1a011ea7b86a, 1783 fingerprints
+    no log here has it, so it stays as it was
+Each fingerprint is where it was.
+```
+
+No fingerprint is moved by it, whatever it finds, and the file is read back and set against the one
+from before before it takes its place. So it can be run as often as you like, and with more files
+each time: what the map says already is left alone, and what it could not find out is looked for
+again. Of each walk it says one of these:
+
+- **From which files, and how.** The map then says all that one made today does, to the last byte.
+  Each fingerprint has the scan of the log it came from, and what it listened on.
+- **From which log, and that how it was placed is not known.** The scans are in that log, and no
+  notebook there gives those places. Most likely it was put right after the walk had gone in, and the
+  one that gave them is gone. Each fingerprint has its scan all the same.
+- **That a log has the walk, but not each scan as it is in the map.** Some of the scans are missing
+  from it, or somebody changed what they heard, there or in the map. The walk stays as it was.
+- **That no log here has it.** It stays as it was too, and finds you as well as it did.
+
+Without a PATH it looks where the walks are logged, which `--dir` changes, in the folder of the map
+and in the one you are in, and says so when it did not find everything. A folder is not looked in
+past its own files, and of those it takes the logs, the streets and the GPS logs by what is in them
+and not by their names, and any `.txt` for a notebook. A file you name can be called anything.
+
+How Enodia places a walk has changed over time. The three walks of Dolores were put on a map by
+every version published, each way it had, and what 0.7.0 or a later one made was found out exactly,
+all of it. What 0.1.4 or an earlier one placed along streets may come out as the second of those,
+since a street was followed otherwise at the time, and so may what 0.6.1 or an earlier one placed by
+movement out of a log that a later one wrote.
 
 ## Checking a run against a GPS
 
@@ -1425,7 +1487,7 @@ says which flag is the odd one.
 | `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |
 | `--pace` | `--dataset-create --dataset-build`, `--reconcile` or `--map-add` |
 | `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch`, `--compare` with `--map` or `--assistant`, and not with `--check-pace` |
-| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map` |
+| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-upgrade`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map` |
 | `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--equipment` | the walk, `--locate --watch` with `--log`, or `--preflight` for the walk it checks, and for a walk not with `--no-log-every-scan`, which leaves out of the log the scan that would say it. `--tui` alone and `--assistant` take it for the runs they start, and it is written by the ones that keep a log |
@@ -1434,11 +1496,12 @@ says which flag is the odd one.
 Each of those exits with status 2, the way a bad command line does.
 
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
-`--locate`, `--check-map`, `--compare`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and
-`--button list` are each a whole run, so two of them on one line are refused the same way, instead of one of
-them running and the other being dropped without a word. And a number that cannot be used is
-refused there too, before anything is read: `--path-loss` has to be above zero,
-`--interval` and `--card-offset` have to be finite, and `--max-speed` both.
+`--map-upgrade`, `--locate`, `--check-map`, `--compare`, `--geocode`, `--geotag`,
+`--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and `--button list` are each
+a whole run, so two of them on one line are refused the same way, instead of one of them running and
+the other being dropped without a word. And a number that cannot be used is refused there too,
+before anything is read: `--path-loss` has to be above zero, `--interval` and `--card-offset` have
+to be finite, and `--max-speed` both.
 
 ## Where things are written
 

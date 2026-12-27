@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -82,6 +83,25 @@ def test_what_there_is_is_found_and_said_as_a_command(home):
     # All of it, however long, since it is there to be copied.
     said = " ".join(line.strip() for line in lines[lines.index("") + 1 : -1] if line.strip())
     assert f"As a command: {at.as_command()}" in said
+
+
+def test_a_walk_of_several_is_named_by_the_first_digits_of_its_name(home):
+    # The whole of thirty-two made the line of the walk, and the command, twice as long.
+    name = "3f9a2c1d5b7e80461c2d3e4f5a6b7c8d"
+    log = home / "paseo.jsonl"
+    with log.open("a", encoding="utf-8") as more:
+        for line in log.read_text(encoding="utf-8").splitlines():
+            more.write(json.dumps({**json.loads(line), "outing": name}) + "\n")
+    at = starting()
+    if at.walk.value.token != name:
+        pressing(at, "down", "down", "right")
+    assert at.walk.value.token == name
+    assert at.as_command().startswith(f"enodia --locate {log} --outing 3f9a2c1d --")
+    shown = "\n".join(text(at))
+    assert "28 scans  3f9a2c1d" in shown and name not in shown
+    # What is run is run on the walk of that name and no other.
+    pressing(at, "enter")
+    assert at.wanted[0].outing == name
 
 
 def test_the_arrows_go_from_one_line_to_another_and_change_it(home):

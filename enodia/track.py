@@ -32,12 +32,13 @@ from enodia.geotag import (
     GeotagError,
     Geotagging,
     SharedClock,
+    fixes_in,
     position_at,
-    read_gps,
     when_passed,
 )
 from enodia.netlog import LogRecord
 from enodia.reconcile import GpsPlacing, Position, Waypoint
+from enodia.sources import FileRead
 from enodia.streets import Line, distance_metres, line_length_m, nearest_point
 
 OFF_BLOCK_M = 25.0  # farther than this from its block, a scan was not on it, or the GPS was lost
@@ -57,7 +58,9 @@ class GpsTrack:
     """
 
     def __init__(self, path: str | Path, trust_clock: bool = False) -> None:
-        self.fixes = read_gps(path)
+        written = Path(path).read_bytes()
+        self.read_from: FileRead | None = FileRead.of(path, written)
+        self.fixes = fixes_in(written)
         if not self.fixes:
             raise GeotagError(
                 f"{path}: no position with a fix in it. It is read as gpsd's JSON, one "

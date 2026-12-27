@@ -52,6 +52,8 @@ from enodia.netlog import (
     SeenNetwork,
     _refuse_constant,
     counted,
+    frequencies,
+    integer,
     lines_of,
     network_from_json,
     number,
@@ -62,7 +64,9 @@ from enodia.netlog import (
     records_for_outing,
     said_in,
     seen_network,
+    text,
 )
+from enodia.provenance import software
 from enodia.reconcile import (
     NotebookError,
     Reconciliation,
@@ -80,6 +84,7 @@ from enodia.reconcile import (
     signal_weight,
     swept_by_any,
 )
+from enodia.sources import PLACED_BY, Source, source_from_json, source_to_json
 from enodia.streets import EARTH_RADIUS_M, StreetMap
 
 # --- A place, in a frame that does not depend on which walk saw it -----------
@@ -145,6 +150,19 @@ class Place:
             return None
         return (self.lat, self.lon)
 
+    @property
+    def kept(self) -> Place:
+        """This place with the digits a map keeps of it, none of which is as much as ten
+        centimetres of a block, and what it reads as once it was written in one."""
+        lat, lon = self.coordinates or (None, None)
+        return replace(
+            self,
+            fraction=round(self.fraction, 4),
+            lat=None if lat is None else round(lat, 6),
+            lon=None if lon is None else round(lon, 6),
+            length_m=None if self.length_m is None else round(self.length_m, 1),
+        )
+
     def metres(self, fraction: float) -> float | None:
         """A fraction of this stretch in metres, when its length is known."""
         return None if self.length_m is None else fraction * self.length_m
@@ -174,6 +192,14 @@ class Fingerprint:
     outing: str = ""
     walk: str = ""
     time: datetime | None = None
+    # Which source of the map it is of (`enodia.sources`), "" in a map from before they were
+    # said, and the cycle of the scan in the log of that. `swept` is the frequencies it
+    # listened on, its own scan's and the ones filled in: a network on one of them that is
+    # not here was not in view, and of one on any other this says nothing. None where the
+    # radio could not say, and in a map from before this was kept.
+    source: str = ""
+    cycle: int | None = None
+    swept: frozenset[int] | None = None
 
     # Both worked out once and kept, as `StreetMap.runs` is. A fingerprint never
     # changes, and each of these is asked for again every time a scan is set
@@ -285,6 +311,7 @@ def fingerprints_from(result: Reconciliation, outing: str) -> list[Fingerprint]:
     One taken during a stop (`is_stop`) is at that corner, and how much of the
     wait had gone by is not kept: it would read as a share of a block.
     """
+    source = "" if result.source is None else result.source.name
     # By identity: `reconcile` places its own scans, the very objects. A
     # reconciliation built with placed scans that are not among its scans has
     # them taken as they are.
@@ -318,26 +345,49 @@ def fingerprints_from(result: Reconciliation, outing: str) -> list[Fingerprint]:
                 outing,
                 f"{outing}#{segment}",
                 when,
+                source,
+                scan.cycle,
+                scan.swept,
             )
         )
     return prints
 
 
-def _record(fingerprint: Fingerprint) -> dict[str, Any]:
-    place = fingerprint.place
+def usual_sweep(fingerprints: Iterable[Fingerprint]) -> frozenset[int] | None:
+    """What most of the fingerprints of a walk listened on, for its source to say once."""
+    times: Counter[frozenset[int]] = Counter()
+    for one in fingerprints:
+        if one.swept is not None:
+            times[one.swept] += 1
+    if not times:
+        return None
+    # The same one every time where two are as many: one log makes one map, byte for byte.
+    return min(times, key=lambda swept: (-times[swept], sorted(swept)))
+
+
+def fingerprint_to_json(
+    fingerprint: Fingerprint, usual: frozenset[int] | None = None
+) -> dict[str, Any]:
+    """A fingerprint as the line of a map that it is, one of a source whose fingerprints
+    listened on the `usual` frequencies where they do not say otherwise."""
+    place = fingerprint.place.kept
     record: dict[str, Any] = {}
     if fingerprint.time is not None:
         record["time"] = fingerprint.time.isoformat()
-    record.update(
-        outing=fingerprint.outing,
-        walk=fingerprint.walk,
-        **{"from": place.name_from, "to": place.name_to},
-        fraction=round(place.fraction, 4),
-    )
-    if place.lat is not None and place.lon is not None:
-        record.update(lat=round(place.lat, 6), lon=round(place.lon, 6))
+    record.update(outing=fingerprint.outing, walk=fingerprint.walk)
+    if fingerprint.source:
+        record["source"] = fingerprint.source
+    if fingerprint.cycle is not None:
+        record["cycle"] = fingerprint.cycle
+    record.update({"from": place.name_from, "to": place.name_to})
+    record["fraction"] = place.fraction
+    if place.coordinates is not None:
+        record.update(lat=place.lat, lon=place.lon)
     if place.length_m is not None:
-        record["length_m"] = round(place.length_m, 1)
+        record["length_m"] = place.length_m
+    if fingerprint.swept != usual:
+        # Null for one whose radio could not say, among others that could.
+        record["swept"] = None if fingerprint.swept is None else sorted(fingerprint.swept)
     networks = []
     for network in fingerprint.networks:
         entry: dict[str, Any] = {"ssid": network.ssid, "bssid": network.bssid}
@@ -350,14 +400,16 @@ def _record(fingerprint: Fingerprint) -> dict[str, Any]:
             entry["signal_dbm"] = network.signal_dbm
         if network.signal_percent is not None:
             entry["signal_percent"] = network.signal_percent
+        if network.cycle is not None:
+            entry["cycle"] = network.cycle
         networks.append(entry)
     record["networks"] = networks
     return record
 
 
 @contextmanager
-def map_locked(target: Path) -> Iterator[None]:
-    """Hold the map while it is read, added to and put back.
+def map_locked(path: str | Path) -> Iterator[Path]:
+    """Hold the map while it is read, added to and put back, and say which file it is.
 
     Adding an outing is a read, a change and a write, and two of those running
     at once both read the map as it was, both wrote their own outing onto that,
@@ -369,20 +421,32 @@ def map_locked(target: Path) -> Iterator[None]:
     The lock is its own file rather than the map itself, because the map is
     replaced rather than written in place, and a lock on the old file protects
     nothing once the name points at a new one.
+
+    The file is the one the name leads to, where the name is a link: a map kept
+    in a folder that is synchronised, and called from here. Up to Enodia 0.16.0
+    the file that was moved into place took the place of the link, and the map
+    the link was of never had the walk.
     """
+    target = Path(os.path.realpath(path))
     target.parent.mkdir(parents=True, exist_ok=True)
     handle = os.open(target.with_name(target.name + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        yield
+        yield target
     finally:
         os.close(handle)
 
 
 def write_map(
-    path: str | Path, fingerprints: Iterable[Fingerprint], unless_outing: str | None = None
+    path: str | Path,
+    fingerprints: Iterable[Fingerprint],
+    unless_outing: str | None = None,
+    sources: Iterable[Source] = (),
 ) -> int:
     """Add fingerprints to a map file, all of them or none, and say how many.
+
+    Each of `sources` goes in before the first of its fingerprints, and one that has none
+    here does not go in.
 
     One JSON object per line, the same shape as everything else Enodia writes.
     Unlike the log, which is appended to line by line because a walk that loses
@@ -395,26 +459,53 @@ def write_map(
     state the same command can still repair.
     """
     prints = list(fingerprints)
-    rows = [one_line(_record(one)) for one in prints]
-    if not rows:
+    if not prints:
         return 0
-    target = Path(path)
     times = frozenset(one.time for one in prints if one.time is not None)
-    with map_locked(target):
-        return _write_map_locked(target, rows, unless_outing, times)
+    # The read, the change and the write, with the map held for all three.
+    with map_locked(path) as target:
+        before = target.read_bytes() if target.exists() else b""
+        there, said = map_in(before)
+        if unless_outing is not None and _held_as(there, unless_outing, times) is not None:
+            # Asked under the lock and not before it, so that two runs adding the
+            # same outing cannot both find it absent and both put it on.
+            return 0
+        # As it was to the last byte, one that is no text among them. The map used to be put
+        # into words for this and back, and one such byte in it, which is no obstacle to
+        # finding yourself on that map, was the end of adding to it.
+        if before and not before.endswith(b"\n"):
+            before += b"\n"
+        # A source that nothing in the map is of any more is said again. Its walk was taken out
+        # by hand and is back, as this Enodia places it, which may not be the one it names.
+        held = {one.source for one in there}
+        already = {name: source for name, source in said.items() if name in held}
+        added = "".join(f"{line}\n" for line in as_lines(prints, sources, already))
+        put_in_place(target, before + added.encode())
+    return len(prints)
 
 
-def _write_map_locked(
-    target: Path, rows: list[str], unless_outing: str | None, times: AbstractSet[datetime]
-) -> int:
-    """The read, the change and the write, with the map held for all three."""
-    if unless_outing is not None and _held_as(read_map(target), unless_outing, times) is not None:
-        # Asked under the lock and not before it, so that two runs adding the
-        # same outing cannot both find it absent and both put it on.
-        return 0
-    kept = target.read_text(encoding="utf-8") if target.exists() else ""
-    if kept and not kept.endswith("\n"):
-        kept += "\n"
+def as_lines(
+    prints: Iterable[Fingerprint], sources: Iterable[Source], already: Mapping[str, Source]
+) -> list[str]:
+    """Fingerprints as the lines of a map, each source before the first of its own, unless
+    the map has it `already`."""
+    known = {**{one.name: one for one in sources}, **already}
+    said, lines = set(already), []
+    for one in prints:
+        source = known.get(one.source)
+        if source is not None and source.name not in said:
+            said.add(source.name)
+            lines.append(one_line(source_to_json(source)))
+        lines.append(one_line(fingerprint_to_json(one, None if source is None else source.swept)))
+    return lines
+
+
+def put_in_place(target: Path, written: bytes) -> None:
+    """Have a map say what is written here, all of it or what it said before.
+
+    With the map held (`map_locked`) by whoever asks, since they have read it to know what to
+    write.
+    """
     # The mode the map already had, or one only its owner can read. A file
     # beside it is born with whatever the umask says, so moving it into place
     # quietly reopened a map somebody had deliberately shut: this one holds the
@@ -431,9 +522,8 @@ def _write_map_locked(
     handle, named = tempfile.mkstemp(dir=target.parent, prefix=target.name + ".", suffix=".new")
     beside = Path(named)
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as f:
-            f.write(kept)
-            f.write("\n".join(rows) + "\n")
+        with os.fdopen(handle, "wb") as f:
+            f.write(written)
             os.fchmod(f.fileno(), mode)
             f.flush()
             # On disk before the move, so a power cut cannot leave the name
@@ -453,10 +543,9 @@ def _write_map_locked(
         # Gone already after a move that worked. Still there after one that did
         # not, and a directory filling with half-written maps is its own problem.
         beside.unlink(missing_ok=True)
-    return len(rows)
 
 
-def _fingerprint_from_json(fields: dict[str, Any]) -> Fingerprint | None:
+def fingerprint_from_json(fields: dict[str, Any]) -> Fingerprint | None:
     """One line of a map, or None when it is not a fingerprint.
 
     Every number is checked on the way in, and not merely for being present. A
@@ -482,14 +571,25 @@ def _fingerprint_from_json(fields: dict[str, Any]) -> Fingerprint | None:
             number(fields.get("length_m"), 0.0),
         ),
         tuple(
-            network_from_json(n)
+            _network_from_json(n)
             for n in (networks if isinstance(networks, list) else [])
             if isinstance(n, dict)
         ),
         str(fields.get("outing") or ""),
         str(fields.get("walk") or ""),
         parse_timestamp(stamp) if isinstance(stamp, str) else None,
+        text(fields.get("source")) or "",
+        integer(fields.get("cycle"), 1),
+        frequencies(fields.get("swept")),
     )
+
+
+def _network_from_json(fields: dict[str, Any]) -> SeenNetwork:
+    """A network of a map: what a log has of one, and which scan heard it where that was
+    not the scan it is in."""
+    network = network_from_json(fields)
+    cycle = integer(fields.get("cycle"), 1)
+    return network if cycle is None else replace(network, cycle=cycle)
 
 
 def read_map(path: str | Path) -> list[Fingerprint]:
@@ -521,19 +621,67 @@ def map_as_read(path: str | Path) -> tuple[list[Fingerprint], str | None]:
         raw = Path(path).read_bytes()
     except FileNotFoundError:
         return [], None
-    prints = []
-    for line in lines_of(raw.decode("utf-8", errors="replace")):
+    return map_in(raw)[0], hashlib.sha256(raw).hexdigest()
+
+
+def read_sources(path: str | Path) -> dict[str, Source]:
+    """Where the fingerprints of a map came from, by the name that each of them has for it.
+
+    A fingerprint with no source, or with one that is not here, is of a walk that nothing is
+    known of but what the fingerprint says: an Enodia from before maps had sources added it,
+    or the line of its source was taken out. Missing and unreadable are what they are to
+    `read_map`.
+    """
+    try:
+        return map_in(Path(path).read_bytes())[1]
+    except FileNotFoundError:
+        return {}
+
+
+def map_in(written: bytes) -> tuple[list[Fingerprint], dict[str, Source]]:
+    """What a map says: its fingerprints, and the sources they came from.
+
+    A source is written before the first of its fingerprints and is of the ones after it, until
+    it is said again. So two maps that both have a walk, one made by a later Enodia than the
+    other, can be put together with `cat`, and each fingerprint goes by the source of its own.
+    """
+    prints: list[Fingerprint] = []
+    sources: dict[str, Source] = {}
+    early = []  # with their source after them, as in a file that was sorted, or not at all
+    for _, fields in map_lines(written.decode("utf-8", errors="replace")):
+        if fields is None:
+            continue
+        found = fingerprint_from_json(fields)
+        if found is None:
+            source = source_from_json(fields)
+            if source is not None:
+                sources[source.name] = source
+            continue
+        if found.source and "swept" not in fields:  # it listened on what is usual for that one
+            source = sources.get(found.source)
+            if source is None:
+                early.append(len(prints))
+            else:
+                found = replace(found, swept=source.swept)
+        prints.append(found)
+    for index in early:
+        source = sources.get(prints[index].source)
+        if source is not None:
+            prints[index] = replace(prints[index], swept=source.swept)
+    return prints, sources
+
+
+def map_lines(written: str) -> Iterator[tuple[str, dict[str, Any] | None]]:
+    """Each line of a map that has something on it, as it was written, and what it says, or
+    None where that is nothing a map can use."""
+    for line in lines_of(written):
         if not line.strip():
             continue
         try:
             fields = said_in(line, parse_constant=_refuse_constant)
         except ValueError:
-            continue
-        if isinstance(fields, dict):
-            found = _fingerprint_from_json(readable(fields, line))
-            if found is not None:
-                prints.append(found)
-    return prints, hashlib.sha256(raw).hexdigest()
+            fields = None
+        yield line, readable(fields, line) if isinstance(fields, dict) else None
 
 
 def add_to_map(
@@ -595,7 +743,18 @@ def add_outing(map_path: str | Path, result: Reconciliation) -> tuple[int, str]:
     held = _held_as(read_map(map_path), name, times)
     if held is not None:
         return 0, held
-    return write_map(map_path, prints, unless_outing=name), name
+    sources = [] if result.source is None else [as_added(result.source, prints)]
+    return write_map(map_path, prints, unless_outing=name, sources=sources), name
+
+
+def as_added(source: Source, fingerprints: Iterable[Fingerprint]) -> Source:
+    """A source as a map says it: with what its fingerprints listened on, and with which
+    Enodia placed them, which is this one."""
+    ran = software()
+    placed = source.placed
+    if placed is not None:
+        placed = replace(placed, software={key: ran[key] for key in PLACED_BY})
+    return replace(source, placed=placed, swept=usual_sweep(fingerprints))
 
 
 # --- Finding yourself on it --------------------------------------------------

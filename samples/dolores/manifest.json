@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
   "dataset_id": "dolores-20260922-01",
-  "dataset_version": "1.0.2",
-  "parent_sha256": "939fb352004999e88e38150f49983f81d5ed8f9a4d39d561ee6b4a20cbfc84e1",
+  "dataset_version": "1.0.3",
+  "parent_sha256": "3b69aab4dae68636c74d257fde38834fb2a32ca14c873251fa6fca1292b250b1",
   "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
   "captures": [
     {
@@ -66,8 +66,8 @@
     },
     "dolores-map.jsonl": {
       "role": "map",
-      "bytes": 1537171,
-      "sha256": "747bf5d92fd6d23b8a60f9fa76ca1a0d15112d3a3e0b2085c0ac2a2e12425f5a"
+      "bytes": 1560452,
+      "sha256": "23f17a7590f1d4cc2e129fba9314b4abcbd86d2622ae0b55a4e0f46407261fbb"
     },
     "dolores-networks.csv": {
       "role": "result",
@@ -116,9 +116,9 @@
     },
     "README.md": {
       "role": "readme",
-      "bytes": 6411,
-      "sha256": "a3e6a49831775ce95ca129a86d2e3fe2be6ab65e5f90d7cf046765f47b9a9179"
+      "bytes": 6613,
+      "sha256": "7b4a95412fea25a2cab018f8d1811df5bfb5c1e48839632229e43a2ad4eda2b3"
     }
   },
-  "manifest_sha256": "3b69aab4dae68636c74d257fde38834fb2a32ca14c873251fa6fca1292b250b1"
+  "manifest_sha256": "6b11b59e96852eea0281c3481c82829b04013860da9657c5c2021f6c7df2dbcc"
 }
