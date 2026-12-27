@@ -33,7 +33,7 @@ from enodia.preflight import (
     format_preflight,
     run_preflight,
 )
-from enodia.voice import VoiceController, VoiceError, VoiceUnavailable
+from enodia.voice import ESpeak, VoiceController, VoiceError, VoiceUnavailable
 
 
 class Radio:
@@ -327,6 +327,19 @@ def test_an_engine_that_cannot_be_tried_in_silence_is_not_made_to_speak():
     found = check_voice(VoiceController(Engine()))
     assert found.status == WARN and "Engine not tried" in found.detail
     assert Engine.said == []
+
+
+def test_an_engine_that_cannot_be_started_fails_the_check_and_not_the_preflight(
+    monkeypatch, tmp_path
+):
+    # It ended the preflight in a traceback, with none of the other lines printed.
+    engine = tmp_path / "espeak-ng"
+    engine.write_bytes(b"\x00\x01 no program")
+    engine.chmod(0o755)
+    monkeypatch.setattr("enodia.voice.shutil.which", lambda name: str(engine))
+    found = check_voice(VoiceController(ESpeak()))
+    assert found.status == FAIL
+    assert found.detail.startswith(f"could not speak en-US: {engine} could not be run: ")
 
 
 def test_a_voice_turned_off_is_not_a_missing_engine():

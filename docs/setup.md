@@ -184,7 +184,7 @@ enodia --preflight --aloud         # "Testing English voice", "Testeando voz en 
 ```
 
 `WARN` means there is no engine, or that `--voice none` turned it off, and Enodia will print. `FAIL` means the engine asked for with `--voice espeak` is not
-installed, or that it ran and failed in one of those languages. The reason is the message, and
+installed, that it could not be started, or that it ran and failed in one of those languages. The reason is the message, and
 an espeak-ng that ran and failed explains itself above the report.
 
 If it says `FAIL`, or passes and nothing is heard with `--aloud`, the engine is the place to start, outside

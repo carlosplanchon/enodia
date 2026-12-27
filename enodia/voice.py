@@ -18,6 +18,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -76,7 +77,12 @@ def _which(*names: str) -> str | None:
 
 
 def _run(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess:
-    """Run `argv` (never through a shell) and translate failures into VoiceError."""
+    """Run `argv` (never through a shell) and translate failures into VoiceError.
+
+    One that could not be started is a failure as well: a machine that has no process or
+    no open file left to give for a moment, or a binary that is not for it. It is not an
+    engine that is not installed, which is given up on, since the next time it may start.
+    """
     try:
         return subprocess.run(list(argv), check=True, **kwargs)
     except FileNotFoundError as exc:
@@ -91,6 +97,8 @@ def _run(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess:
         if stderr.strip():
             message = f"{message}: {stderr.strip()}"
         raise VoiceError(message) from exc
+    except OSError as exc:
+        raise VoiceError(f"{argv[0]} could not be run: {exc.strerror or exc}") from exc
 
 
 def _terminated(text: str) -> str:
@@ -219,6 +227,9 @@ class VoiceController:
     ) -> None:
         """Say `text` with the loaded voice.
 
+        What cannot be said is printed with the reason, whatever the engine raised, and
+        the next thing is tried: nothing an engine does is where a walk ends.
+
         :param silent: only print, do not speak.
         :param say_silent: do not print the "Say (...) > text" line.
         :param print_statement: print each sentence as it is spoken.
@@ -245,6 +256,9 @@ class VoiceController:
                 return
             except VoiceError as exc:
                 print(f"{self.prefix}could not say {statement!r}: {exc}")
+            # An engine is whatever was loaded, and need not raise what the one here does.
+            except Exception as exc:  # noqa: BLE001
+                print(f"{self.prefix}could not say {statement!r}: {type(exc).__name__}: {exc}")
 
     def generate_file(
         self,
@@ -355,12 +369,23 @@ class BackgroundVoice:
                 self._queue.clear()
 
     def _start(self) -> None:
-        """Start the speaking thread on first use. Called holding the lock."""
-        if self._thread is None:
-            self._thread = threading.Thread(
-                target=self._speak_queued, name="enodia-voice", daemon=True
-            )
-            self._thread.start()
+        """Start the speaking thread on first use. Called holding the lock.
+
+        A machine with no thread left to give refuses one with a RuntimeError, and that
+        went up through `say` into the scan loop and ended the walk. What was to be said
+        is lost, and the next thing said asks for a thread again.
+        """
+        if self._thread is not None:
+            return
+        thread = threading.Thread(target=self._speak_queued, name="enodia-voice", daemon=True)
+        try:
+            thread.start()
+        except RuntimeError as exc:
+            for text, _, _ in self._queue:
+                print(f"{self.controller.prefix}could not say {text!r}: {exc}")
+            self._queue.clear()
+        else:
+            self._thread = thread
 
     def _make_room(self) -> None:
         """Drop the oldest optional utterance, or the oldest of all. Called holding the lock."""
@@ -373,6 +398,13 @@ class BackgroundVoice:
         self.dropped += 1
 
     def _speak_queued(self) -> None:
+        """Say what is queued, one thing after another, until the voice is closed.
+
+        Whatever comes of saying one, the next is said. This thread ended at the first
+        thing raised that was no `VoiceError`, an engine that the system would not start
+        for a moment, and nothing started another: the walk went on, its log filling as
+        it should, and nothing of it was heard from there to the end.
+        """
         while True:
             with self._cv:
                 while not self._queue and not self._closed:
@@ -384,6 +416,11 @@ class BackgroundVoice:
                 self._cv.notify_all()
             try:
                 self.controller.say(text, lang=lang, say_silent=True)
+            # The controller answers for its engine, so this is of the controller, or of
+            # printing what it had to say. Where that is what fails, this cannot say so.
+            except Exception as exc:  # noqa: BLE001
+                with suppress(Exception):
+                    print(f"{self.controller.prefix}could not say {text!r}: {exc!r}")
             finally:
                 with self._cv:
                     self._speaking = False

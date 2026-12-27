@@ -1,6 +1,9 @@
 """Tests for the speech engines. No audio is produced: subprocess calls are captured."""
 
+import errno
+import io
 import subprocess
+import sys
 import threading
 
 import pytest
@@ -438,6 +441,115 @@ def test_a_name_that_no_pipe_takes_is_said_and_ends_no_thread_that_speaks(monkey
     speaking.close()
     # The mark of a character that could not be read, for which espeak-ng says nothing.
     assert said.read_text(encoding="utf-8") == "Middle to Sta\ufffdrt\n60 percent\n"
+
+
+def test_an_engine_the_system_does_not_start_is_not_one_that_is_not_installed(monkeypatch):
+    # No process or no open file left to give, for a moment as a rule: the next time it
+    # may start, so the voice is not turned off for it.
+    def refused(argv, **kwargs):
+        raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
+
+    monkeypatch.setattr(voice.subprocess, "run", refused)
+    with pytest.raises(VoiceError, match="espeak-ng could not be run: Resource temp") as info:
+        voice._run(["/usr/bin/espeak-ng"])
+    assert not isinstance(info.value, VoiceUnavailable)
+
+
+def test_a_voice_that_could_not_start_its_engine_once_says_the_next_thing(
+    monkeypatch, tmp_path, capsys
+):
+    # It ended the thread that speaks, and nothing started another: the walk went on and
+    # nothing of it was heard from there to the end. A file the kernel does not run, then,
+    # and no recorder standing in for one.
+    said, engine = tmp_path / "said.txt", tmp_path / "espeak-ng"
+    engine.write_bytes(b"\x00\x01 no program")
+    engine.chmod(0o755)
+    monkeypatch.setattr(voice.shutil, "which", lambda name: str(engine))
+    speaking = BackgroundVoice(VoiceController(ESpeak()))
+    speaking.say("Scan failed on wlan0")
+    with speaking._cv:
+        assert speaking._cv.wait_for(lambda: not speaking._queue and not speaking._speaking, 5)
+    engine.write_text(f'#!/bin/sh\ncat >> "{said}"\n')
+    speaking.say("mark 3")
+    speaking.close()
+    assert said.read_text(encoding="utf-8") == "mark 3\n"
+    out = capsys.readouterr().out
+    assert f"could not say 'Scan failed on wlan0': {engine} could not be run: " in out
+    assert speaking.available
+
+
+class Raising:
+    """An engine of somebody else's, that fails its own way at the first thing it is given."""
+
+    def __init__(self):
+        self.said = []
+
+    def say(self, text, lang="en-US"):
+        self.said.append(text)
+        if len(self.said) == 1:
+            raise KeyError("no such voice")
+
+
+def test_whatever_an_engine_raises_the_next_thing_is_said(capsys):
+    engine = Raising()
+    VoiceController(engine).say("one. two.")  # in the thread of whoever says it: the scans'
+    assert engine.said == ["one.", "two."]
+    assert "could not say 'one.': KeyError: 'no such voice'" in capsys.readouterr().out
+    engine = Raising()
+    speaking = BackgroundVoice(VoiceController(engine))
+    speaking.say("first")
+    speaking.say("second")
+    speaking.close()
+    assert engine.said == ["first", "second"]
+
+
+@pytest.mark.parametrize("told", [True, False])
+def test_nothing_that_comes_of_saying_one_thing_ends_the_thread_that_speaks(
+    told, monkeypatch, capsys
+):
+    class Broken(BlockingController):
+        def say(self, text, lang="en-US", **kwargs):
+            super().say(text)
+            if text == "first":
+                raise ValueError("of the controller's own")
+
+    controller = Broken()
+    speaking = BackgroundVoice(controller)
+    speaking.prints = False
+    queued(speaking, controller, "first")
+    speaking.say("second")
+    if not told:  # nor does having nowhere to say it
+        shut = io.StringIO()
+        shut.close()
+        monkeypatch.setattr(sys, "stdout", shut)
+    controller.gate.set()
+    speaking.close()
+    monkeypatch.undo()
+    assert controller.said == ["first", "second"]
+    reason = "could not say 'first': ValueError(\"of the controller's own\")"
+    assert (reason in capsys.readouterr().out) is told
+
+
+def test_a_machine_with_no_thread_to_give_costs_what_was_being_said_and_no_walk(
+    monkeypatch, capsys
+):
+    # It went up through `say` into the scan loop, and that was the end of the walk.
+    controller = BlockingController()
+    controller.gate.set()
+    speaking = BackgroundVoice(controller)
+
+    def refused(thread):
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as short:
+        short.setattr(threading.Thread, "start", refused)
+        speaking.say("lost")
+    assert "could not say 'lost': can't start new thread" in capsys.readouterr().out
+    assert speaking.idle  # so that a status is not held back for what nobody will say
+    speaking.close()  # with no thread to wait for
+    speaking.say("said", status=True)
+    speaking.close()
+    assert controller.said == ["said"]
 
 
 def test_what_an_engine_is_given_is_text_whoever_asks(run, engines, tmp_path):

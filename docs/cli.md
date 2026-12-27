@@ -1210,6 +1210,9 @@ signal, the time) is said only when the voice is free. Said late it would be wro
 is what the notebook is written from, so a status that arrives while speech is behind is skipped
 and the next cycle brings a current one. Events are never skipped.
 
+What the engine fails to say is printed, `could not say`, with the reason, and the next thing is
+tried. An engine that is not installed is the one that is given up on, `voice disabled`.
+
 `--quiet` turns the table around: nothing about networks or connections is spoken (it is all in
 the log), and what remains is the time, every cycle or every `--say-time-every` seconds, the
 button's marks, and the failures, which you cannot afford to miss. `--no-hour` silences the time

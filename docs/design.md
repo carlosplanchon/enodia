@@ -1811,6 +1811,18 @@ loud and the cycle carries on scanning, and it is not written down as a failed s
 scan did not fail. `--preflight` is careful in the same direction, and says `switch unreadable`
 for a card it could not ask, which is not the same answer as a card that said it was blocked.
 
+The voice is one of those peripherals, and what fails in it costs what was being said and no more.
+Each thing said starts espeak-ng, and a machine that is out of processes or of open files for a
+moment does not start it. An espeak-ng that ran and failed was waited for, and one that could not be
+started was not. It ended the thread that speaks, and nothing started another, so a walk whose
+machine was short of something for a second went on for hours with nothing said, the failed scans
+and the marks of the button included. Now it is printed as any other phrase that could not be said
+is, and the next one is tried. Where it was the thread itself that the machine had no room for, the
+first thing said ended the walk. It is lost now, and the next one asks for a thread again. Only an
+engine that is not installed is given up on, since that is not a matter of waiting. Nothing is heard
+of any of this while it lasts, there being nothing to say it with, but silence where the time is due
+is heard, and the voice is back as soon as it can be.
+
 That is the other half of the same argument. Refusing bad input at the door is worth doing
 because the alternative is a wrong answer. Refusing to carry on when a peripheral read fails
 is not, because the alternative is four hours in a bag with nothing recorded. Which of the two
