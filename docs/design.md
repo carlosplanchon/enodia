@@ -2543,6 +2543,16 @@ reminded once a minute while it lasts, and closed with "Scanning again" when it 
 `scan_failed` record for every cycle it cost. Before this, that failure sounded exactly like a
 healthy walk: "Scanning", the time, "Scanning", the time, over a log filling with nothing.
 
+A cycle with no card to scan with is the same hole, and it was said and never written. Without `-i`
+a walk scans with whichever Wi-Fi interfaces the machine has at each cycle, and one whose only card
+went away, pulled out or let go of by its driver, said "Interface not found" at every cycle while in
+its log the scans stopped and started again, with nothing between them to say that nobody was
+listening. Each of those cycles is a `scan_failed` now. It names no card, there being none to name,
+which is what `--locate --watch` writes of the same thing and in the same words, and how whatever
+goes through a log knows a cycle in which no card could scan. Asking the kernel which cards there
+are can fail as well, and whatever that raised went up through the loop and ended the walk: it is
+such a cycle too, with what was raised for its reason.
+
 ## What a real outing falsified
 
 A radio switched off by rfkill (an airplane-mode key knocked inside the backpack,

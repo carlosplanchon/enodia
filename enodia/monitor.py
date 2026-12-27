@@ -482,6 +482,25 @@ class WifiMonitor:
         elif failures % SCAN_FAILURE_REMINDER == 0:
             self.voice.say(f"Still no scan on {interface}", lang=self.lang)
 
+    def no_card(self, reason: str) -> None:
+        """A cycle with no card to scan with is a hole in the record as well: written as one.
+
+        With no `-i` the cards are whichever the machine has at each cycle. A walk
+        whose only card went away, pulled out or let go of by its driver, said
+        "Interface not found" at every cycle and wrote nothing: in its log the
+        scans stopped and started again, with nothing between them to say that
+        nobody was listening. So it is a `scan_failed` as any other is, for every
+        cycle it costs, and it names no card, there being none to name. That is
+        what `--locate --watch` writes of the same thing, in the same words, and
+        how what goes through a log knows a cycle in which no card could scan.
+
+        It is said at every such cycle, as it was before, and not once and then
+        by the minute as a card that fails is: what is heard is as it was.
+        """
+        print(f"Scan failed: {reason}")
+        self.log.record_scan_failed(None, reason)
+        self.voice.say("Interface not found.", lang=self.lang)
+
     def scan_recovered(self, interface: str) -> None:
         """Say that scanning works again, if it had stopped working."""
         if self._scan_failures.pop(interface, 0):
@@ -518,9 +537,15 @@ class WifiMonitor:
             "Scanning", lang=self.lang, silent=self.quiet or not self.speak_status, status=True
         )
         self._cycle += 1
-        interfaces = self.wifi_interfaces()
+        try:
+            interfaces = self.wifi_interfaces()
+        # Anything at all, as with a scan: a kernel that does not say which cards there
+        # are is not where the walk ends. It is a cycle with nothing to scan with.
+        except Exception as exc:  # noqa: BLE001
+            self.no_card(f"could not ask which Wi-Fi interfaces there are: {exc}")
+            return []
         if not interfaces:
-            self.voice.say("Interface not found.", lang=self.lang)
+            self.no_card("no Wi-Fi interface found")
             return []
 
         new_networks: list[Any] = []

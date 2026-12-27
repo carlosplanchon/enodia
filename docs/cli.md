@@ -13,6 +13,9 @@ A name after `-i` that the Wi-Fi daemon has no card by is a card that cannot sca
 `Scan failed` for it and writes a `scan_failed` each cycle, `--locate` leaves it out of the look,
 and `--preflight` says which Wi-Fi interfaces the machine has.
 
+Without `-i` the interfaces are the ones the machine has at each cycle. A cycle in which it has none
+is said, `Interface not found`, and written as a `scan_failed` that names no card.
+
 Any other word that is no UTF-8, the name of a file as a rule, is taken as it is, and printed with
 the byte spelled out: `Log: wa\udcf1lk.jsonl` for a byte F1. So is one typed at a question of
 `--assistant`.
@@ -1183,7 +1186,7 @@ is only printed unless you pass `--say-status`.
 | "Roaming on ...", between access points of one network | no, printed only | yes |
 | "New network found", or "12 new networks" and "2 open" | yes | yes |
 | The names of the new networks: all of them up to `--say-names` per cycle (default 3), only the open ones past that | yes, as many as speech keeps up with | same |
-| "Interface not found." | yes | yes |
+| "Interface not found.", at every cycle in which the machine has no Wi-Fi interface to scan with, each of them written as a failed scan | yes | yes |
 | "Radio blocked on wlan0", when rfkill has the Wi-Fi radio switched off, and then "Still no scan" and "Scanning again" as for any failed scan | yes | yes |
 | "Scan failed on wlan0", then "Still no scan on wlan0" once a minute while it lasts, then "Scanning again on wlan0" | yes | yes |
 | "Closing the lid may suspend the laptop", at the start of a run that [cannot keep it awake](setup.md#the-lid) | yes | yes |

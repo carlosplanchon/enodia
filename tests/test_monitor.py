@@ -14,6 +14,7 @@ from enodia.button import ButtonMarker
 from enodia.channels import INTERVAL
 from enodia.monitor import WifiMonitor, network_key
 from enodia.netlog import NetworkLog, read_log
+from enodia.replay import cycles_of
 from enodia.voice import VoiceController
 
 TZ = timezone(timedelta(hours=-3))
@@ -1044,6 +1045,67 @@ def test_a_failed_scan_is_spoken_and_recorded(mon, net):
     assert len(failed) == 1 and failed[0].interface == "wlan0"
     assert "not in group" in failed[0].reason
     assert "scan" not in log_events(mon)  # a failure is not an empty scan
+
+
+def test_a_walk_whose_only_card_goes_away_writes_the_hole_it_is_left_with(mon, net, capsys):
+    # With no `-i` the cards are whichever the machine has at each cycle, and the only one
+    # may be pulled out, or let go of by its driver. That was said at every cycle and never
+    # written: in the log the scans stopped and started again, with nothing between them
+    # to say that nobody was listening.
+    net.aps = [ap("Home")]
+    mon.scan_networks()
+    net.interfaces = []
+    for _ in range(3):
+        assert mon.scan_networks() == []
+    net.interfaces = ["wlan0"]
+    mon.scan_networks()
+    records = [one for one in log_blocks(mon) if one.event in ("scan", "scan_failed")]
+    assert [one.event for one in records] == ["scan", *["scan_failed"] * 3, "scan"]
+    # It names no card, there being none to name, which is what `--locate --watch` writes
+    # of the same thing and in the same words.
+    assert {(one.interface, one.reason) for one in records[1:4]} == {
+        (None, "no Wi-Fi interface found")
+    }
+    written = [json.loads(line) for line in mon.log.path.read_text().splitlines()]
+    assert ["interface" in one for one in written if one["event"] == "scan_failed"] == [False] * 3
+    # Said as it was, and on the screen as any scan that fails is.
+    assert mon.voice.texts().count("Interface not found.") == 3
+    assert capsys.readouterr().out.count("Scan failed: no Wi-Fi interface found\n") == 3
+    # A hole, and no scan that heard nothing: each scan there is, is of the street.
+    assert net.scanned == ["wlan0", "wlan0"]
+    assert all(one.networks for one in records if one.is_scan)
+    # And what goes through the log has each of them for a cycle in which no card could scan.
+    assert [one.event for one in cycles_of(log_blocks(mon))] == [one.event for one in records]
+
+
+def test_a_walk_with_no_card_from_the_start_writes_that_too(mon, net):
+    # Nothing before it to carry on from: the log is the holes, and says why.
+    net.interfaces = []
+    for _ in range(2):
+        assert mon.scan_networks() == []
+    assert [(one.event, one.interface, one.reason) for one in log_blocks(mon)] == [
+        ("scan_failed", None, "no Wi-Fi interface found")
+    ] * 2
+
+
+def test_a_machine_that_cannot_say_which_cards_it_has_ends_no_walk(mon, net, monkeypatch, capsys):
+    # It was the one question of a cycle with nothing standing behind it: whatever it
+    # raised went up through the loop, and that was the end of the walk, in a backpack.
+    def refuse():
+        raise OSError(24, "Too many open files")
+
+    net.aps = [ap("Home")]
+    monkeypatch.setattr(monitor.ifpeek, "get_wifi_interfaces", refuse)
+    assert mon.scan_networks() == []
+    (failed,) = log_blocks(mon)
+    why = "could not ask which Wi-Fi interfaces there are: [Errno 24] Too many open files"
+    assert (failed.event, failed.interface, failed.reason) == ("scan_failed", None, why)
+    assert f"Scan failed: {why}\n" in capsys.readouterr().out
+    assert "Interface not found." in mon.voice.texts() and net.scanned == []
+    # The loop goes on, and scans when it can be asked again.
+    monkeypatch.setattr(monitor.ifpeek, "get_wifi_interfaces", net.get_wifi_interfaces)
+    mon.scan_networks()
+    assert [one.event for one in log_blocks(mon)][:3] == ["scan_failed", "connected", "scan"]
 
 
 def test_a_persistent_failure_is_reminded_not_repeated(mon, net):
