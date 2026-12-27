@@ -234,7 +234,7 @@ class Start:
         if line is self.what:
             if line.value == AGAIN:
                 return "Every scan of a log is located again, to go back and forth through."
-            return "It scans now and says where you are, until q. , changes how it scans."
+            return "It scans now and says where you are, until q. , changes how it goes about it."
         if line is self.map:
             path = line.value
             return "" if path is None else self._maps.get(path, "")

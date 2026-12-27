@@ -30,8 +30,10 @@ from enodia.fingerprint import (
 from enodia.geotag import LiveGps
 from enodia.netlog import LogRecord, network_from_json, read_log, records_for_outing
 from enodia.replay import (
+    HANDED_S,
     Blocks,
     Compared,
+    Followed,
     LiveCheck,
     Rerun,
     RunCheckError,
@@ -283,6 +285,158 @@ def test_a_run_is_made_of_its_ways(by):
     by_signal = Ways(travel, False, "tie", True, True, "levels").run(known)
     assert by_signal.pace is None and by_signal.by_signal
     assert by_signal.levels is not None and by_signal.calibration is not None
+
+
+class Clock:
+    """A clock that somebody sets."""
+
+    now, asked = 0.0, 0
+
+    def __call__(self):
+        self.asked += 1
+        return self.now
+
+
+def handed(hearing, seconds=300, every=5, db=0):
+    """A walk as a run is handed it, a scan every five seconds: when each was, and what there
+    was in view `hearing(second)` metres down the street, each level read `db` higher."""
+    return [
+        (float(second), InView(shifted(map(network_from_json, in_view(hearing(second))), db)))
+        for second in range(0, seconds, every)
+    ]
+
+
+def hand(followed, clock, cycles):
+    """What a run that is followed says of some cycles, and None of one with no scan."""
+    said = []
+    for when, scan in cycles:
+        clock.now = when
+        said.append(followed.blocked() if scan is None else followed.answer(scan))
+    return said
+
+
+EVERY_OTHER_WAY = [
+    Ways(along="matches"),
+    Ways(paced=False),
+    Ways(sequence="path"),
+    Ways(by_rarity=False),
+    Ways(TRAVELS["car"]),
+    Ways(None),
+]
+
+
+@pytest.mark.parametrize("ways", [Ways(), *EVERY_OTHER_WAY, Ways(by_signal=True)])
+def test_a_run_that_is_followed_answers_as_the_run_alone_does(ways):
+    known, cycles, clock = fingerprints(), handed(in_and_out), Clock()
+    followed, times = Followed(ways, known, clock), iter([when for when, _ in cycles])
+    alone = ways.run(known).follow((scan for _, scan in cycles), lambda: next(times))
+    assert hand(followed, clock, cycles) == list(alone)
+    # The time is asked for once for each answer, when the run asks for it.
+    assert followed.ways == ways and clock.asked == len(cycles)
+
+
+@pytest.mark.parametrize("to", EVERY_OTHER_WAY)
+def test_a_run_had_to_go_otherwise_is_where_one_that_went_so_all_along_is(to):
+    known, cycles, clock = fingerprints(), handed(in_and_out), Clock()
+    all_along = hand(Followed(to, known, clock), clock, cycles)
+    # Before its first scan, where there is nothing to hand it, and after some.
+    for many in (0, 7, 40):
+        followed = Followed(Ways(), known, clock)
+        before = hand(followed, clock, cycles[:many])
+        was, asked = followed.run, clock.asked
+        followed.go_by(to)
+        # What it is handed is handed with the time it was, and nothing that was said is unsaid.
+        assert followed.ways == to and followed.run is not was and clock.asked == asked
+        assert hand(followed, clock, cycles[many:]) == all_along[many:]
+        assert before == hand(Followed(Ways(), known, clock), clock, cycles[:many])
+
+
+def test_a_run_is_handed_the_scans_of_the_last_while_and_no_more():
+    known, cycles, clock = fingerprints(), handed(in_and_out), Clock()
+    assert HANDED_S == 240.0
+    for seconds, many in ((20.0, 5), (0.0, 1), (4.9, 1)):
+        followed = Followed(Ways(), known, clock, seconds)
+        hand(followed, clock, cycles[:40])
+        followed.go_by(Ways(None))
+        # Those of so many seconds before the last one, which is one of them.
+        afresh = Followed(Ways(None), known, clock)
+        hand(afresh, clock, cycles[40 - many : 40])
+        assert hand(followed, clock, cycles[40:]) == hand(afresh, clock, cycles[40:])
+    # Which is not where one that was handed all of them is.
+    whole = Followed(Ways(None), known, clock)
+    hand(whole, clock, cycles[:40])
+    assert hand(whole, clock, cycles[40:]) != hand(afresh, clock, cycles[40:])
+
+
+def test_a_cycle_no_card_could_scan_in_is_handed_over_as_one(monkeypatch):
+    known, cycles, clock = fingerprints(), handed(two_a_second, 100), Clock()
+    cycles[9] = (cycles[9][0], None)
+    all_along = hand(Followed(Ways(paced=False), known, clock), clock, cycles)
+    blocked = []
+    monkeypatch.setattr(LiveRun, "blocked", lambda self: blocked.append(self))
+    followed = Followed(Ways(), known, clock)
+    assert hand(followed, clock, cycles[:10])[-1] is None
+    was = followed.run
+    followed.go_by(Ways(paced=False))
+    assert blocked == [was, followed.run]
+    assert hand(followed, clock, cycles[10:]) == all_along[10:]
+
+
+def test_what_a_run_has_learned_of_the_card_is_kept_and_not_learned_again():
+    # A card that reads six decibels under the one the map was made with.
+    known, cycles, clock = fingerprints(), handed(two_a_second, 200, db=-6), Clock()
+    # Handed the last two scans, which are not enough to learn it from.
+    followed = Followed(Ways(by_signal=True), known, clock, seconds=5.0)
+    hand(followed, clock, cycles[:30])
+    learned, look = followed.run.calibration, followed.run.look
+    pairs = list(learned.pairs)
+    assert learned.offset == -6.0 and 30 <= len(pairs) < learned.pairs.maxlen
+    followed.go_by(Ways(by_signal=True, along="matches"))
+    # The scans it was handed were corrected by it, and taught it nothing they had not.
+    assert followed.run.calibration is learned and list(learned.pairs) == pairs
+    assert followed.run.look == look != cycles[29][1]
+    hand(followed, clock, cycles[30:32])
+    assert len(learned.pairs) > len(pairs)
+    # One that matches by the networks has no use for it, and one that starts to match by the
+    # signal has only the scans it is handed to learn it from.
+    followed.go_by(Ways())
+    assert followed.run.calibration is None
+    followed.go_by(Ways(by_signal=True))
+    again = followed.run.calibration
+    assert again is not learned and 0 < len(again.pairs) < 30 and again.offset is None
+
+
+@pytest.mark.parametrize("many", [13, 20, 31])
+def test_a_scan_is_handed_over_as_the_card_was_known_at_it(many):
+    # The run knows the card from its thirteenth scan on, and did not correct the ones before.
+    known, cycles, clock = fingerprints(), handed(two_a_second, 200, db=-6), Clock()
+    to = Ways(by_signal=True, along="matches")
+    all_along = hand(Followed(to, known, clock), clock, cycles)
+    followed = Followed(Ways(by_signal=True), known, clock)
+    hand(followed, clock, cycles[:12])
+    assert followed.run.calibration.offset is None
+    hand(followed, clock, cycles[12:many])
+    assert followed.run.calibration.offset == -6.0
+    # So neither does the run that takes over, which is where one that went so all along is.
+    followed.go_by(to)
+    assert hand(followed, clock, cycles[many:]) == all_along[many:]
+
+
+def test_how_somebody_was_taken_to_be_going_is_counted_once_for_each_scan():
+    known, cycles, clock = fingerprints(), handed(in_and_out, 600), Clock()
+    followed = Followed(Ways(None), known, clock)
+    hand(followed, clock, cycles[:60])
+    went = Counter(followed.run.went)
+    assert sum(went.values()) == 60 and len(went) > 1
+    followed.go_by(Ways(None, along="matches"))
+    assert followed.run.went == went
+    hand(followed, clock, cycles[60:])
+    assert sum(followed.run.went.values()) == len(cycles)
+    # Told how somebody goes, it counts no more, and has what it had counted for the report.
+    counted = Counter(followed.run.went)
+    followed.go_by(Ways(TRAVELS["car"]))
+    hand(followed, clock, cycles[-5:])
+    assert followed.run.went == counted and followed.run.speedometer is None
 
 
 HERE = Location(

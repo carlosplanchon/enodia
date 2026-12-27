@@ -244,8 +244,9 @@ class LogRecord:
     capture: dict[str, Any] | None = None
     # How a run that is followed goes about its answers from this scan on: on which map, and
     # with which of the options of `--locate --watch` for that (`enodia.replay.ways_to_json`).
-    # On the first scan of each run that keeps a log. None in every scan after it, in the log
-    # of a walk, which answers nothing, and in every log written by Enodia 0.15.0 or earlier.
+    # On the first scan of each run that keeps a log, and on the first after somebody had it
+    # go about them otherwise. None in every other scan, in the log of a walk, which answers
+    # nothing, and in every log written by Enodia 0.15.0 or earlier.
     ways: dict[str, Any] | None = None
     # What the run said after the scan of this `cycle`, in an `answer`: what the scan matched
     # and where the run had somebody after it (`enodia.replay.said_of`).

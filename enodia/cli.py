@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from statistics import mean
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from enodia import __version__, dataset_cli
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
@@ -126,6 +126,7 @@ from enodia.replay import (
     QUIET_S,
     Blocks,
     Compared,
+    Followed,
     LiveCheck,
     Rerun,
     RunCheckError,
@@ -1031,7 +1032,8 @@ def run_watch(
     run can then be located again from the file, against another map or with
     other flags. So the file says which map and which flags this run had, on
     its first scan (`ways`): the map by its name and by `sealed`, the SHA-256 of
-    the file `known` was read out of. And after each scan it says what the run
+    the file `known` was read out of. It says them again on the first scan after
+    somebody has the run go about its answers otherwise. And after each scan it says what the run
     said (`answer`), which is what another map or other flags are then set
     against. The scan is written before anything is made of it, and the answer
     once there is one. Lines are flushed as they are printed, since a run piped
@@ -1068,7 +1070,10 @@ def run_watch(
     (`on_the_terminal`): the map, the panel and the GPS, with every scan before to
     go back to. The screen is seen to while the run waits, for the radio or for the
     next cycle, and the rest of it is as it is without one: what is said, what is
-    logged and what the page shows.
+    logged and what the page shows. From it somebody can have the run scan
+    otherwise (`change`), or go about its answers otherwise (`go_by`): then another
+    run takes over, from where one that had gone about them so all along would be
+    (`Followed`), and answers the next scan. What was answered before is left as it was.
     """
     blocked_since: str | None = None
     cycle = 0
@@ -1116,13 +1121,35 @@ def run_watch(
                 )
             )
 
+    def as_logged(ways: Ways) -> dict[str, Any]:
+        """How the run goes about its answers, and on which map, as its log says it."""
+        return {"map": {"file": map_file.name, "sha256": sealed}, **ways_to_json(ways)}
+
+    def go_by(to: Ways) -> LiveRun:
+        """Have the run go about its answers otherwise from the next scan on, and its log
+        say so on that scan.
+
+        The run that takes over is where one that had gone about them so would be by now
+        (`Followed`), and what was said before stands. It is handed back, for whoever looks
+        at the run to ask it what they asked the one before."""
+        nonlocal going
+        if to.travel is None and not mapped_places(known):
+            raise RunCheckError("the map has no coordinates to tell how fast you go by")
+        followed.go_by(to)
+        # Of a run that works out how somebody goes, nobody has been told anything yet.
+        going = to.travel or ON_FOOT
+        if log is not None:
+            log.goes_by(as_logged(to))
+        return followed.run
+
     last_heard = LastHeard()
     # How many channels the last scan swept, and how many its look covers once
     # filled in, for the panel; None when there was nothing to fill in.
     filled: tuple[int, int] | None = None
     ways = ways_of(args)
-    run = ways.run(known)
-    travel, pace = ways.travel, run.pace
+    # The run, which is another once somebody has it go about its answers otherwise.
+    followed = Followed(ways, known, time.monotonic)
+    run = followed.run
     live = None if args.live_map is None else Path(args.live_map)
     drawn = None
     trail: deque[tuple[float, float]] = deque(maxlen=TRAIL)
@@ -1130,7 +1157,7 @@ def run_watch(
     if live is not None and not mapped_places(known):
         print(f"error: {map_file}: no coordinates to draw", file=sys.stderr)
         return 1
-    if travel is None and not mapped_places(known):
+    if ways.travel is None and not mapped_places(known):
         print(f"error: {map_file}: no coordinates to tell how fast you go by", file=sys.stderr)
         return 1
     if live is not None or args.tui:
@@ -1149,7 +1176,7 @@ def run_watch(
         print(f"Setting each answer against the GPS in {args.gps}", flush=True)
     log = None if args.log is None else recording_log(Path(args.log), args)
     if log is not None:
-        log.goes_by({"map": {"file": map_file.name, "sha256": sealed}, **ways_to_json(ways)})
+        log.goes_by(as_logged(ways))
         print(f"Recording scans to {log.path}", flush=True)
     if live is not None:
         print(f"Live map at {live}: open it in a browser", flush=True)
@@ -1159,7 +1186,7 @@ def run_watch(
     voice.prints = not args.tui
     # The stretches' lines, for the band to be drawn on: the pace's own when it
     # keeps the answers to them.
-    lines = pace.lines if pace is not None else stretch_lines(known)
+    lines = run.pace.lines if run.pace is not None else stretch_lines(known)
 
     def draw(
         target: Path,
@@ -1255,11 +1282,11 @@ def run_watch(
                 if blocked_since is None:
                     voice.say("Radio blocked", lang=args.lang)
                     blocked_since = stamp
-                run.blocked()
+                followed.blocked()
                 if beside is not None:
                     beside.add(failed, None, time.monotonic())
                 if watching is not None:
-                    watching.tape.add(moment_of(run, failed, None), time.monotonic())
+                    watching.tape.add(moment_of(followed.run, failed, None), time.monotonic())
                 if live is not None:
                     # Drawn all the same: left alone, the page would go on
                     # showing the last answer as the current one.
@@ -1333,12 +1360,17 @@ def run_watch(
             None if log is None else log.record_flag,
             scanning,
             change,
+            ways,
+            go_by,
         )
     try:
         with staying_awake(voice, args.lang), looked_at as watching:
-            # One answer for each scan handed in, which is what keeps `cycle`, `scan` and
-            # `run.look` those of the scan each answer is for.
-            for step in run.follow(fresh(watching), time.monotonic):
+            # One answer for each scan as it is handed in, which is what keeps `cycle`, `scan`
+            # and `run.look` those of the scan each answer is for. The run is the one there is
+            # by then: another may have taken over while the scan was waited for.
+            for look in fresh(watching):
+                step = followed.answer(look)
+                run = followed.run
                 if log is not None:
                     log.record_answer(cycle, said_of(run, step))
                 if run.calibration is not None:
@@ -1376,7 +1408,7 @@ def run_watch(
                             run.look.networks,
                             run.mapped,
                             here,
-                            pace,
+                            run.pace,
                             run.calibration,
                             travel=going,
                             filled=filled,
@@ -1394,7 +1426,7 @@ def run_watch(
                         run.look.networks,
                         run.mapped,
                         found,
-                        pace,
+                        run.pace,
                         run.calibration,
                         travel=going,
                         filled=filled,
@@ -1424,7 +1456,7 @@ def run_watch(
     if beside is not None and beside.scans:
         try:
             beside.look(time.monotonic())
-            print(f"\n{beside.report(run.went)}")
+            print(f"\n{beside.report(followed.run.went)}")
         except KeyboardInterrupt:
             # A second or two for each half hour of the run, and somebody who has
             # pressed Ctrl+C once and sees nothing come presses it again.
@@ -1442,6 +1474,8 @@ def on_the_terminal(
     flags: Callable[[int], object] | None = None,
     scanning: Scanning | None = None,
     change: Callable[[Scanning], str] | None = None,
+    ways: Ways | None = None,
+    go_by: Callable[[Ways], LiveRun] | None = None,
 ) -> Iterator[Watching]:
     """A run on the whole terminal while it goes on, which is given back at the end of it.
 
@@ -1452,7 +1486,8 @@ def on_the_terminal(
 
     `flags` writes in the log that somebody wants to come back to the scan of a cycle, and is
     None without a log. `scanning` is how the run scans, and `change` has it scan otherwise and
-    says what comes of that.
+    says what comes of that. `ways` are how it goes about its answers, and `go_by` has it go
+    about them otherwise, and gives the run that does.
     """
     # Imported here, as nothing else draws on a terminal.
     from enodia.terminal import Told, aside, colours_of, full_screen
@@ -1480,6 +1515,8 @@ def on_the_terminal(
                 keep=flags,
                 scanning=scanning,
                 change=change,
+                ways=ways,
+                go_by=go_by,
             )
             yield Watching(tape, plan, drawn_on, time.monotonic)
     finally:

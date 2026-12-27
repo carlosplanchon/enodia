@@ -431,6 +431,17 @@ def test_what_else_a_scan_is_like_is_what_its_script_reports(monkeypatch):
     assert out.getvalue() == beside.read_text(encoding="utf-8")
 
 
+@slow
+def test_where_a_run_is_that_was_had_to_go_otherwise_is_what_its_script_reports(monkeypatch):
+    # The numbers the design notes give for the scans that are handed to the run that takes
+    # over, when how a run works out its answers is changed while it goes on.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_handed").report(out)
+    beside = DOLORES_GPS / "dolores-gps-handed.txt"
+    assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
 def test_whether_a_walk_knows_where_it_has_been_is_what_its_script_reports(monkeypatch):
     # The numbers the design notes give for something that is not in the program yet.
     out = io.StringIO()

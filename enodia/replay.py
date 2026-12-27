@@ -24,8 +24,8 @@ to be worked out (`enodia.tui`). The report is of those same answers.
 from __future__ import annotations
 
 import textwrap
-from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections import Counter, deque
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -38,6 +38,7 @@ from enodia.fingerprint import (
     AUTO,
     ON_FOOT,
     TRAVELS,
+    Calibration,
     Fingerprint,
     InView,
     LiveRun,
@@ -45,6 +46,7 @@ from enodia.fingerprint import (
     MapSummary,
     Pace,
     Place,
+    Rarity,
     Step,
     Travel,
     map_state,
@@ -52,7 +54,14 @@ from enodia.fingerprint import (
     without_walk,
 )
 from enodia.geotag import Fix, LiveGps
-from enodia.netlog import FLAG_EVENT, SCAN_FAILED_EVENT, LogRecord, counted, number
+from enodia.netlog import (
+    FLAG_EVENT,
+    SCAN_FAILED_EVENT,
+    LogRecord,
+    SeenNetwork,
+    counted,
+    number,
+)
 from enodia.reconcile import Estimate, LastHeard, estimate_from, merged_scans, signal_weight
 from enodia.streets import Line, distance_metres, east_north, line_length_m, nearest_point
 from enodia.track import DOUBTFUL, Beside, GpsTrack
@@ -497,7 +506,7 @@ SEQUENCE = ("tie", "path")
 WAYS = ("travel", "max_speed", "walking_pace", "along", "match", "weigh", "sequence")
 
 
-def _travel_name(travel: Travel) -> str | None:
+def travel_name(travel: Travel) -> str | None:
     """Which of the travels there are one is, whatever the most its speed is taken for."""
     return next((name for name, one in TRAVELS.items() if one.said == travel.said), None)
 
@@ -518,7 +527,7 @@ def ways_to_json(ways: Ways) -> dict[str, Any]:
     if travel is None:
         named = AUTO
     else:
-        named = _travel_name(travel)
+        named = travel_name(travel)
         if named is None:
             named = travel.said
         elif travel.max_speed_ms != TRAVELS[named].max_speed_ms:
@@ -615,11 +624,129 @@ def said_of(run: LiveRun, step: Step) -> dict[str, Any]:
     """
     said: dict[str, Any] = {"found": _answer(step.found), "shown": _answer(step.shown)}
     if run.speedometer is not None:
-        said["going"] = _travel_name(run.travel)
+        said["going"] = travel_name(run.travel)
     if run.calibration is not None:
         offset = run.calibration.offset
         said["card_offset_db"] = None if offset is None else round(offset, 1)
     return said
+
+
+# How far back the scans go that a run is handed which takes over from another (`Followed`),
+# in seconds. A run keeps little of what it has heard: three scans to settle a tie by
+# (`follow`), the pace of its last answers (`Pace`), how well those of fifteen seconds matched
+# (`OnTheMap`) and, where nobody told it how somebody goes, how fast the answers of three
+# minutes moved (`Speedometer`). So one that is handed the scans of the last four minutes is
+# where one that had gone about them so from the first scan would be by now
+# (`samples/dolores_gps/check_handed.py`).
+HANDED_S = 240.0
+
+
+class _Known(Calibration):
+    """What a run knew of the card at a scan, for the run that takes over from it to go by
+    while it is handed that scan: it is read as it was read then, and teaches nothing again."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.at: float | None = None  # what the scan that is handed was corrected by
+
+    @property
+    def offset(self) -> float | None:
+        return self.at
+
+    def learn(
+        self,
+        fingerprints: Sequence[Fingerprint],
+        networks: Iterable[SeenNetwork],
+        by_rarity: bool | Rarity = True,
+    ) -> None:
+        """Nothing, since the run before learned it of these already."""
+
+
+class Followed:
+    """A run that goes on, which can be had go about its answers otherwise between two scans.
+
+    A run is not told other ways. What it keeps of its last scans is what its own made of
+    them: which stretches each could be, the pace of the answers, how well they matched. So
+    another run takes over (`go_by`), which is first handed what this one was in its last
+    `seconds`: each scan as it was handed in, with the time its answer was given at, and each
+    cycle no card could scan in. From there it answers as a run that had gone about it so
+    all along does (`HANDED_S`). Nothing that was said is said again. The answers that were
+    given stand, and the next scan is the first that the other ways have a say in.
+
+    Two things are of the whole run, and no scans of four minutes give them back, so they are
+    kept: what a run that matches by the signal has learned of the card (`Calibration`), which
+    is the same card whatever else is changed, and how many of the scans somebody was taken to
+    be going each way (`LiveRun.went`). Each scan is handed over with what was known of the
+    card at it, and is read by that, as a run that had gone so all along read it.
+
+    `clock` is asked for the time once each answer is worked out, as `LiveRun.follow` asks it.
+    """
+
+    def __init__(
+        self,
+        ways: Ways,
+        fingerprints: Sequence[Fingerprint],
+        clock: Callable[[], float],
+        seconds: float = HANDED_S,
+    ) -> None:
+        self.fingerprints, self.clock, self.seconds = fingerprints, clock, seconds
+        # What it was handed lately, and when: a scan, or None of a cycle that had none, and
+        # what a run that matches by the signal corrected its levels by.
+        self._lately: deque[tuple[float, InView | None, float | None]] = deque()
+        self._scan = InView([])
+        self._when: float | None = None  # of a scan that is handed again
+        self._start(ways)
+
+    def _start(self, ways: Ways) -> None:
+        """Have a run that goes about it so, and has heard nothing yet."""
+        self.ways, self.run = ways, ways.run(self.fingerprints)
+        self._steps = self.run.follow(self._scans(), self._now)
+
+    def _scans(self) -> Iterator[InView]:
+        while True:
+            yield self._scan
+
+    def _now(self) -> float:
+        """When an answer is given: now, or when it was, of a scan that is handed again."""
+        if self._when is None:
+            self._when = self.clock()
+        return self._when
+
+    def answer(self, scan: InView) -> Step:
+        """What the run makes of a scan, handed in as it comes."""
+        self._scan, self._when = scan, None
+        step = next(self._steps)
+        learned = self.run.calibration
+        self._keep(self._now(), scan, None if learned is None else learned.offset)
+        return step
+
+    def blocked(self) -> None:
+        """No card could scan in a cycle (`LiveRun.blocked`)."""
+        self.run.blocked()
+        self._keep(self.clock(), None)
+
+    def _keep(self, when: float, scan: InView | None, offset: float | None = None) -> None:
+        self._lately.append((when, scan, offset))
+        while when - self._lately[0][0] > self.seconds:
+            self._lately.popleft()
+
+    def go_by(self, ways: Ways) -> None:
+        """Have it go about its answers otherwise from the next scan on."""
+        before = self.run
+        self._start(ways)
+        learned, run, then = before.calibration, self.run, _Known()
+        kept = learned is not None and run.calibration is not None
+        if kept:
+            run.calibration = then
+        for when, scan, offset in self._lately:
+            if scan is None:
+                run.blocked()
+            else:
+                self._scan, self._when, then.at = scan, when, offset
+                next(self._steps)
+        if kept:
+            run.calibration = learned
+        run.went = before.went
 
 
 class Rerun:

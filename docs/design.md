@@ -31,6 +31,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | how a run is measured against a GPS, and why nothing of it goes into an answer | *A run set against a GPS* |
 | what going through a run again shows of each scan, and where `n` stops | *A run gone through again* |
 | why a stalled terminal does not stop a run, and why `q` asks | *A run looked at while it goes on* |
+| what becomes of a run when how it works out its answers is changed as it goes | *A run looked at while it goes on* |
 | whether a walk with no map can tell that it was here before | *A walk can tell where it has been* |
 | how `--shape` draws a walk with no map, notebook or GPS, and why it often will not | *The way a walk went, from its scans alone* |
 | why the clock says how far along a block each scan was, and not the networks | *The clock shares out a block* |
@@ -1069,13 +1070,13 @@ which of the two is whose, and what the run knew of the answer is a word in the 
 says that it had one, and not that it was right. That is for the GPS to say, and it is said under
 it, after an `x`.
 
-**A walk can be gone through in more than one way, and a run that goes on cannot.** `,` changes the
-options that the answers come from, and it is the whole walk that is worked out again, from its first
-scan, since each answer goes by the ones before it. So it is what the command would have said with
-those options, and not the old run with another end. It is set against how it was first, over the
-scans that both have been through. While somebody walks there is no changing them, or half of the
-walk would have gone by one thing and half by another, and its log would not give it again. What
-was heard cannot be chosen afterwards either, so how the channels are swept is not among them.
+**A walk is gone through again whole.** `,` changes the options that the answers come from, and
+it is the whole walk that is worked out again, from its first scan, since each answer goes by the
+ones before it. So it is what the command would have said with those options, and not the old run
+with another end. It is set against how it was first, over the scans that both have been through.
+A run that goes on has the same key, and there it is the other way about: what was said stands,
+and the options hold from the next scan (*A run looked at while it goes on*). What was heard
+cannot be chosen afterwards, so how the channels are swept is not among those of a log.
 
 That is chosen while the run goes on, which is the other half of `,`. Each scan says what it swept,
 so an answer goes by what was listened to whatever was asked for, and a log with two ways of
@@ -1248,6 +1249,44 @@ the run at once.
 **Nothing else writes on the map.** The program that speaks hands on to the terminal what the sound
 system complains of, and that can be several lines at every street. While the screen is there it
 goes to a file, and it comes out afterwards, each line of it once.
+
+**How it is worked out can be changed, from the next scan on.** For a time it could not. Half of the
+walk would have gone by one thing and half by another, and its log would have given neither again.
+What was missing was in the log, which now says the ways at each scan they change at and has each
+answer beside its scan (*What a run said, and how it went about it*). So what was said stands, on
+the screen and in the log, and nothing from before the change is worked out again. Whoever wants the
+whole walk another way goes through its log, which is what that is for.
+
+**Another run takes over, and is handed the last four minutes.** A run cannot be told other ways,
+since what it keeps of the scans before is what its own made of them. And one that began at the
+change would know nothing: it would have no scans to settle a tie by, no pace, and nothing yet to
+say by whether it is on the map. So the run that takes over is first handed the scans of the last
+four minutes, as they came and at the times they were answered, and says nothing of them. A run has
+a short memory: three scans to settle a tie by, the pace of its last answers, fifteen seconds of how
+well they matched and, where it works out how somebody goes, three minutes of how fast the answers
+moved. The third outing was followed on the map of the first and had to go another way and as by
+default again by turns, every 90 scans, for each of seven ways. With four minutes handed over, each
+of the 720 answers after the changes to a way, and each of the 5,040 after the changes back, was the
+very one that a run gave which had gone that way from the first scan. `--travel auto` is the one way
+that it was not so for: 151 of its 720 were not the very same, and none was a metre off. With two
+minutes, up to 21 of the 720 were not the same, none of them to the eye, and 127 of `--travel auto`
+were. With one minute it was up to 305 of them, and half of the 5,040 after the changes back
+(`dolores-gps-handed.txt`). Four minutes of that outing are 239 to 265 scans, and going through them
+costs between one and two seconds on the laptop of the outings, with the 3,025 fingerprints of the
+maps of the other two. It is spent at the key, with the screen still and the radio going on, so that
+the scan it was waiting for is the first of the other ways.
+
+**What a run has learned of the card is kept, and whether it learns it is not changed.** Two things
+are of the whole run, and four minutes do not give them back. One is how many scans somebody was
+taken to be going each way, which is for the report and is carried over. The other is what a run
+that matches by the signal has learned of the card, and that is the same card whatever else is
+changed. So the run that takes over has it, and does not learn it again from the scans it is handed.
+Each of those is handed over with what was known of the card at it, and is read by that. Read by
+what is known by now, as they first were, 79 of the 1,440 answers after such changes were not the
+very same, and 8 were a metre off or on another block. Read as they were then, every one is the
+same. A run that began to match by the signal at a change would have four minutes of the card to go
+by. Of its 720 answers 157 were not what a run said that had matched by it all along, and 103 were a
+metre off or on another block. So `--match` is as the run began, and is not among what `,` changes.
 
 ## A walk can tell where it has been
 
@@ -2018,9 +2057,11 @@ log's times it had gone out. So the log says what the run said, and going throug
 what the same rules make of the same scans, which is next to it and is not it.
 
 Nothing reads either of them back yet. `--locate LOG` goes by the options it is given, as it
-did, and whoever wants the run as it was reads them off its first scan. They are said once,
-since nothing changes them while a run goes on. And neither leaves with a walk that is shared:
-an answer is a street by its name and how far along it, and the ways name a map.
+did, and whoever wants the run as it was reads them off its scans. They are said on the first,
+and again on the first scan after somebody has the run go about its answers otherwise
+(*A run looked at while it goes on*), so the ways of an answer are the last that were said
+before it. And neither leaves with a walk that is shared: an answer is a street by its name and
+how far along it, and the ways name a map.
 
 ## Suggesting a next step without pretending to know one
 

@@ -1,6 +1,6 @@
 # Dolores with a GPS, a third real outing
 
-## Dataset `dolores-20261223-01` · 1.0.1
+## Dataset `dolores-20261223-01` · 1.0.2
 
 [Manifest](manifest.json) · Schema 1 · Capture Enodia unknown · Processing Enodia unknown
 
@@ -155,6 +155,18 @@ was every second of it. The walker chose that.
 
   ```bash
   uv run python samples/dolores_gps/check_matches.py > samples/dolores_gps/dolores-gps-matches.txt
+  ```
+
+- `dolores-gps-handed.txt`: whether a run that is had to work out its answers otherwise while it
+  goes on, with `,` on the screen of `--locate --watch --tui`, is where a run that worked them out
+  that way from the first scan would be. This outing followed on the map of the first and had to go
+  another way and as by default again every 90 scans, with the scans of the last one, two and four
+  minutes handed to the run that takes over, and the same of a run that matches by the signal, with
+  what it has learned of the card kept and learned again. How long a change takes on the maps of
+  both is said on the terminal after it. Two minutes.
+
+  ```bash
+  uv run python samples/dolores_gps/check_handed.py > samples/dolores_gps/dolores-gps-handed.txt
   ```
 
 - `dolores-gps-revisits.txt`: whether the walk could tell that it was somewhere it had already been,

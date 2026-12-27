@@ -39,6 +39,7 @@ from enodia.draw import (
     LATE_S,
 )
 from enodia.fingerprint import (
+    AUTO,
     SIMILARITY_FLOOR,
     TRAVELS,
     Apart,
@@ -52,7 +53,17 @@ from enodia.fingerprint import (
 )
 from enodia.netlog import LogRecord, channel_for, counted, how_long
 from enodia.reconcile import FILL_WITHIN, corner_streets, folded, is_stop
-from enodia.replay import Blocks, Compared, LiveCheck, Moment, Rerun, RunCheckError, Ways, tenth
+from enodia.replay import (
+    Blocks,
+    Compared,
+    LiveCheck,
+    Moment,
+    Rerun,
+    RunCheckError,
+    Ways,
+    tenth,
+    travel_name,
+)
 from enodia.streets import Line, StreetMap, east_north
 from enodia.terminal import (
     COLORS_256,
@@ -86,6 +97,11 @@ ZOOMS = (0.25, 0.5, 1.0, 2.0, 4.0)  # 1 is the whole map
 # Seconds between scans to choose from as a run goes on. With more than that between them, what
 # the scans before heard on the other channels is of too far back.
 INTERVALS = (1.0, 2.0, 3.0, 5.0, 10.0)
+# And how fast somebody goes at the most, in metres a second, beside what each way of going
+# has of its own: a slow walk, a run, a bicycle uphill and down, and a road out of town.
+MOSTS = (1.5, 4.0, 6.0, 12.0, 25.0)
+# The two things there are to choose of a run, which a run that is gone through again has one of.
+SCANS, WORKED_OUT = "HOW IT SCANS", "HOW IT IS WORKED OUT"
 PAGE = 30  # scans, with Page Up and Page Down
 STEPS = {
     **dict.fromkeys(("left", "up", "h", "k"), -1),
@@ -381,9 +397,14 @@ class Tape:
         return (lately, median(each)) if lately else None
 
     @property
-    def ways(self) -> Ways | Scanning | None:
-        """What can be chosen of it, as it is: how a log is worked out, or how a run scans."""
+    def ways(self) -> Ways | Underway | None:
+        """What can be chosen of it, as it is: how a log is worked out, or how a run that is
+        going on scans and is worked out."""
         return None
+
+    def run_of(self, index: int) -> LiveRun:
+        """The run that gave the answer of a scan."""
+        return self.run
 
     def average(self, index: int) -> float | None:
         """How far off the answers given on the map had been on average, as of a scan."""
@@ -420,7 +441,8 @@ class Tape:
             return {}
         if self._alike is None or self._alike[0] is not look:
             best: dict[Tenth, float] = {}
-            for one, score in zip(self.run.fingerprints, self.run.alike(look), strict=True):
+            run = self.run_of(index)
+            for one, score in zip(run.fingerprints, run.alike(look), strict=True):
                 where = one.place.key, tenth(one.place.fraction)
                 best[where] = max(best.get(where, 0.0), score)
             self._alike = look, best
@@ -439,7 +461,8 @@ class Tape:
             return None
         if self._apart is None or self._apart[0] is not look or self._apart[1] is not shown:
             named = shown.alternative or shown.alone
-            found = self.run.tell_apart(look, shown.place.key, None if named is None else named.key)
+            other = None if named is None else named.key
+            found = self.run_of(index).tell_apart(look, shown.place.key, other)
             if found is not None and named is not None:
                 found = replace(found, other=replace(found.other, place=named))
             self._apart = look, shown, found
@@ -564,38 +587,109 @@ class Recorded(Tape):
         return other
 
 
+@dataclass(frozen=True)
+class Underway:
+    """What can be chosen of a run that is going on, each as the option of the command has it:
+    how it scans (`Scanning`), and how it goes about its answers from then on (`Ways`).
+
+    `travel` is the word for how somebody goes, or `AUTO`, and `most` how fast at the most, in
+    metres a second (`--max-speed`), or None for as fast as going that way is taken for.
+    Whether it matches by the signal is as the run began, and is not chosen: that goes by what
+    the whole run has learned of the card (`Calibration`).
+    """
+
+    sweep: str = "busy"
+    interval: float | None = None
+    voice: bool = True
+    travel: str = "foot"
+    most: float | None = None
+    paced: bool = True
+    along: str = "levels"
+    by_rarity: bool = True
+    sequence: str = "tie"
+    by_signal: bool = False
+
+    @classmethod
+    def of(cls, scanning: Scanning, ways: Ways) -> Underway:
+        """How a run scans and how it goes about its answers, as they are chosen here."""
+        travel, most = ways.travel, None
+        name = AUTO if travel is None else travel_name(travel)
+        assert name is not None  # a way of going that the command has a word for
+        if travel is not None and ways.paced and travel != TRAVELS[name]:
+            most = travel.max_speed_ms
+        return cls(
+            scanning.sweep,
+            scanning.interval,
+            scanning.voice,
+            name,
+            most,
+            ways.paced,
+            ways.along,
+            ways.by_rarity,
+            ways.sequence,
+            ways.by_signal,
+        )
+
+    @property
+    def scanning(self) -> Scanning:
+        return Scanning(self.sweep, self.interval, self.voice)
+
+    @property
+    def ways(self) -> Ways:
+        travel = None
+        if self.travel != AUTO:
+            travel = TRAVELS[self.travel]
+            if self.most is not None:
+                travel = replace(travel, max_speed_ms=self.most)
+        return Ways(travel, self.paced, self.sequence, self.by_signal, self.by_rarity, self.along)
+
+    @property
+    def at_most(self) -> float | None:
+        """How fast somebody goes at the most, in metres a second, or None where there is no
+        most: it is the pace that is kept under one, and a run that works out how somebody
+        goes has the one that goes with it."""
+        if not self.paced or self.travel == AUTO:
+            return None
+        return TRAVELS[self.travel].max_speed_ms if self.most is None else self.most
+
+    def having(self, field: str, value: Any) -> Underway:
+        """The same but for one thing, and for what goes with it: another way of going has its
+        own most, and with no pace kept to there is none, as the command has it."""
+        if field == "most":
+            return replace(self, most=None if value == TRAVELS[self.travel].max_speed_ms else value)
+        changed: dict[str, Any] = {field: value}
+        if field in ("travel", "paced"):
+            changed["most"] = None
+        return replace(self, **changed)
+
+
 class Setting(NamedTuple):
     """One of the things that can be chosen of a run, as the options of the command have it."""
 
     name: str
     flag: str
-    field: str  # of `Ways` or `Scanning`
+    field: str  # of `Ways` or `Underway`
     values: Sequence[tuple[str, object]]  # each as it is written, the one by default first
+    group: str = WORKED_OUT
 
-    def at(self, ways: Ways | Scanning) -> int:
-        """Which of the values it has."""
-        return [value for _, value in self.values].index(getattr(ways, self.field))
+    def at(self, ways: Ways | Underway) -> int | None:
+        """Which of the values it has, or None where there is nothing for it to have."""
+        most = isinstance(ways, Underway) and self.field == "most"
+        has = ways.at_most if most else getattr(ways, self.field)
+        return next((at for at, (_, value) in enumerate(self.values) if value == has), None)
+
+    def put(self, ways: Ways | Underway, value: Any) -> Ways | Underway:
+        """The same ways with another of its values."""
+        if isinstance(ways, Underway):
+            return ways.having(self.field, value)
+        changed: dict[str, Any] = {self.field: value}
+        return replace(ways, **changed)
 
 
-def settings_of(tape: Tape) -> list[Setting]:
-    """What can be chosen of a run: of one gone through again how it is worked out, and of one
-    that is going on how it scans. `--max-speed` is kept as it was given."""
-    if isinstance(tape, Live):
-        every = {*INTERVALS, *([] if tape.asked is None else [tape.asked])}
-        seconds = [(f"{one:g}", one) for one in sorted(every)]
-        voice = [("on", True), ("off", False)] if tape.speaks else [("none", False)]
-        return [
-            Setting("Sweep", "--sweep", "sweep", [("busy", "busy"), ("all", "all")]),
-            Setting("Interval, seconds", "--interval", "interval", [("auto", None), *seconds]),
-            Setting("Voice", "--voice none", "voice", voice),
-        ]
-    assert isinstance(tape, Recorded)
-    given, travels = tape.first.rerun.ways.travel, TRAVELS
-    if given is not None and given not in TRAVELS.values():
-        most = given.max_speed_ms
-        travels = {name: replace(one, max_speed_ms=most) for name, one in TRAVELS.items()}
+def _worked_out(travels: Sequence[tuple[str, object]]) -> list[Setting]:
+    """What can be chosen of how a run goes about its answers, with the ways of going there are."""
     return [
-        Setting("Travel", "--travel", "travel", [*travels.items(), ("auto", None)]),
+        Setting("Travel", "--travel", "travel", travels),
         Setting("Walking pace", "--no-walking-pace", "paced", [("on", True), ("off", False)]),
         Setting("Along", "--along", "along", [("levels", "levels"), ("matches", "matches")]),
         Setting("Match", "--match", "by_signal", [("networks", False), ("signal", True)]),
@@ -604,18 +698,53 @@ def settings_of(tape: Tape) -> list[Setting]:
     ]
 
 
-def as_options(tape: Tape, ways: Ways | Scanning) -> str:
+def settings_of(tape: Tape) -> list[Setting]:
+    """What can be chosen of a run. Of one gone through again, how it is worked out, where
+    `--max-speed` is kept as it was given. Of one that is going on, how it scans, and how it is
+    worked out from the next scan on: but for whether it matches by the signal, and with how
+    fast at the most on a line of its own."""
+    if isinstance(tape, Recorded):
+        given, travels = tape.first.rerun.ways.travel, TRAVELS
+        if given is not None and given not in TRAVELS.values():
+            most = given.max_speed_ms
+            travels = {name: replace(one, max_speed_ms=most) for name, one in TRAVELS.items()}
+        return _worked_out([*travels.items(), ("auto", None)])
+    assert isinstance(tape, Live)
+    every = {*INTERVALS, *([] if tape.asked is None else [tape.asked])}
+    seconds = [(f"{one:g}", one) for one in sorted(every)]
+    voice = [("on", True), ("off", False)] if tape.speaks else [("none", False)]
+    own = [one.max_speed_ms for one in TRAVELS.values()]
+    fast = sorted({*MOSTS, *own, *([] if tape.fastest is None else [tape.fastest])})
+    travel, *rest = _worked_out([*((name, name) for name in TRAVELS), (AUTO, AUTO)])
+    every_one = [
+        Setting("Sweep", "--sweep", "sweep", [("busy", "busy"), ("all", "all")], SCANS),
+        Setting("Interval, seconds", "--interval", "interval", [("auto", None), *seconds], SCANS),
+        Setting("Voice", "--voice none", "voice", voice, SCANS),
+        travel,
+        # Said beside the options once they are all said, as of a run gone through again.
+        Setting("Max speed, m/s", "", "most", [(f"{one:g}", one) for one in fast]),
+        *(one for one in rest if one.field != "by_signal"),
+    ]
+    return [one for one in every_one if one.group in tape.groups]
+
+
+def as_options(tape: Tape, ways: Ways | Underway) -> str:
     """Some ways of going about it as they are asked for on the command line."""
     said = []
     for one in settings_of(tape):
         at = one.at(ways)
+        if at is None or not one.flag:
+            continue
         word, _ = one.values[at]
         if word in ("off", "none"):
             said.append(one.flag)
         elif at:
             said.append(f"{one.flag} {word}")
-    if isinstance(ways, Ways) and ways.travel is not None and ways.travel not in TRAVELS.values():
-        said.append(f"--max-speed {ways.travel.max_speed_ms:g}")
+    run = ways.ways if isinstance(ways, Underway) else ways
+    if isinstance(ways, Underway) and ways.by_signal:
+        said.append("--match signal")
+    if run.travel is not None and run.travel not in TRAVELS.values():
+        said.append(f"--max-speed {run.travel.max_speed_ms:g}")
     return " ".join(said)
 
 
@@ -630,6 +759,9 @@ class Live(Tape):
     `late_s` how long it may go without a scan before it is said that none comes. `keep` writes
     in the log that the scan of a cycle was flagged, and there is none without a log. `scanning`
     is how it is asked to scan, and `change` asks for another way and says what comes of it.
+    `ways` are how it goes about its answers, and `go_by` has it go about them otherwise from
+    the next scan on: it gives the run that does, which the scans from there on are asked of,
+    or says with a `RunCheckError` why there is none.
     """
 
     live = True
@@ -646,6 +778,8 @@ class Live(Tape):
         keep: Callable[[int], object] | None = None,
         scanning: Scanning | None = None,
         change: Callable[[Scanning], str] | None = None,
+        ways: Ways | None = None,
+        go_by: Callable[[Ways], LiveRun] | None = None,
     ) -> None:
         super().__init__(run, title, beside is not None)
         self.beside = beside
@@ -654,20 +788,53 @@ class Live(Tape):
         self._told, self._read, self._stays = told, 0, now
         self._late_s = late_s
         self.keep = keep
-        self._scanning, self._change = scanning, change
-        # The interval that was asked for to begin with, and whether there is a voice at all.
+        self._change, self._go_by = change, go_by
+        # What there is to choose of it. How it goes about its answers is chosen where the
+        # command has a word for how somebody goes, and so a line to say it on.
+        said = ways is not None and (ways.travel is None or travel_name(ways.travel) is not None)
+        scans, works = scanning is not None and change is not None, said and go_by is not None
+        self.groups = (*([SCANS] if scans else []), *([WORKED_OUT] if works else []))
+        self._scanning = Scanning() if scanning is None else scanning
+        self._ways = ways if ways is not None and works else Ways()
+        # The interval that was asked for to begin with, how fast at the most where that was
+        # said, and whether there is a voice at all.
         self.asked = None if scanning is None else scanning.interval
+        self.fastest = Underway.of(self._scanning, self._ways).most
         self.speaks = scanning is not None and scanning.voice
+        # Which run gave the answers from each scan on.
+        self._runs: list[tuple[int, LiveRun]] = [(0, run)]
 
     @property
-    def ways(self) -> Scanning | None:
-        return None if self._change is None else self._scanning
+    def ways(self) -> Underway | None:
+        return Underway.of(self._scanning, self._ways) if self.groups else None
 
-    def change(self, to: Scanning) -> str:
-        """Have it scan in another way from the next scan on, and say what comes of that."""
-        assert self._change is not None
-        self._scanning = to
-        return self._change(to)
+    @property
+    def since(self) -> int:
+        """The first scan that the run went about as it does now."""
+        return self._runs[-1][0]
+
+    def run_of(self, index: int) -> LiveRun:
+        """The run that gave the answer of a scan, which is another from each scan that it was
+        had to go about its answers otherwise at."""
+        return next(run for first, run in reversed(self._runs) if first <= index)
+
+    def change(self, to: Underway) -> str:
+        """Have it scan in another way, or go about its answers in another, from the next scan
+        on, and say what comes of that."""
+        said = []
+        if self._go_by is not None and to.ways != Underway.of(self._scanning, self._ways).ways:
+            try:
+                self.run = self._go_by(to.ways)
+            except RunCheckError as exc:
+                said.append(f"It cannot be worked out like that: {exc}.")
+            else:
+                self._ways = to.ways
+                self._runs.append((0 if self.moments[0] is NOT_YET else self.total, self.run))
+                said.append("It is worked out like that from the next scan on.")
+        if self._change is not None and to.scanning != self._scanning:
+            self._scanning = to.scanning
+            said.append(self._change(to.scanning))
+        return " ".join(said)
 
     def add(self, moment: Moment, now: float) -> None:
         """Take in a cycle of the run, as it ends."""
@@ -804,7 +971,7 @@ class View:
     until: float = field(default=0.0, compare=False)
     full: bool = False  # the map alone, with nothing beside it or under it
     # The ways of going about it that are being chosen, while they are, and which is pointed at.
-    ways: Ways | Scanning | None = None
+    ways: Ways | Underway | None = None
     chosen: int = 0
     wanted: Ways | None = None  # and the ones to go through the walk again in
     rate: bool = False  # how often there is a scan, among the readings
@@ -862,6 +1029,13 @@ def _gap(tape: Tape, index: int) -> float:
     return min(max(tape.at[index + 1] - tape.at[index], 0.0), GAP_S)
 
 
+def _no_most(ways: Ways | Underway) -> str:
+    """Why there is no choosing how fast somebody goes at the most (`Underway.at_most`)."""
+    if isinstance(ways, Underway) and ways.travel == AUTO:
+        return "It works out how you go, and how fast at the most with that."
+    return "It keeps to no pace, so there is no speed to keep it under."
+
+
 def _chosen(key: str, view: View, tape: Tape) -> bool:
     """Do what a key does while something of the run is being chosen, if it is one of those."""
     assert view.ways is not None
@@ -870,11 +1044,14 @@ def _chosen(key: str, view: View, tape: Tape) -> bool:
         view.chosen = (view.chosen + (1 if key == "down" else -1)) % len(settings)
     elif key in ("left", "right"):
         one = settings[view.chosen]
-        at = (one.at(view.ways) + (1 if key == "right" else -1)) % len(one.values)
-        changed: dict[str, Any] = {one.field: one.values[at][1]}
-        view.ways = replace(view.ways, **changed)
+        at = one.at(view.ways)
+        if at is None:
+            view.said = _no_most(view.ways)
+        else:
+            _, value = one.values[(at + (1 if key == "right" else -1)) % len(one.values)]
+            view.ways = one.put(view.ways, value)
     elif key == "enter" and view.ways != tape.ways:
-        if isinstance(tape, Live) and isinstance(view.ways, Scanning):
+        if isinstance(tape, Live) and isinstance(view.ways, Underway):
             view.said = tape.change(view.ways)
         elif isinstance(view.ways, Ways):
             view.wanted = view.ways
@@ -2012,32 +2189,71 @@ def _channels_swept(moment: Moment) -> Row:
     return Row("Channels swept", channels, spare=7)
 
 
-def _the_settings(tape: Tape, view: View, ways: Ways | Scanning) -> list[Row]:
-    """What can be chosen of a run, and what comes of it: how it scans now, or the answers it
-    gave against the ones it gave first."""
-    title = "HOW IT SCANS" if tape.live else "HOW IT IS WORKED OUT"
-    rows = [Row(title, ink=AMBER, bold=True)]
-    for at, one in enumerate(settings_of(tape)):
-        word = one.values[one.at(ways)][0]
+def _on_enter(tape: Tape, ways: Ways | Underway) -> str:
+    """What Enter does with what is chosen, or nothing where the run is like that already."""
+    now = tape.ways
+    if ways == now:
+        return ""
+    if isinstance(ways, Underway) and isinstance(now, Underway):
+        scans, works = ways.scanning != now.scanning, ways.ways != now.ways
+        if scans and works:
+            return "Enter has it go on like that"
+        return "Enter has it scan like that" if scans else "Enter works it out like that"
+    return "Enter works it out again"
+
+
+def _what_comes(tape: Live, view: View, of: str) -> list[Row]:
+    """What there is to see of a change to a run that is going on, once the scans that it is of
+    have come: of how it scans, or of how it is worked out, whichever is being chosen."""
+    moment = tape.moments[view.index]
+    title = Row("WHAT COMES OF IT", ink=AMBER, bold=True)
+    if of == SCANS:
+        swept = replace(_channels_swept(moment), spare=0)
+        return [replace(RULED, spare=10), title, swept, _how_often(tape, view.index)]
+    found, speed = moment.found, moment.speed_ms
+    rows = [
+        RULED,
+        title,
+        # The answers before that one were worked out otherwise, and are as they were.
+        Row("Like this from scan", str(tape.since + 1)),
+        Row("Match", "—" if found is None else f"{found.score:.0%}"),
+        Row("2 in 3 within", _within(moment.shown)),
+        Row(f"Going {moment.travel.said}", "—" if speed is None else f"{speed:.1f} m/s"),
+    ]
+    # They are among the readings, which are there again once this is closed, so they go
+    # where there is no room: after how it scans, which nobody is choosing.
+    return [replace(row, spare=9) for row in rows]
+
+
+def _the_settings(tape: Tape, view: View, ways: Ways | Underway) -> list[Row]:
+    """What can be chosen of a run, and what comes of it: how one that is going on scans and is
+    worked out, or the answers that one gone through again gave against the ones it gave first.
+
+    A run that is going on has two things to choose, and where there is no room for both, the
+    one that is not being chosen is left with its title, and an arrow to where the rest of it is.
+    """
+    settings = settings_of(tape)
+    pointed = settings[view.chosen].group
+    # What is not being chosen goes before what comes of what is, and after the line that rules
+    # off what comes of how it scans, which goes first.
+    folds = 9 if pointed == SCANS else 10
+    rows: list[Row] = []
+    for at, one in enumerate(settings):
+        here = one.group == pointed
+        if not at or one.group != settings[at - 1].group:
+            rows.append(Row(one.group, "" if here else "↓" if at else "↑", AMBER, MUTED, bold=True))
+        has = one.at(ways)
+        word = "—" if has is None else one.values[has][0]
         if at == view.chosen:
-            rows.append(Row(f"> {one.name}", f"< {word} >", WHITE, AMBER, bold=True))
+            chosen = word if has is None else f"< {word} >"
+            rows.append(Row(f"> {one.name}", chosen, WHITE, AMBER, bold=True))
         else:
-            rows.append(Row(f"  {one.name}", word))
-    if ways != tape.ways:
-        does = "Enter has it scan like that" if tape.live else "Enter works it out again"
-        rows.append(Row(does, ink=AMBER))
-    else:
-        rows.append(Row("← → change it, Esc closes"))
-    if not isinstance(tape, Recorded):
-        # What there is to see of a change, once the scans that it is of have come.
-        swept = replace(_channels_swept(tape.moments[view.index]), spare=0)
-        return [
-            *rows,
-            replace(RULED, spare=9),
-            Row("WHAT COMES OF IT", ink=AMBER, bold=True),
-            swept,
-            _how_often(tape, view.index),
-        ]
+            rows.append(Row(f"  {one.name}", word, spare=0 if here else folds))
+    does = _on_enter(tape, ways)
+    rows.append(Row(does, ink=AMBER) if does else Row("← → change it, Esc closes"))
+    if isinstance(tape, Live):
+        return [*rows, *_what_comes(tape, view, pointed)]
+    assert isinstance(tape, Recorded)
     # As far as both have got, or the one that has gone through more would have more of it all.
     first, many = tape.first, min(len(tape.moments), len(tape.first.moments))
     of = f"{many} scans" if many == tape.total else f"first {many}"
@@ -2342,7 +2558,7 @@ HELP = (
 # What some of them do to a run that is going on.
 LIVE_HELP = {
     "Space": "Stay at this scan, or go back to the run as it goes",
-    "Tab ,": "A table of the scans, or how it scans",
+    "Tab ,": "A table of the scans, or how it goes about it",
     "n p": "The next place something went wrong, or the one before",
     "m M": "Flag this scan in the log, or go to the last flagged",
     "q": "End the run. It asks before it does",

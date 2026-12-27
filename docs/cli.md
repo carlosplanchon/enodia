@@ -665,7 +665,8 @@ is what there is to know of the one you are at, and all of it as a command, to c
 - **A walk as you go** is `--locate --watch --tui`. You choose how you are going (`--travel`),
   whether the scans are kept, in a `watch` directory beside the outings and never among them, and
   whether to set the run against the GPS that is logging now: a running `asterpipe`, or the file of
-  `--gps` while something is writing to it. How it scans is changed inside, with `,`.
+  `--gps` while something is writing to it. How it scans, and how it works out its answers,
+  are changed inside, with `,`.
 - **The map, the GPS logs and the streets** are found by what is in them and not by their names,
   where the outings go, beside the map, and in the directory you are in. One that is somewhere else
   is named with its flag, and then it is the one chosen. The rest of the command line is kept as it
@@ -703,7 +704,7 @@ something else here:
 |---|---|
 | Space | stay at this scan, or go back to the run as it goes |
 | `←` `→`, PgUp, PgDn, Home, `j`, `n`, `p` | go to another scan and stay there. At the last one, which is where End goes, it follows the run again |
-| `,` | how it scans, and whether it speaks, to change it as you go |
+| `,` | how it scans, whether it speaks and how it works out its answers, to change them as you go |
 | `m` | flag the scan on the screen in the log, to come back to |
 | `M` | go back to the last scan flagged before this one |
 | `-`, `+` | nothing, since a run goes at its own pace |
@@ -715,14 +716,29 @@ something else here:
   Until then the panel keeps what it said of the scan before, and the time it was at. After five
   seconds with no new position the diamond is taken away, and the panel says how long the GPS has
   been quiet.
-- **With `,`** you change how it scans without ending the run: `--sweep`, `--interval` and the
-  voice. `↑` `↓` go from one to another, `←` `→` change it and Enter asks for it. The scan that is
-  going on ends as it was, and the next one is of the new kind. Under them are how many channels the
-  scans sweep and how often there is one, to see what comes of it. With the voice off nothing is
-  said, a blocked radio included, and what was missed is not said when it is on again. The log has
-  the change at the scan it starts from. Under a daemon that cannot be told what to sweep, `busy`
-  says so and each scan is of every channel. How the answers are worked out is not among them: try
-  that on the log afterwards, with the same key.
+- **With `,`** you change the run without ending it. There are two things to choose, one under
+  the other: `↑` `↓` go from one line to another, `←` `→` change it, and Enter asks for all that
+  was changed. Where there is no room for both, the one you are not choosing is left with its
+  title, and an arrow to where the rest of it is.
+  - **How it scans**: `--sweep`, `--interval` and the voice. The scan that is going on ends as it
+    was, and the next one is of the new kind. Under them are how many channels the scans sweep and
+    how often there is one, to see what comes of it. With the voice off nothing is said, a blocked
+    radio included, and what was missed is not said when it is on again. The log has the change at
+    the scan it starts from. Under a daemon that cannot be told what to sweep, `busy` says so and
+    each scan is of every channel.
+  - **How it is worked out**: `--travel`, `--max-speed`, `--no-walking-pace`, `--along`, `--weigh`
+    and `--sequence`. The next scan is the first to be worked out that way, the one that is going on
+    included. The answers before it stay as they were, on the screen and in the log, and the log
+    says `ways` again on the scan the new ones hold from. The run does not start again from nothing:
+    it is handed the scans of the last four minutes first, and so is where a run that had gone about
+    it that way all along would be. That takes a second or two, during which the screen stands still
+    and the radio goes on. Travel puts the most you go at to its own figure, and Max speed changes
+    it from there. There is none to choose with `auto`, which works that out with the rest, nor with
+    the walking pace off, which is what it limits. `--match` is not among them, since a run that
+    matches by the signal goes by what the whole run has taught it of the card: it stays as the run
+    began. Under them is the scan they hold from, and what it comes to at the scan on the screen:
+    how well it matched, how far off it may be and how you are taken to be going. To see a whole
+    walk worked out another way, go through its log afterwards, with the same key.
 - **When something looks wrong**, press `m`. With `--log` that writes down which scan was on the
   screen, and the run goes on. At home `enodia --locate watch.jsonl --tui` has a `■` at each scan
   flagged, and `m` goes from one to the next, with all that the run had to go by at each and at the
