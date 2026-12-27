@@ -15,11 +15,15 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from enodia.anonymize import (
+    ANTENNAS,
+    RADIO_WORDS,
+    RELEASE,
     Names,
     Shift,
     earliest,
     export_log,
     export_outing,
+    public_capture,
     survivors,
     what_went_in,
 )
@@ -44,7 +48,7 @@ from enodia.reconcile import (
 )
 from enodia.streets import distance_metres, read_streets
 
-SCHEMA = 1
+SCHEMA = 2
 MANIFEST = "manifest.json"
 README = "README.md"
 INPUTS = {
@@ -56,10 +60,31 @@ INPUTS = {
 ROLES = {*INPUTS, "map", "report", "result", "script", "readme"}
 IDENTIFIER = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
 FILENAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,199}")
-VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
+VERSION = RELEASE
 DIGEST = re.compile(r"[0-9a-f]{64}")
 SOFTWARE = ("enodia_version", "git_commit", "git_dirty", "ifpeek_version")
-CAPTURE = (*SOFTWARE, "os", "kernel", "wifi_cards", "sweep", "requested_interval_s", "fresh")
+# What a manifest has of each recording, as the first scan of it says (`capture`): what
+# recorded it, each card as the instrument it is (`RADIO`), what its owner said of the
+# equipment, and how it was asked to scan. The first layout had the cards by their driver
+# and their numbers alone, and none of what was said of them.
+CAPTURE = (
+    *SOFTWARE,
+    "os",
+    "kernel",
+    "wifi_cards",
+    "radios",
+    "equipment",
+    "sweep",
+    "requested_interval_s",
+    "fresh",
+)
+FIRST_LAYOUT = tuple(key for key in CAPTURE if key not in ("radios", "equipment"))
+# By the layout of a manifest: what it has of a recording, and what it says of privacy.
+CAPTURES = {1: FIRST_LAYOUT, SCHEMA: CAPTURE}
+PRIVACY = ("pseudonymized", "places_kept", "time_kept")
+PRIVACIES = {1: PRIVACY, SCHEMA: (*PRIVACY, "equipment_kept")}
+# A card as a manifest has it, which is as `provenance.radios` describes it.
+RADIO = ("interface", *RADIO_WORDS, "antennas", "takes_frequencies")
 Manifest = dict[str, Any]
 
 
@@ -139,7 +164,28 @@ def _gps_distance(path: Path, start: datetime, end: datetime) -> tuple[int, int 
     return len(fixes), round(distance) if len(fixes) > 1 else None
 
 
-def _describe(inputs: dict[str, Path]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _radios(said: Any) -> Any:
+    """The cards a recording describes, each by the fields a manifest has of one.
+
+    By naming them, so that what a later Enodia says of a card stays in the log until a
+    layout has a place for it. What is no list of cards is left as it is, for
+    `_checked_capture` to refuse.
+    """
+    if not isinstance(said, list) or not all(isinstance(one, dict) for one in said):
+        return said
+    return [{key: one.get(key) for key in RADIO} for one in said]
+
+
+def _said(recorded: list[dict[str, Any]], keys: tuple[str, ...] = CAPTURE) -> bool:
+    """Whether the log of a dataset says anything of what recorded it."""
+    return any(run[key] is not None for run in recorded for key in keys)
+
+
+def _describe(
+    inputs: dict[str, Path], keys: tuple[str, ...] = CAPTURE
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """What a manifest says of its inputs: the summary of them, and each recording as the
+    log has it, by the `keys` of the manifest's layout."""
     records = _records(inputs["log"])
     if len(outings(records)) != 1:
         raise ValueError("a dataset must hold exactly one outing")
@@ -151,7 +197,10 @@ def _describe(inputs: dict[str, Path]) -> tuple[dict[str, Any], list[dict[str, A
     for index, scan in enumerate(scans, 1):
         if index == 1 or scan.capture is not None:
             raw = scan.capture or {}
-            sessions.append({"first_scan": index, **{key: raw.get(key) for key in CAPTURE}})
+            session = {"first_scan": index, **{key: raw.get(key) for key in keys}}
+            if "radios" in session:
+                session["radios"] = _radios(session["radios"])
+            sessions.append(session)
     stats: dict[str, Any] = {
         "start": start.isoformat(),
         "end": end.isoformat(),
@@ -195,7 +244,7 @@ def _readme(data: Manifest) -> str:
         f"## Dataset `{data['dataset_id']}` · {data['dataset_version']}",
         "",
         (
-            f"[Manifest](manifest.json) · Schema {SCHEMA} · "
+            f"[Manifest](manifest.json) · Schema {data['schema_version']} · "
             f"Capture Enodia {versions} · Processing Enodia {processing}"
         ),
         "",
@@ -217,6 +266,10 @@ def _readme(data: Manifest) -> str:
         lines.append(
             "Network identities are pseudonyms. Review the route and timing before sharing."
         )
+        if privacy.get("equipment_kept"):
+            # Nothing of what a log says of it is written here: those are its words, and
+            # this is a page somebody opens.
+            lines.append("The log and the manifest describe the equipment the walk was made with.")
     else:
         lines.append(
             "**Private.** Treat all files as identifying. Use `--dataset-export` to share."
@@ -239,7 +292,11 @@ def describe(
     source_commit: str | None = None,
     original: str | None = None,
 ) -> tuple[str, str]:
-    """Produce both metadata files from the bytes to be distributed."""
+    """Produce both metadata files from the bytes to be distributed.
+
+    `captures` is what recorded a log that does not say so itself: one that does is what
+    the manifest goes by, as `verify` holds it to.
+    """
     _identity(dataset_id, version)
     summary, recorded = _describe(_inputs(root, roles))
     files = {name: _stamp(root / name, role) for name, role in sorted(roles.items())}
@@ -249,7 +306,7 @@ def describe(
         "dataset_version": version,
         "parent_sha256": parent,
         "source_commit": source_commit,
-        "captures": captures if captures is not None else recorded,
+        "captures": recorded if captures is None or _said(recorded) else captures,
         "processing": processing,
         "notebook_source": notebook_source,
         "privacy": privacy,
@@ -280,8 +337,8 @@ def describe(
     return json.dumps(data, indent=2, allow_nan=False) + "\n", readme
 
 
-def _checked_capture(run: dict[str, Any], scans: int) -> None:
-    if not isinstance(run, dict) or set(run) != {*CAPTURE, "first_scan"}:
+def _checked_capture(run: dict[str, Any], scans: int, keys: tuple[str, ...] = CAPTURE) -> None:
+    if not isinstance(run, dict) or set(run) != {*keys, "first_scan"}:
         raise ValueError("invalid capture settings")
     index = run["first_scan"]
     if type(index) is not int or not 1 <= index <= scans:
@@ -302,6 +359,35 @@ def _checked_capture(run: dict[str, Any], scans: int) -> None:
         raise ValueError("invalid scan interval")
     if run["fresh"] is not None and not isinstance(run["fresh"], bool):
         raise ValueError("invalid fresh-scan setting")
+    if "radios" in keys:
+        _check_radios(run["radios"])
+        if run["equipment"] is not None and not isinstance(run["equipment"], str):
+            raise ValueError("invalid equipment note")
+
+
+def _check_radios(radios: Any) -> None:
+    """Each card is described by every field there is, in words, or not at all."""
+    if radios is None:
+        return
+    if not isinstance(radios, list) or not all(isinstance(one, dict) for one in radios):
+        raise ValueError("invalid Wi-Fi card description")
+    for radio in radios:
+        antennas, takes = radio.get("antennas"), radio.get("takes_frequencies")
+        words = ("interface", *RADIO_WORDS)
+        if (
+            set(radio) != set(RADIO)
+            or any(radio[key] is not None and not isinstance(radio[key], str) for key in words)
+            or (takes is not None and not isinstance(takes, bool))
+        ):
+            raise ValueError("invalid Wi-Fi card description")
+        if antennas is not None and (
+            not isinstance(antennas, dict)
+            or set(antennas) != set(ANTENNAS)
+            or any(
+                one is not None and (type(one) is not int or one < 0) for one in antennas.values()
+            )
+        ):
+            raise ValueError("invalid antenna description")
 
 
 def _check_software(fields: dict[str, Any]) -> None:
@@ -339,9 +425,10 @@ def info(root: Path) -> Manifest:
     if (
         not isinstance(data, dict)
         or type(data.get("schema_version")) is not int
-        or (data["schema_version"] != SCHEMA)
+        or (data["schema_version"] not in CAPTURES)
     ):
         raise ValueError("unsupported dataset schema")
+    layout = data["schema_version"]
     _identity(data.get("dataset_id", ""), data.get("dataset_version", ""))
     if _seal(data) != data.get("manifest_sha256"):
         raise ValueError("manifest SHA-256 mismatch")
@@ -387,13 +474,13 @@ def info(root: Path) -> Manifest:
         raise ValueError("missing capture provenance")
     last = 0
     for run in runs:
-        _checked_capture(run, stats["scans"])
+        _checked_capture(run, stats["scans"], CAPTURES[layout])
         if run["first_scan"] <= last or (not last and run["first_scan"] != 1):
             raise ValueError("unordered capture boundaries")
         last = run["first_scan"]
     privacy = data.get("privacy")
     if not isinstance(privacy, dict) or any(
-        type(privacy.get(k)) is not bool for k in ("pseudonymized", "places_kept", "time_kept")
+        type(privacy.get(k)) is not bool for k in PRIVACIES[layout]
     ):
         raise ValueError("invalid privacy settings")
     if (
@@ -421,11 +508,11 @@ def verify(root: Path) -> Manifest:
             continue
         if child.name != MANIFEST and child.name not in roles:
             raise ValueError(f"unlisted dataset member {child.name!r}")
-    summary, recorded = _describe(_inputs(root, roles))
+    keys = CAPTURES[data["schema_version"]]
+    summary, recorded = _describe(_inputs(root, roles), keys)
     if data["summary"] != summary:
         raise ValueError("summary does not match the inputs")
-    has_settings = any(run[k] is not None for run in recorded for k in CAPTURE)
-    if has_settings and data["captures"] != recorded:
+    if _said(recorded, keys) and data["captures"] != recorded:
         raise ValueError("capture provenance does not match the log")
     return data
 
@@ -495,7 +582,12 @@ def create(
     parent = None
     captures = None
     notebook_source = None
-    privacy = {"pseudonymized": False, "places_kept": True, "time_kept": True}
+    privacy = {
+        "pseudonymized": False,
+        "places_kept": True,
+        "time_kept": True,
+        "equipment_kept": True,
+    }
     if source.is_dir():
         old = verify(source)
         if source.resolve() in out.resolve().parents:
@@ -510,8 +602,15 @@ def create(
             raise ValueError("a revision needs a strictly newer --dataset-version")
         inputs = _inputs(source, {k: v["role"] for k, v in old["files"].items()})
         parent = old["manifest_sha256"]
-        captures = old["captures"]
+        # In the layout of now, whichever the parent is in: what that did not have of a
+        # recording is not known, unless the log says it, and then `describe` goes by the log.
+        captures = [
+            {"first_scan": run["first_scan"], **{key: run.get(key) for key in CAPTURE}}
+            for run in old["captures"]
+        ]
         privacy = old["privacy"].copy()
+        # A copy made to share in the first layout had none of the equipment.
+        privacy.setdefault("equipment_kept", not privacy["pseudonymized"])
         notebook_source = old.get("notebook_source")
     if notebook is not None:
         inputs["notebook"] = notebook
@@ -556,23 +655,36 @@ def create(
         )
 
 
-def _public_sessions(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Carry only numeric release numbers, scan boundaries and sweep choices."""
+def _public_sessions(
+    runs: list[dict[str, Any]], names: Names | None = None
+) -> list[dict[str, Any]]:
+    """Carry only numeric release numbers, scan boundaries and sweep choices.
+
+    And with `names`, which are those of an export asked to keep the equipment, what each
+    recording was made with, as the log of that export has it (`public_capture`).
+    """
     public = []
     for original in runs:
         row: dict[str, Any] = dict.fromkeys(CAPTURE)
         row["first_scan"] = original["first_scan"]
+        if names is not None:
+            row |= public_capture(names, original)
         row["sweep"] = original["sweep"]
         for field in ("enodia_version", "ifpeek_version"):
             value = original[field]
-            if value is not None and VERSION.fullmatch(value):
-                row[field] = value
+            row[field] = value if value is not None and VERSION.fullmatch(value) else None
         public.append(row)
     return public
 
 
 def export(
-    source: Path, out: Path, key: bytes, *, keep_places: bool = False, keep_time: bool = False
+    source: Path,
+    out: Path,
+    key: bytes,
+    *,
+    keep_places: bool = False,
+    keep_time: bool = False,
+    keep_equipment: bool = False,
 ) -> tuple[tuple[str, int], ...]:
     """A fresh identity and a fresh inventory, built only from pseudonymized data.
 
@@ -596,6 +708,7 @@ def export(
                 key,
                 keep_places=keep_places,
                 keep_time=keep_time,
+                keep_equipment=keep_equipment,
             )
             left = done.survived
             done.log.replace(log)
@@ -605,7 +718,11 @@ def export(
             records = records_for_outing(read_log(inputs["log"]))
             began = earliest(records, []).replace(microsecond=0)
             rows, _, _, _ = export_log(
-                records, Names(key=key), Shift(began, keep_time=keep_time), "remove"
+                records,
+                Names(key=key),
+                Shift(began, keep_time=keep_time),
+                "remove",
+                keep_equipment,
             )
             text = "\n".join(rows) + "\n"
             left = survivors(what_went_in(inputs["log"], None, "remove"), text)
@@ -616,7 +733,7 @@ def export(
             roles,
             dataset_id=public_id,
             version=old["dataset_version"],
-            captures=_public_sessions(old["captures"]),
+            captures=_public_sessions(old["captures"], Names(key=key) if keep_equipment else None),
             processing={
                 **software(),
                 "operation": "export",
@@ -628,6 +745,7 @@ def export(
                 "pseudonymized": True,
                 "places_kept": keep_places and "notebook" in inputs,
                 "time_kept": keep_time,
+                "equipment_kept": keep_equipment,
             },
         )
     return left

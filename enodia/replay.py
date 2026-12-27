@@ -937,8 +937,19 @@ class LiveCheck:
             return f"{why[0].upper()}{why[1:]}."
 
 
-def _column(zone: Sequence[Compared], on_map: bool = False) -> list[str]:
-    """One column of the report: the scans taken on the map, near it, or off it.
+# What a report says of the scans taken on the map, near it or off it, a row to each.
+ROWS = (
+    "scans",
+    "given a place",
+    "on the right block",
+    "mean error",
+    "median error",
+    "nine in ten within",
+)
+
+
+def column(zone: Sequence[Compared], on_map: bool = False) -> list[str]:
+    """One column of the report: the scans taken on the map, near it, or off it, by `ROWS`.
 
     Only on the map is there a right block to have named.
     """
@@ -962,14 +973,6 @@ def format_run_check(check: RunCheck) -> str:
     on = [one for one in check.compared if one.on_map]
     off = [one for one in check.compared if one.off_map]
     near = [one for one in check.compared if not one.on_map and not one.off_map]
-    labels = [
-        "scans",
-        "given a place",
-        "on the right block",
-        "mean error",
-        "median error",
-        "nine in ten within",
-    ]
     ran = (
         f"{counted(check.scans, 'scan')} from {check.first.strftime('%H:%M:%S')} to "
         f"{check.last.strftime('%H:%M:%S')} on {check.first.strftime('%Y-%m-%d')}, each located "
@@ -987,7 +990,7 @@ def format_run_check(check: RunCheck) -> str:
     lines += [
         f"  {label:<20}{one:>14}{two:>14}{three:>14}"
         for label, one, two, three in zip(
-            labels, _column(on, on_map=True), _column(near), _column(off), strict=True
+            ROWS, column(on, on_map=True), column(near), column(off), strict=True
         )
     ]
     meant = (

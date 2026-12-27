@@ -40,7 +40,7 @@ import re
 import secrets
 import stat
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -64,6 +64,7 @@ from enodia.netlog import (
     SeenNetwork,
     counted,
     lines_of,
+    number,
     one_line,
     outings,
     read_log_counting,
@@ -155,6 +156,23 @@ IDENTIFYING = ("bssid", "ssid", "interface", "reason")
 # deliberately, as an answer is, and `connected` is also the name of a field on
 # every network.
 BOUNDED = (("event", PUBLIC_EVENTS + LEFT_OUT), ("security", PLAIN_SECURITY))
+# A release as three numbers, which is all of a version that goes out: `0.15.0+mine` is
+# a number and then whatever somebody wrote after it.
+RELEASE = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
+# What a log says of each card it was made with (`provenance.radios`) that goes out with
+# `--keep-equipment` in the words it was read in, and the four numbers it has of the
+# antennas. The name of the interface is the one thing there that somebody chose.
+RADIO_WORDS = (
+    "bus",
+    "id",
+    "subsystem_id",
+    "revision",
+    "driver",
+    "driver_version",
+    "firmware",
+    "daemon",
+)
+ANTENNAS = ("available_tx", "available_rx", "tx", "rx")
 # `strip_comment` keeps a leading `#7 ` because it names a button mark rather
 # than starting a comment. The same two cases, from the other side: this wants
 # the prose that one throws away.
@@ -440,6 +458,8 @@ class Exported:
     unconfirmed: str | None = None
     places_kept: bool = False
     time_kept: bool = False
+    equipment_kept: bool = False
+    described: int = 0  # recordings that went out with what they were made with
 
 
 def crossing_name(names: Names, name: str) -> str:
@@ -512,8 +532,82 @@ def public_network(names: Names, seen: SeenNetwork, ssid: str) -> dict[str, Any]
     return out
 
 
+def _words(value: Any) -> str | None:
+    """Something a recording says of itself in words, or None of what is not words."""
+    return value if isinstance(value, str) else None
+
+
+def public_radio(names: Names, radio: Mapping[str, Any]) -> dict[str, Any]:
+    """One card of a recording as it goes out with `--keep-equipment`.
+
+    Everything `provenance.radios` reads of it, which is what the card is and what runs
+    it, and nothing that says whose it is. The interface is the exception: Linux takes
+    any name for one, so it goes out under the pseudonym the scans of the walk call it
+    by, which is what ties a card to what it heard.
+    """
+    interface = _words(radio.get("interface"))
+    antennas, takes = radio.get("antennas"), radio.get("takes_frequencies")
+    return {
+        "interface": None if interface is None else names.of("radio", interface),
+        **{key: _words(radio.get(key)) for key in RADIO_WORDS},
+        "antennas": (
+            {key: _mask(antennas.get(key)) for key in ANTENNAS}
+            if isinstance(antennas, dict)
+            else None
+        ),
+        "takes_frequencies": takes if isinstance(takes, bool) else None,
+    }
+
+
+def _mask(value: Any) -> int | None:
+    """The antennas of a card as the kernel counts them, a bit to each, or None."""
+    return value if type(value) is int and value >= 0 else None
+
+
+def public_capture(names: Names, capture: Mapping[str, Any]) -> dict[str, Any]:
+    """What a recording says it was made with, as it goes out with `--keep-equipment`.
+
+    Named a field at a time, as a record is, so that what a later Enodia writes there
+    stays behind until somebody writes it in here. The versions go out as the numbers of
+    a release and no more, and which commit a checkout was at does not go out at all,
+    as in the manifest of a dataset made to share. The rest are words the machine said
+    of itself and the ones its owner said of the equipment, and those are what
+    `--keep-equipment` asks for: nobody can say from here what a firmware may be called.
+    """
+    cards, radios = capture.get("wifi_cards"), capture.get("radios")
+    sweep, fresh = capture.get("sweep"), capture.get("fresh")
+    out: dict[str, Any] = {
+        key: version
+        if isinstance(version := capture.get(key), str) and RELEASE.fullmatch(version)
+        else None
+        for key in ("enodia_version", "ifpeek_version")
+    }
+    out |= {
+        "os": _words(capture.get("os")),
+        "kernel": _words(capture.get("kernel")),
+        "wifi_cards": (
+            [card for card in cards if isinstance(card, str)] if isinstance(cards, list) else None
+        ),
+        "radios": (
+            [public_radio(names, radio) for radio in radios if isinstance(radio, dict)]
+            if isinstance(radios, list)
+            else None
+        ),
+        "equipment": _words(capture.get("equipment")),
+        "sweep": sweep if sweep in ("busy", "all") else None,
+        "requested_interval_s": number(capture.get("requested_interval_s")),
+        "fresh": fresh if isinstance(fresh, bool) else None,
+    }
+    return out
+
+
 def public_record(
-    names: Names, shift: Shift, record: LogRecord, ssid: str, on_air: AbstractSet[int]
+    names: Names,
+    shift: Shift,
+    record: LogRecord,
+    ssid: str,
+    on_air: AbstractSet[int],
+    keep_equipment: bool = False,
 ) -> dict[str, Any] | None:
     """One log record as it goes out, or None when it cannot go out at all.
 
@@ -530,6 +624,10 @@ def public_record(
 
     `on_air` is every frequency a network going out was heard on, which is as
     much of what a scan swept as goes out with it.
+
+    With `keep_equipment` the instrument goes out with the readings: what the first
+    scan of each recording says it was made with (`public_capture`), and of every scan
+    what it asked for, all that it swept and how long it took.
     """
     if record.time is None or record.event not in PUBLIC_EVENTS:
         return None
@@ -537,6 +635,8 @@ def public_record(
         "time": shift.when(record.time).isoformat(timespec="seconds"),
         "event": record.event,
     }
+    if keep_equipment and record.is_scan and record.capture is not None:
+        out["capture"] = public_capture(names, record.capture)
     if record.outing:
         out["outing"] = names.of("outing", record.outing)
     if record.interface:
@@ -555,7 +655,15 @@ def public_record(
         out["number"] = record.number
     if record.key is not None:
         out["key"] = record.key
-    if record.swept is not None:
+    if keep_equipment and record.asked is not None:
+        out["asked"] = sorted(record.asked)
+    if record.swept is not None and keep_equipment:
+        # Whole, as what was asked for is: how many channels a card sweeps of the ones
+        # it is asked for is what it is as an instrument, and that is what was asked
+        # to go out. It says which channels the card may tune to, and so where in the
+        # world the walk was, to within what the rules of one part of it differ by.
+        out["swept"] = sorted(record.swept)
+    elif record.swept is not None:
         # Only the frequencies some network of the walk was heard on, which go
         # out in every network's own `frequency` anyway, and which of them each
         # scan listened to is what a reader needs to count an absence only where
@@ -564,6 +672,8 @@ def public_record(
         # rules allow it: a thing about the walker's radio and whereabouts, and
         # nothing about the street.
         out["swept"] = sorted(record.swept & on_air)
+    if keep_equipment and record.took_ms is not None:
+        out["took_ms"] = record.took_ms
     if record.event in CARRY_NETWORKS:
         # Written even when empty, because a scan that heard nothing is a street
         # with no Wi-Fi on it and that is a reading like any other.
@@ -572,7 +682,11 @@ def public_record(
 
 
 def export_log(
-    records: Sequence[LogRecord], names: Names, shift: Shift, ssid: str
+    records: Sequence[LogRecord],
+    names: Names,
+    shift: Shift,
+    ssid: str,
+    keep_equipment: bool = False,
 ) -> tuple[list[str], int, int, int]:
     """One walk of the log, record by record, with the association records left out.
 
@@ -597,7 +711,7 @@ def export_log(
     for record in records:
         if record.event in LEFT_OUT:
             continue
-        out = public_record(names, shift, record, ssid, on_air)
+        out = public_record(names, shift, record, ssid, on_air, keep_equipment)
         if out is None:
             withheld += 1
             continue
@@ -772,6 +886,7 @@ def export_outing(
     outing: str | None = None,
     keep_places: bool = False,
     keep_time: bool = False,
+    keep_equipment: bool = False,
 ) -> Exported:
     """Write a publishable copy of one outing, and say what it did.
 
@@ -810,7 +925,7 @@ def export_outing(
     if placed:
         shift.lat, shift.lon = placed[0].lat, placed[0].lon
 
-    rows, counted, networks, withheld = export_log(records, names, shift, ssid)
+    rows, counted, networks, withheld = export_log(records, names, shift, ssid, keep_equipment)
     lines = export_notebook(waypoints, names, shift, keep_places)
     written = ("\n".join(rows) + "\n", "\n".join(lines) + "\n")
     # Against the bytes themselves and not against the objects they were built
@@ -832,6 +947,8 @@ def export_outing(
         unconfirmed,
         keep_places,
         keep_time,
+        keep_equipment,
+        sum(keep_equipment and one.is_scan and one.capture is not None for one in records),
     )
 
 
@@ -958,6 +1075,26 @@ def format_survivors(survived: Sequence[tuple[str, int]]) -> list[str]:
     ]
 
 
+def equipment_kept(described: int) -> str:
+    """What `--keep-equipment` let out, for either command that writes a walk to publish.
+
+    `described` is how many recordings of the walk say what they were made with.
+    """
+    scans = "what each scan asked for, every channel it swept and how long it took go out with it"
+    if not described:
+        return (
+            "--keep-equipment found nothing in the log of what the walk was made with, "
+            f"which a log written by Enodia 0.14.0 or earlier does not say. Still, {scans}."
+        )
+    return (
+        "--keep-equipment left what the walk was made with as its log says it: each card "
+        "down to whose variant of it and which firmware, its antennas, the Wi-Fi daemon, "
+        f"the system and its kernel, and what --equipment said. And {scans}. That is the "
+        "make of the laptop, and by the channels its card may tune to, which part of the "
+        "world it was in."
+    )
+
+
 def format_export(done: Exported) -> str:
     """What was written, and the three things the word cannot promise."""
     lines = [
@@ -993,6 +1130,8 @@ def format_export(done: Exported) -> str:
             "\n--keep-time left every time as it was: the day of the walk and the hour of each "
             "step of it go out with it, and together they say when the walker walks."
         )
+    if done.equipment_kept:
+        lines.append("\n" + equipment_kept(done.described))
     if done.kept_names:
         lines.append(
             f"\n{done.kept_names} network{'' if done.kept_names == 1 else 's'} had no address "

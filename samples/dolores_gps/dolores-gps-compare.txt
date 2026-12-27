@@ -1,0 +1,67 @@
+Two logs of one walk, both scanning for 28 min 15 s of it, from 02:06:09 to 02:34:24 on
+2026-12-23:
+  A  even.jsonl
+  B  odd-lower-behind.jsonl
+By what both heard, the clock of B was 12 s behind that of A: that is how the levels they
+heard the same networks at are most alike. The times of B are read as 12 s later than its
+log has them.
+
+What each was made with, as its log says
+  A  nothing in its log says: it was written by Enodia 0.14.0 or earlier, or made to share
+     without --keep-equipment
+  B  nothing in its log says: it was written by Enodia 0.14.0 or earlier, or made to share
+     without --keep-equipment
+
+How each scanned, through the time both did
+                                                     A                 B
+  scans                                            890               891
+  a scan every                                   2.0 s             2.0 s
+  a scan took                                        -                 -
+  channels swept by a scan                          10                10
+  networks heard by a scan                          10                 6
+  Every one but the first at the median: half the scans were under it. A dash is what a
+  log does not say.
+
+What each heard in that time
+                                                     A                 B
+  networks                                         739               622
+    on 2.4 GHz                                     475               398
+    on 5 GHz                                       264               224
+  that the other never heard                       124                 7
+    at their strongest, median                 -87 dBm           -86 dBm
+  that both heard                                  615
+
+How strongly they heard the same networks
+  A read 6 dB above B, at the median of 1,655 pairs: a reading by each of one network, no
+  more than 2.5 s apart, and -75 dBm or more on the mean of the two. Half of the pairs
+  were between +2 and +10 dB, A less B.
+  By band: 2.4 GHz +6 dB (1,412 pairs), 5 GHz +6 dB (243 pairs).
+  What that costs a map made with one and walked with the other is for --check-map to say:
+  --card-offset -6 hears a map as B hears one made with A, and --card-offset 6 as A hears
+  one made with B.
+
+Where a run had you with each
+  Map: 2507 fingerprints, 38 walks over 31 stretches, 1 outing.
+  Each log gone through as --locate --watch goes through its scans.
+
+  Second by second through the time both scanned, each by its last answer unless that was
+  over 10 s old: both had you somewhere in 1,343 of the 1,696 seconds, A alone in 58, B
+  alone in 37 and neither in 258. Where both did, they had you on the same block in 1,039
+  (77%), and 6 m apart at the median, within 23 m nine times in ten.
+
+  Against the GPS, the scans taken on the map:
+                                                     A                 B
+  scans                                            725               723
+  given a place                              702 (97%)         687 (95%)
+  on the right block                         646 (92%)         642 (93%)
+  mean error                                      14 m              14 m
+  median error                                    12 m              12 m
+  nine in ten within                              26 m              27 m
+  given a place off the map                   6 of 120          7 of 121
+
+  On the map is within 15 m of a block it has, by the GPS, and off it is over 50 m from
+  every one, where the right answer is no place at all. The right block is one the GPS was
+  within 15 m of, and an error is the straight line from where the GPS was to where the
+  run had you.
+  Against the log of the GPS, the scans of both were timed by the laptop's time of day,
+  which agreed with GNSS time.

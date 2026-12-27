@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "dataset_id": "dolores-20261203-01",
-  "dataset_version": "1.0.1",
-  "parent_sha256": "b520c6cc9588eae98cf2722e2880212548268bba6909c8e63f74d9b8517f557c",
+  "dataset_version": "1.0.2",
+  "parent_sha256": "78eaf1b720e96029b58ef48e2dd278584941e7cd9ba2ab732211b786718456fa",
   "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
   "captures": [
     {
@@ -13,6 +13,8 @@
       "os": null,
       "kernel": null,
       "wifi_cards": null,
+      "radios": null,
+      "equipment": null,
       "sweep": "busy",
       "requested_interval_s": 1,
       "fresh": null,
@@ -35,7 +37,8 @@
     "pseudonymized": true,
     "pseudonym_group": "dolores",
     "places_kept": true,
-    "time_kept": true
+    "time_kept": true,
+    "equipment_kept": false
   },
   "summary": {
     "start": "2026-12-03T20:53:50-03:00",
@@ -109,8 +112,8 @@
     "README.md": {
       "role": "readme",
       "bytes": 6986,
-      "sha256": "608824a70ef0d931f9f84caf102b0b1d2a8228f60546fb7a62ee9d80d5c6acc3"
+      "sha256": "8dfd2e70a2ff884fc101a7471cf4393d2132a9b4ac433b2e90ded5a10c45a9b1"
     }
   },
-  "manifest_sha256": "78eaf1b720e96029b58ef48e2dd278584941e7cd9ba2ab732211b786718456fa"
+  "manifest_sha256": "d81f9eccac104c17d26b1ad1945a7b1fd3030ce69a7b90c279986557325274c1"
 }

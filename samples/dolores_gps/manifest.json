@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "dataset_id": "dolores-20261223-01",
-  "dataset_version": "1.0.2",
-  "parent_sha256": "dc961bf7382907a2a8c65c47cf300a3a0aa4859ead69e8f0ae3813f479ef0332",
+  "dataset_version": "1.0.3",
+  "parent_sha256": "ecc3abb640bb8f94ad19d67f3097211891e566e70aff985a0df258c8fd9ac038",
   "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
   "captures": [
     {
@@ -13,6 +13,8 @@
       "os": null,
       "kernel": null,
       "wifi_cards": null,
+      "radios": null,
+      "equipment": null,
       "sweep": "busy",
       "requested_interval_s": null,
       "fresh": null,
@@ -35,7 +37,8 @@
     "pseudonymized": true,
     "pseudonym_group": "dolores",
     "places_kept": true,
-    "time_kept": true
+    "time_kept": true,
+    "equipment_kept": false
   },
   "summary": {
     "start": "2026-12-23T02:06:04-03:00",
@@ -55,6 +58,11 @@
       "role": "script",
       "bytes": 9057,
       "sha256": "46c027b2e89b94229cb6ff77bddd891b30e4d17a68b65d32c55afad19f568761"
+    },
+    "check_equipment.py": {
+      "role": "script",
+      "bytes": 12166,
+      "sha256": "3af610470eeda2c3f99ab81ea2a4dda1a0d6ddedeebc50241d4dc8cc2567ba3b"
     },
     "check_gps.py": {
       "role": "script",
@@ -115,6 +123,16 @@
       "role": "result",
       "bytes": 925,
       "sha256": "01865edf0f4635c6d5ebc0454ef977458ee1b139488c28d1464b6628eb1439c8"
+    },
+    "dolores-gps-compare.txt": {
+      "role": "result",
+      "bytes": 3796,
+      "sha256": "c8fd89268c1851c1ce4d6217b65d9cfebd974051395202126999cbdba840af9a"
+    },
+    "dolores-gps-equipment.txt": {
+      "role": "result",
+      "bytes": 5059,
+      "sha256": "dc813c1cfa1295cc925b32fe6766a1d36d00638fbaccb484c18413c0b07be0d6"
     },
     "dolores-gps-handed.txt": {
       "role": "result",
@@ -238,9 +256,9 @@
     },
     "README.md": {
       "role": "readme",
-      "bytes": 13119,
-      "sha256": "00459cb4c2217754a8ddb90e1c20d8efa501d7ba4ba5639899e7a83713329915"
+      "bytes": 14695,
+      "sha256": "eb94368de0f36b375c49d155b6c4df7c21f94cc94189504c70ede35b3b8872fd"
     }
   },
-  "manifest_sha256": "ecc3abb640bb8f94ad19d67f3097211891e566e70aff985a0df258c8fd9ac038"
+  "manifest_sha256": "855b310334e0edee94dd1fd9f42a3518b253bf7a848d8348bbfb7b04600ebcdb"
 }

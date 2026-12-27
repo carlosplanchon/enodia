@@ -220,6 +220,7 @@ The defaults are the ones to use. These are other ways of doing the same things,
 - The map knows the streets you walked, and it ages as routers move or disappear.
 - Positions are estimates, and the report says how far to trust each one. A router the walk only heard from around there is drawn as a ring, never as a dot.
 - Enodia has no GPS on purpose: the question is whether a map of radios can place you by itself, and a receiver in the loop would answer it for the radio. GPS belongs as ground truth, written beside a corner in the notebook (`@ -34.9066, -56.2001`), and `--geotag` writes it there from a GPS log of the walk. `--gps` uses the same log to place the scans a map is made of, or to measure how far off the answers of a run were, and never to find you.
+- A map is made with one card and walked with another, and no walk has been made with two yet to say what that costs. [`--compare`](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#two-sets-of-equipment-on-one-walk) sets two logs of one walk against each other, made at once with two sets of equipment, to tell what is the equipment's from what is the method's.
 - Fresh scans send probe requests. `--preflight` checks that the scanning address is randomised, and changes nothing.
 - Logs and maps hold your neighbours' network names and addresses, and where they are. [`--export-public`](https://github.com/carlosplanchon/enodia/blob/main/docs/export.md) makes a copy you can publish, and says what it cannot hide.
 

@@ -2329,7 +2329,10 @@ def test_a_run_against_a_map_without_coordinates_cannot_tell_how_you_go(tmp_path
     [
         (
             ["--max-speed", "7"],
-            "together with --geocode, --locate --watch, or --locate LOG with --gps or --tui",
+            (
+                "together with --geocode, --locate --watch, --locate LOG with --gps or --tui, "
+                "or --compare with --map"
+            ),
         ),
         (["--locate", "--max-speed", "7"], "--max-speed: only meaningful together with --geocode"),
         (
@@ -2346,7 +2349,7 @@ def test_a_run_against_a_map_without_coordinates_cannot_tell_how_you_go(tmp_path
             ["--locate", "--watch", "--max-speed", "7", "--travel", "auto"],
             "--max-speed and --travel auto contradict each other",
         ),
-        (["--check-map", "--travel", "car"], "or --tui, or --assistant"),
+        (["--check-map", "--travel", "car"], "or --tui, --compare with --map, or --assistant"),
     ],
 )
 def test_a_speed_or_a_way_of_going_needs_something_to_keep_to_it(flags, says, capsys):
@@ -2361,8 +2364,8 @@ def test_walking_pace_is_only_meaningful_with_watch(capsys):
         cli.main(["--voice", "none", "--button", "off", "--locate", "--no-walking-pace"])
     assert stopped.value.code == 2
     assert (
-        "--no-walking-pace: only meaningful together with --locate --watch, or --locate LOG "
-        "with --gps or --tui"
+        "--no-walking-pace: only meaningful together with --locate --watch, --locate LOG "
+        "with --gps or --tui, or --compare with --map"
     ) in capsys.readouterr().err
 
 
@@ -2948,7 +2951,7 @@ def test_map_flags_without_a_map_command_are_an_error(flags, capsys):
         cli.main(["--voice", "none", "--button", "off", *flags])
     assert stopped.value.code == 2
     err = capsys.readouterr().err
-    assert "only meaningful together with --map-add, --locate or --check-map" in err
+    assert "only meaningful together with --map-add, --locate, --check-map or --compare" in err
     for flag in (f for f in flags if f.startswith("--")):
         assert flag in err
 

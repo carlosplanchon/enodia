@@ -34,9 +34,13 @@ The first successful scan of each recording run holds its capture settings. That
 `--locate --watch --log FILE` and each `--resume`. Packaging can happen later on a different
 computer. A log without a capture record leaves unknown fields null.
 
-The manifest takes from that record the fields its table lists. The rest of it stays in the
-packaged log: the description of each card down to its firmware and its antennas, and what
-`--equipment` said. A public export has none of it.
+The manifest takes from that record the fields its table lists, and since schema 2 the
+description of each card is among them, down to its firmware and its antennas, with what
+`--equipment` said. Two datasets can then be told apart by what they were made with from their
+manifests alone, and [`--compare`](cli.md#two-sets-of-equipment-on-one-walk) sets their logs
+against each other. A card is taken by the fields the table names, so what a later Enodia says of
+one stays in the packaged log until a layout has a place for it. A public export has none of it
+unless `--keep-equipment` asks for it.
 
 The log of a run that was followed also says which map the run had and how it went about its
 answers, and what it said after each scan. All of that stays in the packaged log as well, and
@@ -107,25 +111,39 @@ from GPS, street file, maps, reports, scripts and other attachments. It keeps nu
 versions and requested sweeps, and records which software made the export. Review it before
 publishing. Even shifted routes can be recognizable. This command writes locally.
 
+`--keep-equipment` keeps the capture machine details, for somebody with other equipment to set a
+walk of theirs against this one. The exported log then says in its first scan what the walk was
+made with, and each scan what it asked for, every channel it swept and how long it took. The
+manifest takes its `captures[]` from that log, as it does from any. Release versions stay
+numeric and the Git revision stays out. Each card's `interface` is the pseudonym its scans have.
+It reveals the make of the laptop and, by the channels its card may tune to, the part of the
+world it was in, and what `--equipment` said goes out as it was written.
+[Publishing a walk](export.md) says why each of those is so.
+
 It also names whatever went in and is still in what came out, as `--export-public` does, for you
 to look at. A neighbour's network called `an` is in every `scan` of the log and gives nothing
 away, and a real name there would.
 
-## Manifest schema 1
+## Manifest schema 2
 
 | Field | Meaning |
 | --- | --- |
 | `schema_version` | Integer layout version. Unknown layouts are refused. |
 | `dataset_id`, `dataset_version` | Stable outing ID and independent three-part numeric revision. Starts at `1.0.0` and must increase for a revision. |
-| `captures[]` | One entry per recording run, with a one-based `first_scan` index, Enodia and ifpeek versions, Git revision and dirty flag where available, OS, kernel, Wi-Fi drivers and product IDs, requested sweep, interval and fresh-scan setting. |
+| `captures[]` | One entry per recording run, with a one-based `first_scan` index, Enodia and ifpeek versions, Git revision and dirty flag where available, OS, kernel, Wi-Fi drivers and product IDs (`wifi_cards`), each card as an instrument (`radios`), what `--equipment` said (`equipment`), requested sweep, interval and fresh-scan setting. |
+| `captures[].radios[]` | One entry per Wi-Fi card, as [the log](formats.md#log-format) has it: `interface`, `bus`, `id`, `subsystem_id`, `revision`, `driver`, `driver_version`, `firmware`, `antennas` (`available_tx`, `available_rx`, `tx`, `rx`), `daemon` and `takes_frequencies`. Null for a log that describes no card. |
 | `processing` | Software that packaged, built or exported this revision. Includes the operation, pace when building, and whether GPS placed scans. |
 | `notebook_source` | `button` or `gps` when documented, `provided` for a supplied notebook, null if absent. |
-| `privacy` | Pseudonymization status and whether the export retained places and times. |
+| `privacy` | Pseudonymization status and whether the export retained places, times and the equipment (`equipment_kept`). A private dataset has all three. |
 | `summary` | First and last scan, elapsed seconds, scan records, distinct identifiable network keys across scans, button marks, notebook crossings, distinct blocks, GPS fixes and estimated distance. |
 | `files` | File names, roles, byte counts and SHA-256 digests, including the README. Paths must be flat, regular files. |
 | `source_commit` | Repository snapshot of imported historical files, if known. |
 | `parent_sha256` | Manifest digest of the previous private revision, if any. |
 | `manifest_sha256` | SHA-256 of the other manifest fields serialized with Python JSON, sorted keys, ASCII escaping and compact separators. |
+
+Schema 1 had no `radios` or `equipment` in `captures[]` and no `equipment_kept` in `privacy`.
+Its manifests are still read and verified as they are. A revision or an export of one is written
+in schema 2, with what its log says of the equipment, and null where the log says nothing.
 
 A null field means unknown or unavailable. An unspecified requested interval can leave the
 choice to the planner. Each scan's `swept` field gives the actual frequencies when available.
@@ -150,4 +168,5 @@ Run `uv run python samples/migrate_dolores.py` to check the three manifests. Eac
 file of its folder, the scripts, the results and the README with them, so a change to any of
 those is a new version of that outing: raise its number in the script and run it again. It writes
 the new manifest in place, with the digest of the one before, which stays in the Git history.
-With the number not raised it refuses.
+With the number not raised it refuses. A new layout of the manifest is a new version of each as
+well, which is how the three came to be in schema 2 with nothing known of their equipment.

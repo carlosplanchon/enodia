@@ -129,6 +129,7 @@ enodia --check-map --weigh alike                               # the same, every
 enodia --check-map --card-offset -6                            # heard as a card reading 6 dB lower would
 enodia --locate LOG --gps gps.jsonl                            # a run against where a GPS was, scan by scan
 enodia --locate LOG --gps gps.jsonl --tui                      # the same, gone through on the terminal
+enodia --compare LOG LOG --map map.jsonl                       # two sets of equipment on one walk, set against each other
 ```
 
 `--check-pace` needs coordinates on the crossings, since it measures in metres along the walk.
@@ -468,6 +469,159 @@ off.
 `--match`, `--weigh`, `--along`, `--sequence`, `--travel`, `--no-walking-pace` and `--max-speed` do
 what they do with `--watch`, so one log can be set against the GPS each way. The logs that the
 menu's FOLLOW ALONG keeps are in `watch`, a directory beside the outings.
+
+## Two sets of equipment on one walk
+
+```bash
+enodia --compare laptop.jsonl other.jsonl                                   # two logs of one walk, made at once
+enodia --compare walk.jsonl                                                 # the two cards of one log
+enodia --compare laptop.jsonl other.jsonl --map map.jsonl                   # and where a run on that map had you with each
+enodia --compare laptop.jsonl other.jsonl --map map.jsonl --gps gps.jsonl   # and how far each was from a GPS
+enodia --compare laptop.jsonl other.jsonl --map map.jsonl --match signal    # the same, worked out another way
+```
+
+A map is made with one card and asked where you are with another. What a walk hears is what its
+card, its antennas, its firmware and its Wi-Fi daemon make of the street, and how much of an answer
+is theirs is nothing one log can say. Two logs of one walk can, made at once with two sets of
+equipment: both were at the same place at every moment of it, so what the logs differ in is the
+equipment's doing, or how it was asked to scan, and nothing of the street's.
+
+There are two ways to make them. Two laptops carried together, each with a walk of its own
+(`enodia --log`), are two logs. A laptop with a second card in it is one walk: Enodia asks every
+card in turn and writes a scan for each, in one log, and `--compare` with that one log sets its two
+cards against each other. It takes a walk with scans of exactly two. Either way say with
+[`--equipment`](#on-the-walk) what no card can tell of itself, since a laptop in a backpack and a
+card on the shoulder do not hear the same street. Of a log that holds several walks the last one is
+read.
+
+This is the third Dolores outing against itself, since nobody has walked Dolores with two sets yet:
+its even scans as one log and its odd ones as another, the second as a card would have logged them
+that reads 6 dB lower, hears nothing under -90 dBm and has its clock 12 seconds behind, on the map
+of the second outing. Some ten seconds of work:
+
+```text
+Two logs of one walk, both scanning for 28 min 15 s of it, from 02:06:09 to 02:34:24 on
+2026-12-23:
+  A  even.jsonl
+  B  odd-lower-behind.jsonl
+By what both heard, the clock of B was 12 s behind that of A: that is how the levels they
+heard the same networks at are most alike. The times of B are read as 12 s later than its
+log has them.
+
+What each was made with, as its log says
+  A  nothing in its log says: it was written by Enodia 0.14.0 or earlier, or made to share
+     without --keep-equipment
+  B  nothing in its log says: it was written by Enodia 0.14.0 or earlier, or made to share
+     without --keep-equipment
+
+How each scanned, through the time both did
+                                                     A                 B
+  scans                                            890               891
+  a scan every                                   2.0 s             2.0 s
+  a scan took                                        -                 -
+  channels swept by a scan                          10                10
+  networks heard by a scan                          10                 6
+  Every one but the first at the median: half the scans were under it. A dash is what a
+  log does not say.
+
+What each heard in that time
+                                                     A                 B
+  networks                                         739               622
+    on 2.4 GHz                                     475               398
+    on 5 GHz                                       264               224
+  that the other never heard                       124                 7
+    at their strongest, median                 -87 dBm           -86 dBm
+  that both heard                                  615
+
+How strongly they heard the same networks
+  A read 6 dB above B, at the median of 1,655 pairs: a reading by each of one network, no
+  more than 2.5 s apart, and -75 dBm or more on the mean of the two. Half of the pairs
+  were between +2 and +10 dB, A less B.
+  By band: 2.4 GHz +6 dB (1,412 pairs), 5 GHz +6 dB (243 pairs).
+  What that costs a map made with one and walked with the other is for --check-map to say:
+  --card-offset -6 hears a map as B hears one made with A, and --card-offset 6 as A hears
+  one made with B.
+
+Where a run had you with each
+  Map: 2507 fingerprints, 38 walks over 31 stretches, 1 outing.
+  Each log gone through as --locate --watch goes through its scans.
+
+  Second by second through the time both scanned, each by its last answer unless that was
+  over 10 s old: both had you somewhere in 1,343 of the 1,696 seconds, A alone in 58, B
+  alone in 37 and neither in 258. Where both did, they had you on the same block in 1,039
+  (77%), and 6 m apart at the median, within 23 m nine times in ten.
+
+  Against the GPS, the scans taken on the map:
+                                                     A                 B
+  scans                                            725               723
+  given a place                              702 (97%)         687 (95%)
+  on the right block                         646 (92%)         642 (93%)
+  mean error                                      14 m              14 m
+  median error                                    12 m              12 m
+  nine in ten within                              26 m              27 m
+  given a place off the map                   6 of 120          7 of 121
+
+  On the map is within 15 m of a block it has, by the GPS, and off it is over 50 m from
+  every one, where the right answer is no place at all. The right block is one the GPS was
+  within 15 m of, and an error is the straight line from where the GPS was to where the
+  run had you.
+  Against the log of the GPS, the scans of both were timed by the laptop's time of day,
+  which agreed with GNSS time.
+```
+
+- **The clocks** are two as well, unless one machine wrote both logs. What both heard says how they
+  stood: the levels the two heard one network at are most alike with the times of the second log
+  moved by as much as its clock was ahead, and less alike the further from that they are moved. On
+  this outing with nothing done to it, the pairs were twice as far from their median with the
+  clocks six seconds out, and four times with a minute. It is looked for up to ten minutes either
+  way and found to the half second, and the second log is then read by the clock of the first.
+  Under 2 s nothing is moved. Two logs that are nowhere more alike than anywhere else are not of
+  one walk, and that is refused.
+- **What each was made with** is what the first scan of each log says of it, down to the firmware
+  and the antennas of each card, and what `--equipment` said. These two say nothing, as every log
+  written by Enodia 0.14.0 or earlier and every log made to share without `--keep-equipment`. When
+  both say it, a line after them says what the two differ in.
+- **How each scanned** and **what each heard** are through the time both were scanning. A card that
+  hears fewer networks hears the faint ones less: what the other never heard came in at -87 dBm at
+  its best here.
+- **How strongly they heard the same networks** is how far one card reads from the other,
+  measured. Each reading of a network by one is set beside the nearest reading of it by the other,
+  where that one is the nearest to it too, and the two are a pair when they are no more than
+  2.5 s apart, or half as long again as the one that scans less often takes from one scan to the
+  next, up to 6 s. The pairs that tell are the strong ones, of -75 dBm or more on the mean of the
+  two: a card that misses its faintest networks keeps of them only the readings that came out
+  high, and would seem to read nearer than it does. It takes 30 of them. A run that matches by the
+  signal learns this number as it goes, against a map. Here it is known, and
+  `--check-map --card-offset` says what it costs.
+- **Where a run had you with each** needs `--map FILE`, the map each log is gone through on, as
+  `--locate --watch` goes through its scans. The two runs are set against each other by the second
+  and not by the scan, since each set scans when it does: each by its last answer, as whoever
+  follows it sees it, unless that is over 10 s old, or two scans of the one that scans less often.
+  With `--gps` each is set against it as [`--locate LOG --gps`](#checking-a-run-against-a-gps) sets
+  one, and the table has the scans taken on the map. When the walk is in the map already, by
+  either log, it is left out of it first.
+
+What two logs of one card differ by is the measure of all of it, and only what is beyond that is
+the equipment's. The same outing with nothing done to its odd scans, on the maps of the two older
+outings: the two read the same at the median, with half of the pairs within 4 dB either way, and
+the two runs had you on the same block in 78% of the seconds both had a place in, 5.8 m apart at
+the median and within 21.9 m nine times in ten. Two readings of one network a second apart are not
+the same, and neither are two runs fed alternate scans. With the card that reads 6 dB lower in the
+place of the odd scans it was 77%, 5.9 m and 22.6 m, and each was as far from the GPS as before,
+13 m at the median. That card heard 622 networks of the 748, and a run was no worse for it
+(`samples/dolores_gps/dolores-gps-equipment.txt`, whose script writes those logs with `--logs`, for
+the command to be tried on without a second card).
+
+`--match`, `--weigh`, `--along`, `--sequence`, `--travel`, `--no-walking-pace` and `--max-speed` do
+what they do with `--locate --watch`, and take `--map`. That is how the equipment is told from the
+way of working it out: what changes between A and B in one report is the equipment's doing, and
+what changes from one report to the next, with other options, is the way's. On that outing
+`--match signal` gave a place to 72% of the scans on the map where the default gave one to 99%,
+and to 65% with the card that reads lower, which is more than the card cost by itself.
+
+One walk is one sample. What a card hears depends on where it is carried and on which way it
+faces, so walk the stretch more than once, and change over which of the two is carried where,
+before taking a difference for the equipment's.
 
 ## Going through a run on the terminal
 
@@ -1076,6 +1230,8 @@ enodia --dataset-list [DIRECTORY]
 and starts at `--dataset-version 1.0.0`. A new revision keeps the ID and needs a higher
 version. A log with several outings needs `--outing TOKEN`. Add `--dataset-build` to
 generate a map and report. Here `--gps` supplies a reference track for the dataset.
+`--dataset-export` takes `--keep-places`, `--keep-time` and `--keep-equipment` as
+[`--export-public`](#sharing-a-walk) does.
 
 ## Sharing a walk
 
@@ -1088,6 +1244,7 @@ enodia --export-public walk.jsonl notebook.txt --key-file ~/keys/enodia.key
 enodia --export-public walk.jsonl notebook.txt --outing 3f9a2b10          # one walk of a file that holds several
 enodia --export-public walk.jsonl notebook.txt --keep-places              # the streets as they are, only the networks hidden
 enodia --export-public walk.jsonl notebook.txt --keep-time                # the day and the hour as they were
+enodia --export-public walk.jsonl notebook.txt --keep-equipment           # what it was made with, for another to set against its own
 ```
 
 Both files at once, and `--out` names the directory, `public/` by default. The directory is the
@@ -1102,7 +1259,13 @@ before deciding whether to publish it, `chmod 700` it afterwards.
 networks, for somebody content to publish the streets they walked: the route is then on the map
 for anyone to see, and so is roughly where each access point along it stands. The clock is moved
 all the same, to 1970-01-01, and `--keep-time` leaves it as it was: the day and the hour of the
-walk are then published with it. [Publishing a walk](export.md) says what each choice gives up.
+walk are then published with it. `--keep-equipment` leaves what the walk was made with, as the
+first scan of its log says it: each card with its firmware and its antennas, the Wi-Fi daemon, the
+system and its kernel, what `--equipment` said, and of every scan what it asked for, every channel
+it swept and how long it took. That is what somebody with other equipment
+[sets a walk of theirs against](#two-sets-of-equipment-on-one-walk), and it tells the make of the
+laptop and, by the channels its card may tune to, which part of the world it was in.
+[Publishing a walk](export.md) says what each choice gives up.
 
 An `event` this does not recognise is left out of the export with the rest of its record, and a
 `security` label the backends are not known to write is withheld. Both are counted in the
@@ -1135,7 +1298,8 @@ enodia --assistant --gps gps.jsonl --streets streets.jsonl  # and it uses these 
 `--assistant` takes the configuration flags and refuses the command ones: `--preflight`,
 `--reconcile`, `--map-add`, `--locate`, `--check-map`, `--geocode`, `--geotag`,
 `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and `--button list` are
-each a command of their own, and the assistant is the menu that runs them.
+each a command of their own, and the assistant is the menu that runs them. `--compare` is a
+command of its own as well, and is on no screen of the menu yet.
 Asking for both at once exits with status 2, the way any other contradiction on the command
 line does.
 
@@ -1205,21 +1369,21 @@ says which flag is the odd one.
 | flag | needs |
 |---|---|
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
-| `--max-speed` | `--geocode`, `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, or `--tui` alone, and not with `--no-walking-pace` or `--travel auto` |
-| `--travel` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, `--tui` alone, or `--assistant` |
+| `--max-speed` | `--geocode`, `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, `--compare` with `--map`, or `--tui` alone, and not with `--no-walking-pace` or `--travel auto` |
+| `--travel` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, `--compare` with `--map`, `--tui` alone, or `--assistant` |
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps`, `--export-public`, `--dataset-create` or `--dataset-export` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
 | `--corners` | `--shape` |
 | `--ssid`, `--mac-shaped` | `--export-public` |
-| `--key-file`, `--keep-places`, `--keep-time` | `--export-public` or `--dataset-export` |
+| `--key-file`, `--keep-places`, `--keep-time`, `--keep-equipment` | `--export-public` or `--dataset-export` |
 | `--dataset-id`, `--dataset-version`, `--dataset-build` | `--dataset-create` |
 | `--streets` | `--dataset-create`, `--geocode`, `--reconcile`, `--map-add`, `--notebook-from-gps`, `--shape` with `--corners`, `--live-map`, `--tui` or `--assistant` |
 | `--surroundings` | `--geocode` and `--streets` |
 | `--live-map` | `--locate --watch` or `--assistant` |
 | `--tui` | `--locate LOG`, `--locate --watch`, or neither of them and no other command |
 | `--tui-title` | `--tui` |
-| `--no-walking-pace` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, or `--tui` alone |
+| `--no-walking-pace` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, `--compare` with `--map`, or `--tui` alone |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--fix` | `--preflight` |
@@ -1227,8 +1391,8 @@ says which flag is the odd one.
 | `--svg` | `--reconcile` or `--shape` |
 | `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |
 | `--pace` | `--dataset-create --dataset-build`, `--reconcile` or `--map-add` |
-| `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch` or `--assistant`, and not with `--check-pace` |
-| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
+| `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch`, `--compare` with `--map` or `--assistant`, and not with `--check-pace` |
+| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map` |
 | `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--equipment` | the walk, `--locate --watch` with `--log`, or `--preflight` for the walk it checks, and for a walk not with `--no-log-every-scan`, which leaves out of the log the scan that would say it. `--tui` alone and `--assistant` take it for the runs they start, and it is written by the ones that keep a log |
@@ -1237,7 +1401,7 @@ says which flag is the odd one.
 Each of those exits with status 2, the way a bad command line does.
 
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
-`--locate`, `--check-map`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and
+`--locate`, `--check-map`, `--compare`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and
 `--button list` are each a whole run, so two of them on one line are refused the same way, instead of one of
 them running and the other being dropped without a word. And a number that cannot be used is
 refused there too, before anything is read: `--path-loss` has to be above zero,

@@ -86,6 +86,14 @@ whose.
 behind: which start of the laptop it was ties one walk to another, and the time since then is a
 pattern of life. The times go out to the second, as they always did.
 
+**What the walk was made with stays behind.** The first scan of a recording says what recorded
+it: each card down to whose variant of it and which firmware, its antennas, the Wi-Fi daemon, the
+system and its kernel, and whatever `--equipment` said, in the walker's own words. Each scan says
+what it asked the daemon to sweep and how long that took. None of it is a reading of the street,
+and some of it is of the walker: the number a laptop's maker gives its own variant of a card
+tells the make of the laptop, and what a scan asked for is the list of channels that `swept` is
+cut down from. So `capture`, `asked` and `took_ms` are not written.
+
 **What each scan swept goes out cut to the channels somebody was heard on.** A log written since
 Enodia 0.7.0 says which frequencies each scan swept, so that a network missing from a scan counts
 as gone only where that scan listened. The whole list is every channel the card can tune to and
@@ -122,6 +130,25 @@ it, since what matters is how long each step took, and the day and the hour are 
 life: the same walk every Tuesday at seven says when somebody is out. For somebody content to
 say when they walked, `--keep-time` writes every time as it was recorded, in the log and in the
 notebook, and names the log by its own day. The export says so every time it runs.
+
+**`--keep-equipment` publishes the instrument with the readings.** What a walk hears is what its
+card makes of the street, and a walk says more to somebody with another card when it says what
+it was made with: two walks of one street that came out differently can be told apart by their
+equipment, and [`--compare`](cli.md#two-sets-of-equipment-on-one-walk) sets one against another.
+So `--keep-equipment` writes `capture` in the first scan of each recording, a field at a time and
+only the ones it knows, so that what a later Enodia adds there stays behind until somebody has
+decided about it. The versions of Enodia and ifpeek go out as the numbers of a release, with
+nothing of a checkout. The system and its kernel go out, each card with its bus, its numbers, its
+driver, its firmware, its antennas and its daemon, what `--equipment` said, and how the walk was
+asked to scan. The `interface` of a card is the pseudonym its scans have, since Linux takes any
+name for one and that is what ties a card to what it heard. And every scan keeps what it asked
+for, all that it swept and how long it took: how many channels a card sweeps of the ones it is
+asked for, and in how long, is what it is as an instrument. What that gives up is said every time
+it runs. It is the make of the laptop, and by the channels its card may tune to, which part of
+the world the walk was in, on a walk moved to an artificial origin so as not to say where. What
+`--equipment` said goes out as it was written, so the search for what went in and came out goes
+on looking there, and names an interface or a street it finds in those words. When each network
+was heard, and how long the laptop had been on, stay behind all the same.
 
 **A type closes the fields, and only a domain closes the strings.** Serialising a typed record
 means a field nobody named cannot leave. It says nothing about a field that was named and whose

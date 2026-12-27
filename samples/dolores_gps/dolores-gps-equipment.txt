@@ -1,0 +1,65 @@
+Two logs of one walk set against each other: one card twice, and another
+
+The third outing, 1,783 scans, taken apart into its even scans and its odd ones: two logs of
+one walk made with one card, 892 and 891 scans, a scan every two seconds each. What is found
+between them is what any two logs of one walk differ by. The odd scans are then made into what
+a card would have logged that reads 6 dB lower and hears nothing under -90 dBm, and into that
+with its clock 12 seconds behind as well.
+
+The even scans set against
+                                                the odd scans       6 dB lower  and 12 s behind
+networks the even scans heard                             739              739              739
+networks the other heard                                  748              622              622
+that both heard                                           707              615              615
+pairs of readings of one moment                         6,793            4,902            4,902
+of them, strong enough to tell by                       2,266            1,655            1,655
+the even scans less the other, at the median            +0 dB            +6 dB            +6 dB
+half of the pairs between                        -4 and +4 dB    +2 and +10 dB    +2 and +10 dB
+on 2.4 GHz                                              +0 dB            +6 dB            +6 dB
+on 5 GHz                                                +0 dB            +6 dB            +6 dB
+the clock of the other, ahead by                         +0 s             +0 s            -12 s
+
+A pair is a reading by each of one network no more than 2.5 s apart, and it is strong enough to
+tell by at -75 dBm or more on the mean of the two. With the clock found, the times of the other
+are read by it, and what is left is the log it was before its clock was put behind.
+
+The even scans and the odd ones, with the clock of the odd ones taken to be out by
+                                      0 s      2 s      4 s      6 s     10 s     20 s     60 s
+pairs strong enough to tell by      2,266    2,129    1,920    1,700    1,379      711      101
+even less odd, at the median        +0 dB    +0 dB    +0 dB    +0 dB    +0 dB    -1 dB    -9 dB
+and from that, on average          5.2 dB   5.6 dB   8.3 dB  10.0 dB  12.9 dB  17.6 dB  21.9 dB
+
+With the clocks as they were a pair is of two scans a second apart, and with one of them out it
+is of two that much further apart. Two logs whose clocks are not known to agree are read with
+the second moved to where the pairs are least far from their median, and are not of one walk
+when that is nowhere.
+
+Each gone through on the maps of the two older outings, 3,025 fingerprints, as --locate --watch
+goes through its scans, and set against the GPS where it was on those maps. The two runs are
+set against each other second by second, each by its last answer.
+
+Located by networks, as by default
+                                               the even scans    the odd scans       6 dB lower
+scans taken on the map                                    725              723              723
+given a place                                      723 (100%)        716 (99%)        697 (96%)
+on the right block                                  653 (90%)        644 (90%)        650 (93%)
+mean error                                               15 m             15 m             14 m
+median error                                             13 m             13 m             13 m
+nine in ten within                                       27 m             29 m             27 m
+seconds both had a place in                                     1,448 of 1,696   1,408 of 1,696
+on the same block as the even scans                                        78%              77%
+apart from them, at the median                                           5.8 m            5.9 m
+and nine times in ten within                                            21.9 m           22.6 m
+
+Located with --match signal
+                                               the even scans    the odd scans       6 dB lower
+scans taken on the map                                    725              723              723
+given a place                                       543 (75%)        523 (72%)        468 (65%)
+on the right block                                  478 (88%)        458 (88%)        443 (95%)
+mean error                                               16 m             17 m             15 m
+median error                                             14 m             14 m             13 m
+nine in ten within                                       29 m             32 m             29 m
+seconds both had a place in                                       850 of 1,696     793 of 1,696
+on the same block as the even scans                                        75%              78%
+apart from them, at the median                                           7.7 m            7.4 m
+and nine times in ten within                                            28.7 m           24.0 m

@@ -22,6 +22,7 @@ from enodia.anonymize import ExportError, export_outing, format_export, key_path
 from enodia.awake import kept_awake
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
 from enodia.channels import INTERVAL, ChannelPlanner, Scanning
+from enodia.compare import CompareError, Side, compare_logs, format_comparison, two_cards
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
 from enodia.draw import LATE_S, live_map, mapped_places, svg_map, svg_shape
 from enodia.fingerprint import (
@@ -630,6 +631,16 @@ def build_parser() -> argparse.ArgumentParser:
         "(default: the intervals kept and the day moved)",
     )
     parser.add_argument(
+        "--keep-equipment",
+        action="store_true",
+        help="with --export-public or --dataset-export: publish what the walk was made with, "
+        "as its log says it: each card with its firmware and its antennas, the Wi-Fi daemon, "
+        "the system and its kernel, what --equipment said, and of each scan what it asked for, "
+        "every channel it swept and how long it took. That is what a walk made with other "
+        "equipment is set against (--compare), and it tells the make of the laptop and, by the "
+        "channels its card may tune to, which part of the world it was in (default: left out)",
+    )
+    parser.add_argument(
         "--mac-shaped",
         action="store_true",
         help="with --export-public: write substituted addresses as locally administered MACs "
@@ -793,6 +804,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="with --check-map: hear every held-out scan as a card reading DB decibels above "
         "the map's would (below, when negative), to see what another card costs each way of "
         "matching and what calibrating on the run wins back (default: the same card)",
+    )
+    parser.add_argument(
+        "--compare",
+        nargs="+",
+        metavar="LOG",
+        help="set two logs of one walk against each other, made at once with two sets of "
+        "equipment, or the two cards of one log of a walk made with both: what each says it "
+        "was made with, how each scanned and what it heard, and how many decibels apart the "
+        "two heard the same networks at the same moments. With --map FILE, also where a run "
+        "on that map would have had you with each, second by second, and with --gps how far "
+        "each was from it. How the clocks of two logs stood is worked out from what both "
+        "heard, and the second is read by the clock of the first",
     )
     matching = parser.add_argument_group(
         "matching a scan against the map",
@@ -1713,6 +1736,7 @@ def run_export(args: argparse.Namespace) -> int:
             outing=args.outing,
             keep_places=args.keep_places,
             keep_time=args.keep_time,
+            keep_equipment=args.keep_equipment,
         )
     except (ExportError, NotebookError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -1893,6 +1917,38 @@ def run_again(args: argparse.Namespace, map_file: Path) -> int:
         print("\nStopped.")
         return 130
     show_run(rerun, streets, args.tui_title or Path(args.locate).name)
+    return 0
+
+
+def run_compare(args: argparse.Namespace) -> int:
+    """`--compare LOG [LOG]`: two logs of one walk, made at once with two sets of equipment,
+    or the two cards of one log, set against each other, and with `--map` where a run on it
+    would have had you with each."""
+    try:
+        walks = [
+            records_for_outing(read_log(path), say_which_walk(path, None)) for path in args.compare
+        ]
+        one_log = len(walks) == 1
+        if one_log:
+            first, second = two_cards(args.compare[0], walks[0])
+        else:
+            first, second = (
+                Side(path, walk) for path, walk in zip(args.compare, walks, strict=True)
+            )
+        known = None
+        if args.map is not None:
+            if not Path(args.map).exists():
+                # As `--locate` has it: a path with a typo in it is no empty map.
+                raise FileNotFoundError(f"{args.map}: no such map")
+            known = read_map(args.map)
+        found = compare_logs(first, second, known, gps_track(args), ways_of(args), one_log)
+    except (CompareError, GeotagError, NotebookError, OSError, RunCheckError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        return 130
+    print(format_comparison(found))
     return 0
 
 
@@ -2328,6 +2384,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ("--mac-shaped", args.mac_shaped),
             ("--keep-places", args.keep_places),
             ("--keep-time", args.keep_time),
+            ("--keep-equipment", args.keep_equipment),
             ("--key-file", args.key_file is not None),
         )
         if given
@@ -2360,16 +2417,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(alone)
     # The runs that keep their answers to a pace, one as it happens and one from its log,
     # and whichever of them is chosen.
-    paced = args.watch or replays(args) or starting
+    comparing = args.compare is not None
+    if comparing and len(args.compare) > 2:
+        parser.error(
+            "--compare: it takes two logs of one walk, or one log of a walk made with two "
+            f"cards, and was given {len(args.compare)}"
+        )
+    paced = args.watch or replays(args) or starting or comparing
     if args.travel != "foot" and not (paced or args.assistant):
         parser.error(
             "--travel: only meaningful together with --locate --watch, --locate LOG with --gps "
-            "or --tui, or --assistant"
+            "or --tui, --compare with --map, or --assistant"
         )
     if args.max_speed is not None and not (args.geocode or paced):
         parser.error(
             "--max-speed: only meaningful together with --geocode, --locate --watch, "
-            "or --locate LOG with --gps or --tui"
+            "--locate LOG with --gps or --tui, or --compare with --map"
         )
     if args.max_speed is not None and paced and not args.walking_pace:
         parser.error("--max-speed and --no-walking-pace contradict each other")
@@ -2378,7 +2441,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.walking_pace and not paced:
         parser.error(
             "--no-walking-pace: only meaningful together with --locate --watch, "
-            "or --locate LOG with --gps or --tui"
+            "--locate LOG with --gps or --tui, or --compare with --map"
         )
     if args.live_map is not None and not (args.watch or args.assistant):
         parser.error("--live-map: only meaningful together with --locate --watch or --assistant")
@@ -2423,7 +2486,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--geocode: --area is needed, to say which city the notebook walks")
     mapping = bool(args.map_add) or args.locate is not None or args.check_map
     # The assistant reaches the map too, so naming one is meaningful with it.
-    chooses_a_map = mapping or args.assistant or starting
+    chooses_a_map = mapping or args.assistant or starting or comparing
     if args.pace is not None and not (args.reconcile or args.map_add):
         parser.error("--pace: only meaningful together with --reconcile or --map-add")
     if args.gps is not None and args.locate == "" and not args.watch:
@@ -2432,11 +2495,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             "or the LOG of one, to do it afterwards"
         )
     if args.gps is not None and not (
-        args.reconcile or args.map_add or args.locate or args.watch or args.assistant or starting
+        args.reconcile
+        or args.map_add
+        or args.locate
+        or args.watch
+        or args.assistant
+        or starting
+        or comparing
     ):
         parser.error(
             "--gps: only meaningful together with --reconcile, --map-add, --locate LOG, "
-            "--locate --watch or --assistant"
+            "--locate --watch, --compare with --map or --assistant"
         )
     if args.gps is not None and args.check_pace:
         parser.error(
@@ -2457,8 +2526,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     if map_only and not chooses_a_map:
         parser.error(
             f"{', '.join(map_only)}: only meaningful together with "
-            "--map-add, --locate or --check-map"
+            "--map-add, --locate, --check-map or --compare"
         )
+    if comparing and args.map is None:
+        # A map of one's own is where --locate looks when it is given none. Two logs are
+        # set against each other without any, and are gone through on one only when it is
+        # named: that is some seconds of work for each, on a map somebody chose for it.
+        on_a_map = [
+            flag
+            for flag, given in (
+                *((flag, True) for flag in map_only),
+                ("--gps", args.gps is not None),
+                ("--travel", args.travel != "foot"),
+                ("--max-speed", args.max_speed is not None),
+                ("--no-walking-pace", not args.walking_pace),
+            )
+            if given
+        ]
+        if on_a_map:
+            parser.error(
+                f"{', '.join(on_a_map)}: with --compare it takes --map FILE, the map that "
+                "each log is gone through on"
+            )
     if not args.speak_time and args.say_time_every:
         parser.error("--no-hour and --say-time-every contradict each other")
     if args.sweep == "busy" and not args.fresh:
@@ -2481,6 +2570,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ("--map-add", args.map_add is not None),
             ("--locate", args.locate is not None),
             ("--check-map", args.check_map),
+            ("--compare", comparing),
             ("--export-public", args.export_public is not None),
         )
         if given
@@ -2597,6 +2687,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.reconcile:
         return run_reconcile(args)
+
+    if comparing:
+        return run_compare(args)
 
     if mapping:
         return run_map(args, Path(args.map) if args.map else map_path())

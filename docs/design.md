@@ -1997,10 +1997,11 @@ firmware's, and on the card this was written with it is the release of the kerne
 log has already. What is kept as the driver's version is the one its module declares, and a
 driver that comes with the kernel declares none.
 
-Two things are left out. The daemon's version is not written, since it is ifpeek that asks the
-daemons and it does not ask them that. And the description stays in the log: the manifest of a
-dataset keeps of a card what it kept before, and what is shared keeps none of it, until two
-walks have been set against each other and said what of it is worth carrying.
+One thing is left out. The daemon's version is not written, since it is ifpeek that asks the
+daemons and it does not ask them that. And for a time the description stayed in the log: the
+manifest of a dataset kept of a card what it had kept before, and what was shared kept none of
+it, until two walks could be set against each other. They can now, and it is in both
+(*Two sets of equipment on one walk*).
 
 ## What a run said, and how it went about it
 
@@ -2062,6 +2063,110 @@ and again on the first scan after somebody has the run go about its answers othe
 (*A run looked at while it goes on*), so the ways of an answer are the last that were said
 before it. And neither leaves with a walk that is shared: an answer is a street by its name and
 how far along it, and the ways name a map.
+
+## Two sets of equipment on one walk
+
+A difference between two walks is the equipment's or it is the method's, and a log that says what
+it was made with says only where to look. What tells the two apart is two logs of one walk, made
+at once with two sets of equipment: both were at the same place at every moment of it, so nothing
+they differ in is the street's. `--compare` sets them against each other. Nobody has made such a
+walk yet, so every number here is of the third Dolores outing taken apart into its even scans and
+its odd ones, which are two logs of one walk made with one card, a scan every two seconds each
+(`dolores-gps-equipment.txt`).
+
+**One card twice is the measure.** Those two read the same at the median, and half of their pairs
+are within 4 dB of each other. Gone through on the maps of the two older outings, the two runs had
+the walker on the same block in 78% of the seconds both had a place in, 5.8 m apart at the median
+and within 21.9 m nine times in ten, each of them 13 m from the GPS at the median. Two readings of
+one network a second apart are not the same, and two runs fed alternate scans are not on the same
+block every second. That is what any two logs of one walk differ by, and only what is beyond it
+is the equipment's: two cards that came out on the same block four seconds in five would have
+been told apart by nothing.
+
+**How far apart two cards read is measured here, where a run has to learn it.** A run that matches
+by the signal learns how far its card reads from the map's as it goes, at the places it is sure
+of (*Two cards hear one street differently*). Two logs of one walk have it with no map: the
+levels each heard one network at, at one moment. Which pairs count is chosen as it is there, by
+the mean of the two readings, and for the reason found there: chosen on one card's reading, a
+card that misses its faintest networks keeps of them only the readings that came out high. The
+odd scans made 6 dB lower, with nothing under -90 dBm, came out 6 dB lower, on 2.4 GHz and on
+5 GHz alike, from 1,655 pairs.
+
+**A reading is paired with the nearest of the other's, where it is the nearest to that one too.**
+The first rule was each reading with the nearest that was in no pair yet. Two sets that scan in
+turn are as near to the scan before as to the one after, and once the first pair of a network had
+gone to the later of them, every reading after it found its own taken and went to the next: a
+scan apart all the way down the street, and always the same way. Two logs with nothing between
+their clocks came out a quarter of a second apart on the outing, and three quarters on a street
+made up for the tests. Paired so, no reading waits on another and none is in two pairs.
+
+**A moment is as long as the set that scans less often needs, up to six seconds.** Two readings
+2.5 s apart are of one moment: half of what a sweep of every channel takes, so that two cards
+sweeping so always have a pair. But the two cards of one laptop are asked in turn, and under a
+daemon that sweeps every channel for each of them their readings of one network are five seconds
+apart every time. With the clock of the odd scans taken to be out, which sets each reading
+against one from that much earlier or later, the strong pairs were 5.2 dB from their median on
+average as they were, 8.3 dB at four seconds, 10.0 at six and 12.9 at ten, and the median itself
+did not move before twenty. So readings some seconds apart say the same of the two cards, less
+sharply, and a moment is 0.6 of the time from one scan to the next of the set that scans less
+often, no less than 2.5 s and no more than 6.
+
+**The clocks are told apart by what both heard.** Two laptops have two clocks, and ten seconds
+between them are fourteen metres at a walking pace: the two runs would be set against each other
+at two places. The same figures say how the clocks stood. The pairs are least far from their
+median with the times of the second log moved by as much as its clock was ahead, and 22 dB from
+it with a minute between the two, which is what two walks of two streets are. So it is looked for up
+to ten minutes either way, every two seconds on the readings that can be in a strong pair, and
+then by the half second around the best of those, between the half seconds: logs made to share
+have their times to the second, and at every half second such a pair is as near to the scan
+before as to the one after. The odd scans with their clock put 12 s behind were found 12 s
+behind, and read by the clock of the even ones they were the log they had been. Where the pairs
+are nowhere clearly more alike than they mostly are, the logs are refused as not of one walk,
+and not read at whichever lag came out lowest. Under 2 s nothing is moved, which is what the
+search can tell and under 3 m. Two logs of one start of one machine say so (`boot_id`) and are
+not looked at.
+
+**By the second, and each run by its last answer.** The two sets scan when each of them does, and
+one may scan twice as often as the other, so their scans are not to be paired. A second is the
+same to both. At each one a run is taken by its last answer, as whoever follows it sees it, and
+for no longer than ten seconds, or two scans of the set that scans less often: a run that has
+stopped scanning says nothing of where you are.
+
+**The walk is left out of the map by either log.** A walk that is in the map is left out of it
+before it is located (*A run gone through again*), since each scan would find itself there. With
+two logs of it a scan of one would find the other's of the same moment, taken a metre away. So
+the map is the one without the walk, by the token of either.
+
+**A walk made with two cards is one log.** A second card in the laptop is the nearest second set
+to hand, and Enodia asks every card in turn and writes a scan for each under its interface.
+Taken apart by the card that is two logs on one clock. What recorded the walk is said once, in a
+scan of whichever card was asked first, and describes them both, so each side is told it and has
+of the cards described there the one its scans name.
+
+**The cards are in the manifest now, a field at a time.** What says what a dataset is without
+opening it is its manifest, and which card made it is part of that. Schema 2 has each card as
+the log describes it, and what `--equipment` said. A card is taken by the fields one is known to
+have, and a manifest with any other is refused: what a later Enodia says of a card waits in the
+log for a layout with a place for it. Schema 1 is read as it always was, and a revision of one
+is written in schema 2 from what its log says.
+
+**To share it is to be asked.** What is shared kept none of it, and still keeps none unless told.
+The number a maker gives its variant of a card tells the make of the laptop, and the channels a
+card may tune to tell which part of the world it is in, on a walk moved to an artificial origin
+so as not to say where. But the walk that somebody else can set against theirs is one that says
+what it was made with. So `--keep-equipment` leaves it, a field at a time and only the ones it
+knows, with each interface under the pseudonym its scans have and nothing of a checkout, and of
+every scan what it asked for, all that it swept and how long it took. It says what that gives up
+each time it runs, as `--keep-places` and `--keep-time` do.
+
+Three things it does not do. It does not say what the equipment is worth to a map: how far off a
+map made with one card is when walked with another is for `--check-map --card-offset` to say,
+with the offset found here. It does not read what a run that was followed said at the time,
+though two of them followed at once have their answers in their logs (*What a run said, and how
+it went about it*): it works the answers out again from the scans, on the map it is given, so
+that both are on the same one and in the same ways. And one walk is one sample. What a card
+hears depends on where it is carried and which way it faces, and a difference is the
+equipment's once it is there with the two changed over.
 
 ## Suggesting a next step without pretending to know one
 

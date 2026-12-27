@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from enodia import dataset
-from enodia.anonymize import format_survivors, key_path, read_key
+from enodia.anonymize import equipment_kept, format_survivors, key_path, read_key
 from enodia.netlog import shown
 
 
@@ -64,7 +64,7 @@ def _allowed(parser: argparse.ArgumentParser, args: argparse.Namespace, command:
         if len(args.dataset_create) > 2:
             parser.error("--dataset-create expects LOG or DATASET and optionally a NOTEBOOK")
     if command == "dataset_export":
-        allowed.update(("out", "key_file", "keep_time", "keep_places"))
+        allowed.update(("out", "key_file", "keep_time", "keep_places", "keep_equipment"))
     if "out" in allowed and not args.out:
         parser.error("choose a new directory with --out")
     # By the name it was typed with: `--no-fresh` is kept as `fresh`.
@@ -142,9 +142,20 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int | None
             if note:
                 print(note, file=sys.stderr)
             left = dataset.export(
-                source, target, key, keep_time=args.keep_time, keep_places=args.keep_places
+                source,
+                target,
+                key,
+                keep_time=args.keep_time,
+                keep_places=args.keep_places,
+                keep_equipment=args.keep_equipment,
             )
             print("GPS, streets and derived files omitted. Review before sharing.")
+            if args.keep_equipment:
+                described = sum(
+                    run["radios"] is not None or run["wifi_cards"] is not None
+                    for run in dataset.info(target)["captures"]
+                )
+                print(equipment_kept(described))
             if left:
                 print("\n".join(format_survivors(left)) + "\n")
         else:

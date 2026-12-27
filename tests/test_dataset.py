@@ -237,8 +237,8 @@ def test_what_survived_a_dataset_with_no_notebook_is_looked_for_as_its_log_has_i
     # log spells a quote out, and a field that nobody substituted is found with one in it.
     real = anonymize.public_record
 
-    def forgetful(names, shift, record, ssid, on_air):
-        out = real(names, shift, record, ssid, on_air)
+    def forgetful(names, shift, record, *how):
+        out = real(names, shift, record, *how)
         if out is not None and "interface" in out:
             out["interface"] = record.interface
         return out
@@ -319,33 +319,165 @@ def test_export_is_a_new_dataset_built_only_from_approved_fields(walk, tmp_path,
     assert a.networks[0].bssid == b.networks[0].bssid
 
 
-def test_what_describes_the_equipment_stays_in_the_log_and_out_of_what_is_shared(walk, tmp_path):
-    # The manifest keeps of each card what it kept, the packaged log is the log as it
-    # was, and what is made to share has none of it: not the cards, not what their owner
-    # said of them, and not what each scan asked for and took.
-    log, _, _ = walk
+# A card as a recording describes it (`provenance.radios`), under the name its scans have.
+RADIO = {
+    "interface": "lab-radio",
+    "bus": "pci",
+    "id": "1234:5678",
+    "subsystem_id": "zz99:yy88",
+    "revision": "20",
+    "driver": "iwlwifi",
+    "driver_version": None,
+    "firmware": "fw-7",
+    "antennas": {"available_tx": 3, "available_rx": 3, "tx": 3, "rx": 1},
+    "daemon": "iwd",
+    "takes_frequencies": False,
+}
+
+
+def described(log):
+    """The log of the walk, saying what it was made with and what a scan of it asked for."""
     rows = [json.loads(line) for line in log.read_text().splitlines()]
     rows[0]["capture"] |= {
-        "radios": [{"interface": "private-wlan", "firmware": "fw-7", "subsystem_id": "zz99:yy88"}],
+        "git_commit": "c" * 40,
+        "radios": [RADIO | {"later": "what a later Enodia says of a card"}],
         "equipment": "private-antenna",
     }
     rows[1] |= {"asked": [2412], "swept": [2412, 5180], "took_ms": 4321}
     log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return log
+
+
+def test_what_a_walk_was_made_with_is_in_its_manifest_and_out_of_what_is_shared(walk, tmp_path):
+    # The manifest has each card as the log describes it, by the fields it knows, and what
+    # the owner said of the equipment. The packaged log is the log as it was. What is made
+    # to share has none of it, unless it is asked to: not the cards, not what was said of
+    # them, and not what each scan asked for and took.
+    log = described(walk[0])
     raw, public = tmp_path / "raw", tmp_path / "public"
     dataset.create(log, raw, dataset_id="private-project")
-    (capture,) = dataset.verify(raw)["captures"]
+    made = dataset.verify(raw)
+    (capture,) = made["captures"]
     assert capture["wifi_cards"] == ["private-model"]
-    assert "radios" not in capture and "equipment" not in capture
+    assert capture["radios"] == [RADIO] and capture["equipment"] == "private-antenna"
+    assert made["schema_version"] == 2 and made["privacy"]["equipment_kept"] is True
+    page = (raw / "README.md").read_text()
+    assert "private-model" not in page and "private-antenna" not in page
     assert (raw / "outing.jsonl").read_bytes() == log.read_bytes()
     assert read_log(raw / "outing.jsonl")[1].took_ms == 4321
     assert command("--dataset-export", raw, "--key-file", tmp_path / "key", "--out", public) == 0
-    dataset.verify(public)
+    shared = dataset.verify(public)
+    assert shared["privacy"]["equipment_kept"] is False
+    (capture,) = shared["captures"]
+    assert {key for key, said in capture.items() if said is not None} == {
+        "first_scan",
+        "enodia_version",
+        "ifpeek_version",
+        "sweep",
+    }
     # Words that no digest and no pseudonym can hold by chance, and then the scans themselves.
     text = "".join(file.read_text() for file in public.iterdir())
-    for withheld in ("private-", "radios", "equipment", "fw-7", "zz99", '"asked"', "took_ms"):
+    for withheld in ("private-", "fw-7", "zz99", '"asked"', "took_ms", "5180", "c" * 40):
         assert withheld not in text
-    shared = read_log(public / "outing.jsonl")
-    assert [(one.capture, one.asked, one.took_ms) for one in shared] == [(None, None, None)] * 3
+    scans = read_log(public / "outing.jsonl")
+    assert [(one.capture, one.asked, one.took_ms) for one in scans] == [(None, None, None)] * 3
+
+
+@pytest.mark.parametrize("with_notebook", [True, False])
+def test_what_a_walk_was_made_with_goes_out_when_it_is_asked_to(
+    walk, tmp_path, capsys, with_notebook
+):
+    # With --keep-equipment the instrument goes out with the readings: in the first scan
+    # of the log, and from there in the manifest. Each card is under the name its scans
+    # have, which is a pseudonym. No commit, and nothing this does not know of a card.
+    log = described(walk[0])
+    raw, public = tmp_path / "raw", tmp_path / "public"
+    dataset.create(log, raw, notebook=walk[1] if with_notebook else None)
+    key = tmp_path / "key"
+    done = command("--dataset-export", raw, "--key-file", key, "--keep-equipment", "--out", public)
+    assert done == 0
+    assert "--keep-equipment left what the walk was made with" in capsys.readouterr().out
+    shared = dataset.verify(public)
+    assert shared["privacy"]["equipment_kept"] is True
+    page = (public / "README.md").read_text()
+    assert "The log and the manifest describe the equipment the walk was made with." in page
+    assert "private-" not in page and "fw-7" not in page
+    first, second, _ = read_log(public / "outing.jsonl")
+    (capture,) = shared["captures"]
+    assert first.interface.startswith("radio-")
+    assert capture["radios"] == [RADIO | {"interface": first.interface}]
+    assert (capture["equipment"], capture["os"]) == ("private-antenna", "private-os")
+    assert (capture["enodia_version"], capture["git_commit"]) == ("0.8.1", None)
+    assert (capture["sweep"], capture["requested_interval_s"]) == ("busy", 1)
+    mine = {key: said for key, said in capture.items() if not key.startswith(("first", "git"))}
+    assert first.capture == mine and second.capture is None
+    # Every channel the scan swept, the one nobody was heard on with them.
+    assert (second.asked, second.swept, second.took_ms) == ({2412}, {2412, 5180}, 4321)
+    text = "".join(file.read_text() for file in public.iterdir())
+    for withheld in ("lab-radio", "later", "c" * 40, "00:11:22:33:44:55", "2026-09-02"):
+        assert withheld not in text
+
+
+def test_a_dataset_of_the_first_layout_is_read_and_its_revision_is_of_the_second(walk, tmp_path):
+    # A manifest written before the cards were in it has neither them nor what was said of
+    # the equipment. It verifies as it is, and a revision of it is in the layout of now:
+    # with what the log says, where it does, and with what the parent had where it does not.
+    def as_first(manifest):
+        manifest["schema_version"] = 1
+        for run in manifest["captures"]:
+            del run["radios"], run["equipment"]
+        del manifest["privacy"]["equipment_kept"]
+
+    old = tmp_path / "old"
+    dataset.create(described(walk[0]), old)
+    forged(old, as_first)
+    parent = dataset.verify(old)
+    assert parent["schema_version"] == 1 and "radios" not in parent["captures"][0]
+    dataset.create(old, tmp_path / "new", version="1.1.0")
+    revised = dataset.verify(tmp_path / "new")
+    assert revised["schema_version"] == 2
+    assert revised["parent_sha256"] == parent["manifest_sha256"]
+    assert revised["captures"][0]["radios"] == [RADIO]
+    assert revised["privacy"]["equipment_kept"] is True
+    dataset.export(old, tmp_path / "public", b"k" * 32)
+    assert dataset.verify(tmp_path / "public")["schema_version"] == 2
+
+    # A log that says nothing of what recorded it, and a manifest that somebody wrote that in.
+    silent = tmp_path / "silent.jsonl"
+    silent.write_text("".join(json.dumps(scan(second)) + "\n" for second in (2, 6)))
+    dataset.create(silent, tmp_path / "bare")
+
+    def by_hand(manifest):
+        as_first(manifest)
+        manifest["captures"][0]["sweep"] = "busy"
+        manifest["privacy"]["pseudonymized"] = True
+
+    forged(tmp_path / "bare", by_hand)
+    dataset.create(tmp_path / "bare", tmp_path / "kept", version="2.0.0")
+    kept = dataset.verify(tmp_path / "kept")
+    (capture,) = kept["captures"]
+    assert (capture["sweep"], capture["radios"], capture["equipment"]) == ("busy", None, None)
+    assert kept["privacy"]["equipment_kept"] is False
+
+
+@pytest.mark.parametrize(
+    "radios",
+    ["wlan0", ["wlan0"], [{"interface": "wlan0"}], [RADIO | {"firmware": 7}]],
+)
+def test_a_log_that_describes_no_card_as_one_is_described_is_not_packaged(walk, tmp_path, radios):
+    log = described(walk[0])
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    rows[0]["capture"]["radios"] = radios
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    # A card that says less than there is to say of one is described with the rest unknown.
+    if radios == [{"interface": "wlan0"}]:
+        dataset.create(log, tmp_path / "out")
+        (card,) = dataset.verify(tmp_path / "out")["captures"][0]["radios"]
+        assert card == dict.fromkeys(RADIO) | {"interface": "wlan0"}
+        return
+    with pytest.raises(ValueError, match="invalid Wi-Fi card description"):
+        dataset.create(log, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
 
 
 def test_what_a_run_said_stays_in_the_log_and_out_of_what_is_shared(walk, tmp_path):
@@ -470,8 +602,10 @@ def test_dolores_is_a_readable_verified_dataset(
 ):
     data = dataset.verify(SAMPLES / folder)
     assert data["dataset_id"] == f"dolores-{identity}-01"
-    assert data["schema_version"] == 1
+    assert data["schema_version"] == 2
+    # A walk from before a log said what it was made with, and so one that cannot say.
     assert data["captures"][0]["enodia_version"] is None
+    assert data["captures"][0]["radios"] is None and not data["privacy"]["equipment_kept"]
     assert data["processing"]["enodia_version"] is None
     assert data["privacy"]["pseudonym_group"] == "dolores"
     stats = data["summary"]
@@ -591,6 +725,25 @@ def forged(path, change):
         ("invalid Wi-Fi card list", lambda m: m["captures"][0].update(wifi_cards="one")),
         ("invalid scan interval", lambda m: m["captures"][0].update(requested_interval_s="1")),
         ("invalid fresh-scan setting", lambda m: m["captures"][0].update(fresh=1)),
+        ("invalid Wi-Fi card description", lambda m: m["captures"][0].update(radios="one")),
+        ("invalid Wi-Fi card description", lambda m: m["captures"][0].update(radios=[{}])),
+        (
+            "invalid Wi-Fi card description",
+            lambda m: m["captures"][0].update(radios=[RADIO | {"takes_frequencies": "no"}]),
+        ),
+        (
+            "invalid antenna description",
+            lambda m: m["captures"][0].update(radios=[RADIO | {"antennas": {"tx": 1}}]),
+        ),
+        (
+            "invalid antenna description",
+            lambda m: m["captures"][0].update(
+                radios=[RADIO | {"antennas": dict.fromkeys(RADIO["antennas"], True)}]
+            ),
+        ),
+        ("invalid equipment note", lambda m: m["captures"][0].update(equipment=7)),
+        ("invalid capture settings", lambda m: m["captures"][0].pop("radios")),
+        ("invalid privacy settings", lambda m: m["privacy"].pop("equipment_kept")),
         ("invalid enodia_version", lambda m: m["captures"][0].update(enodia_version="new")),
         ("invalid Git working tree", lambda m: m["captures"][0].update(git_dirty=1)),
         ("invalid privacy settings", lambda m: m.update(privacy={})),

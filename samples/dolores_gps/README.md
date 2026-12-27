@@ -1,8 +1,8 @@
 # Dolores with a GPS, a third real outing
 
-## Dataset `dolores-20261223-01` · 1.0.2
+## Dataset `dolores-20261223-01` · 1.0.3
 
-[Manifest](manifest.json) · Schema 1 · Capture Enodia unknown · Processing Enodia unknown
+[Manifest](manifest.json) · Schema 2 · Capture Enodia unknown · Processing Enodia unknown
 
 | Measurement | Value |
 | --- | --- |
@@ -167,6 +167,32 @@ was every second of it. The walker chose that.
 
   ```bash
   uv run python samples/dolores_gps/check_handed.py > samples/dolores_gps/dolores-gps-handed.txt
+  ```
+
+- `dolores-gps-equipment.txt`: what `--compare` finds between two logs of one walk when one card
+  made both, which is what anything it finds between two sets of equipment has to be beyond. This
+  outing taken apart into its even scans and its odd ones, how far apart the two read the same
+  networks, how alike they are with one clock taken to be some seconds out, which is what two
+  clocks are told apart by, and where a run has you with each on the maps of the other two, by
+  networks and by the signal, against the GPS. And the same with the odd scans made into what a
+  card would have logged that reads 6 dB lower and hears nothing under -90 dBm, and whose clock
+  is 12 seconds behind, where what there is to find is known. A minute.
+
+  ```bash
+  uv run python samples/dolores_gps/check_equipment.py > samples/dolores_gps/dolores-gps-equipment.txt
+  ```
+
+- `dolores-gps-compare.txt`: what `--compare` prints of two of those logs, the even scans against
+  the odd ones as that other card would have logged them with its clock behind, each gone through
+  on December's map and against the GPS. The script writes the logs it sets against each other
+  with `--logs`, for the command to be tried on without a second card. Some ten seconds.
+
+  ```bash
+  uv run python samples/dolores_gps/check_equipment.py --logs two
+  (cd two && uv run enodia --compare even.jsonl odd-lower-behind.jsonl \
+      --map ../samples/dolores_busy/dolores-busy-map.jsonl \
+      --gps ../samples/dolores_gps/dolores-gps-track.jsonl) \
+      > samples/dolores_gps/dolores-gps-compare.txt
   ```
 
 - `dolores-gps-revisits.txt`: whether the walk could tell that it was somewhere it had already been,

@@ -442,6 +442,46 @@ def test_where_a_run_is_that_was_had_to_go_otherwise_is_what_its_script_reports(
     assert out.getvalue() == beside.read_text(encoding="utf-8")
 
 
+@slow
+def test_what_two_logs_of_one_card_differ_by_is_what_its_script_reports(monkeypatch):
+    # The numbers the design notes give for what `--compare` finds between two logs of one
+    # walk that one card made, and of another card made out of one of them.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_equipment").report(out)
+    beside = DOLORES_GPS / "dolores-gps-equipment.txt"
+    assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
+@slow
+def test_two_logs_set_against_each_other_are_what_the_command_reports(
+    monkeypatch, tmp_path, capsys
+):
+    # What the manual shows of the report: the even scans of the outing against the odd
+    # ones as a card would have logged them that reads lower and whose clock is behind,
+    # which the script writes for the command to be tried on.
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    assert importlib.import_module("check_equipment").write_logs(tmp_path) == [
+        "even.jsonl",
+        "odd.jsonl",
+        "odd-lower.jsonl",
+        "odd-lower-behind.jsonl",
+    ]
+    monkeypatch.chdir(tmp_path)
+    mapa = str(DOLORES_BUSY / "dolores-busy-map.jsonl")
+    track = str(DOLORES_GPS / "dolores-gps-track.jsonl")
+    logs = ["even.jsonl", "odd-lower-behind.jsonl"]
+    assert cli.main(["--compare", *logs, "--map", mapa, "--gps", track]) == 0
+    kept = (DOLORES_GPS / "dolores-gps-compare.txt").read_text(encoding="utf-8")
+    assert capsys.readouterr().out == kept
+
+
+def test_the_manual_shows_two_logs_set_against_each_other_as_they_are():
+    manual = (SAMPLES.parent / "docs" / "cli.md").read_text(encoding="utf-8")
+    kept = (DOLORES_GPS / "dolores-gps-compare.txt").read_text(encoding="utf-8")
+    assert f"```text\n{kept}```\n" in manual
+
+
 def test_whether_a_walk_knows_where_it_has_been_is_what_its_script_reports(monkeypatch):
     # The numbers the design notes give for something that is not in the program yet.
     out = io.StringIO()

@@ -588,6 +588,192 @@ def test_export_public_keeps_the_places_when_asked(capsys, tmp_path):
     assert (out / "outing-2026-09-14.jsonl").exists()
 
 
+# --- what the walk was made with -----------------------------------------------------
+
+# What the first scan of a recording says it was made with, and what one of a later
+# Enodia might say that nobody here has looked at.
+MADE_WITH = {
+    "enodia_version": "0.16.0",
+    "git_commit": "c" * 40,
+    "git_dirty": True,
+    "ifpeek_version": "0.7.0+mine",
+    "os": "Some Linux",
+    "kernel": "6.12.1",
+    "wifi_cards": ["iwlwifi 1234:5678"],
+    "radios": [
+        {
+            "interface": "wlan0",
+            "bus": "pci",
+            "id": "1234:5678",
+            "subsystem_id": "1234:0001",
+            "revision": "20",
+            "driver": "iwlwifi",
+            "driver_version": None,
+            "firmware": "fw-77",
+            "antennas": {"available_tx": 3, "available_rx": 3, "tx": 3, "rx": 1, "more": 7},
+            "daemon": "iwd",
+            "takes_frequencies": False,
+            "serial": "of a later Enodia",
+        }
+    ],
+    "equipment": "antenna on the shoulder",
+    "sweep": "busy",
+    "requested_interval_s": 1.0,
+    "fresh": True,
+    "hostname": "of a later Enodia",
+}
+
+
+def instrumented(tmp_path, capture=MADE_WITH):
+    """The outing with what it was made with in its first scan, and in each what it asked
+    for, what it swept and how long it took."""
+    rows = [
+        json.loads(scan(45 + minute, [network("Casa", "aa:bb:cc:dd:ee:ff")])) for minute in range(3)
+    ]
+    if capture is not None:
+        rows[0] = {"capture": capture, **rows[0]}
+    for row in rows:
+        row |= {"asked": [2437, 2412], "swept": [5180, 2412, 2437], "took_ms": 1900}
+    return outing(tmp_path, rows=[json.dumps(row) for row in rows])
+
+
+def test_what_a_walk_was_made_with_stays_behind_unless_it_is_asked_for(tmp_path):
+    done, log, _ = exported(tmp_path, files=instrumented(tmp_path))
+    rows = [json.loads(line) for line in log.splitlines()]
+    assert not any({"capture", "asked", "took_ms"} & set(row) for row in rows)
+    assert [row["swept"] for row in rows] == [[2412]] * 3  # where somebody was heard
+    assert not done.equipment_kept and done.described == 0
+    assert "--keep-equipment" not in format_export(done)
+    for word in ("iwlwifi", "Some Linux", "shoulder", "wlan0"):
+        assert word not in log
+
+
+def test_keeping_the_equipment_publishes_the_instrument_with_the_readings(tmp_path):
+    # For a walk that is to be set against one made with other equipment: the card, what
+    # runs it and how it was asked to scan, as the first scan of the log says, and of every
+    # scan what it asked for, all that it swept and how long it took.
+    done, log, _ = exported(tmp_path, files=instrumented(tmp_path), keep_equipment=True)
+    rows = [json.loads(line) for line in log.splitlines()]
+    radio = rows[0]["interface"]
+    assert radio.startswith("radio-")
+    (card,) = MADE_WITH["radios"]
+    assert rows[0]["capture"] == {
+        "enodia_version": "0.16.0",
+        "ifpeek_version": None,  # a release and something of somebody's own after it
+        "os": "Some Linux",
+        "kernel": "6.12.1",
+        "wifi_cards": ["iwlwifi 1234:5678"],
+        "radios": [
+            {key: card[key] for key in card if key != "serial"}
+            | {
+                "interface": radio,
+                "antennas": {"available_tx": 3, "available_rx": 3, "tx": 3, "rx": 1},
+            }
+        ],
+        "equipment": "antenna on the shoulder",
+        "sweep": "busy",
+        "requested_interval_s": 1.0,
+        "fresh": True,
+    }
+    assert list(rows[0])[:3] == ["time", "event", "capture"]  # where a log has it
+    assert all("capture" not in row for row in rows[1:])
+    assert [(row["asked"], row["swept"], row["took_ms"]) for row in rows] == [
+        ([2412, 2437], [2412, 2437, 5180], 1900)
+    ] * 3
+    # Nothing of a checkout, of a later Enodia, nor the name somebody gave the interface.
+    for word in ("c" * 40, "git_", "later Enodia", "wlan0", "0.7.0"):
+        assert word not in log
+    # And it reads back as a log does.
+    first, second, _ = read_log(done.log)
+    assert first.capture == rows[0]["capture"] and second.capture is None
+    assert (second.asked, second.swept, second.took_ms) == ({2412, 2437}, {2412, 2437, 5180}, 1900)
+    assert done.equipment_kept and done.described == 1
+    said = " ".join(format_export(done).split())
+    assert "--keep-equipment left what the walk was made with as its log says it" in said
+    assert "That is the make of the laptop" in said
+
+
+def test_what_was_said_of_the_equipment_goes_out_as_it_was_written_and_is_searched(tmp_path):
+    # The words are the walker's own. A name in them that the export substitutes
+    # everywhere else is still there, and the search for what went in says so.
+    said = MADE_WITH | {"equipment": "the card of wlan0 on a cable"}
+    done, log, _ = exported(tmp_path, files=instrumented(tmp_path, said), keep_equipment=True)
+    assert json.loads(log.splitlines()[0])["capture"]["equipment"] == "the card of wlan0 on a cable"
+    assert done.survived == (("wlan0", 1),)
+    assert "still in what came out of it" in format_export(done)
+
+
+def test_keeping_the_equipment_of_a_log_that_says_none_of_it_says_so(tmp_path):
+    done, log, _ = exported(tmp_path, files=instrumented(tmp_path, None), keep_equipment=True)
+    rows = [json.loads(line) for line in log.splitlines()]
+    assert all("capture" not in row and row["took_ms"] == 1900 for row in rows)
+    assert done.equipment_kept and done.described == 0
+    said = " ".join(format_export(done).split())
+    assert "--keep-equipment found nothing in the log of what the walk was made with" in said
+    assert "Still, what each scan asked for, every channel it swept" in said
+
+
+def test_what_a_log_says_it_was_made_with_goes_out_only_as_far_as_it_is_that(tmp_path):
+    # Whoever wrote the file wrote this too. What is no word where a word belongs, no
+    # list, no number, goes out as nothing said, and a card that is no card does not go.
+    odd = {
+        "enodia_version": 16,
+        "os": ["Some"],
+        "kernel": None,
+        "wifi_cards": ["one", 2, None],
+        "radios": [
+            "wlan0",
+            {"interface": 7, "driver": {"name": "x"}, "antennas": "two", "takes_frequencies": 1},
+            {"interface": "wlan0", "antennas": {"tx": True, "rx": -1, "available_tx": 3.0}},
+        ],
+        "equipment": 7,
+        "sweep": "some",
+        "requested_interval_s": "1",
+        "fresh": "yes",
+    }
+    _, log, _ = exported(tmp_path, files=instrumented(tmp_path, odd), keep_equipment=True)
+    row = json.loads(log.splitlines()[0])
+    nothing = dict.fromkeys(
+        ("bus", "id", "subsystem_id", "revision", "driver", "driver_version", "firmware", "daemon")
+    )
+    assert row["capture"] == {
+        "enodia_version": None,
+        "ifpeek_version": None,
+        "os": None,
+        "kernel": None,
+        "wifi_cards": ["one"],
+        "radios": [
+            {"interface": None, **nothing, "antennas": None, "takes_frequencies": None},
+            {
+                "interface": row["interface"],
+                **nothing,
+                "antennas": dict.fromkeys(("available_tx", "available_rx", "tx", "rx")),
+                "takes_frequencies": None,
+            },
+        ],
+        "equipment": None,
+        "sweep": None,
+        "requested_interval_s": None,
+        "fresh": None,
+    }
+    bare = {"wifi_cards": "one", "radios": {"interface": "wlan0"}}
+    _, log, _ = exported(
+        tmp_path, files=instrumented(tmp_path, bare), keep_equipment=True, out=tmp_path / "bare"
+    )
+    capture = json.loads(log.splitlines()[0])["capture"]
+    assert capture["wifi_cards"] is None and capture["radios"] is None
+
+
+def test_export_public_keeps_the_equipment_when_asked(capsys, tmp_path):
+    log, paper = instrumented(tmp_path)
+    out = tmp_path / "public"
+    flags = ["--export-public", str(log), str(paper), "--out", str(out), "--keep-equipment"]
+    assert cli.main(flags) == 0
+    assert "--keep-equipment left what the walk was made with" in capsys.readouterr().out
+    (public,) = out.glob("*.jsonl")
+    assert read_log(public)[0].capture["equipment"] == "antenna on the shoulder"
+
+
 def test_export_public_reports_a_notebook_it_cannot_read(capsys, tmp_path):
     log, paper = outing(tmp_path, notebook="17:0 A\nB\n")
     assert cli.main(["--export-public", str(log), str(paper), "--out", str(tmp_path / "p")]) == 1
@@ -602,6 +788,7 @@ def test_export_public_reports_a_notebook_it_cannot_read(capsys, tmp_path):
         ["--key-file", "clave"],
         ["--keep-places"],
         ["--keep-time"],
+        ["--keep-equipment"],
     ],
 )
 def test_export_flags_without_export_public_are_an_error(flags, capsys):
@@ -979,8 +1166,8 @@ def leaking(monkeypatch, field="interface"):
     """An export that forgets to substitute one field, which is the bug this looks for."""
     real = anonymize.public_record
 
-    def forgetful(names, shift, record, ssid, on_air):
-        out = real(names, shift, record, ssid, on_air)
+    def forgetful(names, shift, record, *how):
+        out = real(names, shift, record, *how)
         if out is not None and field in out:
             out[field] = getattr(record, field)
         return out
