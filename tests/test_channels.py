@@ -615,6 +615,22 @@ def test_a_round_is_swept_as_planned_and_keeps_what_it_heard_itself():
     assert found == WifiScan([near], chosen)
 
 
+def test_a_card_keeps_its_last_round_as_it_went_for_the_log_to_say():
+    # What it asked for and how long it took, which the log writes beside what it swept.
+    scan, clock, asked = sweeping([heard(2437, dbm=-50, ago=100)])
+    planner = ChannelPlanner(1.0)
+    planner.sweep("wlan0", scan, clock)
+    card = planner.cards["wlan0"]
+    assert (card.asked, card.took) == (None, 0.125 * len(CARD))
+    planner.sweep("wlan0", scan, clock)
+    chosen = asked[1]
+    assert chosen is not None and card.asked == chosen
+    assert card.took == pytest.approx(0.125 * len(chosen))
+    # A round that could not be done is no round, and the last one stays the last.
+    assert planner.sweep("wlan0", lambda frequencies: None, clock) == (None, None)
+    assert card.asked == chosen and card.took == pytest.approx(0.125 * len(chosen))
+
+
 def test_a_round_that_could_not_be_done_is_no_round():
     # The planner is not told of it, so the card's next round is still its first,
     # of every channel. A scan that answers None has said why itself, as the

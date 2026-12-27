@@ -3293,7 +3293,8 @@ def test_how_it_scans_is_changed_while_it_goes_on(desk, follow, tapes):
 
     follow.before = staticmethod(waits)
     keys = (b"scan 2", b","), (b"HOW IT SCANS", b"\x1b[C"), (b"Enter has it", b"\r")
-    status, sent = desk([*follow.command, *follow.kept, "--cycles", "5"], *keys)
+    made_with = ("--equipment", "antenna out of the backpack")
+    status, sent = desk([*follow.command, *follow.kept, *made_with, "--cycles", "5"], *keys)
     assert status == 0 and "It scans like that from the next scan on." in sent
     assert "As options: --sweep all --interval 0" in sent
     busy = follow.planners[0]
@@ -3302,6 +3303,8 @@ def test_how_it_scans_is_changed_while_it_goes_on(desk, follow, tapes):
     scans = [one for one in read_log(follow.log) if one.is_scan]
     said = {one.cycle: one.capture["sweep"] for one in scans if one.capture}
     assert said == {1: "busy", 4: "all"}
+    # With what it is made with, which nobody changed.
+    assert [one.capture["equipment"] for one in scans if one.capture] == [made_with[1]] * 2
 
 
 def test_the_same_of_a_run_that_keeps_nothing(desk, follow, tapes):

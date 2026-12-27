@@ -93,6 +93,7 @@ class WifiMonitor:
         boot_clock: Callable[[], float] | None = None,
         battery_reader: Callable[[], tuple[int, str] | None] = battery,
         rfkill_reader: Callable[[str], str | None] | None = None,
+        timer: Callable[[], float] = time.perf_counter,
     ) -> None:
         """
         :param interfaces: Wi-Fi interfaces to watch; None discovers them each cycle.
@@ -152,6 +153,10 @@ class WifiMonitor:
             BATTERY_WARNINGS percent.
         :param rfkill_reader: whether the radio behind an interface is switched
             off: "hard", "soft" or None. The kernel's rfkill switches by default.
+        :param timer: what the daemon's answer to a scan is timed by, for the log
+            to say how long a scan of every channel took. Not `clock`, which the
+            cadence of the walk goes by. A round the planner plans is written with
+            the time the planner had it take, by `clock`.
         """
         if time_between_scans is not None and number(time_between_scans) is None:
             # Asked for here, and not found out by the wait. A loop told to wait
@@ -191,6 +196,8 @@ class WifiMonitor:
         self._stopping = Event()
         self._sleep = sleep if sleep is not None else self._wait
         self._clock = clock
+        self._timer = timer
+        self._answered_in: float | None = None  # seconds the daemon took over its last scan
         # On the real monotonic clock the boot clock is the real one too. With a
         # stand-in `clock` and no stand-in to pair it with, suspend detection is
         # simply off: measuring a fake monotonic clock against the real boot
@@ -423,7 +430,12 @@ class WifiMonitor:
     ) -> ifpeek.WifiScan | None:
         """Nearby access points as the Wi-Fi daemon sees them, and the frequencies
         the scan swept to hear them; None if it could not scan. With
-        `frequencies`, the daemon is asked to sweep those only."""
+        `frequencies`, the daemon is asked to sweep those only.
+
+        How long the daemon was in answering is kept for the log, by the timer: the
+        scan alone, and not the saying that the scans are back, which a voice that
+        speaks before it returns can take seconds over."""
+        started = self._timer()
         try:
             found = ifpeek.wifi_scan(
                 interface=interface, fresh=self.fresh_scan, frequencies=frequencies
@@ -432,6 +444,7 @@ class WifiMonitor:
         except Exception as exc:  # noqa: BLE001
             self.scan_failed(interface, str(exc))
             return None
+        self._answered_in = self._timer() - started
         self.scan_recovered(interface)
         return found
 
@@ -527,10 +540,20 @@ class WifiMonitor:
                 # record, said and written as one, not as an empty street.
                 self.scan_failed(interface, f"radio {blocked} blocked (rfkill)", "Radio blocked")
                 continue
+            # How the scan goes, for the log to say beside what it swept: what it asks
+            # the daemon to sweep, None for every channel, and how long that takes. Of
+            # a round the planner plans, as the planner had it, which is how it told
+            # what the round itself heard from what the ones before it did.
+            asked: frozenset[int] | None = None
+            took: float | None = None
             if self._planner is not None:
                 found = self.scan_planned(interface, self._planner)
+                card = self._planner.cards.get(interface)
+                if card is not None:
+                    asked, took = card.asked, card.took
             else:
                 found = self.scan_access_points(interface)
+                took = self._answered_in
             if found is None:
                 continue
             ap_list = found.access_points
@@ -539,7 +562,7 @@ class WifiMonitor:
                 heard += f" on {counted(len(found.swept), 'channel')}"
             print(f"{interface}: {heard}")
             if self.log_every_scan:
-                self.log.record_scan(ap_list, interface, self._cycle, found.swept)
+                self.log.record_scan(ap_list, interface, self._cycle, found.swept, asked, took)
             for ap in ap_list:
                 key = network_key(ap)
                 if key not in self.scanned_networks:

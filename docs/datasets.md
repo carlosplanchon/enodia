@@ -34,6 +34,10 @@ The first successful scan of each recording run holds its capture settings. That
 `--locate --watch --log FILE` and each `--resume`. Packaging can happen later on a different
 computer. A log without a capture record leaves unknown fields null.
 
+The manifest takes from that record the fields its table lists. The rest of it stays in the
+packaged log: the description of each card down to its firmware and its antennas, and what
+`--equipment` said. A public export has none of it.
+
 A notebook is optional. Put it after the log to include it. A log with multiple outings needs
 `--outing TOKEN`. Without a choice the command lists the tokens and stops. Selecting an outing
 keeps the original bytes of the records in that outing. A truncated record stops packaging.

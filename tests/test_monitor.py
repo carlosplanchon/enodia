@@ -633,6 +633,79 @@ def test_each_scan_records_the_frequencies_it_swept(mon, net):
     ]
 
 
+def test_a_walk_of_every_channel_writes_how_long_each_scan_took(net, tmp_path):
+    # By a timer of its own, and each card's scan by itself. Every channel is asked
+    # for, which is no list of them.
+    net.interfaces = ["wlan0", "wlan1"]
+    net.aps = [ap("Home")]
+    ticks = iter([10.0, 12.5, 12.5, 16.75])
+    walking = WifiMonitor(
+        voice=RecordingVoice(),
+        log=NetworkLog(tmp_path / "networks.jsonl"),
+        time_between_scans=1,
+        sleep=lambda seconds: None,
+        timer=lambda: next(ticks),
+    )
+    walking.scan_networks()
+    first, second = [r for r in log_blocks(walking) if r.is_scan]
+    assert (first.interface, first.asked, first.took_ms) == ("wlan0", None, 2500)
+    assert (second.interface, second.asked, second.took_ms) == ("wlan1", None, 4250)
+    rows = [json.loads(line) for line in walking.log.path.read_text("utf-8").splitlines()]
+    assert ["asked" in row for row in rows if row["event"] == "scan"] == [False, False]
+
+
+def test_a_scan_that_failed_took_no_time_that_the_next_one_is_written_with(net, tmp_path):
+    net.aps = [ap("Home")]
+    net.scan_error = RuntimeError("daemon gone")
+    ticks = iter([10.0, 20.0, 21.0])
+    walking = WifiMonitor(
+        voice=RecordingVoice(),
+        log=NetworkLog(tmp_path / "networks.jsonl"),
+        time_between_scans=1,
+        sleep=lambda seconds: None,
+        timer=lambda: next(ticks),
+    )
+    walking.scan_networks()
+    net.scan_error = None
+    walking.scan_networks()
+    failed, scan = [r for r in log_blocks(walking) if r.event in ("scan_failed", "scan")]
+    assert (failed.event, failed.took_ms) == ("scan_failed", None)
+    assert (scan.event, scan.took_ms) == ("scan", 1000)
+
+
+def test_how_long_a_scan_took_is_not_how_long_saying_so_took(net, tmp_path, monkeypatch):
+    # A voice that speaks before it returns takes two seconds over "Scanning again",
+    # and they are no part of the four tenths the daemon was in answering.
+    now = [0.0]
+    real = net.wifi_scan
+
+    class Slow(RecordingVoice):
+        def say(self, text, lang="en-US", silent=False, **kwargs):
+            now[0] += 2.0
+            super().say(text, lang, silent, **kwargs)
+
+    def scan(interface=None, fresh=False, frequencies=None):
+        now[0] += 0.4
+        return real(interface=interface, fresh=fresh, frequencies=frequencies)
+
+    monkeypatch.setattr(monitor.ifpeek, "wifi_scan", scan)
+    walking = WifiMonitor(
+        voice=Slow(),
+        log=NetworkLog(tmp_path / "networks.jsonl"),
+        time_between_scans=1,
+        sleep=lambda seconds: None,
+        timer=lambda: now[0],
+    )
+    net.aps = [ap("Home")]
+    net.scan_error = RuntimeError("daemon gone")
+    walking.scan_networks()
+    net.scan_error = None
+    walking.scan_networks()
+    walking.scan_networks()
+    assert "Scanning again on wlan0" in walking.voice.texts()
+    assert [r.took_ms for r in log_blocks(walking) if r.is_scan] == [400, 400]
+
+
 BUSY_CARD = frozenset({2412, 2437, 2462, 5180, 5200, 5220, 5240, 5745, 5765, 5785})
 
 
@@ -700,6 +773,37 @@ def test_a_busy_walk_sweeps_every_channel_first_and_then_the_ones_planned(
     out = capsys.readouterr().out
     assert "wlan0: 2 networks on 10 channels" in out
     assert "wlan0: 1 network on 4 channels" in out
+
+
+def test_a_busy_walk_writes_what_each_round_asked_for_and_how_long_it_took(
+    net, tmp_path, monkeypatch
+):
+    # As the planner had the round, by the clock it plans with, and not by the timer.
+    walking, now = busy_walk(net, tmp_path, monkeypatch)
+    net.aps = [aged("Cerca", 5765, ago=100)]
+    walking.scan_networks()
+    now[0] += 0.1  # the rest of the interval
+    walking.scan_networks()
+    first, second = [r for r in log_blocks(walking) if r.is_scan]
+    # Every channel the first time, at a tenth of a second each, and then the four planned.
+    assert (first.asked, first.swept, first.took_ms) == (None, BUSY_CARD, 1000)
+    planned = frozenset({2412, 5765, 2437, 2462})
+    assert (second.asked, second.swept, second.took_ms) == (planned, planned, 400)
+
+
+def test_a_daemon_that_sweeps_more_than_it_was_asked_is_in_the_log_as_one(
+    net, tmp_path, monkeypatch
+):
+    # Which is what the two are written beside each other for: the card and its daemon,
+    # by what they did with what they were asked.
+    walking, now = busy_walk(net, tmp_path, monkeypatch, swept=lambda asked: BUSY_CARD)
+    net.aps = [aged("Cerca", 5765, ago=100)]
+    walking.scan_networks()
+    now[0] += 0.1
+    walking.scan_networks()
+    second = [r for r in log_blocks(walking) if r.is_scan][1]
+    assert second.asked is not None and len(second.asked) == 4
+    assert second.asked < second.swept == BUSY_CARD
 
 
 def test_the_cards_share_out_the_interval_and_the_channels(net, tmp_path, monkeypatch):

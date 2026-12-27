@@ -26,6 +26,7 @@ from enodia.netlog import (
     read_log_counting,
     record_to_json,
     records_for_outing,
+    scan_fields,
     seen_network,
     shown,
 )
@@ -145,6 +146,63 @@ def test_frequencies_swept_that_are_not_frequencies_are_left_out(tmp_path):
     ]
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
     assert [one.swept for one in read_log(path)] == [{2412, 2437}, None, None, None]
+
+
+def test_a_scan_writes_what_it_asked_for_and_how_long_it_took(tmp_path, monkeypatch):
+    monkeypatch.setattr(netlog, "now_iso", lambda ago=0.0: "2026-09-14T17:45:03-03:00")
+    path = tmp_path / "networks.jsonl"
+    log = NetworkLog(path)
+    # A round of three channels that the daemon made four of, in a third of a second.
+    swept = frozenset({2412, 2437, 5180, 5200})
+    log.record_scan([ap()], "wlan0", 1, swept, {5180, 2412, 2437}, 0.3336)
+    # Every channel asked for, which is no list of them, and nobody timing it.
+    log.record_scan([ap()], "wlan0", 2, frozenset({2412}))
+    rows = written(path)
+    assert rows[0]["asked"] == [2412, 2437, 5180] and rows[0]["took_ms"] == 334
+    # What was asked for, what came of it and how long it took, beside the networks.
+    assert list(rows[0])[-4:] == ["asked", "swept", "took_ms", "networks"]
+    assert "asked" not in rows[1] and "took_ms" not in rows[1]
+    first, second = read_log(path)
+    assert (first.asked, first.took_ms) == ({2412, 2437, 5180}, 334)
+    assert (second.asked, second.took_ms) == (None, None)
+    assert record_to_json(first) == rows[0]
+
+
+def test_how_long_a_scan_took_is_whole_milliseconds_or_is_not_said():
+    assert scan_fields(None, None) == {}
+    assert scan_fields([5180, 2412], 1.2346) == {"asked": {2412, 5180}, "took_ms": 1235}
+    # Nothing asked for is not every channel asked for, and no time at all is a time.
+    assert scan_fields(frozenset(), 0.0) == {"asked": frozenset(), "took_ms": 0}
+    # A clock that went back did not make the scan come back before it was asked for.
+    assert scan_fields(None, -0.5) == {"took_ms": 0}
+    for nothing in (float("nan"), float("inf"), True, "0.3"):
+        assert scan_fields(None, nothing) == {}
+    # No longer than the count a network's own age is kept in.
+    assert scan_fields(None, 1e12) == {"took_ms": 2**32 - 1}
+
+
+def test_what_a_scan_asked_for_and_took_is_checked_as_it_is_read(tmp_path):
+    # As what it swept is: a frequency that is none is left out, anything but a list
+    # says nothing, and a time that is no count of milliseconds is no time.
+    path = tmp_path / "networks.jsonl"
+    base = {"time": "2026-09-14T17:45:03-03:00", "event": "scan", "networks": []}
+    rows = [
+        {**base, "asked": [2412, "5180", None, 2437.0], "took_ms": 331.7},
+        {**base, "asked": "2412,5180", "took_ms": "331"},
+        {**base, "asked": [], "took_ms": -1},
+        {**base, "took_ms": True},
+        {**base, "took_ms": 2**40},
+        base,
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert [(one.asked, one.took_ms) for one in read_log(path)] == [
+        ({2412, 2437}, 331),
+        (None, None),
+        (frozenset(), None),
+        (None, None),
+        (None, None),
+        (None, None),
+    ]
 
 
 def test_a_network_from_before_the_field_existed_reads_as_heard_with_its_scan(tmp_path):
@@ -692,6 +750,15 @@ def test_a_record_written_and_read_again_is_the_same_record():
             swept=frozenset({2412, 2437, 5180}),
         ),
         LogRecord(event="scan", time=when, outing="3f9a2b10", networks=[], swept=frozenset()),
+        LogRecord(
+            event="scan",
+            time=when,
+            outing="3f9a2b10",
+            networks=networks,
+            asked=frozenset({2412, 5180}),
+            swept=frozenset({2412, 2437, 5180}),
+            took_ms=334,
+        ),
         LogRecord(event="new", time=when, outing="3f9a2b10", interface="wlan0", networks=networks),
         LogRecord(
             event="connected",

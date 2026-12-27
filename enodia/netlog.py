@@ -215,6 +215,15 @@ class LogRecord:
     # the radio could not say, and in every log written before Enodia 0.7.0,
     # which reads as it always did: every network missing is missing.
     swept: frozenset[int] | None = None
+    # What the scan asked the Wi-Fi daemon to sweep, where it asked for some frequencies
+    # and not for every one, and how many milliseconds it was in coming back. Beside
+    # `swept` they say what a card and its daemon make of what they are asked: more
+    # channels than that, or longer over the same ones than another card. A network of
+    # a scan of some channels was heard by that scan where its `seen_ms_ago` is no more
+    # than `took_ms`. Both None in every log written by Enodia 0.15.0 or earlier, and
+    # `asked` in a scan of every channel since.
+    asked: frozenset[int] | None = None
+    took_ms: int | None = None
     # The same moment as `time` by the clock nothing sets, in seconds since the
     # machine started, and which start that was. None in every log written
     # before Enodia 0.11.0.
@@ -441,6 +450,9 @@ def _record_from_json(fields: dict[str, Any]) -> LogRecord:
             if isinstance(n, dict)
         ],
         swept=frequencies(fields.get("swept")),
+        asked=frequencies(fields.get("asked")),
+        # In the 32 bits a network's own age is counted in, which no scan comes near.
+        took_ms=whole(fields.get("took_ms"), *SEEN_MS_AGO),
         boottime=number(fields.get("boottime"), 0.0),
         boot_id=text(fields.get("boot_id")),
         capture=fields["capture"] if isinstance(fields.get("capture"), dict) else None,
@@ -485,7 +497,9 @@ def record_to_json(record: LogRecord) -> dict[str, Any]:
         ("seconds", record.seconds),
         ("number", record.number),
         ("key", record.key),
+        ("asked", None if record.asked is None else sorted(record.asked)),
         ("swept", None if record.swept is None else sorted(record.swept)),
+        ("took_ms", record.took_ms),
     )
     out.update({name: value for name, value in named if value is not None})
     if record.event in (SCAN_EVENT, NEW_EVENT):
@@ -573,6 +587,23 @@ def record_now(
     )
 
 
+def scan_fields(asked: Iterable[int] | None, took: float | None) -> dict[str, Any]:
+    """What a scan record says of how the scan went, from what it asked the daemon to sweep
+    (None: every frequency) and the seconds it took (None: nobody timed it).
+
+    To the millisecond, as the age of a network is, and never less than nought: a clock
+    that went back did not make the scan come back before it was asked for. Seconds that
+    are no number say nothing.
+    """
+    fields: dict[str, Any] = {}
+    if asked is not None:
+        fields["asked"] = frozenset(asked)
+    seconds = number(took)
+    if seconds is not None:
+        fields["took_ms"] = round(min(max(seconds * 1000.0, SEEN_MS_AGO[0]), SEEN_MS_AGO[1]))
+    return fields
+
+
 class NetworkLog:
     """Append-only JSON Lines log of scans and connection changes."""
 
@@ -610,6 +641,8 @@ class NetworkLog:
         interface: str | None = None,
         cycle: int | None = None,
         swept: Iterable[int] | None = None,
+        asked: Iterable[int] | None = None,
+        took: float | None = None,
     ) -> LogRecord:
         """Record every access point seen in a scan on `interface`, and return the record.
 
@@ -632,6 +665,10 @@ class NetworkLog:
         first is evidence of having moved on, and the second only of a scan
         that did not look there.
 
+        `asked` is the frequencies it asked the daemon to sweep, or None when it asked
+        for every one, and `took` how many seconds it was in coming back, or None where
+        nobody timed it (`scan_fields`).
+
         The record is returned as it was written, its time included, for a run
         that goes on to use the scan: `--locate --watch` fills in what it
         locates from this record, so that the log, read back and filled in,
@@ -642,6 +679,7 @@ class NetworkLog:
             fields["cycle"] = cycle
         if swept is not None:
             fields["swept"] = frozenset(swept)
+        fields.update(scan_fields(asked, took))
         record = self._append(SCAN_EVENT, interface, capture=self._capture, **fields)
         self._capture = None
         return record

@@ -90,6 +90,7 @@ from enodia.netlog import (
     read_log,
     record_now,
     records_for_outing,
+    scan_fields,
     shown,
 )
 from enodia.preflight import (
@@ -374,6 +375,15 @@ def build_parser() -> argparse.ArgumentParser:
         "wpa_supplicant and iwd in developer mode (iwd -E) can be told which channels to "
         "sweep, and under any other daemon every cycle sweeps them all, as 'all' does "
         "(default: busy, or all with --no-fresh, which asks for no sweep)",
+    )
+    parser.add_argument(
+        "--equipment",
+        metavar="TEXT",
+        help="what the walk is made with that the laptop cannot tell by itself, in a few "
+        "words: the antenna, a card at the end of a cable, where the laptop is carried. It is "
+        "written in the log beside what the laptop can tell of its cards, for a walk made "
+        "with other equipment to be set against this one. For the walk, and for --locate "
+        "--watch with --log",
     )
     parser.add_argument(
         "--button",
@@ -881,8 +891,15 @@ def sweep_of(args: argparse.Namespace) -> str:
     return "busy" if args.fresh else "all"
 
 
+def equipment_of(args: argparse.Namespace) -> str | None:
+    """What `--equipment` said, on one line, or None where it said nothing."""
+    return " ".join((args.equipment or "").split()) or None
+
+
 def recording_log(path: Path, args: argparse.Namespace) -> NetworkLog:
-    settings = capture_settings(args.interface, sweep_of(args), args.interval, args.fresh)
+    settings = capture_settings(
+        args.interface, sweep_of(args), args.interval, args.fresh, equipment_of(args)
+    )
     return NetworkLog(path, capture=settings)
 
 
@@ -1069,7 +1086,13 @@ def run_watch(
         planner.ask_for(scanning.interval)
         if log is not None:
             log.captures(
-                capture_settings(args.interface, scanning.sweep, scanning.interval, args.fresh)
+                capture_settings(
+                    args.interface,
+                    scanning.sweep,
+                    scanning.interval,
+                    args.fresh,
+                    equipment_of(args),
+                )
             )
 
     last_heard = LastHeard()
@@ -1227,7 +1250,13 @@ def run_watch(
                 # time it would have: what `--locate LOG` reads back and fills
                 # in is then what this run filled in.
                 if log is not None:
-                    scan = log.record_scan(heard.networks, cycle=cycle, swept=heard.swept)
+                    scan = log.record_scan(
+                        heard.networks,
+                        cycle=cycle,
+                        swept=heard.swept,
+                        asked=heard.asked,
+                        took=heard.took,
+                    )
                 else:
                     scan = record_now(
                         SCAN_EVENT,
@@ -1235,6 +1264,7 @@ def run_watch(
                         networks=list(heard.networks),
                         swept=heard.swept,
                         boot_id=boot,
+                        **scan_fields(heard.asked, heard.took),
                     )
                 look = last_heard.fill(scan)
                 filled = None
@@ -2417,8 +2447,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--sweep busy: only meaningful for the walk, --locate --watch or --preflight, "
             f"not with {commands[0]}"
         )
-    # On standard error, so that a report sent to a file is the same report.
     walking = (not commands and not starting) or commands == ["--preflight"]
+    if args.equipment is not None:
+        # It is said by the first scan of a log, so by a run that writes its scans in one:
+        # the walk, the assistant's and the one the preflight checks for included, or a
+        # run that is followed and kept. The screen `--tui` opens on and the assistant
+        # take it for the runs they start, and it goes with the ones that keep a log.
+        if not plans:
+            parser.error(
+                "--equipment: only meaningful for the walk, --locate --watch or --preflight, "
+                f"not with {commands[0]}"
+            )
+        if args.watch and args.log is None:
+            parser.error(
+                "--equipment: with --locate --watch it takes --log, since the log is where "
+                "it is written"
+            )
+        if walking and args.no_log_every_scan:
+            # A walk's, which is the run that flag is of: one that is followed writes
+            # every scan it keeps.
+            parser.error(
+                "--equipment: not meaningful with --no-log-every-scan, which leaves out of "
+                "the log the scan that would say it"
+            )
+    # On standard error, so that a report sent to a file is the same report.
     for note in notes_on(args, walking=walking):
         print(f"note: {note}", file=sys.stderr)
 

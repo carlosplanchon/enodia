@@ -2400,6 +2400,23 @@ def test_a_folded_cycle_swept_whatever_any_of_its_cards_swept():
     assert alone.swept == LOW_BAND and alone.interface == "wlan0"
 
 
+def test_a_folded_cycle_asked_for_what_its_cards_did_and_took_as_long_as_they_did():
+    def scan(card, asked, took):
+        return LogRecord("scan", at("17:00:00"), interface=card, cycle=1, asked=asked, took_ms=took)
+
+    (folded,) = merged_scans([scan("wlan0", LOW_BAND, 300), scan("wlan1", frozenset({5180}), 150)])
+    assert (folded.asked, folded.took_ms) == ({2412, 2437, 5180}, 450)
+    # Every channel asked of one card is every channel asked for, which is no list of them.
+    (folded,) = merged_scans([scan("wlan0", LOW_BAND, 300), scan("wlan1", None, 4000)])
+    assert (folded.asked, folded.took_ms) == (None, 4300)
+    # A card that does not say how long it took leaves the cycle unable to.
+    (folded,) = merged_scans([scan("wlan0", LOW_BAND, 300), scan("wlan1", LOW_BAND, None)])
+    assert (folded.asked, folded.took_ms) == (LOW_BAND, None)
+    # A cycle one card answered is that card's record, as it was.
+    (alone,) = merged_scans([scan("wlan0", LOW_BAND, 300)])
+    assert (alone.asked, alone.took_ms) == (LOW_BAND, 300)
+
+
 def test_a_round_of_some_channels_is_filled_in_from_the_rounds_before_it():
     # For the map, where a scan is all that was in view at one place: what the
     # last scan to sweep a channel heard on it stands in for the channels a

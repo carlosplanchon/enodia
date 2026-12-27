@@ -695,6 +695,28 @@ def test_what_a_live_scan_swept_cannot_be_told_if_one_card_cannot_say(monkeypatc
     assert scan_now(["wlan0"]).swept == {2412}
 
 
+def test_a_live_scan_of_every_channel_says_how_long_its_cards_took(monkeypatch):
+    # One after another, by a timer of its own, for the log to write beside what they
+    # swept. Every channel was asked for, which is no list of them.
+    monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: None)
+
+    def scan(interface=None, fresh=False):
+        if interface == "wlan2":
+            raise RuntimeError("daemon gone")
+        return WifiScan([ap("Casa")], frozenset({2412}))
+
+    monkeypatch.setattr(ifpeek, "wifi_scan", scan)
+    ticks = iter([10.0, 11.5, 11.5, 13.75])
+    heard = scan_now(["wlan0", "wlan1"], timer=lambda: next(ticks))
+    assert (heard.asked, heard.took) == (None, 3.75)
+    # A card that refused is no part of the look, and neither is the time it took to.
+    ticks = iter([10.0, 11.5, 11.5])
+    heard = scan_now(["wlan0", "wlan2"], timer=lambda: next(ticks))
+    assert (heard.asked, heard.took) == (None, 1.5)
+    # How a look went is no part of what was in view.
+    assert heard == InView(heard.networks, heard.swept)
+
+
 def test_every_radio_blocked_stops_a_live_scan(monkeypatch):
     monkeypatch.setattr(fingerprint.ifpeek, "interface_rfkill", lambda interface: "soft")
     with pytest.raises(RadioBlocked, match="wlan0: radio soft blocked"):
@@ -777,6 +799,24 @@ def test_a_live_scan_with_a_planner_sweeps_what_it_plans_for_each_card(monkeypat
     assert second.swept == mine | yours < set(EIGHT)
     assert sorted(one.frequency for one in second.networks) == sorted(second.swept)
     assert capsys.readouterr().out == ""
+
+
+def test_a_planned_live_scan_says_what_its_rounds_asked_for_and_took_between_them(monkeypatch):
+    # As the planner had each round, by the clock it plans with.
+    asked, clock = on_every_channel(monkeypatch, ["wlan0", "wlan1"])
+    planner = ChannelPlanner(1.0)
+    alone = scan_now(["wlan0"], planner, clock, timer=None)
+    assert (alone.asked, alone.took) == (None, 1.0)
+    # A card's first round is of every channel, and then so is what the two asked for.
+    both = scan_now(["wlan0", "wlan1"], planner, clock, timer=None)
+    (_, mine), (_, yours) = asked[1:]
+    assert mine is not None and yours is None
+    assert both.asked is None and both.took == pytest.approx(0.125 * len(mine) + 1.0)
+    planned = scan_now(["wlan0", "wlan1"], planner, clock, timer=None)
+    (_, mine), (_, yours) = asked[3:]
+    assert mine is not None and yours is not None
+    assert planned.asked == mine | yours == planned.swept
+    assert planned.took == pytest.approx(0.125 * len(mine | yours))
 
 
 def test_what_the_planner_says_of_a_card_is_printed_once_and_a_refusal_teaches_it_nothing(

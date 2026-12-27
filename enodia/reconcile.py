@@ -689,7 +689,10 @@ def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
     written comes out below nought.
 
     It swept whatever any of its cards swept, and that cannot be told if one of
-    them cannot say: that card may have swept anything at all.
+    them cannot say: that card may have swept anything at all. It asked for what
+    they asked for between them, which is no list of frequencies once one of them
+    asked for every channel, and took as long as they did one after another, where
+    each of them says.
     """
     together: dict[object, list[LogRecord]] = {}
     for scan in scans:
@@ -723,6 +726,8 @@ def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
                 outing=cycle[0].outing,
                 networks=[*networks.values(), *anonymous],
                 swept=swept_by_any(scan.swept for scan in cycle),
+                asked=swept_by_any(scan.asked for scan in cycle),
+                took_ms=_took_between(cycle),
             )
         )
     # Back in the order the walk happened in: the cycles come out of a dict, and
@@ -730,9 +735,18 @@ def merged_scans(scans: Sequence[LogRecord]) -> list[LogRecord]:
     return sorted(folded, key=_when)
 
 
+def _took_between(cycle: Sequence[LogRecord]) -> int | None:
+    """How long the scans of one cycle took, one after another, or None unless each says."""
+    took = [scan.took_ms for scan in cycle]
+    return None if None in took else sum(one for one in took if one is not None)
+
+
 def swept_by_any(swept: Iterable[frozenset[int] | None]) -> frozenset[int] | None:
     """Every frequency the scans of one look swept between them, given what each
-    of them swept, or None if one of them cannot say."""
+    of them swept, or None if one of them cannot say.
+
+    And the same of what they asked for, where None is a scan that asked for every
+    channel, and then so did the look."""
     together: frozenset[int] = frozenset()
     for frequencies in swept:
         if frequencies is None:

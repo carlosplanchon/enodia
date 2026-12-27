@@ -29,6 +29,7 @@ enodia --button /dev/input/event7         # mark crossings with that device's bu
 enodia --no-fresh                         # read the daemon's view instead of scanning
 enodia -t 1                               # as many channels a scan as fit in a second (iwd -E or wpa_supplicant)
 enodia --sweep all                        # every channel each scan, every 5 s, instead of a third of them
+enodia --equipment "antenna on the strap" # what the walk is made with, in the log beside its cards
 enodia --no-log-every-scan                # log only connection changes and new networks: no use for a map
 enodia --resume                           # carry on with the outing under way, if its log is under 30 minutes old
 enodia --cycles 3                         # stop after 3 scans instead of running until Ctrl+C
@@ -36,6 +37,13 @@ enodia --cycles 3                         # stop after 3 scans instead of runnin
 
 A walk logged with `--no-log-every-scan` cannot be reconciled or added to a map, since the scans
 are what those place. Enodia says so before the walk starts.
+
+The first scan of a log says what the walk is made with: each Wi-Fi card as the laptop can tell
+it, down to its firmware, its antennas and the daemon that scans with it. `--equipment` adds what
+the laptop cannot tell, in a few words of your own: the antenna, a card at the end of a cable,
+where the laptop is carried. When two walks of one street come out differently, that is where to
+look first for what changed between them. [The formats](formats.md#log-format) say what is
+written, and each scan says there what it asked the daemon to sweep and how long that took.
 
 The laptop stays awake while a walk goes on, or `--locate --watch`, and closing its lid does not
 suspend it. The run says so in its `Lid:` line, or [why it cannot](setup.md#the-lid).
@@ -303,8 +311,9 @@ enodia --locate watch.jsonl --map other.jsonl
 With `--log FILE` it also records what it scanned, one scan record per cycle in the walk's own
 format, so the run can be located again later with `--locate FILE`, against another map or with
 other flags, or [set against a GPS](#checking-a-run-against-a-gps) that went along, which `--gps`
-also does as the run goes. Without it nothing is written, and `--dir` is refused: a run that only
-locates is not an outing, and does not belong among them.
+also does as the run goes. Its first scan says what it was made with, as a walk's does, and
+`--equipment` adds to it what the laptop cannot tell. Without `--log` nothing is written, and
+`--dir` is refused: a run that only locates is not an outing, and does not belong among them.
 
 ```bash
 enodia --locate --watch --live-map live.html --streets streets.jsonl
@@ -1199,6 +1208,7 @@ says which flag is the odd one.
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--locate`, `--check-map` or `--assistant` |
 | `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
+| `--equipment` | the walk, `--locate --watch` with `--log`, or `--preflight` for the walk it checks, and for a walk not with `--no-log-every-scan`, which leaves out of the log the scan that would say it. `--tui` alone and `--assistant` take it for the runs they start, and it is written by the ones that keep a log |
 | `--sweep busy` | the walk, `--locate --watch` or `--preflight`, and not with `--no-fresh`, which asks for no sweep to choose channels for. A `--locate` of one scan is a first round, which sweeps every channel. Left out, `--sweep` is `busy` for those three and `all` with `--no-fresh`, and asks nothing of the other commands |
 
 Each of those exits with status 2, the way a bad command line does.

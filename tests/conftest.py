@@ -11,11 +11,12 @@ import importlib
 import os
 import socket
 from contextlib import nullcontext
+from pathlib import Path
 
 import ifpeek
 import pytest
 
-from enodia import assistant, button, cli, geocode, netlog, preflight, repair
+from enodia import assistant, button, cli, geocode, netlog, preflight, provenance, repair
 
 # Every callable ifpeek exposes, minus its types (AccessPoint and friends, which
 # the tests build stand-in data with).
@@ -55,6 +56,31 @@ def no_radio(monkeypatch):
     """Refuse every ifpeek call a test has not deliberately stood in for."""
     for name in SYSTEM_CALLS:
         monkeypatch.setattr(ifpeek, name, _refuse(name))
+
+
+def _ask_no_card(what):
+    def refuse(*args, **kwargs):
+        raise RealRadioCall(
+            f"enodia.provenance.{what} was called for real. Stand it in: it asks the kernel of "
+            "this machine about a card, and a test that builds a card of its own would be "
+            "told of whichever real one has its name or its number."
+        )
+
+    return refuse
+
+
+@pytest.fixture(autouse=True)
+def no_cards(monkeypatch):
+    """No Wi-Fi card of this machine is described in a log, unless a test builds one to describe.
+
+    A recording says what it was made with, by asking the kernel which cards there are and
+    then each of them, its driver and its daemon, about itself. Under a test there are none,
+    and of one that a test builds neither the driver nor the kernel is asked: the test says
+    what they answer.
+    """
+    monkeypatch.setattr(provenance, "NET", Path(os.devnull) / "net")
+    for what in ("_firmware", "_antennas"):
+        monkeypatch.setattr(provenance, what, _ask_no_card(what))
 
 
 @pytest.fixture(autouse=True)

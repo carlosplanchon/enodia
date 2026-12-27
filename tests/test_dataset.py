@@ -267,6 +267,35 @@ def test_export_is_a_new_dataset_built_only_from_approved_fields(walk, tmp_path,
     assert a.networks[0].bssid == b.networks[0].bssid
 
 
+def test_what_describes_the_equipment_stays_in_the_log_and_out_of_what_is_shared(walk, tmp_path):
+    # The manifest keeps of each card what it kept, the packaged log is the log as it
+    # was, and what is made to share has none of it: not the cards, not what their owner
+    # said of them, and not what each scan asked for and took.
+    log, _, _ = walk
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    rows[0]["capture"] |= {
+        "radios": [{"interface": "private-wlan", "firmware": "fw-7", "subsystem_id": "zz99:yy88"}],
+        "equipment": "private-antenna",
+    }
+    rows[1] |= {"asked": [2412], "swept": [2412, 5180], "took_ms": 4321}
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    raw, public = tmp_path / "raw", tmp_path / "public"
+    dataset.create(log, raw, dataset_id="private-project")
+    (capture,) = dataset.verify(raw)["captures"]
+    assert capture["wifi_cards"] == ["private-model"]
+    assert "radios" not in capture and "equipment" not in capture
+    assert (raw / "outing.jsonl").read_bytes() == log.read_bytes()
+    assert read_log(raw / "outing.jsonl")[1].took_ms == 4321
+    assert command("--dataset-export", raw, "--key-file", tmp_path / "key", "--out", public) == 0
+    dataset.verify(public)
+    # Words that no digest and no pseudonym can hold by chance, and then the scans themselves.
+    text = "".join(file.read_text() for file in public.iterdir())
+    for withheld in ("private-", "radios", "equipment", "fw-7", "zz99", '"asked"', "took_ms"):
+        assert withheld not in text
+    shared = read_log(public / "outing.jsonl")
+    assert [(one.capture, one.asked, one.took_ms) for one in shared] == [(None, None, None)] * 3
+
+
 @pytest.mark.parametrize("damage", ["alter", "delete", "extra", "metadata", "symlink", "schema"])
 def test_verification_is_fail_closed(walk, tmp_path, damage):
     path = tmp_path / "new"

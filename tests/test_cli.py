@@ -7,6 +7,7 @@ import re
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -293,6 +294,115 @@ def test_sweep_left_out_is_refused_nowhere(flags, monkeypatch):
         monkeypatch.setattr(cli, name, lambda *args, name=name: ran.append(name) or 0)
     assert cli.main(["--voice", "none", "--button", "off", *flags]) == 0
     assert len(ran) == 1
+
+
+def test_what_a_walk_is_made_with_is_written_with_what_recorded_it(tmp_path, monkeypatch):
+    # On one line, whatever it was typed on, in the first scan of the log.
+    created = {}
+
+    class FakeMonitor:
+        marks = 0
+
+        def __init__(self, **kwargs):
+            created.update(kwargs)
+
+        def close(self, timeout=5.0):
+            pass
+
+        def scan_networks_loop(self, cycles=0):
+            created["log"].record_scan([])
+
+    monkeypatch.setattr(cli, "WifiMonitor", FakeMonitor)
+    walk = ["--voice", "none", "--button", "off", "--log", str(tmp_path / "walk.jsonl")]
+    said = "  antenna of 5 dBi,\n on the strap\tof the backpack "
+    assert cli.main([*walk, "--equipment", said]) == 0
+    (scan,) = read_log(tmp_path / "walk.jsonl")
+    assert scan.capture["equipment"] == "antenna of 5 dBi, on the strap of the backpack"
+    # Nothing said of it is nothing, and so is nothing but spaces.
+    for nothing in ([], ["--equipment", "  "]):
+        (tmp_path / "walk.jsonl").unlink()
+        assert cli.main([*walk, *nothing]) == 0
+        (scan,) = read_log(tmp_path / "walk.jsonl")
+        assert scan.capture["equipment"] is None
+
+
+def test_what_a_followed_run_is_made_with_is_written_in_the_log_it_keeps(
+    monkeypatch, tmp_path, capsys
+):
+    mapa, log = two_streets(tmp_path), tmp_path / "watch.jsonl"
+    watching(monkeypatch, [heard("Casa", "Kiosco"), heard("Casa", "Pan")])
+    kept = ["--map", str(mapa), "--cycles", "2", "--log", str(log)]
+    assert cli.main([*WATCH, *kept, "--equipment", "card on a cable"]) == 0
+    capsys.readouterr()
+    first, second = read_log(log)
+    assert first.capture["equipment"] == "card on a cable" and second.capture is None
+
+
+def test_words_that_no_file_takes_do_not_keep_the_scans_out_of_the_log(tmp_path):
+    # Typed in another encoding than the terminal's, they reach Python as text that cannot
+    # be written. The scan that says them is written all the same, with a mark where the
+    # letter was, and so is every scan after it.
+    args = cli.build_parser().parse_args(["--equipment", "antena, se\udcf1al"])
+    log = cli.recording_log(tmp_path / "walk.jsonl", args)
+    log.record_scan([])
+    log.record_scan([])
+    first, second = read_log(log.path)
+    assert first.capture["equipment"] == "antena, se\ufffdal" and second.capture is None
+
+
+ONLY_RECORDS = "--equipment: only meaningful for the walk, --locate --watch or --preflight"
+
+
+@pytest.mark.parametrize(
+    ("flags", "says"),
+    [
+        (["--locate", "walk.jsonl"], f"{ONLY_RECORDS}, not with --locate"),
+        (["--locate"], f"{ONLY_RECORDS}, not with --locate"),
+        (["--reconcile", "walk.jsonl", "notebook.txt"], f"{ONLY_RECORDS}, not with --reconcile"),
+        # A run that is followed and not kept has no log to write it in.
+        (["--locate", "--watch"], "--equipment: with --locate --watch it takes --log"),
+        (["--no-log-every-scan"], "--equipment: not meaningful with --no-log-every-scan"),
+        (
+            ["--preflight", "--no-log-every-scan"],
+            "--equipment: not meaningful with --no-log-every-scan",
+        ),
+    ],
+)
+def test_the_equipment_is_refused_where_no_scan_is_written_to_say_it(flags, says, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--voice", "none", "--button", "off", "--equipment", "card on a cable", *flags])
+    assert stopped.value.code == 2
+    assert says in capsys.readouterr().err
+
+
+def test_a_run_that_is_followed_takes_the_equipment_whatever_a_walk_would_leave_out(
+    monkeypatch, tmp_path, capsys
+):
+    # --no-log-every-scan is the walk's. A run that is followed writes every scan it
+    # keeps, the first of them with what it is made with, and the screen --tui opens on
+    # takes it for the run it starts.
+    from enodia import start
+
+    mapa, log = two_streets(tmp_path), tmp_path / "watch.jsonl"
+    watching(monkeypatch, [heard("Casa", "Kiosco")])
+    said = ["--equipment", "card on a cable", "--no-log-every-scan"]
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "1", "--log", str(log), *said]) == 0
+    capsys.readouterr()
+    (scan,) = read_log(log)
+    assert scan.capture["equipment"] == "card on a cable"
+    ran = []
+    monkeypatch.setattr(cli, "on_a_terminal", lambda: True)
+    monkeypatch.setattr(start, "run_start", lambda args: ran.append(args.equipment) or 0)
+    assert cli.main(["--tui", *said]) == 0
+    assert ran == ["card on a cable"]
+
+
+def test_the_equipment_is_taken_with_the_preflight_of_the_walk_it_is_for(monkeypatch):
+    # The command of the walk with --preflight before it is the way to check for that walk.
+    ran = []
+    monkeypatch.setattr(cli, "run_preflight_command", lambda args: ran.append(args.equipment) or 0)
+    assert cli.main(["--preflight", "--equipment", "card on a cable"]) == 0
+    assert ran == ["card on a cable"]
 
 
 def test_sweep_busy_reaches_the_walks_the_assistant_starts(monkeypatch):
@@ -2398,6 +2508,58 @@ def test_a_busy_watch_plans_its_rounds_and_locates_each_one_filled_in(
     # The log, read back and filled in the same way, says what the run said.
     assert cli.main(["--locate", str(log), *places, "--voice", "none"]) == 0
     assert live_lines[-1] in capsys.readouterr().out
+
+
+def test_a_busy_watch_writes_what_each_round_asked_for_and_how_long_it_took(
+    monkeypatch, tmp_path, capsys
+):
+    # As a walk's log has them: every channel the first time, which is no list of them, at
+    # an eighth of a second each, and then the three that were planned.
+    mapa, log = crowded(tmp_path), tmp_path / "watch.jsonl"
+    asked = busy_card(monkeypatch)
+    assert cli.main([*BUSY, "--cycles", "2", "--map", str(mapa), "--log", str(log)]) == 0
+    first, second = read_log(log)
+    assert (first.asked, first.swept, first.took_ms) == (None, EIGHT, 1000)
+    assert (second.asked, second.swept, second.took_ms) == (asked[1], asked[1], 375)
+    rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert "asked" not in rows[0] and rows[1]["asked"] == sorted(asked[1])
+    capsys.readouterr()
+
+
+def test_a_daemon_that_cannot_be_told_what_to_sweep_is_in_the_log_of_a_watch_as_one(
+    monkeypatch, tmp_path, capsys
+):
+    # Three channels asked for and eight swept, in the second it takes to sweep them all.
+    mapa, log = crowded(tmp_path), tmp_path / "watch.jsonl"
+    asked = busy_card(monkeypatch, told=False)
+    assert cli.main([*BUSY, "--cycles", "2", "--map", str(mapa), "--log", str(log)]) == 0
+    second = read_log(log)[1]
+    assert second.asked == asked[1] and len(second.asked) == 3
+    assert (second.swept, second.took_ms) == (EIGHT, 1000)
+    capsys.readouterr()
+
+
+def test_a_watch_of_every_channel_writes_how_long_each_scan_took(monkeypatch, tmp_path, capsys):
+    from enodia import fingerprint
+
+    # By a timer that is not the clock the run goes by. And the record of a run that
+    # keeps no log is the one it would keep.
+    mapa, log = two_streets(tmp_path), tmp_path / "watch.jsonl"
+    ticks = iter([10.0, 12.5, 20.0, 20.25])
+    timed = partial(fingerprint.scan_now, timer=lambda: next(ticks))
+    monkeypatch.setattr(cli, "scan_now", timed)
+    watching(monkeypatch, [heard("Casa", "Kiosco")], swept=frozenset({2412, 5180}))
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "1", "--log", str(log)]) == 0
+    (kept,) = read_log(log)
+    assert (kept.asked, kept.took_ms) == (None, 2500)
+    made, real = [], cli.record_now
+    monkeypatch.setattr(
+        cli, "record_now", lambda *a, **fields: made.append(fields) or real(*a, **fields)
+    )
+    watching(monkeypatch, [heard("Casa", "Kiosco")], swept=frozenset({2412, 5180}))
+    assert cli.main([*WATCH, "--map", str(mapa), "--cycles", "1"]) == 0
+    assert [(one.get("asked"), one["took_ms"]) for one in made] == [(None, 250)]
+    capsys.readouterr()
 
 
 def test_a_busy_watch_asked_for_no_interval_keeps_the_one_its_planner_chooses(

@@ -123,6 +123,10 @@ class Card:
     full_only: bool = False  # every round of it sweeps everything from now on
     whole: bool = False  # the round planned for it is the whole of its share of the channels
     takes: float = 0.0  # seconds the round planned for it is to take: none, for every channel
+    # Its last round as it went, for the log to have beside what it swept: the frequencies
+    # it asked for, or None for every one, and the seconds it took.
+    asked: frozenset[int] | None = None
+    took: float | None = None
 
 
 class ChannelPlanner:
@@ -272,6 +276,7 @@ class ChannelPlanner:
         self._last = now
         state = self.cards.setdefault(card, Card())
         since, state.last = state.last, now
+        state.asked, state.took = asked, took
         if swept is None or (asked is not None and swept - asked):
             state.takes = 0.0  # not the round that was planned, whatever it took
         if self.chooses:

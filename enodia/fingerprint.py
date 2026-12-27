@@ -2291,10 +2291,17 @@ class InView:
     It is also a scan as the matching takes it: iterated, it is its networks,
     so it goes wherever a scan's networks go, and what it swept goes with them
     as far as `similarity` (`listened`).
+
+    `asked` and `took` are how the scan went, for the log to say beside what it swept:
+    the frequencies the cards were asked to sweep between them, or None where one of
+    them was asked for every one, and the seconds their scans took, one after another.
+    They are no part of what was heard, nor of what makes two looks the same one.
     """
 
     networks: list[SeenNetwork]
     swept: frozenset[int] | None = None
+    asked: frozenset[int] | None = field(default=None, compare=False)
+    took: float | None = field(default=None, compare=False)
 
     def __iter__(self) -> Iterator[SeenNetwork]:
         return iter(self.networks)
@@ -2320,6 +2327,7 @@ def scan_now(
     interfaces: Sequence[str] | str | None = None,
     planner: ChannelPlanner | None = None,
     clock: Callable[[], float] | None = None,
+    timer: Callable[[], float] = time.perf_counter,
 ) -> InView:
     """One fresh scan of what is in view, from every radio, as one set of networks.
 
@@ -2345,6 +2353,10 @@ def scan_now(
     in look after look, since what it plans is what the rounds before taught
     it, and `clock` is the one it plans by, `time.monotonic` unless another is
     handed in. What it has to say of a card is printed, the first time.
+
+    The look comes with how it went (`InView.asked`, `InView.took`): of a round the
+    planner plans, as the planner had it, by its clock. A scan of every channel is timed
+    by `timer`, which is no clock that anything is planned by or kept to a pace by.
     """
     if isinstance(interfaces, str):
         interfaces = [interfaces]
@@ -2356,6 +2368,8 @@ def scan_now(
     seen: dict[str, SeenNetwork] = {}
     anonymous: list[SeenNetwork] = []
     answered: list[frozenset[int] | None] = []
+    asked: list[frozenset[int] | None] = []
+    took = 0.0
     refused = []
     for card in cards:
         try:
@@ -2369,13 +2383,22 @@ def scan_now(
         if stopped:
             refused.append(f"{card}: radio {stopped} blocked (rfkill)")
             continue
+        # What the card was asked to sweep, None for every channel, and how long it took.
+        went: tuple[frozenset[int] | None, float | None] = (None, None)
         try:
             if planner is None:
+                started = timer()
                 found = ifpeek.wifi_scan(interface=card, fresh=True)
+                went = (None, timer() - started)
             else:
                 found, note = planner.sweep(card, partial(_fresh_scan, card), clock)
                 if note is not None:
                     print(f"{card}: {note}", flush=True)
+                # As the planner had the round, which is how it told what the round
+                # itself heard from what the ones before it did (`heard_in`).
+                state = planner.cards.get(card)
+                if state is not None:
+                    went = (state.asked, state.took)
         # One card refusing is not the end of the walk, the same way it is not
         # in the scan loop. A map can be built walking on wlan1 while wlan0
         # fails, and then failing to look yourself up with those same two cards
@@ -2386,6 +2409,8 @@ def scan_now(
         if found is None:  # pragma: no cover - a fresh scan raises rather than answer None
             continue
         answered.append(found.swept)
+        asked.append(went[0])
+        took += went[1] or 0.0
         for ap in found.access_points:
             network = seen_network(ap)
             if not network.identified:
@@ -2396,7 +2421,7 @@ def scan_now(
                 seen[network.key] = network
     if not answered:
         raise RadioBlocked(", ".join(refused))
-    return InView([*seen.values(), *anonymous], swept_by_any(answered))
+    return InView([*seen.values(), *anonymous], swept_by_any(answered), swept_by_any(asked), took)
 
 
 def _fresh_scan(card: str, frequencies: frozenset[int] | None) -> ifpeek.WifiScan:

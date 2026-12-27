@@ -1872,6 +1872,50 @@ supported way that survives reconnects and suspends, which matters when the lapt
 hours in a bag. So this catches rather than corrects, the way the corner names do. The lid is the
 one thing about the machine that Enodia sees to, since that takes no root and is over with the walk.
 
+## What a walk was made with
+
+Two cards hear one street differently, and so do one card with two antennas, one laptop in a
+backpack and in a hand, and one card under two daemons. When the levels of a real walk came out
+anything from 4 to 19 dB from the mapping day's, the way the laptop was carried may have been
+why, and nothing in either log said how it had been. A difference between two walks is the
+equipment's or it is the method's, and which can only be told if the equipment was written down
+when the walk was made, by the machine that made it: a log changes hands before anybody sets it
+against another.
+
+So the first scan of a recording describes each card it listens with. Which card it is the
+kernel shows to anybody: its numbers, whose variant of it the laptop's maker fitted and which
+revision, and the driver. The firmware is the driver's to say, and it is asked as `ethtool -i`
+asks. The antennas are the kernel's, asked as `iw phy` asks, and they are the ones the card has
+and the ones it is set to use, which is as much as a card knows: what is screwed onto them it
+cannot tell. The daemon is asked through ifpeek which it is, and whether it sweeps the channels
+it is asked for. None of it takes root and none of it may stop a walk: what does not answer is
+written as not known, and the walk starts.
+
+What no card can tell is for whoever carries it to say, with `--equipment`: the antenna, a card
+at the end of a cable, the backpack. A line of free words and not a list to choose from, since
+which of them will turn out to matter is not known yet. They are the first words to go from
+the command line into the log, and a command line is bytes: typed in another encoding than
+the terminal's, they are text that no file takes, and the scan that said them would not have
+been written, nor any scan after it. So nothing goes into that first scan that cannot be
+written, and a letter that could not be read is a mark where it was.
+
+And each scan says what it asked for and how long it took, beside what it swept. That is the
+instrument too, and the part of it that changes from one scan to the next. iwd started without
+`-E` sweeps every channel whatever it is asked, which the preflight says beforehand and the walk
+once on the screen, when `--sweep busy` was asked for, and neither is there when the log is read
+a month later. In the log it is a scan that asked for 13 channels, swept 38 and took five
+seconds.
+
+One thing went in and came out again. The driver gives a version of itself along with the
+firmware's, and on the card this was written with it is the release of the kernel, which the
+log has already. What is kept as the driver's version is the one its module declares, and a
+driver that comes with the kernel declares none.
+
+Two things are left out. The daemon's version is not written, since it is ifpeek that asks the
+daemons and it does not ask them that. And the description stays in the log: the manifest of a
+dataset keeps of a card what it kept before, and what is shared keeps none of it, until two
+walks have been set against each other and said what of it is worth carrying.
+
 ## Suggesting a next step without pretending to know one
 
 `--assistant` opens a menu that suggests what to do next, and the whole of that suggestion is a
