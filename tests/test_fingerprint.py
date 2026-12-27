@@ -248,6 +248,58 @@ def test_a_map_survives_a_round_trip_through_the_file(tmp_path):
     assert written["networks"][1]["signal_percent"] == 40  # one with no dBm keeps its strength
 
 
+def test_a_network_named_with_the_end_of_a_line_costs_the_map_no_fingerprint(tmp_path):
+    # The map keeps the name of each network, as it was heard. One with a character in
+    # it that ends a line to `str.splitlines`, and is no newline, made two lines of every
+    # fingerprint that heard it, and none of those came back out of the map.
+    path = tmp_path / "mapa.jsonl"
+    nasty = "Casa\x85Ñandú\u2028東京\u2029"
+    heard = Fingerprint(
+        Place("Alfa", "Bravo", 0.25),
+        (SeenNetwork(nasty, "aa:bb:cc:dd:ee:01", None, 2412, -55, None), net("Bar", -70)),
+        "paseo",
+        "paseo#0",
+    )
+    beside = Fingerprint(Place("Alfa", "Bravo", 0.75), (net("Bar", -60),), "paseo", "paseo#0")
+    assert write_map(path, [heard, beside]) == 2
+    back = read_map(path)
+    assert [one.place.fraction for one in back] == [0.25, 0.75]
+    assert [n.ssid for n in back[0].networks] == [nasty, "Bar"]
+    # A line to each fingerprint, with the rest of the name as it is.
+    written = path.read_text(encoding="utf-8")
+    assert len(written.splitlines()) == 2 and "Ñandú" in written and "東京" in written
+    # A map made before has the name as it was heard. Its fingerprints are read too,
+    # and stay when it is added to.
+    old = tmp_path / "viejo.jsonl"
+    as_heard = written
+    for end in "\x85\u2028\u2029":
+        as_heard = as_heard.replace(f"\\u{ord(end):04x}", end)
+    old.write_text(as_heard, encoding="utf-8")
+    assert len(as_heard.splitlines()) == 5 and read_map(old) == back
+    further = Fingerprint(Place("Bravo", "Charlie", 0.5), (net("Bar", -65),), "otro", "otro#0")
+    assert write_map(old, [further]) == 1
+    assert read_map(old) == [*back, *read_map(old)[2:]] and len(read_map(old)) == 3
+
+
+@pytest.mark.parametrize("ends", [b"\r\n", b"\r"])
+def test_a_map_that_went_through_another_system_reads_the_same(tmp_path, ends):
+    # A map is read as the bytes it is, for saying which map it was, so nothing has made
+    # newlines of the line ends of another system by the time it is cut into its lines.
+    path = tmp_path / "mapa.jsonl"
+    nasty = SeenNetwork("Casa\u2028Ñandú", "aa:bb:cc:dd:ee:01", None, 2412, -55, None)
+    prints = [
+        Fingerprint(Place("Alfa", "Bravo", n / 4), (nasty, net("Bar", -60 - n)), "paseo", "p#0")
+        for n in range(3)
+    ]
+    assert write_map(path, prints) == 3
+    ours = path.read_bytes()
+    assert ours.count(b"\n") == 3 and b"\r" not in ours
+    path.write_bytes(ours.replace(b"\n", ends))
+    back = read_map(path)
+    assert [one.place.fraction for one in back] == [0.0, 0.25, 0.5]
+    assert all(one.networks[0].ssid == nasty.ssid for one in back)
+
+
 def test_a_fingerprint_with_nothing_but_a_place_round_trips_too(tmp_path):
     path = tmp_path / "mapa.jsonl"
     write_map(path, [Fingerprint(Place("Alfa", "Bravo", 0.5), ())])

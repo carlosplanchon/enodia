@@ -63,6 +63,8 @@ from enodia.netlog import (
     LogRecord,
     SeenNetwork,
     counted,
+    lines_of,
+    one_line,
     outings,
     read_log_counting,
     records_for_outing,
@@ -610,7 +612,7 @@ def export_log(
             for one in out.get("networks", ())
             if one["bssid"] or one["ssid"]
         )
-        rows.append(json.dumps(out, ensure_ascii=False))
+        rows.append(one_line(out))
     return rows, scans, len(seen), withheld
 
 
@@ -693,7 +695,9 @@ def what_went_in(
     """
     wanted = [key for key in IDENTIFYING if key != "ssid" or ssid != "keep"]
     went: set[str] = set()
-    for raw in log.read_text(encoding="utf-8", errors="replace").splitlines():
+    # By the lines `read_log` reads it by, or a record that goes out would be one
+    # this never looked into.
+    for raw in lines_of(log.read_text(encoding="utf-8", errors="replace")):
         try:
             fields = json.loads(raw)
         except ValueError:
@@ -735,18 +739,26 @@ def what_went_in(
     return went
 
 
-def survivors(went_in: set[str], text: str) -> tuple[tuple[str, int], ...]:
+def survivors(went_in: set[str], log: str, notebook: str = "") -> tuple[tuple[str, int], ...]:
     """What went in and is still in the bytes about to go out, and how often.
 
-    A plain substring search, folded for case, over exactly what `_write_both`
+    A plain substring search, folded for case, over exactly what `_commit`
     is about to write. It reports rather than refuses: a network called `date`
     matches every directive in the notebook and one called `2402` matches every
     frequency, and a refusal on those would be an export nobody could make with
     no way around it. The count is there so that one hit and eighty read
     differently at a glance.
+
+    Each is looked for as the file would have it. The notebook has a name as it
+    is, and a line of the log spells out a quote, a backslash and whatever would
+    end the line: looked for there as it is, a name with any of those in it went
+    out unseen in the field nobody had substituted.
     """
-    haystack = text.casefold()
-    counted = ((value, haystack.count(value.casefold())) for value in sorted(went_in))
+    lines, paper = log.casefold(), notebook.casefold()
+    counted = (
+        (value, lines.count(one_line(value)[1:-1].casefold()) + paper.count(value.casefold()))
+        for value in sorted(went_in)
+    )
     return tuple((value, times) for value, times in counted if times)
 
 
@@ -803,7 +815,7 @@ def export_outing(
     written = ("\n".join(rows) + "\n", "\n".join(lines) + "\n")
     # Against the bytes themselves and not against the objects they were built
     # from, because the substitution being right is what is in question.
-    survived = survivors(what_went_in(log, notebook, ssid, keep_places), "".join(written))
+    survived = survivors(what_went_in(log, notebook, ssid, keep_places), *written)
     log_name = f"outing-{shift.when(shift.began).date().isoformat()}.jsonl"
     unconfirmed = _commit(out, (log_name, written[0]), (NOTEBOOK_NAME, written[1]))
     return Exported(

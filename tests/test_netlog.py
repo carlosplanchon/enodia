@@ -1,9 +1,11 @@
 """Tests for the JSON Lines log, the reader for the old text format, and open networks."""
 
 import json
+import sys
 import unicodedata
 from datetime import datetime
 
+import pytest
 from ifpeek import AccessPoint
 
 from enodia import netlog
@@ -19,7 +21,9 @@ from enodia.netlog import (
     integer,
     last_cycle,
     last_outing,
+    lines_of,
     network_from_json,
+    one_line,
     outings,
     parse_timestamp,
     read_log,
@@ -430,6 +434,169 @@ def test_hostile_ssids_survive_the_round_trip(tmp_path, monkeypatch):
     blocks = read_log(path)
     assert len(blocks) == 1 and blocks[0].networks[0].ssid == nasty
     assert not blocks[0].networks[0].open  # the 'Encryption: NONE' in the name confuses nothing
+
+
+# Everything that ends a line to `str.splitlines`, and so to whatever reads a file with it.
+# JSON spells out the first seven inside a name, and leaves the last three as they are.
+ENDS_A_LINE_TO_SOME = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+
+
+@pytest.mark.parametrize("end", [*"\x85\u2028\u2029", ENDS_A_LINE_TO_SOME])
+def test_a_name_that_ends_a_line_where_no_newline_is_costs_no_scan(tmp_path, end):
+    # Thirty-two bytes chosen by a stranger. With one of these three in them the scan
+    # was several lines to whoever read the log back, none of them the scan, so it was
+    # gone without being counted, and so was every other scan that heard that network.
+    path = tmp_path / "walk.jsonl"
+    log = NetworkLog(path)
+    nasty = f"Casa{end}Ñandú"
+    ours, cafe = ap(ssid=nasty, security="open"), ap(ssid="Cafe", bssid="aa:bb:cc:dd:ee:01")
+    log.record_scan([ours, cafe], "wlan0", 1)
+    log.record_scan([cafe], "wlan0", 2)
+    log.record_scan([ours], "wlan0", 3)
+    log.record_connected(nasty, "aa:bb:cc:dd:ee:ff", "wlan0")
+    records, lost = read_log_counting(path)
+    assert lost == 0 and [one.event for one in records] == ["scan", "scan", "scan", "connected"]
+    assert [[n.ssid for n in one.networks] for one in records[:3]] == [
+        [nasty, "Cafe"],
+        ["Cafe"],
+        [nasty],
+    ]
+    assert records[3].ssid == nasty
+    # A line to each record for anything that reads the file, with the rest of the name
+    # as it was heard.
+    written = path.read_text(encoding="utf-8")
+    assert len(written.splitlines()) == 4 and written.count("\n") == 4
+    assert "Ñandú" in written and not set(end) & set(written.replace("\n", ""))
+    # And what goes by what is read: where a walk taken up again goes on from, and the
+    # networks that anybody could have joined.
+    assert last_cycle(path) == 3
+    assert [one.network.ssid for one in find_open_networks(path)] == [nasty]
+
+
+def test_a_log_with_such_a_name_as_it_was_heard_is_read_whole(tmp_path):
+    # Every log up to Enodia 0.15.0 has the name as it came. Those scans are in the
+    # file, and were only ever lost on the way out of it.
+    path = tmp_path / "walk.jsonl"
+    named = ["Otra", "Casa\x85uno", "Casa\u2028dos", "Casa\u2029tres"]
+    rows = [
+        {
+            "time": f"2026-09-05T00:00:0{cycle}-03:00",
+            "event": "scan",
+            "outing": "3f9a2b10",
+            "cycle": cycle,
+            "networks": [{"ssid": ssid, "bssid": f"aa:bb:cc:dd:ee:0{cycle}", "signal_dbm": -50}],
+        }
+        for cycle, ssid in enumerate(named, 1)
+    ]
+    path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
+    )
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 7  # what it was read as
+    records, lost = read_log_counting(path)
+    assert lost == 0 and [one.networks[0].ssid for one in records] == named
+    assert outings(records) == ["3f9a2b10"] and last_cycle(path) == 4
+
+
+def test_a_name_with_a_record_inside_it_is_a_name(tmp_path):
+    # Between two of the three, what a stranger wrote was a line of its own to whoever
+    # read the log: an empty record out of the middle of a name, in a walk that had none.
+    path = tmp_path / "walk.jsonl"
+    nasty = "Casa\u2028{}\u2028Rivas"
+    row = {
+        "time": "2026-09-05T00:00:01-03:00",
+        "event": "scan",
+        "cycle": 1,
+        "networks": [{"ssid": nasty, "bssid": "aa:bb:cc:dd:ee:01", "signal_dbm": -50}],
+    }
+    path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    (only,), lost = read_log_counting(path)
+    assert lost == 0 and only.is_scan and only.networks[0].ssid == nasty
+
+
+SCAN = '{"time": "2026-09-05T00:00:0%d-03:00", "event": "scan", "cycle": %d, "networks": []}'
+
+
+@pytest.mark.parametrize("end", netlog.CUT_A_LINE)
+def test_a_line_that_is_not_json_as_it_stands_is_cut_where_it_always_was(tmp_path, end):
+    # Each of the eight ended a line to what read these files, and a file with one of
+    # them about its records was read: after each, before each, as `jq --seq` writes the
+    # separator of records, or between them with no newline at all. None of those is a
+    # line of JSON as it stands, so each is read as it was, and nothing is lost of it.
+    path = tmp_path / "walk.jsonl"
+    rows = [SCAN % (n, n) for n in (1, 2, 3)]
+    for text in (
+        "".join(f"{row}{end}\n" for row in rows),
+        "".join(f"{end}{row}\n" for row in rows),
+        end.join(rows) + "\n",
+    ):
+        path.write_text(text, encoding="utf-8")
+        records, lost = read_log_counting(path)
+        assert lost == 0 and [one.cycle for one in records] == [1, 2, 3]
+        assert [line for line in lines_of(text) if line] == rows
+
+
+def test_a_record_is_one_line_to_whatever_reads_it():
+    said = {"name": f"a{ENDS_A_LINE_TO_SOME}b", f"k{ENDS_A_LINE_TO_SOME}": ["Ñandú 東京 📶", 1.5]}
+    line = one_line(said)
+    assert line.splitlines() == [line] == lines_of(line)
+    assert json.loads(line) == said
+    # Nothing else is spelled out: a name is read by eye as well.
+    assert "Ñandú 東京 📶" in line
+    assert one_line({"ssid": "a\x85b\u2028c\u2029d"}) == '{"ssid": "a\\u0085b\\u2028c\\u2029d"}'
+    # A name that already reads like one of them spelled out is another name, and stays so,
+    # as one that has a backslash before one of them does.
+    assert json.loads(one_line({"ssid": "a\\u2028b"})) == {"ssid": "a\\u2028b"}
+    assert one_line({"ssid": "a\\u2028b"}) == json.dumps({"ssid": "a\\u2028b"})
+    assert json.loads(one_line({"ssid": "a\\\u2028b\\"})) == {"ssid": "a\\\u2028b\\"}
+
+
+def test_a_log_that_went_through_another_system_reads_the_same(tmp_path):
+    # Line ends of two characters, as a copy through Windows has them, and of the one
+    # that old Macs wrote.
+    path = tmp_path / "walk.jsonl"
+    log = NetworkLog(path)
+    for cycle in (1, 2, 3):
+        log.record_scan([ap(ssid=f"Casa\u2028{cycle}")], "wlan0", cycle)
+    ours = path.read_bytes()
+    assert ours.count(b"\n") == 3 and b"\r" not in ours
+    for ends in (b"\r\n", b"\r"):
+        path.write_bytes(ours.replace(b"\n", ends))
+        records, lost = read_log_counting(path)
+        assert lost == 0 and [one.cycle for one in records] == [1, 2, 3]
+        assert [one.networks[0].ssid for one in records] == [f"Casa\u2028{n}" for n in (1, 2, 3)]
+
+
+def test_the_three_are_all_that_ends_a_line_and_json_leaves_as_it_is():
+    # What is spelled out is every character there is that ends a line to `str.splitlines`
+    # and that JSON writes as it is. One more of them, in a Python to come, and a record
+    # with it in a name is two lines again: this is where that is found out.
+    every = "".join(map(chr, range(sys.maxunicode + 1)))
+    ends = {piece[-1] for piece in every.splitlines(keepends=True)[:-1]}
+    assert ends == set(ENDS_A_LINE_TO_SOME) == {"\n", "\r", *netlog.CUT_A_LINE}
+    as_they_are = {one for one in ends if one in json.dumps(one, ensure_ascii=False)}
+    assert as_they_are == set("\x85\u2028\u2029")
+    assert set(netlog.ENDS_NO_LINE.findall(every)) == as_they_are
+
+
+def test_a_line_that_is_json_as_it_stands_is_cut_at_its_newline_and_nowhere_else():
+    assert lines_of("uno\ndos\r\ntres\rcuatro\n") == ["uno", "dos", "tres", "cuatro", ""]
+    assert lines_of("") == [""] and lines_of("\n\n") == ["", "", ""]
+    # What is a line to `str.splitlines` and is inside a name to JSON.
+    whole = '{"ssid": "a\x85b\u2028c\u2029d"}'
+    assert len(whole.splitlines()) == 4
+    assert lines_of(f"{whole}\n{whole}") == [whole, whole]
+    # A line that the battery went in the middle of is no JSON, and is cut as it was:
+    # what is left of it is not a record either way.
+    unfinished = whole[:-2]
+    assert lines_of(f"{whole}\n{unfinished}") == [whole, '{"ssid": "a', "b", "c", "d"]
+    # One file may have both.
+    assert lines_of(f'{whole}\n\x1e{{"a": 1}}\x0c\n[1]\u2028[2]') == [
+        whole,
+        "",
+        '{"a": 1}',
+        "[1]",
+        "[2]",
+    ]
 
 
 def test_non_latin_ssids_are_written_readable(tmp_path, monkeypatch):

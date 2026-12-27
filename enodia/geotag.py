@@ -51,6 +51,7 @@ from enodia.netlog import (
     MARK_EVENT,
     LogRecord,
     counted,
+    lines_of,
     number,
     parse_timestamp,
     read_log,
@@ -164,7 +165,7 @@ def read_gps(path: str | Path) -> list[Fix]:
     came in, and sorting puts back in order whatever a phone sent late.
     """
     found: dict[datetime, Fix] = {}
-    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in lines_of(Path(path).read_text(encoding="utf-8", errors="replace")):
         fix = _fix_in(line)
         if fix is not None:
             earlier = found.get(fix.time)

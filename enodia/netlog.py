@@ -429,6 +429,67 @@ def writable(value: Any) -> Any:
     return value
 
 
+# What ends a line to `str.splitlines`, and to whatever reads a file with it, and that
+# JSON leaves as it is inside a name: the "next line" of the old control characters, and
+# the two separators Unicode has, of lines and of paragraphs. The other seven that end a
+# line to it, the newline among them, JSON spells out.
+ENDS_NO_LINE = re.compile("[\x85\u2028\u2029]")
+
+
+def one_line(fields: Any) -> str:
+    """A record as the one line of a file that it is, without the newline that ends it.
+
+    A name is written as it is, with its accents and in its own letters, so that a
+    file can be read by eye. A network's is thirty-two bytes chosen by a stranger, and
+    any of three characters in one made several lines of its scan to whoever read the
+    file back, none of them the scan: it was gone, with every other that heard the
+    network, and as a rule no count of the lines that were lost had it. So those three
+    are spelled out, as JSON spells out a newline, and the name read back is the name.
+    """
+    spelled = json.dumps(fields, ensure_ascii=False)
+    return ENDS_NO_LINE.sub(lambda found: f"\\u{ord(found.group()):04x}", spelled)
+
+
+# All that ends a line to `str.splitlines` and is no newline: the three, and five that
+# JSON spells out inside a name.
+CUT_A_LINE = "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+
+
+def _is_json(line: str) -> bool:
+    """Whether a line is JSON as it stands, whatever it is JSON of."""
+    try:
+        json.loads(line)
+    except ValueError:
+        return False
+    return True
+
+
+def lines_of(written: str) -> list[str]:
+    """The lines of a file that has a record to a line, each as it was written.
+
+    A line ends at a newline. `str.splitlines`, which is what cut these files, ends
+    one at eight more characters, and three of them can be inside a name as they are,
+    which is how every file up to Enodia 0.15.0 has them: the record was several
+    lines then, and none of them the record. So a line that is JSON as it stands is
+    cut nowhere else, and such a record is read whole.
+
+    A line that is not is cut where it always was. A file with a form feed after
+    each record was read, and one with the separator of records before each, which
+    is how `jq --seq` writes them, and neither is to be read any less for this.
+    This is what reads a log, a map, the streets and the log of a GPS.
+    """
+    lines = written.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if not any(end in written for end in CUT_A_LINE):
+        return lines
+    cut: list[str] = []
+    for line in lines:
+        if any(end in line for end in CUT_A_LINE) and not _is_json(line):
+            cut += line.splitlines()
+        else:
+            cut.append(line)
+    return cut
+
+
 def text(value: Any) -> str | None:
     """A string, or None. A number where a name belongs is not a name.
 
@@ -675,9 +736,7 @@ class NetworkLog:
     def write(self, record: LogRecord) -> None:
         """Append one record, serialised the one way records are serialised."""
         with self.path.open("a", encoding="utf-8") as f:
-            # ensure_ascii=False keeps accented and non-Latin SSIDs readable;
-            # json still escapes every quote, comma and newline inside them.
-            f.write(json.dumps(record_to_json(record), ensure_ascii=False) + "\n")
+            f.write(one_line(record_to_json(record)) + "\n")
 
     def _append(
         self, event: str, interface: str | None = None, ago: float = 0.0, **fields: Any
@@ -1048,11 +1107,7 @@ def _unusable(line: str) -> int:
     NaN or an infinity is different: it was a record somebody's walk wrote, and
     a reader that drops it silently makes the file smaller without saying so.
     """
-    try:
-        json.loads(line)
-    except ValueError:
-        return 0
-    return 1
+    return int(_is_json(line))
 
 
 def read_log_counting(path: str | Path) -> tuple[list[LogRecord], int]:
@@ -1066,7 +1121,7 @@ def read_log_counting(path: str | Path) -> tuple[list[LogRecord], int]:
     """
     records = []
     lost = 0
-    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in lines_of(Path(path).read_text(encoding="utf-8", errors="replace")):
         if not line.strip():
             continue
         try:

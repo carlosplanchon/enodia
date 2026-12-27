@@ -27,7 +27,7 @@ from math import cos, degrees, hypot, radians
 from pathlib import Path
 from typing import Any
 
-from enodia.netlog import number
+from enodia.netlog import lines_of, number, one_line
 
 EARTH_RADIUS_M = 6_371_000
 NEAR_CROSSING_M = 25.0
@@ -302,7 +302,7 @@ def write_streets(path: str | Path, drawn: StreetMap) -> int:
     ]
     with Path(path).open("w", encoding="utf-8") as out:
         for row in rows:
-            out.write(json.dumps(row, ensure_ascii=False) + "\n")
+            out.write(one_line(row) + "\n")
     return len(rows)
 
 
@@ -323,7 +323,7 @@ def read_streets(path: str | Path) -> StreetMap:
     kept: dict[str, list[Any]] = {
         kind: [] for kind in ("street", "road", "building", "water", "river", "park")
     }
-    for row in text.splitlines():
+    for row in lines_of(text):
         if not row.strip():
             continue
         try:

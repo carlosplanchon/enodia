@@ -171,6 +171,19 @@ def test_positions_come_back_in_the_order_they_were_taken_and_without_arrivals_t
     assert all(fix.received is None for fix in fixes)
 
 
+def test_a_report_is_a_line_to_each_way_of_reading_the_log(tmp_path):
+    # gpsd says in each report which device it is of, by a name that is the system's.
+    # With what ends a line to `str.splitlines` in it, the whole log lost that position
+    # and the log read as it grows, which cuts at newlines, did not.
+    odd = json.dumps({**tpv(1, *SOLARI), "device": "/dev/gps\u2028uno\x85"}, ensure_ascii=False)
+    path = gps(tmp_path, [tpv(0, *FREIRE)])
+    live = LiveGps(path)
+    also(path, odd + "\n", tpv(2, *KIOSK))
+    assert live.read() and [fix.time for fix in live.fixes] == [at(1), at(2)]
+    assert [fix.time for fix in read_gps(path)] == [at(0), at(1), at(2)]
+    assert read_gps(path)[1:] == live.fixes
+
+
 # --- where the GPS was ----------------------------------------------------------
 
 

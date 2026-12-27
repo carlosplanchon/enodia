@@ -53,8 +53,10 @@ from enodia.netlog import (
     SeenNetwork,
     _refuse_constant,
     counted,
+    lines_of,
     network_from_json,
     number,
+    one_line,
     parse_timestamp,
     read_log,
     records_for_outing,
@@ -392,7 +394,7 @@ def write_map(
     state the same command can still repair.
     """
     prints = list(fingerprints)
-    rows = [json.dumps(_record(one), ensure_ascii=False) for one in prints]
+    rows = [one_line(_record(one)) for one in prints]
     if not rows:
         return 0
     target = Path(path)
@@ -514,7 +516,7 @@ def map_as_read(path: str | Path) -> tuple[list[Fingerprint], str | None]:
     except FileNotFoundError:
         return [], None
     prints = []
-    for line in raw.decode("utf-8", errors="replace").splitlines():
+    for line in lines_of(raw.decode("utf-8", errors="replace")):
         if not line.strip():
             continue
         try:

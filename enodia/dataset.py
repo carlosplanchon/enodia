@@ -28,6 +28,7 @@ from enodia.geotag import read_gps
 from enodia.netlog import (
     MARK_EVENT,
     LogRecord,
+    lines_of,
     number,
     outings,
     read_log,
@@ -101,7 +102,7 @@ def _inputs(root: Path, roles: dict[str, str]) -> dict[str, Path]:
 def _records(path: Path) -> list[LogRecord]:
     # Ordinary replay can skip a truncated last line. A published dataset
     # should not silently lose it or count only the readable part.
-    count = sum(bool(line.strip()) for line in path.read_text("utf-8").splitlines())
+    count = sum(bool(line.strip()) for line in lines_of(path.read_text("utf-8")))
     records = read_log(path)
     if len(records) != count or any(not r.event or r.time is None for r in records):
         raise ValueError(f"{path}: invalid record or missing timestamp")

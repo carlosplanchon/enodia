@@ -357,6 +357,33 @@ def test_the_neighbourhood_goes_into_the_file_and_comes_back_out_whole(tmp_path)
     ]
 
 
+def test_a_street_named_with_the_end_of_a_line_is_still_a_street(tmp_path):
+    # A name is OpenStreetMap's, which is anybody's to write. What ends a line to
+    # `str.splitlines` and is no newline made two lines of the street, and neither one.
+    path = tmp_path / "calles.jsonl"
+    drawn = StreetMap(
+        streets=(Street("Paso\u2028de\x85los\u2029Toros", BEND), Street("Curva", BEND)),
+        roads=(Street("Rambla\u2028Sur", BEND),),
+    )
+    assert write_streets(path, drawn) == 3
+    assert read_streets(path) == drawn
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 3
+    # And a file from before, which has the name as it came.
+    rows = [
+        {kind: one.name, "line": [list(place) for place in one.line]}
+        for kind, one in (
+            ("street", drawn.streets[0]),
+            ("street", drawn.streets[1]),
+            ("road", drawn.roads[0]),
+        )
+    ]
+    path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
+    )
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 7  # what it was read as
+    assert read_streets(path) == drawn
+
+
 def test_a_file_from_before_the_neighbourhood_reads_as_it_always_did(tmp_path):
     path = tmp_path / "calles.jsonl"
     path.write_text(

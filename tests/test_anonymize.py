@@ -999,6 +999,81 @@ def test_a_name_that_survived_the_export_is_named_in_the_report(tmp_path, monkey
     assert "still in what came out of it" in format_export(done)
 
 
+ODD = ['wl"an0', "wl\\an0", "wl\tan0", "wl\x85an0", "wl\u2028an0", "wl\u2029an0"]
+
+
+@pytest.mark.parametrize("odd", ODD)
+def test_what_survived_is_found_as_a_line_of_the_log_spells_it(tmp_path, monkeypatch, odd):
+    # What went in is looked for in what is about to go out, and a line of the log
+    # spells out a quote, a backslash, a tab, and what ends a line without being a
+    # newline. Looked for only as it is, a field that nobody substituted went out
+    # unseen with any of those in it.
+    leaking(monkeypatch)
+    row = json.loads(scan(45, [network("Casa", "aa:bb:cc:dd:ee:ff")]))
+    row["interface"] = odd
+    rows = [json.dumps(row, ensure_ascii=False)]
+    done, log, _ = exported(tmp_path, files=outing(tmp_path, rows=rows))
+    assert done.scans == 1 and json.loads(log)["interface"] == odd
+    assert done.survived == ((odd, 1),)
+    assert f"  {odd!r}, 1 time" in format_export(done)
+
+
+@pytest.mark.parametrize("how", ["remove", "pseudonym", "keep"])
+def test_a_network_named_with_the_end_of_a_line_is_published_like_any_other(tmp_path, how):
+    # Its scan was two lines to whoever read the log, and neither a record. It was left
+    # out of the copy, and nothing said that the copy was shorter than the walk, which
+    # is the one thing this is not to do without saying.
+    nasty = "Casa\u2028Rivas\x85Ñandú\u2029"
+    home = [network(nasty, "aa:bb:cc:dd:ee:ff"), network("ANTEL_4821", "11:22:33:44:55:66")]
+    first = json.dumps(json.loads(scan(45, home)), ensure_ascii=False)
+    rows = [first, scan(46, [network("ANTEL_4821", "11:22:33:44:55:66")])]
+    assert len(first.splitlines()) == 4
+    done, log, _ = exported(tmp_path, files=outing(tmp_path, rows=rows), ssid=how)
+    assert (done.scans, done.networks, done.withheld, done.survived) == (2, 2, 0, ())
+    # A line to each scan, for whatever reads what was published.
+    assert len(log.splitlines()) == 2
+    back = read_log(done.log)
+    assert [len(one.networks) for one in back] == [2, 1]
+    names = {one.ssid for one in back[0].networks}
+    if how == "keep":
+        assert names == {nasty, "ANTEL_4821"} and "Ñandú" in log
+    else:
+        assert "Rivas" not in log and "Ñandú" not in log
+        # And it is looked for like any other, which it was not while it could not be read.
+        assert nasty in what_went_in(*outing(tmp_path, rows=rows), how)
+
+
+def test_a_place_that_survived_is_found_in_the_notebook_as_it_is(tmp_path, monkeypatch):
+    # The other file of the two, where a name is as it was written, quotes and all, and
+    # is looked for so. As if nobody had renamed the crossings.
+    monkeypatch.setattr(anonymize, "crossing_name", lambda names, name: name)
+    paper = '17:44:30 Bar "El Fondo" y Freire\n17:51:00 Agraciada y Solari\n'
+    done, log, notebook = exported(tmp_path, files=outing(tmp_path, notebook=paper))
+    assert 'Bar "El Fondo" y Freire' in notebook and "Fondo" not in log
+    assert dict(done.survived) == {
+        'Bar "El Fondo"': 1,
+        'Bar "El Fondo" y Freire': 1,
+        "Freire": 1,
+        "Agraciada": 1,
+        "Agraciada y Solari": 1,
+        "Solari": 1,
+    }
+
+
+def test_what_is_in_both_files_is_counted_in_both(tmp_path, monkeypatch):
+    # A card named as a corner is, and the name of it goes out in the log, where nobody
+    # substituted it, and in the notebook, where nobody renamed the corner.
+    leaking(monkeypatch)
+    monkeypatch.setattr(anonymize, "crossing_name", lambda names, name: name)
+    row = json.loads(scan(45, [network("Casa", "aa:bb:cc:dd:ee:ff")]))
+    row["interface"] = 'El "Fondo"'
+    paper = '17:44:30 El "Fondo"\n17:51:00 Agraciada y Solari\n'
+    files = outing(tmp_path, rows=[json.dumps(row), json.dumps(row)], notebook=paper)
+    done, log, notebook = exported(tmp_path, files=files)
+    assert log.count('El \\"Fondo\\"') == 2 and notebook.count('El "Fondo"') == 1
+    assert dict(done.survived)['El "Fondo"'] == 3
+
+
 def test_an_export_that_leaks_nothing_says_nothing_about_leaks(tmp_path):
     done, _, _ = exported(tmp_path)
     assert done.survived == ()

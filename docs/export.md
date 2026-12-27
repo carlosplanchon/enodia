@@ -261,6 +261,11 @@ the exported one, since publishing a neighbour from a walk the operator had forg
 held is the worse of the two mistakes. The notebook's comments are searched for too, precisely
 because the export drops them whole and nothing downstream would ever notice one coming out.
 
+Each is looked for as the file would have it. The notebook has a name as it is, and a line of
+the log spells out a quote, a backslash, a tab and whatever would end the line, so that is how
+a name is looked for there. Looked for only as it is, a name with any of those in it went out
+unseen, in exactly the field nobody had substituted.
+
 It reports and does not refuse. A substring search cannot tell a leak from a coincidence: a
 network called `date` matches every directive in the exported notebook and one called `2402`
 matches every frequency, and refusing on those would be an export nobody could make with no way

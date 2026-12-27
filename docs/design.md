@@ -40,6 +40,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | what the live map shows, and why an unsure answer looks unsure | *A live map, and what it may claim* |
 | why an unreadable file is not an absent one | *A failure to read is not evidence of absence* |
 | why a value in a log was thrown away | *Refused at the door* |
+| where a line of a file ends, and why three characters of a name are spelled out | *Where a line ends* |
 | what a record actually is, and why the export is a serialiser | *One record, and two ways of writing it down* |
 | why a failed peripheral read does not stop the walk | *Nothing else is allowed to end the walk* |
 | why an outing is named the way it is | *Identity, and how the clock stopped being enough* |
@@ -1589,6 +1590,52 @@ any line can be a crossing's name, so without a rule for it a typo stopped being
 quietly became a notebook of a different kind. And somebody who typed `@` meant to give a
 coordinate, so reading the line as a crossing without one would quietly take the whole notebook
 down to the answers it can give with no coordinates anywhere.
+
+## Where a line ends
+
+One record to a line is the whole of the format, and what a line is had been left to Python.
+A file was cut with `str.splitlines`, which ends a line at ten characters, the newline among
+them. JSON spells seven of those out wherever they are inside a name, and leaves three as they
+are: U+0085, the next line of the old control codes, and U+2028 and U+2029, the separators of
+lines and of paragraphs that Unicode has.
+
+An SSID is thirty-two bytes chosen by a stranger. One with any of the three in it made several
+lines of each scan that heard it, and none of them was the scan. The pieces of a record are not
+JSON, as a rule, so the count of the lines that could not be used had nothing to say of them.
+The scan was gone, and so was every other scan within reach of that network, which on a walk is
+a stretch of street with nothing heard on it. The export published a copy shorter than the walk
+without a word, which is the one thing it counts lines not to do, and a dataset refused the
+walk altogether. And a name with `{}` between two of the three was a record of its own, with
+nothing in it, out of the middle of a name. None of the logs kept so far has one of the three
+in it: it was found by reading the reader. With such a name given to the network heard most
+often on the [second Dolores outing](../samples/dolores_busy/README.md), 241 of its 2,575 scans
+did not come back.
+
+Two things put it right. The three are spelled out when a record is written, as JSON spells
+out a newline, so a line of the file is a line to whatever reads it, an Enodia from before
+this or the three lines of Python somebody writes to count networks. And when a file is read, a
+line that is JSON as it stands is cut at its newline and nowhere else, which is what the files
+written until now need: their scans were never lost, only never read, and they are read now.
+Nothing else is spelled out, so a name in another alphabet is still read by eye.
+
+A line that is not JSON as it stands is cut where it always was. A file with a form feed after
+each record was read, and one with the separator of records before each, which is how
+`jq --seq` writes them, and putting one thing right is no reason to read either of those any
+less: cut at its newlines alone, each came back with no record in it and no count of what was
+lost.
+
+What a version that could not read those scans went on to do is in the file as well, and
+reading them does not undo it. A walk taken up again with `--resume` went on from the last
+cycle it could read, so the scans it could not are followed by others under their numbers, and
+are folded with them as one look. And an outing whose every fingerprint heard such a network
+was not found in the map, and went into it again each time it was added.
+
+The same two functions write and read the map, the streets file and the public copy, since
+each keeps a name that is somebody else's: a network's in a fingerprint, a street's as
+OpenStreetMap has it. The log of a GPS is read by the same lines, so a report with one of the
+three in it, which was a position to the reading that follows a log while it grows and none to
+the reading of the whole file, is one to both. A notebook is not one of these. It is a text
+somebody writes by hand, and a line of it ends wherever a line of text does.
 
 ## One record, and two ways of writing it down
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import enodia
-from enodia import cli, dataset, provenance, read_log
+from enodia import anonymize, cli, dataset, provenance, read_log
 
 SAMPLES = Path(__file__).parents[1] / "samples"
 
@@ -199,6 +199,58 @@ def test_multiple_outings_require_a_choice_and_keep_even_unknown_fields(walk, tm
     assert command("--dataset-create", log, "--outing", "second", "--out", out) == 0
     assert (out / "outing.jsonl").read_text() == raw
     assert dataset.verify(out)["captures"][0]["enodia_version"] is None
+
+
+def test_a_network_named_with_the_end_of_a_line_keeps_no_walk_out_of_a_dataset(walk, tmp_path):
+    # A log up to Enodia 0.15.0 has such a name as it was heard, and its scan was two
+    # lines to whoever read it, neither of them a record. A dataset refuses a log with
+    # a line it cannot read, so the walk could not be packaged at all.
+    log, _, _ = walk
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    rows[1]["networks"][0] |= {"ssid": "private-\u2028network\x85", "bssid": "00:11:22:33:44:66"}
+    other = scan(9, "second")
+    other["networks"][0]["ssid"] = "second\u2029network"
+    mine = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    log.write_text(mine + json.dumps(other, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert len(log.read_text(encoding="utf-8").splitlines()) == 7
+    raw, public = tmp_path / "raw", tmp_path / "public"
+    dataset.create(log, raw, dataset_id="private-project", outing="private-run")
+    # The walk that was chosen, in the bytes it had, with every scan of it counted.
+    assert (raw / "outing.jsonl").read_text(encoding="utf-8") == mine
+    summary = dataset.verify(raw)["summary"]
+    assert (summary["scans"], summary["access_points"]) == (3, 2)
+    assert command("--dataset-export", raw, "--key-file", tmp_path / "key", "--out", public) == 0
+    assert dataset.verify(public)["summary"]["scans"] == 3
+    shared = (public / "outing.jsonl").read_text(encoding="utf-8")
+    assert len(shared.splitlines()) == 3 and "private-" not in shared
+    assert [len(one.networks) for one in read_log(public / "outing.jsonl")] == [1, 1, 1]
+    # And the other walk of the file, by itself.
+    dataset.create(log, tmp_path / "other", outing="second")
+    (only,) = read_log(tmp_path / "other" / "outing.jsonl")
+    assert only.networks[0].ssid == "second\u2029network"
+
+
+def test_what_survived_a_dataset_with_no_notebook_is_looked_for_as_its_log_has_it(
+    tmp_path, monkeypatch
+):
+    # The search `--export-public` makes, over the one file there is here: a line of the
+    # log spells a quote out, and a field that nobody substituted is found with one in it.
+    real = anonymize.public_record
+
+    def forgetful(names, shift, record, ssid, on_air):
+        out = real(names, shift, record, ssid, on_air)
+        if out is not None and "interface" in out:
+            out["interface"] = record.interface
+        return out
+
+    monkeypatch.setattr(anonymize, "public_record", forgetful)
+    log = tmp_path / "walk.jsonl"
+    rows = [scan(2) | {"interface": 'lab "radio"'}, scan(6) | {"interface": 'lab "radio"'}]
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    dataset.create(log, tmp_path / "raw")
+    left = dataset.export(tmp_path / "raw", tmp_path / "public", b"k" * 32)
+    assert left == (('lab "radio"', 2),)
+    assert (tmp_path / "public" / "outing.jsonl").read_text().count('lab \\"radio\\"') == 2
 
 
 @pytest.mark.parametrize("version", [None, "1.0.9", "1.0.10", "01.0.11", "1.0", "3.2.bad"])
