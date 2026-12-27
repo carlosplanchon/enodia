@@ -367,6 +367,14 @@ class WifiMonitor:
         )
         return len(recovered)
 
+    def warn(self, text: str) -> None:
+        """Say something of the walk itself, which waits for no network's name to be said.
+
+        All of it goes this way, the good news with the bad: a scan that is back, said
+        after the names, would be heard after the next one that failed.
+        """
+        self.voice.say(text, lang=self.lang, urgent=True)
+
     def button_overran(self) -> None:
         """The kernel dropped input. Say so, and write it down.
 
@@ -378,7 +386,7 @@ class WifiMonitor:
         """
         print("The button's queue overran: a mark may be missing.")
         self.log.record_button_lost("SYN_DROPPED")
-        self.voice.say("Button overflow, a mark may be missing", lang=self.lang)
+        self.warn("Button overflow, a mark may be missing")
 
     def mark(self, key: int | None = None, ago: float = 0.0) -> int:
         """A press of the headset button: a crossing, passed now.
@@ -390,14 +398,14 @@ class WifiMonitor:
         self.marks += 1
         print(f"Mark {self.marks}.")
         self.log.record_mark(self.marks, key, ago)
-        self.voice.say(f"Mark {self.marks}", lang=self.lang)
+        self.warn(f"Mark {self.marks}")
         return self.marks
 
     def use_button(self, button: ButtonMarker) -> None:
         """Take presses from `button` as marks, and stop it on `close()`."""
         button.on_press = self.mark
         if button.on_lost is None:
-            button.on_lost = lambda path: self.voice.say("Button lost", lang=self.lang)
+            button.on_lost = lambda path: self.warn("Button lost")
         if button.on_lost_events is None:
             button.on_lost_events = self.button_overran
         self.button = button
@@ -444,7 +452,7 @@ class WifiMonitor:
             # 20, and told the same thing again five seconds later, for the 10.
             self._battery_warned.update(crossed)
             print(f"Battery at {percent} percent.")
-            self.voice.say(f"Battery at {percent} percent", lang=self.lang)
+            self.warn(f"Battery at {percent} percent")
 
     def scan_access_points(
         self, interface: str, frequencies: frozenset[int] | None = None
@@ -499,9 +507,9 @@ class WifiMonitor:
         print(f"Scan failed on {interface}: {reason}")
         self.log.record_scan_failed(interface, reason)
         if failures == 0:
-            self.voice.say(f"{spoken} on {interface}", lang=self.lang)
+            self.warn(f"{spoken} on {interface}")
         elif failures % SCAN_FAILURE_REMINDER == 0:
-            self.voice.say(f"Still no scan on {interface}", lang=self.lang)
+            self.warn(f"Still no scan on {interface}")
 
     def no_card(self, reason: str) -> None:
         """A cycle with no card to scan with is a hole in the record as well: written as one.
@@ -523,12 +531,12 @@ class WifiMonitor:
         """
         print(f"Scan failed: {reason}")
         self.log.record_scan_failed(None, reason)
-        self.voice.say("Interface not found.", lang=self.lang)
+        self.warn("Interface not found.")
 
     def scan_recovered(self, interface: str) -> None:
         """Say that scanning works again, if it had stopped working."""
         if self._scan_failures.pop(interface, 0):
-            self.voice.say(f"Scanning again on {interface}", lang=self.lang)
+            self.warn(f"Scanning again on {interface}")
 
     def notice_sleep(self, now: float) -> None:
         """Notice that the machine was suspended since the last cycle, and say so.
@@ -549,7 +557,7 @@ class WifiMonitor:
             if slept >= SUSPEND_THRESHOLD:
                 print(f"The laptop slept for {describe_duration(slept)}.")
                 self.log.record_suspended(slept)
-                self.voice.say(f"The laptop slept for {describe_duration(slept)}", lang=self.lang)
+                self.warn(f"The laptop slept for {describe_duration(slept)}")
         self._last_tick = tick
 
     def scan_networks(self) -> list[Any]:
@@ -656,7 +664,8 @@ class WifiMonitor:
         """Say the time after a cycle that began at `now` on the monotonic clock.
 
         Two rhythms. With `say_time_every`, every that many seconds, queued as an
-        event so that it is never skipped: a fixed beat for the notebook. Without
+        event so that it is never skipped, and ahead of any network's name, which
+        would have it said late: a fixed beat for the notebook. Without
         it, every cycle as a status, only while the voice is free, so that it is
         never late.
         """
@@ -664,7 +673,9 @@ class WifiMonitor:
             due = self._time_last_said is None or now - self._time_last_said >= self.say_time_every
             if due:
                 self._time_last_said = now
-                self.voice.say(self.actual_time(), lang=self.lang, silent=not self.speak_time)
+                self.voice.say(
+                    self.actual_time(), lang=self.lang, silent=not self.speak_time, urgent=True
+                )
             return
         self.voice.say(
             self.actual_time(),

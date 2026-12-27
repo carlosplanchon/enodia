@@ -5,6 +5,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from ifpeek import AccessPoint, WifiDaemon, WifiScan
@@ -1974,3 +1975,60 @@ def test_a_button_that_already_says_it_lost_events_is_left_alone(mon, net):
     assert "Button overflow, a mark may be missing" not in mon.voice.texts()
     assert not mon.log.path.exists()  # and nothing was written in its name
     marker.close()
+
+
+class HurriedVoice(RecordingVoice):
+    """Also remembers which utterances were marked urgent."""
+
+    def __init__(self):
+        super().__init__()
+        self.urgent = {}
+
+    def say(self, text, lang="en-US", silent=False, **kwargs):
+        super().say(text, lang, silent)
+        self.urgent[text] = kwargs.get("urgent", False)
+
+
+def test_what_is_of_the_walk_itself_waits_for_no_name(net, tmp_path):
+    # The good news with the bad: a scan that is back, said after the names, would be
+    # heard after the next one that failed.
+    net.aps = [ap("Home"), ap("Cafe", bssid="aa:bb:cc:dd:ee:02")]
+    ticks, boot = iter([0.0, 0.0, 5.0, 5.0, 10.0]), iter([100.0, 105.0, 710.0])
+    mon = WifiMonitor(
+        voice=HurriedVoice(),
+        log=NetworkLog(tmp_path / "n.jsonl"),
+        sleep=lambda seconds: None,
+        clock=lambda: next(ticks),
+        boot_clock=lambda: next(boot),
+        battery_reader=lambda: (8, "Discharging"),
+        say_time_every=60,
+        speak_time=True,
+    )
+    mon.actual_time = lambda: "17 hours"
+    mon.scan_networks_loop(cycles=3)
+    mon.mark()
+    mon.button_overran()
+    button = SimpleNamespace(on_lost=None, on_lost_events=None, start=lambda: None)
+    mon.use_button(button)
+    button.on_lost("/dev/input/event0")
+    mon.scan_failed("wlan0", "no")
+    for _ in range(monitor.SCAN_FAILURE_REMINDER):
+        mon.scan_failed("wlan0", "no")
+    mon.scan_recovered("wlan0")
+    mon.no_card("none")
+    urgent = {text for text, is_so in mon.voice.urgent.items() if is_so}
+    assert urgent == {
+        "17 hours",
+        "Battery at 8 percent",
+        "The laptop slept for 10 minutes",
+        "Mark 1",
+        "Button overflow, a mark may be missing",
+        "Button lost",
+        "Scan failed on wlan0",
+        "Still no scan on wlan0",
+        "Scanning again on wlan0",
+        "Interface not found.",
+    }
+    # Said ahead of the names of the cycle before, it would have them taken for its own.
+    others = mon.voice.urgent.keys() - urgent
+    assert {"Now connected to", "Home", "2 new networks", "Cafe"} <= others

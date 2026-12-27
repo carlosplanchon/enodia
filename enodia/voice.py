@@ -48,6 +48,7 @@ class Speaker(Protocol):
         silent: bool = ...,
         optional: bool = ...,
         status: bool = ...,
+        urgent: bool = ...,
     ) -> None: ...
 
 
@@ -61,6 +62,38 @@ class VoiceUnavailable(VoiceError):
 
 class VoiceStuck(VoiceError):
     """The speech engine did not finish in any time that what it was given can take."""
+
+
+class VoiceCut(VoiceError):
+    """What the speech engine was saying was cut short, as it was asked to be."""
+
+
+class Cut:
+    """Ends what an engine is saying, from another thread than the one that waits for it.
+
+    There is one for each thing said, and it is of no other. A cut asked for of "whatever
+    is being said" can come as one thing ends and the next begins, and take the next. And
+    one made in the moment before the engine is started ends it as it starts.
+    """
+
+    def __init__(self) -> None:
+        self.made = False
+        self._lock = threading.Lock()
+        self._process: subprocess.Popen | None = None
+
+    def make(self) -> None:
+        """End it, now or as soon as it starts. Of one that has ended, nothing comes."""
+        with self._lock:
+            self.made = True
+            if self._process is not None:
+                self._process.kill()
+
+    def holds(self, process: subprocess.Popen) -> None:
+        """Take `process` for the engine that is saying it."""
+        with self._lock:
+            self._process = process
+            if self.made:
+                process.kill()
 
 
 def split_into_sentences(text: str) -> list[str]:
@@ -87,7 +120,26 @@ def _which(*names: str) -> str | None:
     return None
 
 
-def _run(argv: Sequence[str], text: str) -> subprocess.CompletedProcess:
+def _carried_out(
+    argv: list[str], *, input: str, timeout: float, cut: Cut | None
+) -> subprocess.CompletedProcess:
+    """`subprocess.run` with `check`, of a process that `cut` can end meanwhile."""
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, text=True, encoding="utf-8") as process:
+        try:
+            if cut is not None:
+                cut.holds(process)
+            process.communicate(input, timeout=timeout)
+        except BaseException:  # leaving the block waits for it, so it is ended first
+            process.kill()
+            raise
+    if cut is not None and cut.made:
+        raise VoiceCut(f"{argv[0]} was cut short")
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, argv)
+    return subprocess.CompletedProcess(argv, process.returncode)
+
+
+def _run(argv: Sequence[str], text: str, cut: Cut | None = None) -> subprocess.CompletedProcess:
     """Run `argv` (never through a shell) on `text`, and translate failures into VoiceError.
 
     One that could not be started is a failure as well: a machine that has no process or
@@ -95,14 +147,12 @@ def _run(argv: Sequence[str], text: str) -> subprocess.CompletedProcess:
     engine that is not installed, which is given up on, since the next time it may start.
 
     And one that does not end is ended. An engine waits for the sound system to take what
-    it says, and one that takes nothing has it wait for good.
+    it says, and one that takes nothing has it wait for good. `cut` ends it sooner.
     """
     given = _piped(text)
     limit = STUCK_AFTER_S + STUCK_PER_BYTE_S * len(given.encode("utf-8"))
     try:
-        return subprocess.run(
-            list(argv), check=True, input=given, text=True, encoding="utf-8", timeout=limit
-        )
+        return _carried_out(list(argv), input=given, timeout=limit, cut=cut)
     except subprocess.TimeoutExpired as exc:
         raise VoiceStuck(f"{argv[0]} had not finished after {limit:.0f} seconds") from exc
     except FileNotFoundError as exc:
@@ -155,6 +205,9 @@ class ESpeak:
     """
 
     binaries = ("espeak-ng", "espeak")
+    # That `say` takes a `cut`. An engine that does not say so is not given one, and
+    # ends the sentence it is at.
+    can_be_cut = True
 
     def __init__(
         self,
@@ -186,9 +239,9 @@ class ESpeak:
             *self.extra_args,
         ]
 
-    def say(self, text: str, lang: str = "en-US") -> None:
-        """Speak `text` through the engine's audio output."""
-        _run([*self._argv(lang), "--stdin"], text)
+    def say(self, text: str, lang: str = "en-US", cut: Cut | None = None) -> None:
+        """Speak `text` through the engine's audio output, until it is said or `cut` is made."""
+        _run([*self._argv(lang), "--stdin"], text, cut)
 
     def try_silently(self, lang: str = "en-US") -> None:
         """Have the engine work a word out in `lang` without a sound, or raise as `say` would."""
@@ -244,6 +297,8 @@ class VoiceController:
         silent_text: str = "Say",
         optional: bool = False,
         status: bool = False,
+        urgent: bool = False,
+        cut: Cut | None = None,
     ) -> None:
         """Say `text` with the loaded voice.
 
@@ -258,8 +313,10 @@ class VoiceController:
         :param optional: this utterance may be dropped when speech falls behind.
         :param status: this utterance reports a state, not an event, and is only
             worth saying while it is current.
-            Both are ignored here, where speaking is synchronous and nothing is
+        :param urgent: this utterance does not wait for a network's name to be said.
+            The three are ignored here, where speaking is synchronous and nothing is
             queued; `BackgroundVoice` is what honours them.
+        :param cut: what ends it, made from another thread. The rest is not said.
         """
         if not say_silent:
             say_print(text, silent, silent_text)
@@ -267,11 +324,18 @@ class VoiceController:
             return
         self.stuck = False
         statements = split_into_sentences(text) if split_sentences else [text]
+        ended_by: dict[str, Any] = {}
+        if cut is not None and getattr(self.selected_voice, "can_be_cut", False):
+            ended_by["cut"] = cut
         for statement in statements:
+            if cut is not None and cut.made:
+                return
             if print_statement:
                 print(f"{self.prefix}{shown(statement)}")
             try:
-                self.selected_voice.say(text=statement, lang=lang)
+                self.selected_voice.say(text=statement, lang=lang, **ended_by)
+            except VoiceCut:
+                return
             except VoiceUnavailable as exc:
                 self.disabled_reason = str(exc)
                 print(f"{self.prefix}voice disabled: {exc}")
@@ -320,6 +384,11 @@ class BackgroundVoice:
     be: the notebook is written from it. The next cycle brings a current one.
     Events are never gated this way.
 
+    An utterance marked `urgent` -- a mark of the button, a scan that failed --
+    waits for no network's name: the one being said is cut short, and those that
+    wait are said after it. It cuts nothing else, and of what is urgent the first
+    is said first.
+
     What is said is printed too, unless `prints` is False: a run that draws on
     the whole terminal shows it there.
     """
@@ -332,6 +401,9 @@ class BackgroundVoice:
         self.dropped = 0
         self.skipped = 0
         self._speaking = False
+        # Of what is being said: whether it is optional, and what cuts it short.
+        self._saying_optional = False
+        self._cut = Cut()
         self._queue: deque[tuple[str, str, bool]] = deque()
         self._cv = threading.Condition()
         self._closed = False
@@ -360,6 +432,7 @@ class BackgroundVoice:
         silent: bool = False,
         optional: bool = False,
         status: bool = False,
+        urgent: bool = False,
         silent_text: str = "Say",
         **kwargs: Any,
     ) -> None:
@@ -379,20 +452,34 @@ class BackgroundVoice:
                     self.dropped += 1
                     return
                 self._make_room()
-            self._queue.append((text, lang, optional))
+            if urgent:
+                self._go_before_the_names(text, lang)
+            else:
+                self._queue.append((text, lang, optional))
             self._start()
             self._cv.notify()
 
     def mute(self, muted: bool) -> None:
         """Say nothing from now on, what was waiting to be said included, or speak again.
 
-        What is being said is said to its end. Nothing that was not said meanwhile is said
-        afterwards, since by then it is of somewhere else.
+        What is being said is cut short, whatever it is. Nothing that was not said meanwhile
+        is said afterwards, since by then it is of somewhere else.
         """
         with self._cv:
             self.muted = muted
             if muted:
                 self._queue.clear()
+                if self._speaking:
+                    self._cut.make()
+
+    def _go_before_the_names(self, text: str, lang: str) -> None:
+        """Queue `text` ahead of the first name waiting, and cut short one that is being
+        said. Called holding the lock."""
+        if self._speaking and self._saying_optional and not self._cut.made:
+            self._cut.make()
+            self.dropped += 1
+        names = (at for at, (_, _, optional) in enumerate(self._queue) if optional)
+        self._queue.insert(next(names, len(self._queue)), (text, lang, False))
 
     def _start(self) -> None:
         """Start the speaking thread on first use. Called holding the lock.
@@ -441,11 +528,12 @@ class BackgroundVoice:
                     self._cv.wait()
                 if self._closed and not self._queue:
                     return
-                text, lang, _ = self._queue.popleft()
+                text, lang, self._saying_optional = self._queue.popleft()
+                self._cut = cut = Cut()
                 self._speaking = True
                 self._cv.notify_all()
             try:
-                self.controller.say(text, lang=lang, say_silent=True)
+                self.controller.say(text, lang=lang, say_silent=True, cut=cut)
             # The controller answers for its engine, so this is of the controller, or of
             # printing what it had to say. Where that is what fails, this cannot say so.
             except Exception as exc:  # noqa: BLE001

@@ -896,10 +896,10 @@ something else here:
   title, and an arrow to where the rest of it is.
   - **How it scans**: `--sweep`, `--interval` and the voice. The scan that is going on ends as it
     was, and the next one is of the new kind. Under them are how many channels the scans sweep and
-    how often there is one, to see what comes of it. With the voice off nothing is said, a blocked
-    radio included, and what was missed is not said when it is on again. The log has the change at
-    the scan it starts from. Under a daemon that cannot be told what to sweep, `busy` says so and
-    each scan is of every channel.
+    how often there is one, to see what comes of it. With the voice off what is being said is cut
+    short and nothing more is said, a blocked radio included, and what was missed is not said when
+    it is on again. The log has the change at the scan it starts from. Under a daemon that cannot be
+    told what to sweep, `busy` says so and each scan is of every channel.
   - **How it is worked out**: `--travel`, `--max-speed`, `--no-walking-pace`, `--along`, `--weigh`
     and `--sequence`. The next scan is the first to be worked out that way, the one that is going on
     included. The answers before it stay as they were, on the screen and in the log, and the log
@@ -1214,19 +1214,25 @@ signal, the time) is said only when the voice is free. Said late it would be wro
 is what the notebook is written from, so a status that arrives while speech is behind is skipped
 and the next cycle brings a current one. Events are never skipped.
 
+What is about the walk itself does not wait for a network's name: a mark of the button, a scan that
+failed or came back, a radio or a button that is off or gone, the battery, a suspend, and the time
+of `--say-time-every`. A name that is being said is cut short for it, and the names that were
+waiting are said after it. Nothing else is cut short, so a mark that comes while another is being
+said waits for it.
+
 What the engine fails to say is printed, `could not say`, with the reason, and the next thing is
 tried. An engine that does not finish is ended, ten seconds and one more for each byte of the text
 after it began, and what was waiting behind it is not said, since it would be late. An engine that
 is not installed is the one that is given up on, `voice disabled`.
 
-`--quiet` turns the table around: nothing about networks or connections is spoken (it is all in
-the log), and what remains is the time, every cycle or every `--say-time-every` seconds, the
-button's marks, and the failures, which you cannot afford to miss. `--no-hour` silences the time
-everywhere, `--quiet` included: with a headset button the marks carry it, and
-`--quiet --no-hour` leaves nothing but the marks and the failures. If you would rather have the
-time on a fixed beat, `--say-time-every` says it every five minutes as an event, never skipped,
-at the cost of hearing it a few seconds late when it lands in the middle of a name, and
-`--say-time-every 60` every minute. Without the flag there is no beat.
+`--quiet` turns the table around: nothing about networks or connections is spoken (it is all in the
+log), and what remains is the time, every cycle or every `--say-time-every` seconds, the button's
+marks, and the failures, which you cannot afford to miss. `--no-hour` silences the time everywhere,
+`--quiet` included: with a headset button the marks carry it, and `--quiet --no-hour` leaves nothing
+but the marks and the failures. If you would rather have the time on a fixed beat,
+`--say-time-every` says it every five minutes as an event, never skipped, cutting short the name it
+lands in the middle of, and `--say-time-every 60` every minute. It can still be a few seconds late
+behind something that is no network's name. Without the flag there is no beat.
 
 Scans keep the interval asked for: a cycle sleeps only what is left of it after the scanning is
 done. With no `--interval` the walk chooses it. Each scan sweeps a third of the channels

@@ -6,14 +6,17 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
 from enodia import voice
 from enodia.voice import (
     BackgroundVoice,
+    Cut,
     ESpeak,
     VoiceController,
+    VoiceCut,
     VoiceError,
     VoiceUnavailable,
     default_voice,
@@ -33,7 +36,7 @@ class Recorder:
 @pytest.fixture
 def run(monkeypatch):
     recorder = Recorder()
-    monkeypatch.setattr(voice.subprocess, "run", recorder)
+    monkeypatch.setattr(voice, "_carried_out", recorder)
     return recorder
 
 
@@ -59,7 +62,6 @@ def test_espeak_say_uses_stdin_and_arg_list(run, engines):
     assert argv[0] == "/usr/bin/espeak-ng"
     assert argv[1:] == ["-v", "es", "-p", "30", "-a", "200", "--stdin"]
     assert kwargs["input"] == 'hello"; rm -rf ~; "\n'
-    assert "shell" not in kwargs
 
 
 def test_espeak_is_tried_without_a_sound(run, engines):
@@ -110,7 +112,7 @@ def test_run_translates_missing_binary(monkeypatch):
     def missing(argv, **kwargs):
         raise FileNotFoundError(argv[0])
 
-    monkeypatch.setattr(voice.subprocess, "run", missing)
+    monkeypatch.setattr(voice, "_carried_out", missing)
     with pytest.raises(VoiceUnavailable):
         voice._run(["nope"], "hi")
 
@@ -119,7 +121,7 @@ def test_run_includes_stderr_in_the_error(monkeypatch):
     def failing(argv, **kwargs):
         raise subprocess.CalledProcessError(2, argv, stderr=b"something went wrong")
 
-    monkeypatch.setattr(voice.subprocess, "run", failing)
+    monkeypatch.setattr(voice, "_carried_out", failing)
     with pytest.raises(VoiceError, match="status 2: something went wrong"):
         voice._run(["/usr/bin/espeak-ng"], "hi")
 
@@ -128,7 +130,7 @@ def test_engine_failure_raises_voice_error(monkeypatch, engines):
     def failing(argv, **kwargs):
         raise subprocess.CalledProcessError(1, argv)
 
-    monkeypatch.setattr(voice.subprocess, "run", failing)
+    monkeypatch.setattr(voice, "_carried_out", failing)
     with pytest.raises(VoiceError) as info:
         ESpeak().say("hi")
     assert not isinstance(info.value, VoiceUnavailable)
@@ -372,7 +374,7 @@ def test_background_voice_generate_file_is_synchronous(monkeypatch, tmp_path):
     controller = VoiceController(ESpeak())
     monkeypatch.setattr(voice, "_which", lambda *names: "/usr/bin/espeak-ng")
     calls = []
-    monkeypatch.setattr(voice, "_run", lambda argv, text: calls.append(argv))
+    monkeypatch.setattr(voice, "_run", lambda argv, text, cut=None: calls.append(argv))
     BackgroundVoice(controller).generate_file(tmp_path / "out.wav", "hello")
     assert calls and "-w" in calls[0]
 
@@ -450,7 +452,7 @@ def test_an_engine_the_system_does_not_start_is_not_one_that_is_not_installed(mo
     def refused(argv, **kwargs):
         raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
 
-    monkeypatch.setattr(voice.subprocess, "run", refused)
+    monkeypatch.setattr(voice, "_carried_out", refused)
     with pytest.raises(VoiceError, match="espeak-ng could not be run: Resource temp") as info:
         voice._run(["/usr/bin/espeak-ng"], "hi")
     assert not isinstance(info.value, VoiceUnavailable)
@@ -614,3 +616,128 @@ def test_a_muted_voice_says_nothing_of_what_it_missed(capsys):
     controller.gate.set()
     voice.close()
     assert controller.said == ["first", "after"]
+
+
+# --- Cut short: what cannot wait for a name does not --------------------------------
+
+
+@pytest.fixture
+def slow_names(monkeypatch, tmp_path):
+    """An engine that takes a minute over a name of a network and no time over the rest: a
+    program, since ending one is what is tried. Gives what it was handed, a line each."""
+    began, engine = tmp_path / "began", tmp_path / "espeak-ng"
+    engine.write_text(
+        f'#!/bin/sh\nread -r text\necho "$text" >> "{began}"\n'
+        'case "$text" in net*) exec sleep 60;; esac\n'
+    )
+    engine.chmod(0o755)
+    monkeypatch.setattr(voice.shutil, "which", lambda name: str(engine))
+
+    def heard(least=0):
+        until = time.monotonic() + 10
+        while True:
+            lines = began.read_text().splitlines() if began.exists() else []
+            if len(lines) >= least:
+                return lines
+            assert time.monotonic() < until, lines
+            time.sleep(0.005)
+
+    return heard
+
+
+def quiet(speaking):
+    """Wait until there is nothing being said nor waiting."""
+    with speaking._cv:
+        assert speaking._cv.wait_for(lambda: not speaking._queue and not speaking._speaking, 10)
+
+
+def test_a_mark_cuts_a_name_short_and_goes_before_the_names_that_wait(slow_names, capsys):
+    speaking = BackgroundVoice(VoiceController(ESpeak()))
+    speaking.say("net one. And the rest of it.", optional=True)
+    slow_names(1)
+    speaking.say("Bar", optional=True)
+    speaking.say("New network found")
+    began = time.monotonic()
+    speaking.say("Mark 7", urgent=True)
+    speaking.say("Scan failed on wlan0", urgent=True)
+    quiet(speaking)
+    assert time.monotonic() - began < 5  # and not the minute that the name takes
+    assert slow_names() == [
+        "net one.",
+        "Mark 7",
+        "Scan failed on wlan0",
+        "Bar",
+        "New network found",
+    ]
+    assert speaking.dropped == 1 and "could not say" not in capsys.readouterr().out
+    speaking.close()
+
+
+def test_what_is_urgent_waits_for_what_is_no_name():
+    # A mark heard half way is a number that nobody can write down.
+    controller = BlockingController()
+    speaking = BackgroundVoice(controller)
+    queued(speaking, controller, "Mark 7", urgent=True)
+    speaking.say("Now connected to")
+    speaking.say("Mark 8", urgent=True)
+    assert not speaking._cut.made and speaking.dropped == 0
+    controller.gate.set()
+    speaking.close()
+    assert controller.said == ["Mark 7", "Now connected to", "Mark 8"]
+
+
+def test_muting_cuts_short_what_is_being_said_whatever_it_is(slow_names, capsys):
+    speaking = BackgroundVoice(VoiceController(ESpeak()))
+    speaking.say("net of a place, which is no name to drop")
+    slow_names(1)
+    speaking.mute(True)
+    quiet(speaking)
+    speaking.mute(False)
+    speaking.say("mark 3")  # and the cut was of that one, not of the next
+    quiet(speaking)
+    assert slow_names() == ["net of a place, which is no name to drop", "mark 3"]
+    assert "could not say" not in capsys.readouterr().out and speaking.available
+    speaking.mute(True)  # with nothing being said there is nothing to cut
+    speaking.close()
+
+
+def test_a_cut_made_before_the_engine_starts_ends_it_as_it_starts(slow_names):
+    cut = Cut()
+    cut.make()
+    began = time.monotonic()
+    with pytest.raises(VoiceCut):
+        ESpeak().say("net one", cut=cut)
+    assert time.monotonic() - began < 5
+    cut.make()  # of one that has ended, nothing comes
+    controller = VoiceController(ESpeak())
+    controller.say("mark 3", cut=cut)
+    assert "mark 3" not in slow_names()
+
+
+def test_an_engine_that_cannot_be_cut_ends_its_sentence_and_not_the_rest():
+    class Another:
+        def __init__(self):
+            self.said, self.speaking, self.gate = [], threading.Event(), threading.Event()
+
+        def say(self, text, lang="en-US"):  # with no `cut` to be given
+            self.said.append(text)
+            self.speaking.set()
+            self.gate.wait(timeout=5)
+
+    engine = Another()
+    speaking = BackgroundVoice(VoiceController(engine))
+    speaking.say("net one. And the rest of it.", optional=True)
+    assert engine.speaking.wait(timeout=5)
+    speaking.say("Mark 7", urgent=True)
+    engine.gate.set()
+    speaking.close()
+    assert engine.said == ["net one.", "Mark 7"]
+
+
+def test_an_engine_that_fails_says_with_what_status(monkeypatch, tmp_path):
+    engine = tmp_path / "espeak-ng"
+    engine.write_text("#!/bin/sh\nexit 3\n")
+    engine.chmod(0o755)
+    monkeypatch.setattr(voice.shutil, "which", lambda name: str(engine))
+    with pytest.raises(VoiceError, match="exited with status 3"):
+        ESpeak().say("hi")

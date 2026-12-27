@@ -1832,6 +1832,21 @@ Spanish voice, and it has 43. What was waiting behind a phrase that got stuck is
 is as late as that took and the time may be in it, which the notebook is written from. A failed scan
 that was dropped is said again by the minute, and what the next cycle has to say is current.
 
+Nor does what matters wait for what does not. A name may take half a minute to be said, and a mark
+of the button that was pressed at a corner was heard at the end of it, and of the others that waited
+ahead, by then well down the block. What is of the walk itself now cuts a name short and goes before
+the names that wait. It cuts nothing else: half of "Mark 7" is a number nobody can write down. All
+that is said of one matter goes the same way, the good news with the bad, or a scan that was back
+would be heard after the next one that failed. "New network found" is not among it, though it is no
+name. The names of the cycle before may be waiting still, and said after it they would be taken for
+its own.
+
+To cut a phrase is to end its espeak-ng, as an engine that is stuck is ended. The library that
+espeak-ng comes with could be called instead of starting a program for each phrase, and has a call
+to stop. Loaded once, it had the first of the audio in 0.8 ms where the program takes 4.3, over 40
+phrases, which nobody hears before a phrase of a second or more. But a call that is stuck inside
+this process is one that nothing can end, and a fault in the library would end the walk with it.
+
 That is the other half of the same argument. Refusing bad input at the door is worth doing
 because the alternative is a wrong answer. Refusing to carry on when a peripheral read fails
 is not, because the alternative is four hours in a bag with nothing recorded. Which of the two
