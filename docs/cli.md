@@ -24,6 +24,10 @@ Any other word that is no UTF-8, the name of a file as a rule, is taken as it is
 the byte spelled out: `Log: wa\udcf1lk.jsonl` for a byte F1. So is one typed at a question of
 `--assistant`.
 
+What is printed can be cut short by what reads it, as in `enodia --open-networks LOG | head -1`. The
+command ends there, with status 1, and says so on its error stream where it had more to do than
+print, a `--csv` to write for one.
+
 ## On the walk
 
 ```bash

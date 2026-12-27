@@ -1654,6 +1654,10 @@ its voice at the first such place it said: the pipe to espeak-ng refused the nam
 speaks, that was the end of the thread, and the run went on with nothing of it said from there. The
 pipe is given the mark as well, whatever hands it a name, and espeak-ng says nothing for one.
 
+An answer of Overpass is read that way too. The program never met one: the file of streets is
+written with the mark whatever it is handed. But a program that uses Enodia as a library can draw a
+plan of the answer itself, and could not write it for one such name.
+
 A line can also go deeper than any record does. Python reads JSON by calling itself, once for each
 bracket that is open, and past some depth it stops with a `RecursionError`, which is not the error
 of a line that is no JSON and which nothing that reads a file here was waiting for: one line of
@@ -2430,6 +2434,16 @@ no UTF-8, which a terminal that is not UTF-8 sends for every letter with an acce
 a question of `--assistant` ended it in a traceback. It is read as 3.15 reads it and as a word of
 the command line is, as half of a pair, by which the name of a file typed there is still the name of
 that file.
+
+Whoever reads what is printed may have enough of it before it is over, as `head` has. The next line
+is then a pipe with nobody at the other end, which Python makes an error of: `enodia --open-networks
+LOG | head -1` was the line that was asked for and a traceback, and less than a pipe holds was a
+complaint of Python's own as it ended. A command that only prints ends there now, without a word and
+with status 1. One that had more to do says on its error stream that it was not done. The report of
+`--reconcile` comes before the file of its `--csv`, and ending quietly would leave somebody looking
+for a file that was never written. A command that had done everything by the time the pipe was found
+closed ends as it would have. Only the pipe of the standard output is taken so, by asking the system
+whether anybody has it open: a GPS or a daemon that hangs up is another matter.
 
 ## Adding to the map is a read, a change and a write
 

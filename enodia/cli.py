@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import secrets
+import select
 import sys
 import time
 from collections import deque
@@ -1912,6 +1913,8 @@ def run_again(args: argparse.Namespace, map_file: Path) -> int:
             print(format_run_check(rerun.check()))
             return 0
         streets = streets_behind(args.streets)
+    except BrokenPipeError:  # as in `run_reconcile`
+        raise
     except (GeotagError, NotebookError, OSError, RunCheckError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -2188,6 +2191,9 @@ def run_reconcile(args: argparse.Namespace) -> int:
             path_loss=args.path_loss,
             gps=gps,
         )
+    # `main` sees to a reader that has had enough, which is no failure of any file.
+    except BrokenPipeError:
+        raise
     except (GeotagError, NotebookError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -2306,6 +2312,10 @@ WRITES_ANYTHING = frozenset(
     {"backslashreplace", "ignore", "namereplace", "replace", "xmlcharrefreplace"}
 )
 READS_ANYTHING = frozenset({"backslashreplace", "ignore", "replace", "surrogateescape"})
+NOBODY_READS = (
+    "error: whatever was reading what this prints has closed, so it stopped there. "
+    "Anything it had left to do was not done"
+)
 
 
 @contextmanager
@@ -2367,10 +2377,78 @@ def refusing_nothing() -> Iterator[None]:
         yield
 
 
+def nobody_reads(stream: Any) -> bool:
+    """Whether what is written to a stream goes into a pipe that is closed at the other end."""
+    asked = select.poll()
+    try:
+        asked.register(stream.fileno(), 0)
+        return any(said & (select.POLLERR | select.POLLHUP) for _, said in asked.poll(0))
+    # What a program or a test has put in the place of one need be no file at all.
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def let_go_of(stream: Any) -> None:
+    """Send what is left of what was printed, or drop it where nobody is there to read it.
+
+    Python sends it as it ends otherwise, and where the pipe is closed it says so then, in
+    a traceback that nothing here can catch.
+    """
+    with suppress(AttributeError, OSError, ValueError):
+        stream.flush()
+    if nobody_reads(stream):
+        nowhere = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(nowhere, stream.fileno())
+        os.close(nowhere)
+
+
+def only_prints(args: argparse.Namespace) -> bool:
+    """Whether what a command prints is all there is to it, and nothing is left undone when
+    whoever was reading has read enough."""
+    return bool(
+        args.button == "list"
+        or args.open_networks
+        or args.compare is not None
+        or args.check_map
+        or (args.locate is not None and not args.watch)
+        or (args.reconcile and not (args.csv or args.geojson or args.svg))
+        or (args.shape and not args.svg)
+        or (args.preflight and not args.fix)
+        or args.dataset_list is not None
+        or args.dataset_info
+        or args.dataset_verify
+    )
+
+
 @refusing_nothing()
 def main(argv: Sequence[str] | None = None) -> int:
+    """Do what a command line says, and give the status to end with.
+
+    What is printed may be read by a program that has had enough before it is over, as
+    `head` has. `enodia --open-networks LOG | head -1` printed its line and then a
+    traceback. It ends there and says nothing now, with 1, which is what Python ends
+    with for it. A command that had more to do than print does say so: the report of
+    `--reconcile` comes before the file of its `--csv`, which is then not written.
+    """
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = None
+    try:
+        args = parser.parse_args(argv)
+        return carry_out(parser, args)
+    except BrokenPipeError:
+        # There are other pipes, and sockets. One of those is no matter of who reads this.
+        if not nobody_reads(sys.stdout):
+            raise
+        if args is not None and not only_prints(args):
+            with suppress(OSError):  # which may be the same pipe, by `2>&1`
+                print(NOBODY_READS, file=sys.stderr)
+        return 1
+    finally:
+        let_go_of(sys.stdout)
+
+
+def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    """Do what a command line that has been read says, or refuse it for what it says."""
     status = dataset_cli.run(parser, args)
     if status is not None:
         return status

@@ -1,5 +1,6 @@
 """Tests for the command line."""
 
+import errno
 import hashlib
 import importlib.metadata
 import inspect
@@ -3798,6 +3799,89 @@ def test_what_stands_in_for_standard_output_is_left_as_it_is(monkeypatch):
     with cli.refusing_nothing():
         print("wa\udcf1lk")
     assert printed(spelling) == "wa\\udcf1lk\n" and spelling.errors == "backslashreplace"
+
+
+SAMPLES = Path(__file__).parent.parent / "samples"
+
+
+@pytest.fixture
+def had_enough(monkeypatch):
+    """Standard output is a pipe that whoever was reading has closed, as `head` does.
+
+    What is printed goes into it a line at a time, or waits to be sent as it does as a rule.
+    """
+    opened = []
+
+    def closed(line_buffering=True):
+        reads, writes = os.pipe()
+        os.close(reads)
+        opened.append(os.fdopen(writes, "w", encoding="utf-8"))
+        opened[-1].reconfigure(line_buffering=line_buffering)
+        monkeypatch.setattr(sys, "stdout", opened[-1])
+        return opened[-1]
+
+    yield closed
+    for stream in opened:
+        stream.close()  # which raises for what is left in it, as Python's own does at the end
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["--open-networks", "LOG"],
+        ["--dataset-list", str(SAMPLES)],
+        ["--dataset-info", str(SAMPLES / "dolores")],
+        ["--reconcile", "LOG", "NOTEBOOK"],
+        ["--reconcile", "LOG", "NOTEBOOK", "--check-pace"],
+        ["--locate", "WALK", "--map", "MAP", "--gps", "GPS"],
+    ],
+)
+def test_a_reader_that_has_had_enough_ends_what_only_prints_without_a_word(
+    words, had_enough, capsys
+):
+    # `enodia --open-networks LOG | head -1` was its line and a traceback after it. The
+    # ones that say what is wrong with a file said "Broken pipe" of it.
+    given = {
+        "LOG": str(SAMPLES / "dolores" / "dolores-outing.jsonl"),
+        "NOTEBOOK": str(SAMPLES / "dolores" / "dolores-notebook.txt"),
+        "MAP": str(SAMPLES / "dolores" / "dolores-map.jsonl"),
+        "WALK": str(SAMPLES / "dolores_gps" / "dolores-gps-outing.jsonl"),
+        "GPS": str(SAMPLES / "dolores_gps" / "dolores-gps-track.jsonl"),
+    }
+    had_enough()
+    assert cli.main([given.get(word, word) for word in words]) == 1
+    assert capsys.readouterr().err == ""
+
+
+def test_a_command_that_had_more_to_do_than_print_says_that_it_was_not_done(
+    had_enough, tmp_path, capsys
+):
+    # The report comes before the file, so ending without a word would leave somebody
+    # looking for one that was never written.
+    asked = ["--reconcile", str(SAMPLES / "dolores" / "dolores-outing.jsonl")]
+    asked += [str(SAMPLES / "dolores" / "dolores-notebook.txt"), "--csv", str(tmp_path / "x.csv")]
+    had_enough()
+    assert cli.main(asked) == 1
+    assert capsys.readouterr().err == f"{cli.NOBODY_READS}\n"
+    assert not (tmp_path / "x.csv").exists()
+
+
+def test_what_was_done_before_anybody_noticed_is_done(had_enough, capsys):
+    # What a command prints waits to be sent, and little of it waits until the end: Python
+    # found the pipe closed after everything else, and ended with a complaint and 120.
+    stream = had_enough(line_buffering=False)
+    assert cli.main(["--dataset-list", str(SAMPLES)]) == 0
+    assert capsys.readouterr().err == ""
+    stream.flush()  # to nobody, and without a word
+
+
+def test_a_pipe_of_something_else_is_no_matter_of_who_reads(monkeypatch, capsys):
+    def broken(parser, args):
+        raise BrokenPipeError(errno.EPIPE, "Broken pipe")
+
+    monkeypatch.setattr(cli, "carry_out", broken)
+    with pytest.raises(BrokenPipeError):
+        cli.main(["--check-map"])
 
 
 def test_a_byte_that_is_no_text_is_read_as_it_was_typed(monkeypatch):

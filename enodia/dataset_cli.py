@@ -174,6 +174,8 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int | None
             )
         print(f"Wrote {shown(str(target))}")
         return 0
+    except BrokenPipeError:  # of whoever reads this: `cli.main` sees to it
+        raise
     except (OSError, ValueError, OverflowError, RecursionError) as exc:
         print(f"error: {shown(str(exc))}", file=sys.stderr)
         return 1

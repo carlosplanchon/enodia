@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from enodia import __version__
-from enodia.netlog import counted, read_log, records_for_outing, said_in
+from enodia.netlog import counted, read_log, records_for_outing, said_in, writable
 from enodia.reconcile import (
     DATE_DIRECTIVE,
     MARKED_LINE,
@@ -594,7 +594,10 @@ def post_overpass(
     if status != 200:
         raise GeocodeError(f"{url}: the server answered {status}: {_said(raw)}")
     try:
-        found = said_in(raw)
+        # A name in it may have half of a pair, which no file takes. The file of streets is
+        # written without one whatever it is handed, but a plan drawn of the answer itself
+        # was not written at all.
+        found = writable(said_in(raw))
     except ValueError as exc:
         raise GeocodeError(f"{url}: the answer was not JSON: {_said(raw)}") from exc
     if not isinstance(found, dict):

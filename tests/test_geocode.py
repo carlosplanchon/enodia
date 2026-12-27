@@ -560,6 +560,17 @@ def test_a_partial_answer_carrying_a_remark_is_refused_rather_than_used():
         post_overpass("q", connection=FakeLink(FakeAnswer(body=body)))
 
 
+@pytest.mark.parametrize("spelled", [True, False])
+def test_a_name_in_the_answer_that_no_file_takes_is_one_that_a_file_takes(spelled):
+    # Half of a pair, spelled out as JSON spells it or as the bytes it would be. A plan
+    # drawn of the streets as they were answered was not written, for one name in it.
+    streets = {"elements": [way(1, "Fre\ud83dire", [10, 20]), node(10, -34.9, -56.2)]}
+    body = json.dumps(streets, ensure_ascii=spelled).encode("utf-8", "surrogatepass")
+    found = post_overpass("q", connection=FakeLink(FakeAnswer(body=body)))
+    assert found["elements"][0]["tags"]["name"] == "Fre\ufffdire"
+    assert found["elements"][1] == streets["elements"][1]
+
+
 def test_a_redirect_is_refused_because_nobody_asked_for_the_other_host():
     link = FakeLink(FakeAnswer(status=302, location="https://elsewhere.example/"))
     with pytest.raises(GeocodeError, match=r"redirected to https://elsewhere\.example/"):
