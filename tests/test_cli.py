@@ -2799,6 +2799,44 @@ def test_a_watch_of_every_channel_writes_how_long_each_scan_took(monkeypatch, tm
     capsys.readouterr()
 
 
+@pytest.mark.parametrize("sweep", ["all", "busy"])
+def test_a_card_plugged_in_while_a_run_is_followed_is_described_in_its_log(
+    sweep, monkeypatch, tmp_path, capsys
+):
+    # Its cards scan as one, and the log went on saying that the run was made with the
+    # ones there were at the start.
+    from enodia import fingerprint, provenance
+
+    # The second card at each cycle: none, then one that misses a scan, then another.
+    second = [None, "3:4", "3:4", None, "3:4", None, "5:6"]
+    now = {"cycle": 0}
+
+    def there():
+        return ["wlan0"] + ["wlan1"] * (second[max(now["cycle"] - 1, 0)] is not None)
+
+    def every_card():  # asked once at the start of each cycle
+        now["cycle"] += 1
+        return there()
+
+    def described(interfaces):
+        ids = {"wlan0": "1:2", "wlan1": second[max(now["cycle"] - 1, 0)]}
+        return [{"interface": name, "id": ids[name]} for name in there()]
+
+    mapa, log = two_streets(tmp_path), tmp_path / "watch.jsonl"
+    watching(monkeypatch, [heard("Casa", "Kiosco")] * 14, swept=frozenset({2412}))
+    monkeypatch.setattr(fingerprint.ifpeek, "get_wifi_interfaces", every_card)
+    monkeypatch.setattr(provenance, "radios", described)
+    flags = ["--locate", "--watch", "--voice", "none", "--sweep", sweep, "-t", "0.001"]
+    assert cli.main([*flags, "--map", str(mapa), "--cycles", "7", "--log", str(log)]) == 0
+    said = {
+        at: [radio["id"] for radio in one.capture["radios"]]
+        for at, one in enumerate(cycles_in(log), 1)
+        if one.capture is not None
+    }
+    assert said == {1: ["1:2"], 2: ["1:2", "3:4"], 7: ["1:2", "5:6"]}
+    capsys.readouterr()
+
+
 def test_a_busy_watch_asked_for_no_interval_keeps_the_one_its_planner_chooses(
     monkeypatch, tmp_path, capsys
 ):

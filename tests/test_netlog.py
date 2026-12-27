@@ -1542,6 +1542,33 @@ def test_a_card_that_comes_into_a_walk_is_described_at_its_first_scan(tmp_path):
     assert asked == [2] * 4 + [1] and list(cards_of(path)) == [0, 2, 9]
 
 
+def test_a_card_that_comes_among_others_that_scan_as_one_is_described_there(tmp_path):
+    # The scans of `--locate --watch` name no card: they are what all of them heard. The
+    # ones that answered are told apart, and one that is not among them could not scan.
+    there, asked = [card("wlan0"), card("wlan1")], []
+
+    def cards():
+        asked.append(len(there))
+        return {"radios": list(there), "wifi_cards": None}
+
+    path = tmp_path / "watch.jsonl"
+    log = NetworkLog(path, capture={"radios": there[:1]}, cards=cards)
+    log.record_scan([], heard_by=("wlan0",))
+    log.record_scan([], heard_by=("wlan0", "wlan1"))  # 1: it comes in
+    log.record_scan([], heard_by=("wlan0", "wlan1"))
+    assert asked == [2] and cards_of(path)[1] == [("wlan0", "1:2"), ("wlan1", "1:2")]
+    log.record_scan([], heard_by=("wlan0",))
+    log.record_scan([], heard_by=("wlan0", "wlan1"))  # 4: it is back, and is the same
+    assert asked == [2, 2] and list(cards_of(path)) == [0, 1]
+    log.record_scan([], heard_by=("wlan0",))
+    there[1] = card("wlan1", id="3:4")
+    log.record_scan([], heard_by=("wlan0", "wlan1"))  # 6: and here it is another
+    assert cards_of(path)[6] == [("wlan0", "1:2"), ("wlan1", "3:4")]
+    log.record_scan([])  # of whoever does not say which, nothing is made
+    log.record_scan([], heard_by=("wlan0", "wlan1"))
+    assert asked == [2, 2, 2] and list(cards_of(path)) == [0, 1, 6]
+
+
 def test_what_a_scan_says_recorded_it_has_both_what_was_asked_for_and_the_cards(tmp_path):
     path = tmp_path / "walk.jsonl"
     both = {"radios": [card("wlan0"), card("wlan1")], "wifi_cards": ["a", "b"]}

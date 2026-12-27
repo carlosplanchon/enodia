@@ -2323,6 +2323,8 @@ class InView:
     swept: frozenset[int] | None = None
     asked: frozenset[int] | None = field(default=None, compare=False)
     took: float | None = field(default=None, compare=False)
+    # Which cards it is of: the ones that answered, of the ones that were asked.
+    cards: tuple[str, ...] = field(default=(), compare=False)
 
     def __iter__(self) -> Iterator[SeenNetwork]:
         return iter(self.networks)
@@ -2375,7 +2377,8 @@ def scan_now(
     it, and `clock` is the one it plans by, `time.monotonic` unless another is
     handed in. What it has to say of a card is printed, the first time.
 
-    The look comes with how it went (`InView.asked`, `InView.took`): of a round the
+    The look comes with the cards that answered (`InView.cards`), which is all that is
+    left of whose it is, and with how it went (`InView.asked`, `InView.took`): of a round the
     planner plans, as the planner had it, by its clock. A scan of every channel is timed
     by `timer`, which is no clock that anything is planned by or kept to a pace by.
     """
@@ -2392,6 +2395,7 @@ def scan_now(
     asked: list[frozenset[int] | None] = []
     took = 0.0
     refused = []
+    of = []
     for card in cards:
         try:
             stopped = ifpeek.interface_rfkill(card)
@@ -2429,6 +2433,7 @@ def scan_now(
             continue
         if found is None:  # pragma: no cover - a fresh scan raises rather than answer None
             continue
+        of.append(card)
         answered.append(found.swept)
         asked.append(went[0])
         took += went[1] or 0.0
@@ -2442,7 +2447,13 @@ def scan_now(
                 seen[network.key] = network
     if not answered:
         raise RadioBlocked(", ".join(refused))
-    return InView([*seen.values(), *anonymous], swept_by_any(answered), swept_by_any(asked), took)
+    return InView(
+        [*seen.values(), *anonymous],
+        swept_by_any(answered),
+        swept_by_any(asked),
+        took,
+        tuple(of),
+    )
 
 
 def _fresh_scan(card: str, frequencies: frozenset[int] | None) -> ifpeek.WifiScan:

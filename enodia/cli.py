@@ -1328,6 +1328,7 @@ def run_watch(
                         swept=heard.swept,
                         asked=heard.asked,
                         took=heard.took,
+                        heard_by=heard.cards,
                     )
                 else:
                     scan = record_now(

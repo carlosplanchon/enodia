@@ -818,11 +818,11 @@ def test_a_live_scan_of_every_channel_says_how_long_its_cards_took(monkeypatch):
     monkeypatch.setattr(ifpeek, "wifi_scan", scan)
     ticks = iter([10.0, 11.5, 11.5, 13.75])
     heard = scan_now(["wlan0", "wlan1"], timer=lambda: next(ticks))
-    assert (heard.asked, heard.took) == (None, 3.75)
+    assert (heard.asked, heard.took) == (None, 3.75) and heard.cards == ("wlan0", "wlan1")
     # A card that refused is no part of the look, and neither is the time it took to.
     ticks = iter([10.0, 11.5, 11.5])
     heard = scan_now(["wlan0", "wlan2"], timer=lambda: next(ticks))
-    assert (heard.asked, heard.took) == (None, 1.5)
+    assert (heard.asked, heard.took) == (None, 1.5) and heard.cards == ("wlan0",)
     # How a look went is no part of what was in view.
     assert heard == InView(heard.networks, heard.swept)
 

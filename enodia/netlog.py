@@ -906,6 +906,7 @@ class NetworkLog:
         swept: Iterable[int] | None = None,
         asked: Iterable[int] | None = None,
         took: float | None = None,
+        heard_by: Sequence[str] = (),
     ) -> LogRecord:
         """Record every access point seen in a scan on `interface`, and return the record.
 
@@ -932,6 +933,10 @@ class NetworkLog:
         for every one, and `took` how many seconds it was in coming back, or None where
         nobody timed it (`scan_fields`).
 
+        `heard_by` is the cards that a scan with no `interface` is of, where it is what
+        several heard between them, as those of `--locate --watch` are. It is not written.
+        It is for the log to know when one of them is new to it (`_made_with`).
+
         The record is returned as it was written, its time included, for a run
         that goes on to use the scan: `--locate --watch` fills in what it
         locates from this record, so that the log, read back and filled in,
@@ -943,14 +948,19 @@ class NetworkLog:
         if swept is not None:
             fields["swept"] = frozenset(swept)
         fields.update(scan_fields(asked, took))
+        of = heard_by if interface is None else (interface,)
         record = self._append(
-            SCAN_EVENT, interface, capture=self._made_with(interface), ways=self._ways, **fields
+            SCAN_EVENT, interface, capture=self._made_with(of), ways=self._ways, **fields
         )
+        # Of several cards that scan as one, one that is not in this is one that could not,
+        # and nothing else says so.
+        if interface is None and heard_by:
+            self._looked_at.intersection_update(writable(card) for card in heard_by)
         self._capture = self._ways = None
         return record
 
-    def _made_with(self, interface: str | None) -> dict[str, Any] | None:
-        """What a scan of `interface` is to say recorded it, or None where that is said.
+    def _made_with(self, cards: Iterable[str]) -> dict[str, Any] | None:
+        """What a scan of these cards is to say recorded it, or None where that is said.
 
         The first scan says it, and described the cards there were as the walk began. One
         plugged in half way was in no description, and whoever set the two against each
@@ -958,16 +968,19 @@ class NetworkLog:
         walk its first scan, and again when it is back after it could not scan: what is back
         under a name may be another card. It is said again where that is not what was said.
         """
-        if self._settings is None or self._cards is None or interface is None:
+        if self._settings is None or self._cards is None:
             return self._capture
-        interface = writable(interface)  # as the description has it
-        if interface not in self._looked_at:
-            self._looked_at.add(interface)
-            now = self._cards()
-            radio = _radio_of(now, interface)
+        # By their names as the description has them.
+        new = {writable(card) for card in cards} - self._looked_at
+        if new:
+            self._looked_at |= new
+            now, said = self._cards(), self._settings
             # Of one that cannot be described now, what was said of it stands.
-            if radio is not None and radio != _radio_of(self._settings, interface):
-                self._capture = self._settings = {**self._settings, **now}
+            if any(
+                (radio := _radio_of(now, card)) is not None and radio != _radio_of(said, card)
+                for card in new
+            ):
+                self._capture = self._settings = {**said, **now}
         return self._capture
 
     def record_answer(self, cycle: int, said: dict[str, Any]) -> LogRecord:
