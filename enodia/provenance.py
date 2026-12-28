@@ -29,7 +29,9 @@ from typing import Any, TypeVar
 import ifpeek
 
 from enodia import __version__
+from enodia.anonymize import KeptKey, Names, read_key
 from enodia.netlog import writable
+from enodia.system import config_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 NET = Path("/sys/class/net")
@@ -64,6 +66,20 @@ ANTENNAS = {113: "available_tx", 114: "available_rx", 105: "tx", 106: "rx"}
 # that never said it was done would not be read for ever.
 NETLINK_WAIT_S = 1.0
 NETLINK_MOST = 512
+
+# The key that the cards are named by (`_unit`). A key of its own and not the one of the
+# exports, which a walk has no other use for and which people who publish walks together lend
+# each other (`--key-file`). The first half of an address is its maker's, and the sixteen
+# million there can be of one maker are gone through in half a minute: to whoever has the key,
+# a name is as good as the address.
+CARDS_KEY = "cards.key"
+CARDS = KeptKey(
+    "key for naming the Wi-Fi cards", "it is what gives each of them the same name in every log"
+)
+# An address as the kernel writes one, and two bits of its first byte: that it is of a group
+# of cards, and that nobody was assigned it.
+ADDRESS = re.compile("(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
+OF_A_GROUP, MADE_UP = 0b01, 0b10
 
 T = TypeVar("T")
 
@@ -273,6 +289,46 @@ def _antennas(interface: Path) -> dict[str, int | None] | None:
     return {name: found.get(name) for name in ANTENNAS.values()} if found else None
 
 
+def cards_key() -> tuple[bytes | None, str | None]:
+    """The key that the cards of this machine are named by, made where there is none yet, and
+    a word about it if one is owed.
+
+    None where it cannot be made or read, and the word is then why: the cards have no name,
+    and the walk goes on.
+    """
+    try:
+        return read_key(config_dir() / CARDS_KEY, CARDS)
+    # Anything at all, as with what a card will not say (`_or_none`).
+    except Exception as exc:  # noqa: BLE001
+        return None, f"The Wi-Fi cards have no name in this log. {exc}"
+
+
+def _key_there_is() -> bytes | None:
+    """That key, or None where none was made yet. To ask what a card is makes nothing."""
+    return cards_key()[0] if (config_dir() / CARDS_KEY).exists() else None
+
+
+def _unit(interface: Path, key: bytes) -> str | None:
+    """The name a card goes by, which tells it from another of the same model in every log of
+    this machine, or None where it has no address of its own to be told by.
+
+    Worked out from that address, so that it is the same one every time, and with a key, so
+    that the log says which card it was and nobody gets the address back from it.
+
+    By the address the card was made with, which the kernel shows of the card. The one of its
+    interface is what others see, and a system may change it so as not to be recognised. A
+    card that was made with none is given one by its driver, another each time it is plugged
+    in, and that one says of itself that it is nobody's: a card named by it would be a new one
+    on every walk.
+    """
+    address = (_line(interface / "phy80211" / "macaddress") or "").lower()
+    if not ADDRESS.fullmatch(address) or not address.strip("0:"):
+        return None
+    if int(address[:2], 16) & (OF_A_GROUP | MADE_UP):
+        return None
+    return Names(key).of("card", address)
+
+
 def _or_none(read: Callable[[], T]) -> T | None:
     """What there is to read of a card, or None where it cannot be read."""
     try:
@@ -291,14 +347,18 @@ def radios(interfaces: Sequence[str] | None) -> list[dict[str, Any]]:
     two daemons sweep differently with one card, so this is what a walk made with other
     equipment is to be set against. Every key is in every card, None where the card, its
     driver or the daemon does not say. `interface` is what the scans of a walk call the
-    card they are of. No address and no serial number is read, and the name of an
+    card they are of. No address and no serial number is said, and the name of an
     interface is one only where the system names interfaces by their address (`wlx...`).
+
+    All of that is of the model but for `unit`, the name of the card itself (`_unit`), which
+    is None until a recording has made the key that it takes (`cards_key`).
 
     `driver_version` is the one the driver's module declares, which one that comes with
     the kernel need not: then it is None, and the release of the kernel is what there
     is. The daemon is the one that scans with the card, and a daemon that is running
     and does not have the card is not that.
     """
+    key = _or_none(_key_there_is)
     result = []
     for interface in _wifi(interfaces):
         # A card on USB is the device one up from the interface the kernel drives, and
@@ -312,6 +372,7 @@ def radios(interfaces: Sequence[str] | None) -> list[dict[str, Any]]:
         result.append(
             {
                 "interface": interface.name,
+                "unit": None if key is None else _or_none(partial(_unit, interface, key)),
                 "bus": _linked(device / "subsystem"),
                 "id": ids or _ids(usb, "idVendor", "idProduct"),
                 "subsystem_id": _ids(device, "subsystem_vendor", "subsystem_device"),

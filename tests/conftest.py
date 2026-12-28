@@ -278,10 +278,11 @@ def data_dir_in_tmp(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def config_dir_in_tmp(monkeypatch, tmp_path):
-    """And so does the export key, which is a secret this suite must not leave behind.
+    """And so do the export key and the one that the cards are named by, which are
+    secrets this suite must not leave behind.
 
     Its sibling above covers the logs. Without this one, the first test that
-    exported anything would make a real key in the real home of whoever ran the
-    suite, once, quietly, and it would still be there years later.
+    exported anything, or recorded a walk, would make a real key in the real home
+    of whoever ran the suite, once, quietly, and it would still be there years later.
     """
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))

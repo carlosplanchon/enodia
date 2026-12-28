@@ -141,14 +141,17 @@ decided about it. The versions of Enodia and ifpeek go out as the numbers of a r
 nothing of a checkout. The system and its kernel go out, each card with its bus, its numbers, its
 driver, its firmware, its antennas and its daemon, what `--equipment` said, and how the walk was
 asked to scan. The `interface` of a card is the pseudonym its scans have, since Linux takes any
-name for one and that is what ties a card to what it heard. And every scan keeps what it asked
-for, all that it swept and how long it took: how many channels a card sweeps of the ones it is
-asked for, and in how long, is what it is as an instrument. What that gives up is said every time
-it runs. It is the make of the laptop, and by the channels its card may tune to, which part of
-the world the walk was in, on a walk moved to an artificial origin so as not to say where. What
-`--equipment` said goes out as it was written, so the search for what went in and came out goes
-on looking there, and names an interface or a street it finds in those words. When each network
-was heard, and how long the laptop had been on, stay behind all the same.
+name for one and that is what ties a card to what it heard. The name that the card itself goes by,
+its `unit`, is left out even so. It is one and the same in every log of a laptop, whichever key an
+export is made with, and two walks published under two keys, so that nobody could tell they were
+one person's, would both have it. And every scan keeps what it asked for, all that it swept and
+how long it took: how many channels a card sweeps of the ones it is asked for, and in how long, is
+what it is as an instrument. What that gives up is said every time it runs. It is the make of the
+laptop, and by the channels its card may tune to, which part of the world the walk was in, on a
+walk moved to an artificial origin so as not to say where. What `--equipment` said goes out as it
+was written, so the search for what went in and came out goes on looking there, and names an
+interface or a street it finds in those words. When each network was heard, and how long the
+laptop had been on, stay behind all the same.
 
 **A type closes the fields, and only a domain closes the strings.** Serialising a typed record
 means a field nobody named cannot leave. It says nothing about a field that was named and whose

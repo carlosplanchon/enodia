@@ -132,7 +132,7 @@ from enodia.preflight import (
     run_preflight,
     shutting_the_lid,
 )
-from enodia.provenance import capture_settings, described_cards, interface_number
+from enodia.provenance import capture_settings, cards_key, described_cards, interface_number
 from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
     LastHeard,
@@ -1038,6 +1038,10 @@ def equipment_of(args: argparse.Namespace) -> str | None:
 
 
 def recording_log(path: Path, args: argparse.Namespace) -> NetworkLog:
+    # Before the cards are described: it is what each of them is named by.
+    _, told = cards_key()
+    if told:
+        print(told, flush=True)
     settings = capture_settings(
         args.interface, sweep_of(args), args.interval, args.fresh, equipment_of(args)
     )

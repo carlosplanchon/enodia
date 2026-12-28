@@ -2139,6 +2139,34 @@ firmware's, and on the card this was written with it is the release of the kerne
 log has already. What is kept as the driver's version is the one its module declares, and a
 driver that comes with the kernel declares none.
 
+**Which card it was, and not only which model.** All of that is of the model, and two cards of one
+model can say it of themselves to the last word. When one was changed for the other half way
+through a walk, Enodia looked at the card again, as it does at any that comes in, found it to be
+what it had said and wrote nothing. So each card goes by a name of its own. What tells a card from
+all the rest is the address it was made with, and an address is what this project takes out of
+whatever it shares. So the name is worked out from the address with a key, as a pseudonym of an
+export is: the same card has the same name in every log, and the address is in none.
+
+It is the address of the card and not the one of its interface. That one is what others see, and a
+system may change it so as not to be recognised. The kernel has both and shows them to anybody. A
+card can also come with none, and two drivers that were looked into (mt76 and rtw88) then make one
+up each time it is plugged in. An address made up says so of itself, by one bit of its first byte,
+and a card named by it would be another on every walk, so it has no name. Two cards that their
+maker gave one address to would have one name between them.
+
+The key is not the one of the exports. That one may be lent, so that two people's walks can be told
+to have heard the same routers, and to whoever has the key a name is as good as the address: the
+first half of an address is its maker's, and the sixteen million there can be of one maker were
+gone through in 24 seconds. And a walk, which asks for its key again whenever a card comes in, has
+no other use for the one that everything published rests on. So there is a second one beside the
+first, made as carefully ([Publishing a walk](export.md) says how), and a walk that can neither
+make it nor read it says why and starts all the same, with its cards unnamed.
+
+The name is in the log and in the map, which are their owner's, and goes no further. The manifest
+of a dataset does not have it, and nothing made to share does, `--keep-equipment` or not: every
+other name that is published is another one under another key, and this would be one in all of
+them.
+
 One thing is left out. The daemon's version is not written, since it is ifpeek that asks the
 daemons and it does not ask them that. And for a time the description stayed in the log: the
 manifest of a dataset kept of a card what it had kept before, and what was shared kept none of
@@ -2328,17 +2356,19 @@ at when it gives the walk its first scan, and again when it is back after it cou
 what is back under a name may be another card. With a scan a minute there is time to change one for
 another and have none fail, so the number the kernel has the interface by is read at every scan: it
 gives a new one to each that appears, whatever its name. Where it is not what was said, that scan
-says it all again. A card that only went and came back is said once. The scans of a run that is
-followed are what all its cards heard between them, and name none. So the look says which cards
-answered, and a card that is in one and was not in the one before is looked at. And a side whose
-card is described nowhere, as in the logs written before this, is told to be one nobody can tell.
+says it all again, and one of the same model is not what was said, since each goes by a name of its
+own (*What a walk was made with*). A card that only went and came back is said once. The scans of a
+run that is followed are what all its cards heard between them, and name none. So the look says
+which cards answered, and a card that is in one and was not in the one before is looked at. And a
+side whose card is described nowhere, as in the logs written before this, is told to be one nobody
+can tell.
 
 **The cards are in the manifest now, a field at a time.** What says what a dataset is without
 opening it is its manifest, and which card made it is part of that. Schema 2 has each card as
 the log describes it, and what `--equipment` said. A card is taken by the fields one is known to
-have, and a manifest with any other is refused: what a later Enodia says of a card waits in the
-log for a layout with a place for it. Schema 1 is read as it always was, and a revision of one
-is written in schema 2 from what its log says.
+have, and a manifest with any other is refused: what a later Enodia says of a card, as the name
+it goes by, waits in the log for a layout with a place for it. Schema 1 is read as it always
+was, and a revision of one is written in schema 2 from what its log says.
 
 **To share it is to be asked.** What is shared kept none of it, and still keeps none unless told.
 The number a maker gives its variant of a card tells the make of the laptop, and the channels a

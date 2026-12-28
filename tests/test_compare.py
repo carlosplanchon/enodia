@@ -12,6 +12,7 @@ from enodia.compare import (
     HELD_S,
     PAIRS_TO_TELL,
     SAME_MOMENT_S,
+    WHICH_UNIT,
     CompareError,
     Readings,
     Side,
@@ -426,6 +427,38 @@ def test_two_recordings_of_the_same_equipment_say_so_and_one_that_says_nothing_s
     assert "differ in" not in told and "say the same" not in told
 
 
+THIS, THAT = "card-1c8a74f992ae", "card-93b05de1277f"
+
+
+def test_two_cards_of_one_model_are_told_apart_by_the_name_each_goes_by(tmp_path):
+    def of(name, *cards):
+        return side(tmp_path, name, walked(name, first=recorded(radios=list(cards))))
+
+    mine, theirs = of("a", CARD | {"unit": THIS}), of("b", CARD | {"unit": THAT})
+    assert made_with(mine)[:3] == [
+        ("card", "iwlwifi 1234:5678 on pci, variant 1234:0001, revision 20"),
+        ("unit", THIS),
+        ("firmware", "fw-77"),
+    ]
+    assert differences(mine, theirs) == [WHICH_UNIT]
+    told = unwrapped(format_comparison(compare_logs(mine, theirs)))
+    assert "By their logs the two differ in the card itself (two of one model)." in told
+    assert f"unit {THIS}" in told and f"unit {THAT}" in told
+    # It comes before the rest of what they differ in, and is a difference beside others.
+    newer = of("c", CARD | {"unit": THAT, "firmware": "fw-78"})
+    assert differences(mine, newer) == [WHICH_UNIT, "the firmware"]
+    assert differences(of("d", CARD | {"unit": THIS}, DONGLE | {"unit": THAT}), mine)[0] == (
+        "the card"
+    )
+    # That two of two models are two goes without saying.
+    assert WHICH_UNIT not in differences(mine, of("e", DONGLE | {"unit": THAT}))
+    # One that has no name, or whose log gives it none, may be the same one or another.
+    for unnamed in (CARD | {"unit": None}, CARD, CARD | {"unit": 7}):
+        one = of("f", unnamed)
+        assert "unit" not in dict(made_with(one)) and differences(mine, one) == []
+        assert differences(one, one) == []
+
+
 def test_what_a_log_says_of_its_equipment_is_printed_only_as_far_as_it_is_words(tmp_path):
     # Whoever wrote the file wrote that too: an older log has the cards in a word each, a
     # recording asked to scan otherwise on the way says from where, and what is no word,
@@ -464,6 +497,7 @@ def test_what_a_log_says_of_its_equipment_is_printed_only_as_far_as_it_is_words(
 
 
 CARDS_LINE = "iwlwifi 1234:5678 with firmware fw-77"
+NAMED = RECORDED | {"radios": [CARD | {"unit": THIS}]}
 
 
 @pytest.mark.parametrize(
@@ -474,6 +508,25 @@ CARDS_LINE = "iwlwifi 1234:5678 with firmware fw-77"
         ([RECORDED], f"{CARDS_LINE}, in the backpack"),
         # Gone on with the same, it is the same, and with another card there is one more.
         ([RECORDED, RECORDED], f"{CARDS_LINE}, in the backpack"),
+        # By its name where it has one, and another of its model is one more by that.
+        ([NAMED], f"iwlwifi 1234:5678 ({THIS}) with firmware fw-77, in the backpack"),
+        (
+            [NAMED, RECORDED | {"radios": [CARD | {"unit": THAT}], "equipment": None}, NAMED],
+            (
+                f"iwlwifi 1234:5678 ({THIS}) with firmware fw-77, in the backpack, "
+                f"iwlwifi 1234:5678 ({THAT}) with firmware fw-77"
+            ),
+        ),
+        # And so is one that has none of its own, which its log says. One that an Enodia with
+        # no names for the cards began with is the one that a later Enodia names.
+        (
+            [NAMED, RECORDED | {"radios": [CARD | {"unit": None}]}],
+            f"iwlwifi 1234:5678 ({THIS}) with firmware fw-77, in the backpack, {CARDS_LINE}",
+        ),
+        (
+            [RECORDED, NAMED],
+            f"in the backpack, iwlwifi 1234:5678 ({THIS}) with firmware fw-77",
+        ),
         (
             [RECORDED, RECORDED | {"radios": [CARD, DONGLE]}],
             f"{CARDS_LINE}, in the backpack, mt7921u abcd:0002 with firmware fw-2024",
@@ -617,6 +670,19 @@ def test_a_side_says_from_where_it_went_on_with_another_card(tmp_path):
         "fw-2025",
     ]
     assert [label for label, _ in made_with(first)].count("card") == 1
+    # Another of the same model is another, by its name or by having none.
+    for one, other, rows_of_it in (
+        ({"unit": THIS}, {"unit": THAT}, 2),
+        ({"unit": THIS}, {"unit": None}, 2),
+        ({"unit": THIS}, {"unit": THIS}, 1),
+        # One that an Enodia with no names for the cards began with, and a later one went on.
+        ({}, {"unit": THIS}, 1),
+    ):
+        rows = both_cards()
+        rows[0]["capture"] = RECORDED | {"radios": [CARD, DONGLE | one]}
+        rows[61] = recorded(radios=[CARD, DONGLE | other]) | rows[61]
+        _, second = two_cards("walk", one_log(tmp_path, rows))
+        assert [label for label, _ in made_with(second)].count("card") == rows_of_it
     # Two cards under one daemon are under the same as one that is.
     whole = side(tmp_path, "both", walked(first=recorded(radios=[CARD, CARD | {"id": "1:2"}])))
     alone = side(tmp_path, "one", walked("b", phase=1.0, first=recorded()))

@@ -603,6 +603,7 @@ MADE_WITH = {
     "radios": [
         {
             "interface": "wlan0",
+            "unit": "card-0123456789ab",
             "bus": "pci",
             "id": "1234:5678",
             "subsystem_id": "1234:0001",
@@ -664,7 +665,7 @@ def test_keeping_the_equipment_publishes_the_instrument_with_the_readings(tmp_pa
         "kernel": "6.12.1",
         "wifi_cards": ["iwlwifi 1234:5678"],
         "radios": [
-            {key: card[key] for key in card if key != "serial"}
+            {key: card[key] for key in card if key not in ("serial", "unit")}
             | {
                 "interface": radio,
                 "antennas": {"available_tx": 3, "available_rx": 3, "tx": 3, "rx": 1},
@@ -680,9 +681,12 @@ def test_keeping_the_equipment_publishes_the_instrument_with_the_readings(tmp_pa
     assert [(row["asked"], row["swept"], row["took_ms"]) for row in rows] == [
         ([2412, 2437], [2412, 2437, 5180], 1900)
     ] * 3
-    # Nothing of a checkout, of a later Enodia, nor the name somebody gave the interface.
-    for word in ("c" * 40, "git_", "later Enodia", "wlan0", "0.7.0"):
+    # Nothing of a checkout, of a later Enodia, nor the name somebody gave the interface. And
+    # not the one the card goes by, which is in every log of its laptop: two walks exported
+    # under two keys, for nobody to tell that they are one person's, would both have it.
+    for word in ("c" * 40, "git_", "later Enodia", "wlan0", "0.7.0", "card-", '"unit"'):
         assert word not in log
+    assert done.survived == ()
     # And it reads back as a log does.
     first, second, _ = read_log(done.log)
     assert first.capture == rows[0]["capture"] and second.capture is None
@@ -701,6 +705,13 @@ def test_what_was_said_of_the_equipment_goes_out_as_it_was_written_and_is_search
     assert json.loads(log.splitlines()[0])["capture"]["equipment"] == "the card of wlan0 on a cable"
     assert done.survived == (("wlan0", 1),)
     assert "still in what came out of it" in format_export(done)
+
+
+def test_the_name_a_card_goes_by_is_looked_for_in_what_came_out(tmp_path, monkeypatch):
+    # As if somebody had put it among what goes out, which is what the search is for.
+    monkeypatch.setattr(anonymize, "RADIO_WORDS", (*anonymize.RADIO_WORDS, "unit"))
+    done, log, _ = exported(tmp_path, files=instrumented(tmp_path), keep_equipment=True)
+    assert "card-0123456789ab" in log and done.survived == (("card-0123456789ab", 1),)
 
 
 def test_keeping_the_equipment_of_a_log_that_says_none_of_it_says_so(tmp_path):
@@ -911,7 +922,7 @@ def test_an_export_key_that_is_not_a_key_is_refused(tmp_path):
     # in the export would be worked out by whoever received it.
     empty = tmp_path / "vacia.key"
     empty.write_bytes(b"")
-    with pytest.raises(ExportError, match="holds 0 bytes and an export key is 32"):
+    with pytest.raises(ExportError, match=r"holds 0 bytes and a key is 32\..*--key-file"):
         read_key(empty)
 
     short = tmp_path / "corta.key"

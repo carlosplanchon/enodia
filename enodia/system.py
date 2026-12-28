@@ -85,12 +85,12 @@ def data_dir(environ: Mapping[str, str] | None = None, home: Path | None = None)
 def config_dir(environ: Mapping[str, str] | None = None, home: Path | None = None) -> Path:
     """Where what Enodia is told goes: `$XDG_CONFIG_HOME/enodia`, or `~/.config/enodia`.
 
-    Apart from the data directory, which is where the walks go. The one thing
-    that lives here is the key `--export-public` pseudonymises with, and a
-    secret has no business sitting among the outings: `session_log_path` picks
-    the newest file in the data directory to resume from, and a directory Enodia
-    writes logs into is not the place to leave something that must not be
-    published by accident.
+    Apart from the data directory, which is where the walks go. All that lives
+    here is the key `--export-public` pseudonymises with and the one that the
+    Wi-Fi cards are named by, and a secret has no business sitting among the
+    outings: `session_log_path` picks the newest file in the data directory to
+    resume from, and a directory Enodia writes logs into is not the place to
+    leave something that must not be published by accident.
     """
     environ = os.environ if environ is None else environ
     base = environ.get("XDG_CONFIG_HOME")

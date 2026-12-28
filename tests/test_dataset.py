@@ -90,34 +90,43 @@ def test_capture_settings_once_per_recording_run_even_when_resuming(tmp_path, mo
     assert (out / "outing.jsonl").read_bytes() == path.read_bytes()
 
 
-def test_a_card_plugged_in_on_the_way_is_in_the_manifest_and_in_what_is_shared(
-    tmp_path, monkeypatch
-):
-    # The manifest had one card, of a walk with the scans of two in its log.
+@pytest.fixture
+def plug_in(tmp_path, monkeypatch):
+    """Puts a card in a /sys/class/net of this test's own, in the place of any that had its
+    name, with the number the kernel has it by and the address it was made with."""
     net = tmp_path / "net"
     monkeypatch.setattr(provenance, "NET", net)
     monkeypatch.setattr(provenance.ifpeek, "wifi_daemon", lambda card: None)
     for unasked in ("_firmware", "_antennas"):
         monkeypatch.setattr(provenance, unasked, lambda card: None)
 
-    def plug_in(card, product):
-        (net / card / "wireless").mkdir(parents=True)
-        (net / card / "device").mkdir()
-        (net / card / "device" / "vendor").write_text("0x1234\n")
-        (net / card / "device" / "device").write_text(f"{product}\n")
-        (net / card / "ifindex").write_text(f"{int(product, 16)}\n")
+    def plug(card, product, number, address="00:00:00:00:00:00"):
+        shutil.rmtree(net / card, ignore_errors=True)
+        for folder in ("wireless", "phy80211", "device"):
+            (net / card / folder).mkdir(parents=True)
+        for file, said in (
+            ("device/vendor", "0x1234"),
+            ("device/device", product),
+            ("ifindex", number),
+            ("phy80211/macaddress", address),
+        ):
+            (net / card / file).write_text(f"{said}\n")
 
-    plug_in("wlan0", "0x0001")
+    return plug
+
+
+def test_a_card_plugged_in_on_the_way_is_in_the_manifest_and_in_what_is_shared(tmp_path, plug_in):
+    # The manifest had one card, of a walk with the scans of two in its log.
+    plug_in("wlan0", "0x0001", 1)
     path = tmp_path / "walk.jsonl"
     log = cli.recording_log(path, cli.build_parser().parse_args([]))
     log.record_scan([], "wlan0", 1)
-    plug_in("wlan1", "0x0002")
+    plug_in("wlan1", "0x0002", 2)
     for cycle in (2, 3):
         log.record_scan([], "wlan0", cycle)
         log.record_scan([], "wlan1", cycle)
     # And one changed for another under its name, with no scan failed to say so.
-    shutil.rmtree(net / "wlan1")
-    plug_in("wlan1", "0x0003")
+    plug_in("wlan1", "0x0003", 3)
     log.record_scan([], "wlan1", 4)
     dataset.create(path, tmp_path / "own")
     dataset.export(tmp_path / "own", tmp_path / "shared", b"k" * 32, keep_equipment=True)
@@ -128,6 +137,50 @@ def test_a_card_plugged_in_on_the_way_is_in_the_manifest_and_in_what_is_shared(
             (3, ["1234:0001", "1234:0002"]),
             (6, ["1234:0001", "1234:0003"]),
         ]
+
+
+def test_a_card_changed_for_another_of_its_model_is_in_the_log_and_in_nothing_that_is_shared(
+    tmp_path, plug_in, capsys
+):
+    # They say all the same of themselves, so the log went on as if there had been no change.
+    def walks(name):
+        return cli.recording_log(tmp_path / name, cli.build_parser().parse_args([]))
+
+    def units(log):
+        rows = enumerate(read_log(log.path), 1)
+        return {at: row.capture["radios"][0]["unit"] for at, row in rows if row.capture}
+
+    first, second = "00:00:5e:00:53:01", "00:00:5e:00:53:02"
+    plug_in("wlan0", "0x0001", 3, first)
+    log = walks("walk.jsonl")
+    assert "A new key for naming the Wi-Fi cards was made in" in capsys.readouterr().out
+    log.record_scan([], "wlan0", 1)
+    plug_in("wlan0", "0x0001", 4, second)
+    log.record_scan([], "wlan0", 2)
+    plug_in("wlan0", "0x0001", 5, second)  # out and in again, and the same
+    log.record_scan([], "wlan0", 3)
+    named = units(log)
+    assert list(named) == [1, 2] and named[1] != named[2]
+    assert all(name.startswith("card-") for name in named.values())
+    # On the next walk it goes by the same, and there is no more to say of the key.
+    later = walks("later.jsonl")
+    later.record_scan([], "wlan0", 1)
+    assert units(later) == {1: named[2]} and capsys.readouterr().out == ""
+    # The manifest has the cards by the fields of its layout, and the log beside it is the log.
+    # What is made to share has the cards there too, and in neither what each goes by.
+    own, shared = tmp_path / "own", tmp_path / "shared"
+    dataset.create(log.path, own)
+    left = dataset.export(own, shared, b"k" * 32, keep_equipment=True)
+    assert (own / "outing.jsonl").read_bytes() == log.path.read_bytes() and not left
+    for made in (own, shared):
+        runs = dataset.verify(made)["captures"]
+        assert [(run["first_scan"], run["radios"][0]["id"]) for run in runs] == [
+            (1, "1234:0001"),
+            (2, "1234:0001"),
+        ]
+    told = "".join(one.read_text() for one in (own / "manifest.json", *shared.iterdir()))
+    for word in ("card-", '"unit"', first, second):
+        assert word not in told
 
 
 def test_hardware_fields_use_only_the_selected_radio(tmp_path, monkeypatch):

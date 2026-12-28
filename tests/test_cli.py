@@ -48,6 +48,7 @@ from enodia.netlog import SeenNetwork, read_log
 from enodia.preflight import OK, WARN, Check, Step
 from enodia.reconcile import check_passes, reconcile
 from enodia.replay import Rerun, check_run, ways_from_json, ways_to_json
+from enodia.system import config_dir
 from enodia.voice import ESpeak
 
 
@@ -302,23 +303,47 @@ def test_sweep_left_out_is_refused_nowhere(flags, monkeypatch):
     assert len(ran) == 1
 
 
+class OneScan:
+    """A walk of a single scan, with nothing in it."""
+
+    marks = 0
+
+    def __init__(self, **kwargs):
+        self.log = kwargs["log"]
+
+    def close(self, timeout=5.0):
+        pass
+
+    def scan_networks_loop(self, cycles=0):
+        self.log.record_scan([])
+
+
+def test_a_walk_starts_whatever_becomes_of_the_key_its_cards_are_named_by(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli, "WifiMonitor", OneScan)
+    log, kept = tmp_path / "walk.jsonl", config_dir() / "cards.key"
+    kept.parent.mkdir(parents=True)
+
+    def said():
+        assert cli.main(["--voice", "none", "--button", "off", "--log", str(log)]) == 0
+        return capsys.readouterr().out.splitlines()
+
+    kept.write_bytes(b"short")
+    assert (
+        f"The Wi-Fi cards have no name in this log. {kept} holds 5 bytes and a key is 32. "
+        "Delete it to have a new one made."
+    ) in said()
+    kept.unlink()
+    made = f"A new key for naming the Wi-Fi cards was made in {kept}. Keep it: "
+    assert sum(line.startswith(made) for line in said()) == 1
+    assert not any("cards" in line for line in said())  # once made there is no more to say
+    assert [one.is_scan for one in read_log(log)] == [True] * 3
+
+
 def test_what_a_walk_is_made_with_is_written_with_what_recorded_it(tmp_path, monkeypatch):
     # On one line, whatever it was typed on, in the first scan of the log.
-    created = {}
-
-    class FakeMonitor:
-        marks = 0
-
-        def __init__(self, **kwargs):
-            created.update(kwargs)
-
-        def close(self, timeout=5.0):
-            pass
-
-        def scan_networks_loop(self, cycles=0):
-            created["log"].record_scan([])
-
-    monkeypatch.setattr(cli, "WifiMonitor", FakeMonitor)
+    monkeypatch.setattr(cli, "WifiMonitor", OneScan)
     walk = ["--voice", "none", "--button", "off", "--log", str(tmp_path / "walk.jsonl")]
     said = "  antenna of 5 dBi,\n on the strap\tof the backpack "
     assert cli.main([*walk, "--equipment", said]) == 0
@@ -953,12 +978,14 @@ def test_button_path_takes_any_key(monkeypatch, capsys, tmp_path):
 
 
 def test_button_without_permission_is_announced(monkeypatch, capsys, tmp_path):
-    from enodia import button as button_module
+    really_open = os.open
 
-    def refuse(path, flags):
-        raise PermissionError(13, "Permission denied")
+    def refuse(path, *how, **more):
+        if str(path) == str(tmp_path / "event0"):
+            raise PermissionError(13, "Permission denied")
+        return really_open(path, *how, **more)
 
-    monkeypatch.setattr(button_module.os, "open", refuse)
+    monkeypatch.setattr(os, "open", refuse)
     ButtonFakeMonitor.used = None
     monkeypatch.setattr(cli, "WifiMonitor", ButtonFakeMonitor)
     monkeypatch.setattr(cli, "list_input_devices", list)

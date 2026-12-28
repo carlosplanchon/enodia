@@ -3743,11 +3743,14 @@ def test_the_command_follows_a_run_on_the_terminal(desk, follow, tapes):
     status, sent = desk([*follow.command, *follow.kept, "--cycles", "30"])
     assert status == 0 and termios.tcgetattr(desk.here) == before
     first, drawn, after = on_screen(sent)
-    assert first.splitlines() == [
+    beside, key, *rest = first.splitlines()
+    assert [beside, *rest] == [
         f"Setting each answer against the GPS in {follow.gps}",
         f"Recording scans to {follow.log}",
         LID,
     ]
+    # The first log of a machine makes the key of its cards, and says so before the screen.
+    assert key.startswith("A new key for naming the Wi-Fi cards was made in ")
     assert " live on mapa.jsonl, into corrida.jsonl " in drawn
     # Not a line for each scan, nor for each thing that is said, is written over it.
     assert "Say (" not in sent and "Cannot scan" not in sent and "not on the map\r\n" not in sent

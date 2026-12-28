@@ -40,8 +40,9 @@ description of each card is among them, down to its firmware and its antennas, w
 `--equipment` said. Two datasets can then be told apart by what they were made with from their
 manifests alone, and [`--compare`](cli.md#two-sets-of-equipment-on-one-walk) sets their logs
 against each other. A card is taken by the fields the table names, so what a later Enodia says of
-one stays in the packaged log until a layout has a place for it. A public export has none of it
-unless `--keep-equipment` asks for it.
+one stays in the packaged log until a layout has a place for it, as the name that each card goes
+by does (`unit`). A public export has none of it unless `--keep-equipment` asks for it, and that
+name not even then.
 
 The log of a run that was followed also says which map the run had and how it went about its
 answers, and what it said after each scan. All of that stays in the packaged log as well, and
@@ -133,7 +134,7 @@ away, and a real name there would.
 | `schema_version` | Integer layout version. Unknown layouts are refused. |
 | `dataset_id`, `dataset_version` | Stable outing ID and independent three-part numeric revision. Starts at `1.0.0` and must increase for a revision. |
 | `captures[]` | One entry per recording run, and one more from each scan at which its cards or what was asked of them changed, with a one-based `first_scan` index, Enodia and ifpeek versions, Git revision and dirty flag where available, OS, kernel, Wi-Fi drivers and product IDs (`wifi_cards`), each card as an instrument (`radios`), what `--equipment` said (`equipment`), requested sweep, interval and fresh-scan setting. |
-| `captures[].radios[]` | One entry per Wi-Fi card, as [the log](formats.md#log-format) has it: `interface`, `bus`, `id`, `subsystem_id`, `revision`, `driver`, `driver_version`, `firmware`, `antennas` (`available_tx`, `available_rx`, `tx`, `rx`), `daemon` and `takes_frequencies`. Null for a log that describes no card. |
+| `captures[].radios[]` | One entry per Wi-Fi card, as [the log](formats.md#log-format) has it but for its `unit`: `interface`, `bus`, `id`, `subsystem_id`, `revision`, `driver`, `driver_version`, `firmware`, `antennas` (`available_tx`, `available_rx`, `tx`, `rx`), `daemon` and `takes_frequencies`. Null for a log that describes no card. |
 | `processing` | Software that packaged, built or exported this revision. Includes the operation, pace when building, and whether GPS placed scans. |
 | `notebook_source` | `button` or `gps` when documented, `provided` for a supplied notebook, null if absent. |
 | `privacy` | Pseudonymization status and whether the export retained places, times and the equipment (`equipment_kept`). A private dataset has all three. |

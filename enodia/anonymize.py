@@ -148,9 +148,10 @@ FOLDED_KINDS = ("street", "place")
 # that wrote the field on a mark or a suspend would be inventing a reading.
 CARRY_NETWORKS = (SCAN_EVENT, NEW_EVENT)
 # The fields of the source files that carry a name or an address somebody chose,
-# looked for again in what is about to be written. The rest of a record is
-# numbers, and a number going out unchanged is the point of the exercise.
-IDENTIFYING = ("bssid", "ssid", "interface", "reason")
+# looked for again in what is about to be written, and the name each card of the
+# walk goes by. The rest of a record is numbers, and a number going out unchanged
+# is the point of the exercise.
+IDENTIFYING = ("bssid", "ssid", "interface", "reason", "unit")
 # The two fields published as they stand when the value is one this knows. Only
 # the values outside the domain are looked for: a known one is in the export on
 # purpose, and searching for it would report `open` forty times on every walk.
@@ -185,13 +186,31 @@ class ExportError(ValueError):
     """The export cannot be made, and says why rather than writing half of one."""
 
 
+@dataclass(frozen=True)
+class KeptKey:
+    """One of the keys that Enodia keeps, as whoever has it is told of it: what it is, why it
+    is to be kept, and what there is to do about a broken one besides deleting it."""
+
+    called: str
+    why: str
+    or_else: str = ""
+
+
+EXPORT_KEY = KeptKey(
+    "export key",
+    "it is what makes the pseudonyms of one export match the pseudonyms of the next",
+    ", or name another with --key-file",
+)
+
+
 def key_path(environ: Any = None, home: Path | None = None) -> Path:
     """Where the export key lives, unless one is named on the command line."""
     return config_dir(environ, home) / KEY_FILE
 
 
-def read_key(path: Path) -> tuple[bytes, str | None]:
-    """The export key, made on first use, and a word about it if one is owed.
+def read_key(path: Path, which: KeptKey = EXPORT_KEY) -> tuple[bytes, str | None]:
+    """The export key, or another kept the same way, made on first use, and a word about it
+    if one is owed.
 
     Made once and kept, so that a walk exported this month and one exported next
     year use the same pseudonyms, which is what publishing an experiment in
@@ -236,22 +255,24 @@ def read_key(path: Path) -> tuple[bytes, str | None]:
             entry = True
         if entry:
             told = None
-            found, there = _read_secret(path)
+            found, there = _read_secret(path, which)
             if len(found) != KEY_BYTES:
                 # An empty key is one anybody can compute, so every pseudonym in
                 # the export would be worked out by whoever received it. A short
                 # one is also what a machine that lost power mid-write leaves,
                 # which is why the length is checked rather than assumed.
                 raise ExportError(
-                    f"{path} holds {there.st_size} bytes and an export key is {KEY_BYTES}. "
-                    "Delete it to have a new one made, or name another with --key-file."
+                    f"{path} holds {there.st_size} bytes and a key is {KEY_BYTES}. "
+                    f"Delete it to have a new one made{which.or_else}."
                 )
             mode = stat.S_IMODE(there.st_mode)
             if mode & 0o077:
                 # Said and not corrected. The file is the operator's, and a
                 # program that quietly tightened the permissions on something it
                 # found would be making a decision that is not its own.
-                told = f"{path} can be read by others (mode {mode:04o}), and it is the export key."
+                told = (
+                    f"{path} can be read by others (mode {mode:04o}), and it is the {which.called}."
+                )
             return found, told
         made = secrets.token_bytes(KEY_BYTES)
         try:
@@ -260,13 +281,10 @@ def read_key(path: Path) -> tuple[bytes, str | None]:
             # Somebody else made one between the look and the write. Theirs is
             # the key now, and round again to read it.
             continue
-        return made, (
-            f"A new export key was made in {path}. Keep it: it is what makes the pseudonyms "
-            "of one export match the pseudonyms of the next."
-        )
+        return made, f"A new {which.called} was made in {path}. Keep it: {which.why}."
 
 
-def _read_secret(path: Path) -> tuple[bytes, os.stat_result]:
+def _read_secret(path: Path, which: KeptKey) -> tuple[bytes, os.stat_result]:
     """A secret, read only once the name has said it is a regular file.
 
     `O_NONBLOCK` so that opening it cannot wait, and `fstat` on the descriptor
@@ -279,14 +297,14 @@ def _read_secret(path: Path) -> tuple[bytes, os.stat_result]:
     except OSError as exc:
         raise ExportError(
             f"{path} is a name that does not lead to a file that can be read "
-            f"({exc.strerror}). Delete it, or name another with --key-file."
+            f"({exc.strerror}). Delete it{which.or_else}."
         ) from exc
     try:
         there = os.fstat(handle)
         if not stat.S_ISREG(there.st_mode):
             raise ExportError(
-                f"{path} is not a regular file, and an export key is 32 bytes in one. "
-                "Delete it, or name another with --key-file."
+                f"{path} is not a regular file, and a key is {KEY_BYTES} bytes in one. "
+                f"Delete it{which.or_else}."
             )
         return os.read(handle, KEY_BYTES + 1), there
     finally:
@@ -542,10 +560,14 @@ def _words(value: Any) -> str | None:
 def public_radio(names: Names, radio: Mapping[str, Any]) -> dict[str, Any]:
     """One card of a recording as it goes out with `--keep-equipment`.
 
-    Everything `provenance.radios` reads of it, which is what the card is and what runs
-    it, and nothing that says whose it is. The interface is the exception: Linux takes
-    any name for one, so it goes out under the pseudonym the scans of the walk call it
-    by, which is what ties a card to what it heard.
+    What `provenance.radios` says of it, which is what the card is and what runs it, and
+    nothing that says whose it is. The interface is the exception: Linux takes any name
+    for one, so it goes out under the pseudonym the scans of the walk call it by, which is
+    what ties a card to what it heard.
+
+    The name that the card itself goes by (`unit`) stays behind. It is one and the same in
+    every log of its laptop, whichever key an export is made with, and two walks published
+    under two keys, so that nobody could tell they were one person's, would both have it.
     """
     interface = _words(radio.get("interface"))
     antennas, takes = radio.get("antennas"), radio.get("takes_frequencies")
@@ -823,10 +845,14 @@ def what_went_in(
             continue
         if not isinstance(fields, dict):
             continue
-        networks = fields.get("networks")
+        capture = fields.get("capture")
         holders = [fields]
-        if isinstance(networks, list):
-            holders += [one for one in networks if isinstance(one, dict)]
+        for several in (
+            fields.get("networks"),
+            capture.get("radios") if isinstance(capture, dict) else None,
+        ):
+            if isinstance(several, list):
+                holders += [one for one in several if isinstance(one, dict)]
         for holder in holders:
             went.update(
                 value for key in wanted if isinstance(value := holder.get(key), str) and value

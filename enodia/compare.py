@@ -717,6 +717,7 @@ def two_cards(name: str, records: Sequence[LogRecord]) -> tuple[Side, Side]:
 # --- What each was made with, as its log says ------------------------------------
 
 LABEL = 11  # the widest of the words a line of it begins with, and the space after
+UNIT = "unit"  # the one with the name that a card goes by
 # What a card says of itself in a word each, and what a daemon does with what it is asked.
 CARD = ("driver", "id", "bus", "subsystem_id", "revision", "driver_version", "firmware", "daemon")
 SWEEPS = {
@@ -772,6 +773,9 @@ def _card(radio: Mapping[str, Any]) -> list[tuple[str, str]]:
         if said[key] is not None
     ]
     rows = [("card", ", ".join(parts))]
+    unit = _word(radio.get("unit"))
+    if unit is not None:
+        rows.append((UNIT, unit))
     if said["firmware"] is not None:
         rows.append(("firmware", said["firmware"]))
     antennas = _antennas(radio.get("antennas"))
@@ -842,16 +846,18 @@ def made_with(side: Side) -> list[tuple[str, str]]:
         return []
     _, capture = said[0]
     rows: list[tuple[str, str]] = []
-    of_it: list[tuple[str, str]] = []
-    in_full = False  # as `radios` has a card, which says more of the same one than a line
+    # The cards as the one before had them: none of them where it had a line to a card, which
+    # says less of the same one.
+    before: Sequence[Mapping[str, Any]] | None = None
     for at, one in said:
-        now, fully = _of_the_card(one, side.card), bool(_radios(one, side.card))
-        if now and (not of_it or (in_full and now != of_it)):
+        now, radios = _of_the_card(one, side.card), _radios(one, side.card)
+        if not now:
+            continue
+        if before is None or (before and not _same_cards(radios, before)):
             (label, words), *rest = now
-            rows += [(label, f"from its scan {at}, {words}" if of_it else words), *rest]
-        if now:
-            of_it, in_full = now, fully
-    if side.card is not None and not of_it:
+            rows += [(label, words if before is None else f"from its scan {at}, {words}"), *rest]
+        before = radios
+    if side.card is not None and before is None:
         rows.append(("card", "its log does not say which"))
     system = [_word(capture.get("os"))]
     kernel = _word(capture.get("kernel"))
@@ -875,29 +881,51 @@ def made_with(side: Side) -> list[tuple[str, str]]:
     return rows
 
 
+def _same_cards(now: Sequence[Mapping[str, Any]], before: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether two runs of a walk describe the same cards. One of an Enodia that named none
+    says all of a card but which unit it is, and what it does not say is no difference."""
+    named = all("unit" in radio for radio in (*now, *before))
+    one, other = (
+        [row for radio in radios for row in _card(radio) if named or row[0] != UNIT]
+        for radios in (now, before)
+    )
+    return one == other
+
+
 def recorded_with(captures: Iterable[Mapping[str, Any]]) -> str | None:
     """What a walk was recorded with, in a line: each card it had, with its firmware, and what
     its owner had to say of it. None where the walk says nothing of that.
 
     `captures` are what each run of it said (`capture`), in order. A card that came in on the
-    way, or that took the place of another, is one more.
+    way, or that took the place of another, is one more. One that an Enodia with no names for
+    the cards began the walk with is not, where a later one went on with it and named it.
     """
-    said: list[str | None] = []
+    said: list[tuple[str | None, bool]] = []  # each with whether that is all there is to say
+    named = set()
     for capture in captures:
         radios = _radios(capture, None)
         for radio in radios:
-            card, firmware = _which_card(radio) or "a card", _word(radio.get("firmware"))
-            said.append(card if firmware is None else f"{card} with firmware {firmware}")
+            card, unit = _which_card(radio) or "a card", _word(radio.get("unit"))
+            firmware = _word(radio.get("firmware"))
+            runs = "" if firmware is None else f" with firmware {firmware}"
+            if unit is not None:
+                named.add(card + runs)
+                card += f" ({unit})"
+            said.append((card + runs, "unit" in radio))
         if not radios:
-            said += [words for _, words in _of_the_card(capture, None)]
-        said.append(_word(capture.get("equipment")))
-    return ", ".join(dict.fromkeys(one for one in said if one is not None)) or None
+            said += [(words, True) for _, words in _of_the_card(capture, None)]
+        said.append((_word(capture.get("equipment")), True))
+    once = dict.fromkeys(
+        words for words, whole in said if words is not None and (whole or words not in named)
+    )
+    return ", ".join(once) or None
 
 
 # What two recordings can differ in, by the words a report has for it and where each
 # says it: of each card, or of the recording.
+THE_CARD, WHICH_UNIT = "the card", "the card itself (two of one model)"
 OF_A_CARD = (
-    ("the card", ("driver", "id")),
+    (THE_CARD, ("driver", "id")),
     ("whose variant of it", ("subsystem_id", "revision")),
     ("the firmware", ("firmware",)),
     ("the antennas", ("antennas",)),
@@ -926,6 +954,9 @@ def differences(first: Side, second: Side) -> list[str] | None:
     differ = []
     if ours and others:  # what one of them does not say is no difference
         differ = [words for words, keys in OF_A_CARD if _each(ours, keys) != _each(others, keys)]
+        # Of two that are not of one model, that they are two goes without saying.
+        if THE_CARD not in differ and _two_units(ours, others):
+            differ.insert(0, WHICH_UNIT)
     differ += [
         words
         for words, keys in OF_A_RECORDING
@@ -937,6 +968,13 @@ def differences(first: Side, second: Side) -> list[str] | None:
 
 
 ASKED = "how they were asked to scan"
+
+
+def _two_units(ours: Iterable[Mapping[str, Any]], others: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether two sides had each a card of its own of one model, by the names the cards go
+    by. Of a card with no name nobody can tell which it was, and it is not said to be another."""
+    mine, theirs = ({_word(radio.get("unit")) for radio in radios} for radios in (ours, others))
+    return None not in mine | theirs and mine != theirs
 
 
 def _each(radios: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> set[str]:

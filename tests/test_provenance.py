@@ -2,15 +2,21 @@
 and the daemon are all made up here."""
 
 import ctypes
+import hashlib
 import json
+import re
+import stat
 import struct
+from pathlib import Path
 
 import ifpeek
 import pytest
 from ifpeek import WifiDaemon
 
 from enodia import provenance
+from enodia.anonymize import key_path, read_key
 from enodia.provenance import capture_settings, radios
+from enodia.system import config_dir
 
 # The two that ask the kernel, as they are: under a test the module has ones that refuse
 # in their place (`no_cards`), and here they are handed a driver and a kernel made up.
@@ -166,6 +172,7 @@ def test_a_card_is_described_as_the_instrument_it_is(net, monkeypatch):
     assert radios(None) == [
         {
             "interface": "wlan0",
+            "unit": None,  # since there is no key to name it by, which a recording makes
             "bus": "pci",
             "id": "14c3:7961",
             "subsystem_id": "17aa:e0bc",
@@ -204,6 +211,112 @@ def test_a_card_on_usb_says_which_it_is_one_up_from_its_interface(net, monkeypat
     assert provenance._cards(None) == ["mt76x2u 0e8d:7612"]
 
 
+def of_one_model(net, monkeypatch, **addresses):
+    """Cards that say all the same of themselves, each with the address it was made with."""
+    for index, (name, address) in enumerate(addresses.items()):
+        (on_pci(net, name, index) / "phy80211" / "macaddress").write_text(f"{address}\n")
+    daemon = WifiDaemon("iwd", "wlan0", True)
+    asked_about(monkeypatch, *(dict.fromkeys(addresses, one) for one in ("fw-1", None, daemon)))
+
+
+def test_two_cards_of_one_model_go_by_a_name_each(net, monkeypatch):
+    # They said the same of themselves to the last word, so that one changed for the other
+    # half way through a walk was written nowhere.
+    of_one_model(net, monkeypatch, wlan0="00:00:5e:00:53:01", wlan1="00:00:5e:00:53:02")
+    assert [card["unit"] for card in radios(None)] == [None, None]
+    key, told = provenance.cards_key()
+    one, other = radios(None)
+    assert one["unit"] != other["unit"]
+    assert all(re.fullmatch("card-[0-9a-f]{12}", card["unit"]) for card in (one, other))
+    assert {k: v for k, v in one.items() if other[k] != v}.keys() == {"interface", "unit"}
+    # It is not the address, nor what somebody who had one to try would make of it.
+    said = json.dumps([one, other])
+    assert not any(part in said for part in ("5e0053", "5e:00:53", key.hex()))
+    bare = hashlib.sha256(b"00:00:5e:00:53:01").hexdigest()
+    assert one["unit"] != f"card-{bare[:12]}"
+    # And it keeps it: under another interface, on another day, and whatever address the
+    # system goes by with it.
+    (net / "wlan1").rename(net / "wlan7")
+    (net / "wlan7" / "address").write_text("d6:11:22:33:44:55\n")
+    (again,) = radios(["wlan7"])
+    assert again["unit"] == other["unit"]
+    assert provenance.cards_key() == (key, None) and "A new key for naming the Wi-Fi cards" in told
+
+
+def test_the_key_of_the_cards_is_none_of_the_exports_and_is_made_by_a_recording(net, monkeypatch):
+    of_one_model(net, monkeypatch, wlan0="00:00:5e:00:53:01")
+    capture_settings(None, "busy", None, True)
+    kept = config_dir() / "cards.key"
+    assert not kept.exists()  # to ask what a card is makes nothing
+    key, _ = provenance.cards_key()
+    assert kept.read_bytes() == key and stat.S_IMODE(kept.stat().st_mode) == 0o600
+    assert not key_path().exists() and read_key(key_path())[0] != key
+    # On another machine, with another key, it goes by another name.
+    here = radios(None)[0]["unit"]
+    kept.write_bytes(b"k" * 32)
+    assert radios(None)[0]["unit"] not in (here, None)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "02:00:5e:00:53:01",  # made up by its driver, another each time it is plugged in
+        "01:00:5e:00:53:01",  # of a group of cards
+        "00:00:00:00:00:00",
+        "00:00:5e:00:53",
+        "00:00:5e:00:53:01:02",
+        "not an address",
+        "",
+        None,
+    ],
+)
+def test_a_card_with_no_address_of_its_own_has_no_name(address, net, monkeypatch):
+    of_one_model(net, monkeypatch, wlan0=address)
+    if address is None:
+        (net / "wlan0" / "phy80211" / "macaddress").unlink()
+    provenance.cards_key()
+    (card,) = radios(None)
+    assert card["unit"] is None and card["firmware"] == "fw-1"
+
+
+def test_one_spelling_of_an_address_is_one_card(net, monkeypatch):
+    provenance.cards_key()
+    of_one_model(net, monkeypatch, wlan0="00:00:5E:00:53:0F", wlan1="00:00:5e:00:53:0f")
+    one, same = radios(None)
+    assert one["unit"] == same["unit"] is not None
+
+
+def test_a_key_that_cannot_be_had_leaves_the_cards_unnamed_and_described(net, monkeypatch):
+    of_one_model(net, monkeypatch, wlan0="00:00:5e:00:53:01")
+    kept = config_dir() / "cards.key"
+    kept.parent.mkdir(parents=True)
+
+    def told(why):
+        key, word = provenance.cards_key()
+        assert key is None
+        assert word.startswith("The Wi-Fi cards have no name in this log. ") and why in word
+        (card,) = radios(None)
+        assert (card["unit"], card["firmware"]) == (None, "fw-1")
+        assert "--key-file" not in word  # which is the way to name the other key, and not this
+
+    kept.write_bytes(b"short")
+    told("holds 5 bytes and a key is 32. Delete it to have a new one made.")
+    kept.unlink()
+    kept.mkdir()
+    told("is not a regular file")
+    kept.rmdir()
+    kept.symlink_to(net / "nowhere")
+    told("does not lead to a file that can be read")
+    # Nor does a machine where nobody has a home to keep it in.
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+
+    def homeless():
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", homeless)
+    told("Could not determine home directory.")
+
+
 def test_only_the_cards_a_recording_listens_with_are_described(net, monkeypatch):
     on_pci(net)
     on_usb(net)
@@ -234,7 +347,7 @@ def test_what_a_card_will_not_say_is_unsaid_and_stops_nothing(net, monkeypatch):
     monkeypatch.setattr(ifpeek, "wifi_daemon", none)
     (card,) = radios(None)
     assert card.pop("interface") == "wlan0"
-    assert len(card) == 10 and set(card.values()) == {None}
+    assert len(card) == 11 and set(card.values()) == {None}
 
 
 def test_a_daemon_that_does_not_have_the_card_is_not_the_one_that_scans_with_it(net, monkeypatch):

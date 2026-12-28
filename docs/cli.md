@@ -64,6 +64,12 @@ where the laptop is carried. When two walks of one street come out differently, 
 look first for what changed between them. [The formats](formats.md#log-format) say what is
 written, and each scan says there what it asked the daemon to sweep and how long that took.
 
+Each card goes by a name of its own there, such as `card-1c8a74f992ae`, which tells it from another
+of the same model. It is worked out from the address the card was made with, which is not in the
+log, with a key that the first walk makes in `$XDG_CONFIG_HOME/enodia/cards.key` and says so. Keep
+that file: with another key every card goes by another name. A USB card goes by the same one on two
+laptops that have the same `cards.key`.
+
 The laptop stays awake while a walk goes on, or `--locate --watch`, and closing its lid does not
 suspend it. The run says so in its `Lid:` line, or [why it cannot](setup.md#the-lid).
 
@@ -913,6 +919,8 @@ Where a run had you with each
   plugged in on the way is described at its own first scan, and a side that went on with another
   card says from which scan. In a log written by Enodia 0.16.0 or earlier that card is described
   nowhere, and the report says so. When both say it, a line after them says what the two differ in.
+  The `unit` of a card is its own name, by which two of one model are told apart. Logs written by
+  Enodia 0.16.0 or earlier have none, and two of one model may be the same in all they say.
 - **How each scanned** and **what each heard** are through the time both were scanning. A card that
   hears fewer networks hears the faint ones less: what the other never heard came in at -87 dBm at
   its best here.
@@ -1681,17 +1689,18 @@ report. If a real walk reports withheld labels, the daemon is saying something t
 and the values are worth passing on.
 
 Every export ends by searching what it is about to write for every address, network name,
-interface and street name the two source files carry, and names anything it finds. That is a
-substring search over the bytes themselves, so an ordinary network name matches something
-innocent and the block says so: what it is really for is the field somebody adds to the log
-next year and forgets to substitute. Nothing replaces reading the file before publishing it,
+interface, name of a card and street name the two source files carry, and names anything it
+finds. That is a substring search over the bytes themselves, so an ordinary network name matches
+something innocent and the block says so: what it is really for is the field somebody adds to the
+log next year and forgets to substitute. Nothing replaces reading the file before publishing it,
 which the command says too.
 
 The key lives in `$XDG_CONFIG_HOME/enodia/export.key`, made once with permissions only its
 owner can read, and it is what makes two exports months apart agree with each other. Keeping it
 is the whole point. Lose it and the next export gives the same router a different name.
-[Publishing a walk](export.md) says what the export promises, what it cannot, and why each rule
-is there.
+It is not the `cards.key` beside it, which [names the Wi-Fi cards](#on-the-walk) in your own
+logs and has no part in an export. [Publishing a walk](export.md) says what the export promises,
+what it cannot, and why each rule is there.
 
 ## The menu, if you would rather not remember any of this
 

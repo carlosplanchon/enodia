@@ -936,6 +936,12 @@ def test_the_command_says_which_logs_it_may_be_and_how_to_say_which_it_is(
     assert mapa.read_bytes() == before
     out = said_by(capsys, "--map", mapa, "--map-upgrade", "paseo/b.jsonl", "paseo")
     assert "    from b.jsonl and libreta.txt, by the clock\n" in out
+    # Two of one model are told apart by the name each card goes by.
+    named = ({**MADE_WITH, "radios": [CARD | {"unit": unit}]} for unit in ("card-1", "card-2"))
+    logs("b", **{name: scans(**one) for name, one in zip("ab", named, strict=True)}, c=scans())
+    out = said_by(capsys, "--map", mapa, "--map-upgrade", "paseo")
+    assert "      paseo/a.jsonl: iwlwifi 1234:5678 (card-1) with firmware fw-77\n" in out
+    assert "      paseo/b.jsonl: iwlwifi 1234:5678 (card-2) with firmware fw-77\n" in out
     # With nothing to tell between them in that line, it is their names and no more.
     wider = [{**row, "swept": [*row["swept"], 5200]} for row in scans(**OTHER)]
     logs("b", a=wider, b=scans(**OTHER), c=scans(**OTHER))
