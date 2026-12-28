@@ -357,10 +357,10 @@ also does as the run goes. Its first scan says what it was made with, as a walk'
 as well, which is the map it had and the options on this page that decide what is made of a
 scan, and after each scan the log has what the run said of it: what the scan matched, and where
 the run had you. So where a run had you is in its log, beside what it heard, and not only in
-whoever was looking at the screen. Nothing reads that back yet, and `--locate FILE` goes by the
-options it is given. [The formats](formats.md#log-format) have both. Without `--log` nothing is
-written, and `--dir` is refused: a run that only locates is not an outing, and does not belong
-among them.
+whoever was looking at the screen. `--locate FILE` works the answers out again by the options it is
+given, and with `--as-recorded` it [takes the ones that the log has](#a-run-as-its-log-has-it).
+[The formats](formats.md#log-format) have both. Without `--log` nothing is written, and `--dir` is
+refused: a run that only locates is not an outing, and does not belong among them.
 
 ```bash
 enodia --locate --watch --live-map live.html --streets streets.jsonl
@@ -520,7 +520,9 @@ scans that match nothing, and if the walk is in the map it is left out of it. Wi
 not, and `--map-blame` says so, since a walk that is in the map finds itself. `--at` works without
 `--map-blame` too. With `--gps` it says how far from the answer the GPS was, and with `--tui` the run
 opens at that scan. An answer that was being held is taken apart as the scan that gave it left it,
-and that scan is named.
+and that scan is named. That answer is worked out again, by the options given here. The one that the
+run itself gave, on the street, is [the one its log has](#a-run-as-its-log-has-it), which
+`--as-recorded` gives.
 
 The logs and the notebooks are looked for in the folder where the walks are logged, which `--dir`
 changes, beside the map and in the folder you are in, by what is in them and not by what they are
@@ -787,8 +789,9 @@ outing, a run on the first one's map gave a place to 94% of the scans taken on i
 off.
 
 `--match`, `--weigh`, `--along`, `--sequence`, `--travel`, `--no-walking-pace` and `--max-speed` do
-what they do with `--watch`, so one log can be set against the GPS each way. The logs that the
-menu's FOLLOW ALONG keeps are in `watch`, a directory beside the outings.
+what they do with `--watch`, so one log can be set against the GPS each way. With `--as-recorded` in
+their place it is [what the run said](#a-run-as-its-log-has-it) that is set against it. The logs that
+the menu's FOLLOW ALONG keeps are in `watch`, a directory beside the outings.
 
 ## Two sets of equipment on one walk
 
@@ -1093,7 +1096,9 @@ GPS that was on for an hour and a half.
   with a GPS, and how many scans were given a place and how many of those were in doubt. While it is
   being worked out, both figures are of the scans that both ways have gone through. Each way is
   kept, so going back to one is at once. Under the map are the options as the command takes them.
-  One walk is not enough to choose by: what does better on it can do worse on the next.
+  One walk is not enough to choose by: what does better on it can do worse on the next. The log of a
+  run that was followed has one more, Answers, above them all: `as recorded` shows
+  [what the run said](#a-run-as-its-log-has-it) as it went, against what comes of working it out.
 - **With `f`** the map has all of the screen, and the line over it says what the run knew and where
   it had you. `o`, `r` and Tab bring back what they show.
 
@@ -1111,6 +1116,68 @@ width. Which trail is whose, and the shaded streets, are not.
 
 A walk that is in the map is left out of it first, as in the report, and what the report takes this
 takes too: `--outing`, `--trust-clock` and the ways of matching.
+
+## A run as its log has it
+
+```bash
+enodia --locate watch.jsonl --as-recorded --at 17:42        # what did the run say at 17:42?
+enodia --locate watch.jsonl --as-recorded --gps gps.jsonl   # how far off was what it said?
+enodia --locate watch.jsonl --as-recorded --tui             # all of it, scan by scan
+```
+
+`--locate LOG` works the answers out again, all of them by the options it is given and on the map as
+it is now. That is how to see what another way, or another map, would have made of the same walk. It
+is not always what the run said: that one may have had other options, or have been given others half
+way with `,`, or have been on a map that has changed since. With `--as-recorded` the answers are the
+ones that the run gave as it went, which its log has, to the last digit.
+
+What each of them rested on is not in the log: how many walks agreed, which the other block was, how
+well the last seconds matched, how fast you were going. That is worked out again as the run did it,
+by the options that the log has it going by at each scan, and shown where it comes to the answer
+that the log has: the same stretch, within a metre, matched as well to the hundredth, and as much in
+doubt. Where it comes to another there is a dash on the screen, and that other one is told apart.
+This is the third Dolores outing, followed on the map of the first and gone through on that of the
+second:
+
+```text
+Scan 700 of watch.jsonl, 2026-12-23 02:17:12, on its line 1399:
+You are between "Carlos María Solari y Grito de Asencio" and "Treinta y Tres Orientales, Grito de Asencio", 17% of the way
+  around [-33.52343, -58.22243]
+  best similarity 23%
+  Uncertain: another stretch matched as well, and the log does not say which
+  Within about 20 m, 2 times in 3
+  The run said so as it went, by its log, and went about it as by default
+  Worked out again, on the map as it is now, it comes out otherwise: between "Carlos María
+  Solari y Grito de Asencio" and "Treinta y Tres Orientales, Grito de Asencio", 16% of the
+  way, with a match of 33%. So what it rested on is not known
+```
+
+- **The map** is taken as it was when the run began, as far as it says. The walk itself is left out
+  of it, as it always is, and so are the ones walked since. The log has the SHA-256 of the file that
+  the run was on, and when the one at hand is another and nothing was left out of it, that is said.
+- **With `--at`**, `--map-blame` says what the answer rests on, by the options that the run had at
+  that scan. Where the answer comes out otherwise now, that is not told, since it would be of
+  another one.
+- **With `--gps`** the report is of what the run said, and it comes sooner, since no answer has to
+  be worked out for it.
+- **With `--tui`** the top of the screen says AS RECORDED, and what is said of a scan has, where the
+  run was given other options, which ones hold from there. `,` shows the ones it had at the scan you
+  are at, and since which. Change one of them, and the whole walk is worked out with that one and
+  the others it had there. Answers, the first of them, goes from `as recorded` to `worked out` and
+  back, and it is there without `--as-recorded` too.
+- **What it takes** is a log that `--locate --watch --log FILE` wrote, with Enodia 0.16.0 or later.
+  The log of a walk has no answers. A scan whose answer is not in the log, as the last one of a run
+  that was cut short may not be, is shown as one that the log has none for, and not as one off the
+  map. The options that say how answers are worked out are refused with it, since they are the
+  run's.
+
+Without it, and with none of those options either, a log is worked out as by default. When that is
+not how the run went about it, the command says so on the error stream, and the screen under its
+map:
+
+```text
+note: the run itself went about its answers as by default, from scan 901 on with --travel bicycle, from scan 1301 on with --along matches, by its log. This is worked out as by default. --as-recorded has what the run said
+```
 
 ## Choosing on the terminal what to show
 
@@ -1218,8 +1285,9 @@ something else here:
 - **When something looks wrong**, press `m`. With `--log` that writes down which scan was on the
   screen, and the run goes on. At home `enodia --locate watch.jsonl --tui` has a `■` at each scan
   flagged, and `m` goes from one to the next, with all that the run had to go by at each and at the
-  ones around it. A flag cannot be taken back, and the answers do not go by it. Use the same map and
-  the same options as the run did, since the log has the scans and not what they were set against.
+  ones around it. A flag cannot be taken back, and the answers do not go by it. Add `--as-recorded`
+  to have [what was on the screen](#a-run-as-its-log-has-it) then, and use the same map as the run
+  did, since the log has the scans and the answers, and not what the scans were set against.
 - **What the run has to say of itself**, that the card was calibrated or that no position has come
   from the GPS yet, is under the map for ten seconds, and is printed when the screen closes. What
   other programs write on the terminal meanwhile, as the sound system may each time the voice
@@ -1720,6 +1788,7 @@ says which flag is the odd one.
 | `--tui-title` | `--tui` |
 | `--no-walking-pace` | `--locate --watch`, `--locate LOG` with `--gps`, `--tui` or `--at`, `--compare` with `--map`, or `--tui` alone |
 | `--at` | `--locate LOG` |
+| `--as-recorded` | `--locate LOG` with `--gps`, `--tui` or `--at`, and none of `--travel`, `--max-speed`, `--no-walking-pace`, `--along`, `--match`, `--weigh` and `--sequence`, which are the run's |
 | `--map-blame` | nothing. With words it takes no `--locate`, and with `--locate` it takes no `--watch` and no `--tui`, and a `--gps` only with `--at` |
 | `--check-corners` | nothing, and it is then of every walk in the map. With `--reconcile` it is of that notebook, and takes no `--pace` or `--gps` |
 | `--replace` | `--map-add` |

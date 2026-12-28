@@ -50,7 +50,7 @@ from enodia.fingerprint import (
 from enodia.geocode import Crossing, read_crossings
 from enodia.netlog import LogRecord, SeenNetwork, counted, outing_shown, shown
 from enodia.reconcile import distance_metres, folded, is_stop, named
-from enodia.replay import Moment, Rerun, RunCheckError
+from enodia.replay import AsRecorded, Moment, Rerun, RunCheckError, Ways, in_words
 from enodia.sources import Source, by_what, file_called
 from enodia.streets import east_north
 from enodia.upgrade import Files, from_here
@@ -572,6 +572,10 @@ class RunAnswer:
     gave: int  # and which of them gave the answer
     moment: Moment
     scans: tuple[InView, ...]
+    # Of a run gone through as its log has it (`AsRecorded`): from which cycle on it went about
+    # its answers as it did at that one, how that was, and whether the map is another by now.
+    went: tuple[int, Ways] | None = None
+    changed: bool = False
 
 
 def answer_in_run(rerun: Rerun, at: int) -> RunAnswer:
@@ -587,7 +591,10 @@ def answer_in_run(rerun: Rerun, at: int) -> RunAnswer:
             if moment.found is not None or moment.shown is None:
                 gave, scans = index, tuple(lately)
         if index == at:
-            return RunAnswer(at, gave, moment, scans)
+            # As it did at this one, and not at the one that gave the answer. A run that takes
+            # over is handed the scans before, and what it holds is what it made of them itself.
+            went = rerun.went_by(at) if isinstance(rerun.ways, AsRecorded) else None
+            return RunAnswer(at, gave, moment, scans, went, bool(rerun.changed))
     raise RunCheckError(f"the run has no scan {at + 1}")
 
 
@@ -826,12 +833,37 @@ def format_run_answer(
     rows = [said + (":" if lines is None else f", on its line {_span(lines)}:")]
     if moment.blocked:
         rows.append(f"No card could scan: {shown(scan.reason or 'the log does not say why')}")
+    elif moment.unsaid:
+        rows.append("The log has no answer for it")
     elif found is None and moment.found is not None:
         rows.append(f"Not on the map: {moment.found.describe()}, not enough to go by")
+    elif found is None and moment.again is not None:
+        rows.append("Not on the map")
     else:
         rows.append(format_location(found, map_path))
-    told = [None if found is None else how_near(found), moment.why, *_by_the_gps(moment)]
+    near = None if found is None else how_near(found)
+    told = [near, moment.why, *_by_its_log(answer), *_by_the_gps(moment)]
     return "\n".join([*rows, *(_filled(one, "  ") for one in told if one is not None)])
+
+
+def _by_its_log(answer: RunAnswer) -> list[str]:
+    """That an answer is the one the run gave, of a run gone through as its log has it, how the
+    run went about it, and what comes of working it out again where that is another."""
+    if answer.went is None or answer.moment.blocked or answer.moment.unsaid:
+        return []
+    first, ways = answer.went
+    since = f" from scan {first + 1} on" if first else ""
+    said = [f"The run said so as it went, by its log, and went about it {in_words(ways)}{since}"]
+    if answer.moment.again is None:
+        return said
+    if answer.gave != answer.at:  # of one that comes out the same, that is said by why it is
+        said.append(f"It was held from scan {answer.gave + 1}")
+    on = ", on the map as it is now," if answer.changed else ""
+    said.append(
+        f"Worked out again{on} it comes out otherwise: {answer.moment.again}. So what it rested "
+        "on is not known"
+    )
+    return said
 
 
 def _by_the_gps(moment: Moment) -> list[str]:

@@ -32,6 +32,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | what going through a run again shows of each scan, and where `n` stops | *A run gone through again* |
 | why a stalled terminal does not stop a run, and why `q` asks | *A run looked at while it goes on* |
 | what becomes of a run when how it works out its answers is changed as it goes | *A run looked at while it goes on* |
+| why a log has what a run said beside what it heard, and what `--as-recorded` shows of it | *What a run said, and how it went about it* |
 | whether a walk with no map can tell that it was here before | *A walk can tell where it has been* |
 | how `--shape` draws a walk with no map, notebook or GPS, and why it often will not | *The way a walk went, from its scans alone* |
 | why the clock says how far along a block each scan was, and not the networks | *The clock shares out a block* |
@@ -2198,12 +2199,47 @@ the log, was still among the fifteen seconds of them that a run takes together, 
 log's times it had gone out. So the log says what the run said, and going through it again says
 what the same rules make of the same scans, which is next to it and is not it.
 
-Nothing reads either of them back yet. `--locate LOG` goes by the options it is given, as it
-did, and whoever wants the run as it was reads them off its scans. They are said on the first,
-and again on the first scan after somebody has the run go about its answers otherwise
-(*A run looked at while it goes on*), so the ways of an answer are the last that were said
-before it. And neither leaves with a walk that is shared: an answer is a street by its name and
-how far along it, and the ways name a map.
+The ways are said on the first scan, and again on the first one after somebody has the run go about
+its answers otherwise (*A run looked at while it goes on*), so the ways of an answer are the last
+that were said before it. Neither they nor the answers leave with a walk that is shared: an answer
+is a street by its name and how far along it, and the ways name a map.
+
+**`--as-recorded` reads both of them back.** For a time nothing did. `--locate LOG` goes by the
+options it is given, which are one set of them for the whole log, and what came out could be taken
+for what the run had said. The third outing was followed on the map of the first, as by default to
+begin with, with `--travel bicycle` from its scan 901 on, and with `--along matches` in the place of
+that from 1,301 on. Gone through again with no options, 676 of its 1,783 answers were not where its
+log has them: 587 a metre or more from there on the same block, 54 m at the most, and 89 on another
+block, or a place where the run had given none, or none where it had given one. Nothing said so.
+
+**The answers are read, and only what they rested on is worked out.** They could have been worked
+out again too. In the ways that the log says, changed where it says that they changed, all but 4 of
+the 1,783 came out on the same block and within a metre, and all of them did with each answer at the
+time that its own record has and not at that of its scan. But that is on the same map and by the
+same rules, and somebody goes through a log months later, with another version, on a map that has
+been walked on. On the map of the second outing 1,572 of them come out otherwise. So what is shown
+is what the log has, and nothing that is done to the map or to the rules changes it.
+
+What the log does not have is what an answer rested on, which is most of what there is beside it on
+the screen: how many walks agreed, the other block, how well the last seconds matched, how fast
+somebody was going. That is worked out as the run did it, and is shown only where it comes to the
+very answer that the log has: on the same stretch, within a metre, matched as well to the hundredth,
+and as much in doubt. Where it comes to another there is a dash, and that other one is told apart,
+in words. The walks that agree with an answer that the run did not give would have stood there as
+the reasons for the one that it did.
+
+**The map is as it was, as far as it says.** A walk is left out of the map that it is gone through
+on, or each of its scans finds itself. A run that is gone through as it went had none of the walks
+that came after it either, so they are left out as well, by the times of their scans. A map does not
+say when a walk was put in it, and one that was walked before the run and put in after it is taken
+for one that the run had. That the map is another is then for the SHA-256 to say.
+
+**It has to be asked for.** A log is gone through again to see what other ways, or another map,
+would have made of the walk, and what the run said does not tell that. But whoever gives none of the
+options may well be after what it said. So when the run had other ways than the default, and it is
+worked out as by default because nobody asked for anything, that is said, with the ways that the run
+had and what to add to have its answers. The options are refused together with `--as-recorded`, as
+anything is that would be dropped without a word.
 
 ## Two sets of equipment on one walk
 

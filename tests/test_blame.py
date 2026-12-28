@@ -9,7 +9,17 @@ from math import isclose
 
 import pytest
 from test_geotag import at, gps, jsonl, route
-from test_replay import EAST_ALONG_IT, SOUTH_OF_IT, fingerprints, in_view, run_log, spot
+from test_replay import (
+    EAST_ALONG_IT,
+    SOUTH_OF_IT,
+    changed_in,
+    fingerprints,
+    hearing_of,
+    in_view,
+    lived,
+    run_log,
+    spot,
+)
 from test_upgrade import said_by
 
 from enodia import cli
@@ -32,18 +42,20 @@ from enodia.blame import (
     stretch_called,
 )
 from enodia.fingerprint import (
+    TRAVELS,
     InView,
     Levels,
     Place,
     add_to_map,
     located,
     looks_at,
+    map_as_read,
     read_map,
     read_sources,
     write_map,
 )
 from enodia.netlog import network_from_json, read_log, records_for_outing
-from enodia.replay import Rerun, RunCheckError
+from enodia.replay import Rerun, RunCheckError, Ways
 from enodia.upgrade import Files
 
 # Three walks down Calle Real, by the names that they gave themselves.
@@ -1101,6 +1113,89 @@ def test_what_is_held_is_explained_by_the_scan_that_gave_it(tmp_path, capsys, mo
         log.write(json.dumps({**failed, "reason": "Wi-Fi is off"}) + "\n")
     out = said_by(capsys, *asked, "--at", "13")
     assert out.endswith("on its line 13:\nNo card could scan: Wi-Fi is off\n")
+
+
+def test_what_the_run_said_is_told_as_it_went_about_it(tmp_path, capsys, monkeypatch):
+    # Half a minute down the street, and then nothing in view, which it holds for a while.
+    monkeypatch.chdir(tmp_path)
+    write_map("mapa.jsonl", fingerprints())
+    scans = hearing_of(tmp_path, lambda second: 2.0 * second if second < 60 else -900)
+    lived(tmp_path, {1: Ways(), 4: Ways(TRAVELS["bicycle"], along="matches")}, scans)
+    asked = ["--voice", "none", "--map", "mapa.jsonl", "--locate", "seguida.jsonl", "--at"]
+    recorded = ["--as-recorded", "--map-blame"]
+
+    def told(at_scan, *flags):
+        return " ".join(said_by(capsys, *asked, at_scan, *flags).split())
+
+    first, later = told("2", *recorded), told("5", *recorded)
+    ends = "The run said so as it went, by its log, and went about it"
+    assert f"{ends} as by default The passes most like the scan" in first
+    assert f"{ends} with --travel bicycle --along matches from scan 4 on The passes" in later
+    # What it rests on is told in the ways that it had by then.
+    assert "by the levels they heard there" not in later
+    assert (
+        later.partition("The passes")[2]
+        == (
+            told("5", "--travel", "bicycle", "--along", "matches", "--map-blame").partition(
+                "The passes"
+            )[2]
+        )
+    )
+    held = told("7", *recorded)
+    assert "Nothing on the map looks like this scan: the answer before stays" in held
+    assert "It is still the answer of scan 6, and so is this: The passes" in held
+    gone = told("20", "--as-recorded")
+    assert gone.startswith("Scan 20 of seguida.jsonl, 2026-09-05 17:03:10, on its line 39: Not on")
+    assert gone.endswith(f"{ends} with --travel bicycle --along matches from scan 4 on")
+    # Told to go another way while it was holding an answer, what it holds from there is what the
+    # other way makes of the scan that gave it.
+    lived(tmp_path, {1: Ways(), 7: Ways(along="matches")}, scans)
+    before, held = told("6", *recorded), told("7", *recorded)
+    assert f"{ends} as by default The passes" in before
+    assert f"{ends} with --along matches from scan 7 on It is still the answer of scan 6" in held
+    ways = "--along", "matches", "--map-blame"
+    assert held.partition("The passes")[2] == told("7", *ways).partition("The passes")[2]
+
+
+def test_an_answer_that_comes_out_otherwise_by_now_is_not_explained(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    write_map("mapa.jsonl", fingerprints())
+    scans = hearing_of(tmp_path, lambda second: 2.0 * second if second < 60 else -900)
+    log = lived(tmp_path, {1: Ways()}, scans)
+
+    def moved(said):
+        return {**said, "shown": {**said["shown"], "to": "Otra y 04", "fraction": 0.5}}
+
+    changed_in(log, 6, moved)
+    changed_in(log, 7, moved)
+    asked = ["--voice", "none", "--map", "mapa.jsonl", "--locate", "seguida.jsonl"]
+    asked += ["--as-recorded", "--map-blame", "--at"]
+    out = " ".join(said_by(capsys, *asked, "6").split())
+    assert 'You are between "Real y 01" and "Otra y 04", 50% of the way' in out
+    assert "1 walk" not in out and "It was held" not in out
+    # The log says that the map was another one.
+    assert (
+        "Worked out again, on the map as it is now, it comes out otherwise: at the corner of "
+        '"Real y 01", with a match of 100%. So'
+    ) in out
+    assert out.endswith(
+        "So what it rested on is not known Without --as-recorded, --map-blame says what the answer "
+        "that comes out now rests on."
+    )
+    out = " ".join(said_by(capsys, *asked, "7").split())
+    assert "It was held from scan 6 Worked out again" in out and "The passes" not in out
+    lived(tmp_path, {1: Ways()}, scans, sealed=map_as_read("mapa.jsonl")[1])
+    changed_in(log, 6, moved)
+    assert " Worked out again it comes out otherwise: " in said_by(capsys, *asked, "6")
+    # Off the map is not for want of anything like it on this one.
+    changed_in(log, 6, lambda said: {"found": None, "shown": None})
+    out = " ".join(said_by(capsys, *asked, "6").split())
+    assert "on its line 11: Not on the map The run said so" in out
+    assert "Worked out again it comes out otherwise: at the corner of" in out
+    # And with none in the log there is nothing to explain.
+    changed_in(log, 6, lambda said: None)
+    out = said_by(capsys, *asked, "6")
+    assert out.endswith("on its line 11:\nThe log has no answer for it\n")
 
 
 @pytest.mark.parametrize(

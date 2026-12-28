@@ -22,6 +22,8 @@ from enodia.fingerprint import (
     Place,
     RadioBlocked,
     Step,
+    as_of,
+    map_as_read,
     read_map,
     shifted,
     similarity,
@@ -30,8 +32,12 @@ from enodia.fingerprint import (
 )
 from enodia.geotag import LiveGps
 from enodia.netlog import LogRecord, network_from_json, read_log, records_for_outing
+from enodia.reconcile import LastHeard
 from enodia.replay import (
     HANDED_S,
+    NOT_ON_IT,
+    UNSAID,
+    AsRecorded,
     Blocks,
     Compared,
     Followed,
@@ -44,6 +50,7 @@ from enodia.replay import (
     format_run_check,
     go_through,
     replay,
+    said_from_json,
     said_of,
     ways_from_json,
     ways_to_json,
@@ -576,6 +583,446 @@ def test_a_log_gone_through_again_in_its_own_ways_says_what_it_says_the_run_said
     run, cycles = ways.run(read_map(mapa)), cycles_of(records)
     again = [said_of(run, step) for step in go_through(run, cycles) if step is not None]
     assert again == [one.said for one in answers]
+    # Which is what it has the run saying, where that is what is asked of it.
+    known, sealed = map_as_read(mapa)
+    rerun = Rerun(known, records, as_recorded=True, sealed=sealed)
+    moments = [one for one in rerun.moments() if not one.blocked]
+    assert as_said(moments) == [
+        {key: one.said[key] for key in ("found", "shown")} for one in answers
+    ]
+    assert not any(one.again or one.unsaid for one in moments) and rerun.changed is False
+
+
+# --- as its log has it --------------------------------------------------------------
+
+
+def as_said(moments):
+    """What there is to show of some scans, in the words of a log (`said_of`)."""
+    run = LiveRun(fingerprints(blocks=1))
+    return [said_of(run, Step(one.found, one.shown)) for one in moments]
+
+
+def lived(tmp_path, changes, scans=None, known=None, late=lambda cycle: 0.03, sealed=None):
+    """The log that `--locate --watch --log` leaves of a run: each of the `scans`, and what the
+    run said of it so many seconds after (`late`). It goes about its answers as `changes` has it
+    from each of its cycles on, {cycle: Ways}. By default it goes down the street at 2 m/s, a
+    scan every ten seconds."""
+    if scans is None:
+        scans = map(json.loads, open(run_log(tmp_path, two_a_second), encoding="utf-8"))
+    scans, clock, lines = list(scans), Clock(), []
+    read = records_for_outing(read_log(jsonl(tmp_path / "escaneos.jsonl", scans)))
+    first, *_ = changes.values()
+    followed, heard = Followed(first, known or fingerprints(), clock), LastHeard()
+    for fields, record in zip(scans, cycles_of(read), strict=True):
+        cycle, when = fields["cycle"], record.time + timedelta(seconds=late(fields["cycle"]))
+        clock.now = when.timestamp()
+        if cycle in changes:
+            if followed.ways != changes[cycle]:
+                followed.go_by(changes[cycle])
+            on = {"file": "mapa.jsonl", "sha256": sealed or "5d0e" * 16}
+            fields = {**fields, "ways": {"map": on, **ways_to_json(changes[cycle])}}
+        lines.append(fields)
+        if not record.is_scan:
+            followed.blocked()
+            continue
+        look = heard.fill(record)
+        said = said_of(followed.run, followed.answer(InView(look.networks, look.swept)))
+        told = {"time": when.isoformat(timespec="milliseconds"), "event": "answer"}
+        lines.append({**told, "outing": fields["outing"], "cycle": cycle, "said": said})
+    return jsonl(tmp_path / "seguida.jsonl", lines)
+
+
+def changed_in(log, cycle, change):
+    """The same log with what it has the run saying of a scan changed, or without it where what
+    comes of the change is None."""
+    lines = []
+    for line in log.read_text(encoding="utf-8").splitlines():
+        fields = json.loads(line)
+        if fields["event"] == "answer" and fields["cycle"] == cycle:
+            fields["said"] = change(fields["said"])
+            if fields["said"] is None:
+                continue
+        lines.append(fields)
+    return jsonl(log, lines)
+
+
+def of_log(log, known=None, **options):
+    """A walk gone through as its log has it."""
+    options = {"as_recorded": True, **options}
+    return Rerun(known or fingerprints(), records_for_outing(read_log(log)), **options)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        Step(HERE, HERE),
+        Step(None, replace(HERE, within_m=19.26)),
+        Step(HERE, None),
+        Step(None, None),
+        Step(*[Location(Place("Alfa", "Bravo", 0.5), 0.4, 1, 0.0, Place("Uno", "Dos", 0.5))] * 2),
+    ],
+)
+def test_what_a_run_said_is_read_back_from_its_log_to_the_last_digit(step):
+    run = LiveRun(fingerprints(blocks=1), travel=None)
+    run.travel = TRAVELS["car"]
+    said = said_of(run, step)
+    read = said_from_json(json.loads(json.dumps(said)))
+    assert said_of(run, Step(read.found, read.shown)) == said and read.going == TRAVELS["car"]
+
+
+def test_what_a_log_does_not_say_of_an_answer_is_not_made_up():
+    torn = {**SAID_HERE, "uncertain": True, "lon": None, "length_m": None, "within_m": None}
+    read = said_from_json({"found": None, "shown": torn}).shown
+    # That another stretch matched as well, and not which, nor how many walks agreed on this.
+    assert read.uncertain and read.alternative is None and read.matches == 0
+    assert fingerprint.how_sure(read) == "best similarity 71%"
+    assert fingerprint.otherwise(read) == (
+        "Uncertain: another stretch matched as well, and the log does not say which"
+    )
+    assert (read.place.lat, read.place.lon) == (None, None)  # half a coordinate is none
+    assert (read.place.length_m, read.within_m) == (None, None)
+    sure = said_from_json({"found": SAID_HERE, "shown": SAID_HERE}).shown
+    assert not sure.uncertain and fingerprint.otherwise(sure) is None
+    assert said_from_json({"found": None, "shown": None}).going is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        None,
+        [],
+        {},
+        {"found": None},
+        {"shown": SAID_HERE},
+        {"found": "Alfa", "shown": None},
+        {"found": SAID_HERE, "shown": {}},
+        *(
+            {"found": None, "shown": {**SAID_HERE, key: wrong}}
+            for key, wrong in (
+                ("from", None),
+                ("to", 7),
+                ("fraction", 1.2),
+                ("fraction", None),
+                ("score", "0.7"),
+                ("uncertain", None),
+                ("uncertain", 0),
+            )
+        ),
+    ],
+)
+def test_an_answer_that_cannot_be_read_is_no_answer_of_nowhere(said):
+    assert said_from_json(said) is None
+
+
+def test_how_it_took_somebody_to_be_going_is_one_of_the_ways_there_are():
+    for going, travel in (("bicycle", TRAVELS["bicycle"]), ("sled", None), (["car"], None)):
+        assert said_from_json({"found": None, "shown": None, "going": going}).going == travel
+
+
+CHANGES = {1: Ways(), 20: Ways(along="matches"), 45: Ways(TRAVELS["car"], sequence="path")}
+
+
+def test_a_run_is_gone_through_as_it_went_with_the_ways_it_had_at_each_scan(tmp_path):
+    log = lived(tmp_path, CHANGES)
+    answers = [one.said for one in read_log(log) if one.event == "answer"]
+    rerun = of_log(log)
+    moments = list(rerun.moments())
+    assert as_said(moments) == answers and len(moments) == 72 and rerun.ways == AsRecorded()
+    # What each rested on is what comes of working it out again as the run did.
+    assert not any(one.again or one.unsaid for one in moments)
+    assert all(one.shown.matches == 1 and one.speed_ms for one in moments[2:])
+    assert {one.travel for one in moments[:44]} == {TRAVELS["foot"]}
+    assert {one.travel for one in moments[44:]} == {TRAVELS["car"]}
+    assert [rerun.went_by(at) for at in (0, 18, 19, 43, 44, 71)] == [
+        (0, CHANGES[1]),
+        (0, CHANGES[1]),
+        (19, CHANGES[20]),
+        (19, CHANGES[20]),
+        (44, CHANGES[45]),
+        (44, CHANGES[45]),
+    ]
+    # By the run that did it, which is another from each change on.
+    runs = [rerun.run_of(at) for at in (0, 18, 19, 43, 44, 71)]
+    assert runs[0] is runs[1] is not runs[2] is runs[3] is not runs[4] is runs[5] is rerun.run
+    assert [run.sequence for run in runs[::2]] == ["tie", "tie", "path"]
+    # In one set of ways for all of it, it is another run, and says so.
+    other = rerun.again(Ways())
+    assert as_said(other.moments()) != answers
+    assert other.otherwise == (
+        "as by default, from scan 20 on with --along matches, from scan 45 on with --travel car "
+        "--sequence path"
+    )
+    assert rerun.otherwise is None and rerun.again(AsRecorded()).otherwise is None
+
+
+def test_how_a_run_went_about_it_is_said_where_it_is_gone_through_otherwise(tmp_path):
+    log = lived(tmp_path, {1: Ways(TRAVELS["bicycle"])})
+    assert of_log(log, as_recorded=False).otherwise == "with --travel bicycle"
+    assert of_log(log, as_recorded=False, travel=TRAVELS["bicycle"]).otherwise is None
+    # Nor is anything said of a log that does not say how it went.
+    assert of_log(run_log(tmp_path, two_a_second), as_recorded=False).otherwise is None
+
+
+def test_an_answer_is_worked_out_again_as_of_when_it_was_given(tmp_path):
+    # Every other one took four seconds, and by when its scan was some would be elsewhere.
+    late = {cycle: 4.0 if cycle % 2 else 0.1 for cycle in range(1, 73)}
+    log = lived(tmp_path, {1: Ways(None)}, hearing_of(tmp_path, in_and_out), late=late.get)
+    assert not any(one.again for one in of_log(log).moments())
+    lines = [json.loads(one) for one in open(log, encoding="utf-8")]
+    for scan, answer in zip(lines[::2], lines[1::2], strict=True):
+        answer["time"] = scan["time"]
+    assert sum(one.again is not None for one in of_log(jsonl(log, lines)).moments()) > 10
+
+
+def test_what_an_answer_rested_on_is_not_told_where_it_does_not_come_out_again(tmp_path):
+    log = lived(tmp_path, {1: Ways()})
+    was = list(of_log(log).moments())
+    there = was[29].shown.describe()
+
+    def told(change):
+        """What there is of the thirtieth scan, with what the log has of it changed."""
+        changed_in(log, 30, change)
+        moments = list(of_log(log).moments())
+        assert [one.again for one in moments[:29] + moments[30:]] == [None] * 71
+        return moments[29]
+
+    def with_shown(**changes):
+        return lambda said: {**said, "shown": {**said["shown"], **changes}}
+
+    # Two metres further on, and it is another answer: as the log has it, and nothing beside it
+    # but what is of the scan.
+    fraction = round(was[29].shown.place.fraction, 4)
+    moved = told(with_shown(fraction=fraction + 0.02))
+    assert moved.shown.place.fraction == fraction + 0.02
+    assert (moved.shown.matches, moved.speed_ms, moved.why) == (0, None, None)
+    assert (moved.heard, moved.known) == (was[29].heard, was[29].known)
+    assert moved.again == f"{there}, with a match of {was[29].shown.score:.0%}"
+    # Less than one is the same, with where the log has it.
+    near = told(with_shown(fraction=fraction + 0.005))
+    assert near.again is None and near.shown.place.fraction == fraction + 0.005
+    assert near.shown.matches == 1 and near.speed_ms == was[29].speed_ms
+    for change in (
+        with_shown(fraction=fraction, score=0.2),
+        with_shown(fraction=fraction, score=was[29].shown.score, uncertain=True),
+        with_shown(uncertain=False, to="Imaginaria"),
+        lambda said: {**said, "shown": None},
+        lambda said: {"found": None, "shown": said["found"]},
+        lambda said: {"found": None, "shown": None},
+    ):
+        assert told(change).again is not None
+
+
+def test_why_an_answer_was_held_is_not_told_of_another(tmp_path):
+    # Down the street for a minute, and then nothing in view, which the answer is held over.
+    scans = hearing_of(tmp_path, lambda second: 2.0 * second if second < 60 else -900)
+    log = lived(tmp_path, {1: Ways()}, scans)
+    held = list(of_log(log).moments())[6]
+    assert held.found is None and held.why.startswith("Nothing on the map looks like this scan")
+    changed_in(log, 7, lambda said: {**said, "shown": {**said["shown"], "score": 0.5}})
+    other = list(of_log(log).moments())[6]
+    assert other.why is None and other.again.endswith(", held")
+
+
+@pytest.mark.parametrize(
+    ("found", "shown", "said"),
+    [
+        (HERE, HERE, "{}, with a match of 71%"),
+        (replace(HERE, doubted=True), replace(HERE, doubted=True), "{}, with a match of 71%, un"),
+        (None, HERE, "{}, with a match of 71%, held"),
+        (HERE, None, "{}, with a match of 71%, not enough to go by"),
+        (None, None, "not on the map"),
+    ],
+)
+def test_what_comes_out_again_is_told_with_all_that_makes_it_another(
+    tmp_path, monkeypatch, found, shown, said
+):
+    monkeypatch.setattr(LiveRun, "follow", lambda *_: iter([Step(found, shown)] * 99))
+    log = lived(tmp_path, {1: Ways()})
+    changed_in(log, 1, lambda said: {"found": None, "shown": {**SAID_HERE, "to": "Otra"}})
+    first = next(of_log(log).moments())
+    assert first.again.startswith(said.format(HERE.describe()))
+
+
+def test_a_stretch_of_no_known_length_is_gone_along_by_its_hundredths(tmp_path):
+    known = [replace(one, place=replace(one.place, length_m=None)) for one in fingerprints()]
+    log = lived(tmp_path, {1: Ways()}, known=known)
+    moments = list(of_log(log, known).moments())
+    assert not any(one.again for one in moments)
+    fraction = moments[29].shown.place.fraction
+
+    def comes_out_again(there):
+        changed_in(log, 30, lambda said: {**said, "shown": {**said["shown"], "fraction": there}})
+        return list(of_log(log, known).moments())[29].again is None
+
+    assert comes_out_again(round(fraction + 0.009, 4))
+    assert not comes_out_again(round(fraction + 0.02, 4))
+
+
+def test_a_scan_that_its_log_has_no_answer_for_is_not_one_off_the_map(tmp_path):
+    log = changed_in(lived(tmp_path, {1: Ways()}), 30, lambda said: None)
+    changed_in(log, 31, lambda said: {**said, "found": "por ahí"})
+    track = GpsTrack(gps(tmp_path, route(WALKED)))
+    moments = list(of_log(log, track=track).moments())
+    assert [at for at, one in enumerate(moments) if one.unsaid] == [29, 30]
+    for one in moments[29:31]:
+        assert (one.found, one.shown, one.again, one.why) == (None, None, None, None)
+        assert one.compared == UNSAID and one.wrong is None and one.heard
+    # The rest are what they were, and so is what the report counts.
+    assert not any(one.again for one in moments)
+    check = of_log(log, track=track).check()
+    assert (check.scans, check.unsaid, len(check.compared)) == (70, 2, 70)
+    said = unwrapped(format_run_check(check))
+    assert "The log has no answer for 2 scans more." in said and "70 (100%)" in said
+
+
+@pytest.mark.parametrize("reading", [{"travel": "sled"}, {"wind": "north"}])
+def test_a_run_whose_log_does_not_say_what_it_said_cannot_be_shown_saying_it(tmp_path, reading):
+    walk = run_log(tmp_path, two_a_second)
+    for log in (
+        walk,
+        # What it said and not how it went about it, and the other way about.
+        jsonl(tmp_path / "a.jsonl", without(lived(tmp_path, {1: Ways()}), "ways")),
+        jsonl(tmp_path / "b.jsonl", without(lived(tmp_path, {1: Ways()}), "said")),
+        # And one that only says so later on, which is of its first scans as well.
+        jsonl(tmp_path / "c.jsonl", without(lived(tmp_path, CHANGES), "ways", first=True)),
+    ):
+        assert "from its first scan on, which --locate --watch --log writes in it, from" in (
+            of_log(log, as_recorded=False).unrecorded
+        )
+        with pytest.raises(RunCheckError, match="the log does not have what a run said"):
+            of_log(log)
+        with pytest.raises(RunCheckError, match="the log does not have what a run said"):
+            of_log(log, as_recorded=False).again(AsRecorded())
+    # A later Enodia may go about it in ways that this one has no word for.
+    lines = [json.loads(one) for one in open(lived(tmp_path, CHANGES), encoding="utf-8")]
+    (scan,) = [one for one in lines if one["event"] == "scan" and one["cycle"] == 20]
+    scan["ways"].update(reading)
+    with pytest.raises(RunCheckError, match="scan 20 of the log says that the run went about its"):
+        of_log(jsonl(tmp_path / "d.jsonl", lines))
+
+
+def without(log, field, first=False):
+    """The lines of a log without what one field has, or without the first that has it."""
+    lines = [json.loads(one) for one in open(log, encoding="utf-8")]
+    with_it = [one for one in lines if field in one]
+    for one in with_it[: 1 if first else None]:
+        del one[field]
+    return [one for one in lines if one["event"] != "answer" or "said" in one]
+
+
+def test_the_radio_can_be_blocked_before_the_first_scan_says_how_it_goes_about_it(tmp_path):
+    scans = [json.loads(one) for one in open(run_log(tmp_path, two_a_second), encoding="utf-8")]
+    for at_ in (0, 1, 30):
+        blocked = {**scans[at_], "event": "scan_failed", "reason": "radio blocked"}
+        del blocked["networks"]
+        scans[at_] = blocked
+    rerun = of_log(lived(tmp_path, {3: Ways(TRAVELS["car"]), 40: Ways()}, scans))
+    moments = list(rerun.moments())
+    assert [at_ for at_, one in enumerate(moments) if one.blocked] == [0, 1, 30]
+    assert not any(one.again or one.unsaid for one in moments)
+    assert rerun.went_by(0) == rerun.went_by(38) == (0, Ways(TRAVELS["car"]))
+    assert rerun.went_by(39) == (39, Ways())
+    assert moments[0].travel == TRAVELS["car"]
+
+
+SINCE = "2026-09-09T10:00:00-03:00/later"
+
+
+def test_the_map_of_a_run_as_its_log_has_it_is_the_one_there_was_by_then(tmp_path):
+    log = lived(tmp_path, {1: Ways()})
+    mine = fingerprints(outing="2026-09-05T17:00:00-03:00/o1", days=0)
+    later = fingerprints(outing=SINCE, days=-4)
+    everything = [*fingerprints(), *mine, *later]
+    track = GpsTrack(gps(tmp_path, route(WALKED)))
+    rerun = of_log(log, everything, track=track)
+    assert rerun.itself == (mine[0].outing,) and rerun.since == (SINCE,)
+    assert list(rerun.run.fingerprints) == fingerprints()
+    # So it comes out as it did, where with what was walked since two walks would agree.
+    assert {one.shown.matches for one in rerun.moments()} == {1}
+    said = unwrapped(format_run_check(of_log(log, everything, track=track).check()))
+    assert said.startswith(
+        "Map: 300 fingerprints, 15 walks over 15 stretches, 1 outing. Left out of the map, as the "
+        "run did not have it: this walk, which it has as 2026-09-05T17:00:00-03:00/o1; and 1 "
+        f"outing walked since, {SINCE}. 72 scans from"
+    )
+    assert "each with what the run said of it as it went, by its log, and set against" in said
+    # Worked out in some ways it is on the map there is now, and as its log has it on that one,
+    # whichever of the two is asked for first.
+    now = of_log(log, everything, track=track, as_recorded=False)
+    assert now.since == () and {one.shown.matches for one in now.moments()} == {2}
+    then = now.again(AsRecorded())
+    assert then.since == (SINCE,) and then.blocks.summary.fingerprints == 300
+    assert now.since == () and now.blocks.summary.fingerprints == 600
+    # On the map as it was, other ways are set beside what it said.
+    assert {one.shown.matches for one in rerun.again(Ways(along="matches")).moments()} == {1}
+    with pytest.raises(RunCheckError, match="all that the map has was walked after this run"):
+        of_log(log, later)
+    with pytest.raises(RunCheckError, match="all that the map has was walked after this run"):
+        of_log(log, later, as_recorded=False).again(AsRecorded())
+
+
+@pytest.mark.parametrize(
+    ("sealed", "changed"), [("ab" * 32, False), ("cd" * 32, True), (None, None)]
+)
+def test_the_map_is_told_to_have_changed_by_the_sum_of_its_file(tmp_path, sealed, changed):
+    track = GpsTrack(gps(tmp_path, route(WALKED)))
+    log = lived(tmp_path, {1: Ways()}, sealed="ab" * 32)
+    rerun = of_log(log, track=track, sealed=sealed)
+    assert rerun.changed is changed
+    said = unwrapped(format_run_check(rerun.check()))
+    assert ("The map has changed since. The run was on another, by the SHA-256" in said) == (
+        changed is True
+    )
+    # How it is worked out by default says nothing of it, being of the map there is.
+    plain = of_log(log, track=track, sealed=sealed, as_recorded=False).check()
+    assert "has changed since" not in format_run_check(plain)
+
+
+def test_the_map_that_a_log_does_not_say_is_not_told_to_have_changed(tmp_path):
+    lines = [json.loads(one) for one in open(lived(tmp_path, {1: Ways()}), encoding="utf-8")]
+    for named in ("mapa.jsonl", {"file": "mapa.jsonl"}, {"sha256": 7}):
+        lines[0]["ways"]["map"] = named
+        assert of_log(jsonl(tmp_path / "d.jsonl", lines), sealed="ab" * 32).changed is None
+
+
+def test_the_report_is_of_what_the_log_has_the_run_saying(tmp_path, monkeypatch):
+    log, track = lived(tmp_path, CHANGES), GpsTrack(gps(tmp_path, route(WALKED)))
+    records = records_for_outing(read_log(log))
+    answers = [said_from_json(one.said).shown for one in records if one.event == "answer"]
+    # It is there to be read: nothing is matched against the map again.
+    monkeypatch.setattr(LiveRun, "follow", lambda *_: iter(()))
+    check = check_run(fingerprints(), records, track, as_recorded=True)
+    assert [one.shown for one in check.compared] == answers and check.recorded
+    # On a map without the streets that it said, there is no saying where that was.
+    fewer = check_run(fingerprints(blocks=10), records, track, as_recorded=True)
+    gone = sum(one.place.key[0] >= "real y 10" for one in answers)
+    assert fewer.left == {NOT_ON_IT: gone} and gone == 22
+    said = unwrapped(format_run_check(fewer))
+    assert (
+        "Left out of it all: 22 scans that the run had on a stretch that the map does not have, so "
+        "it is not the map that the run was on." in said
+    )
+    assert "not in the table, with no saying" not in said
+
+
+def test_the_report_has_how_the_run_took_somebody_to_be_going(tmp_path):
+    log = lived(tmp_path, {1: Ways(None)}, hearing_of(tmp_path, in_and_out))
+    track = GpsTrack(gps(tmp_path, route(WALKED)))
+    went = Counter(one.said["going"] for one in read_log(log) if one.event == "answer")
+    check = of_log(log, track=track).check()
+    assert check.went == {TRAVELS[name].said: many for name, many in went.items()}
+    assert len(went) > 1 and "By how fast the answers moved, you went" in format_run_check(check)
+    # And at each scan it is the way that the log has, whatever comes of working it out again.
+    moments = list(of_log(log).moments())
+    assert Counter(one.travel.said for one in moments) == check.went
+    other = next(name for name, one in TRAVELS.items() if one != moments[29].travel)
+    changed_in(log, 30, lambda said: {**said, "going": other})
+    then = list(of_log(log).moments())[29]
+    assert then.travel == TRAVELS[other] and then.again is None
+
+
+def hearing_of(tmp_path, hearing):
+    return [json.loads(one) for one in open(run_log(tmp_path, hearing), encoding="utf-8")]
 
 
 @pytest.mark.parametrize("how", [{}, {"by_rarity": False}, {"by_signal": True}])
@@ -938,6 +1385,21 @@ def test_a_walk_from_before_logs_named_theirs_is_known_by_its_scans():
     assert without_walk(mine, named) == (mine, ())
 
 
+def test_the_map_as_it_was_has_no_outing_that_was_not_over_by_then():
+    before, during, after, unnamed, undated = (
+        fingerprints(blocks=1, outing=outing, days=0) for outing in ("a", "b", "c", "", "e")
+    )
+    before = [replace(one, time=one.time - timedelta(days=1)) for one in before]
+    after = [replace(one, time=one.time + timedelta(days=1)) for one in after]
+    undated = [replace(one, time=None) for one in undated]
+    known = [*before, *during, *after, *unnamed, *undated]
+    # Half way through the second, which is out of it whole. One that has no name is out of it
+    # from there on, since nothing says what else is of its walk.
+    rest, since = as_of(known, during[10].time)
+    assert list(rest) == [*before, *unnamed[:10], *undated] and since == ("b", "c")
+    assert as_of(known, after[-1].time + timedelta(seconds=1)) == (known, ())
+
+
 @pytest.mark.parametrize(
     ("known", "why"),
     [
@@ -1031,6 +1493,72 @@ def test_the_command_reports_every_scan_of_the_log_and_says_nothing_aloud(files,
     out, err = capsys.readouterr()
     assert "72 scans from 17:00:00 to 17:11:50" in out and "72 (100%)" in out
     assert "Say (" not in out and "You are" not in out and not err
+
+
+def test_the_command_reports_what_the_run_said_where_it_is_asked_for(files, tmp_path, capsys):
+    log = lived(tmp_path, CHANGES, sealed=map_as_read(files[5])[1])
+    files[1] = str(log)
+    assert cli.main([*files, "--as-recorded"]) == 0
+    out, err = capsys.readouterr()
+    assert not err and "with what the run said of it as it went, by its log" in unwrapped(out)
+    check = of_log(log, track=GpsTrack(files[3])).check()
+    assert out == f"{format_run_check(check)}\n" and "has changed since" not in out
+    # Without it, it is worked out in one way for all of it. That is said by default, when it is
+    # not the way of the run, and not when it was asked for.
+    assert cli.main(files) == 0
+    out, err = capsys.readouterr()
+    assert "each located as --locate --watch locates it" in unwrapped(out)
+    assert err == (
+        "note: the run itself went about its answers as by default, from scan 20 on with --along "
+        "matches, from scan 45 on with --travel car --sequence path, by its log. This is worked "
+        "out as by default. --as-recorded has what the run said\n"
+    )
+    assert cli.main([*files, "--travel", "car"]) == 0 and not capsys.readouterr().err
+    files[1] = str(lived(tmp_path, {1: Ways()}))
+    assert cli.main(files) == 0 and not capsys.readouterr().err
+    # The map is told to be another where it is.
+    assert cli.main([*files, "--as-recorded"]) == 0
+    assert "The map has changed since. The run was on another" in capsys.readouterr().out
+    # And the log of a walk has nothing of the kind.
+    files[1] = str(run_log(tmp_path, two_a_second))
+    assert cli.main([*files, "--as-recorded"]) == 1
+    out, err = capsys.readouterr()
+    assert err.startswith("error: the log does not have what a run said and how it") and not out
+
+
+@pytest.mark.parametrize(
+    ("flags", "says"),
+    [
+        ([], "--as-recorded: only meaningful together with --locate LOG and --gps, --tui or --at"),
+        (["--locate", "--watch"], "--as-recorded: only meaningful together with --locate LOG and"),
+        (["--locate", "a.jsonl"], "--as-recorded: only meaningful together with --locate LOG and"),
+        (["--tui"], "--as-recorded: only meaningful together with --locate LOG and"),
+        (["--assistant"], "--as-recorded: only meaningful together with --locate LOG and"),
+        *(
+            (["--locate", "a.jsonl", "--at", "5", *way], f"{way[0]}: not meaningful with --as-rec")
+            for way in (
+                ["--travel", "car"],
+                ["--max-speed", "3"],
+                ["--no-walking-pace"],
+                ["--along", "matches"],
+                ["--match", "signal"],
+                ["--weigh", "alike"],
+                ["--sequence", "path"],
+            )
+        ),
+        (
+            ["--locate", "a.jsonl", "--tui", "--travel", "car", "--along", "matches"],
+            (
+                "--travel, --along: not meaningful with --as-recorded, which goes by the options "
+                "that the run had, as its log says them"
+            ),
+        ),
+    ],
+)
+def test_as_recorded_is_of_a_log_and_in_the_ways_that_the_log_has(flags, says, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--as-recorded", *flags])
+    assert stopped.value.code == 2 and says in capsys.readouterr().err
 
 
 def test_the_command_takes_the_ways_a_run_takes_without_a_word_against_them(files, capsys):

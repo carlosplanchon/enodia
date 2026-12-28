@@ -1,5 +1,6 @@
 """A run on the terminal, from its log or as it goes, by somebody who presses keys and looks."""
 
+import hashlib
 import json
 import os
 import re
@@ -10,11 +11,12 @@ from collections import deque
 from dataclasses import replace
 from itertools import count, pairwise
 from math import dist, inf
+from pathlib import Path
 from statistics import mean
 
 import pytest
 from test_geotag import START, also, at, gps, jsonl, route
-from test_replay import BEFORE, fingerprints, in_view, run_log, spot
+from test_replay import BEFORE, changed_in, fingerprints, in_view, lived, run_log, spot
 
 from enodia import cli, netlog, tui
 from enodia.channels import Scanning
@@ -44,6 +46,7 @@ from enodia.netlog import (
     records_for_outing,
 )
 from enodia.replay import (
+    AsRecorded,
     Blocks,
     Compared,
     LiveCheck,
@@ -2122,6 +2125,185 @@ def test_a_map_with_no_coordinates_cannot_tell_how_fast_it_was(log):
     assert seen.said.startswith("It cannot be worked out like that: the map has no coordinates")
 
 
+# The walk as a run that was followed has it in its log, which went about its answers in
+# another way from its eighth scan on.
+BY_MATCHES = Ways(along="matches", by_rarity=False)
+WENT_BY = {1: Ways(), 8: BY_MATCHES}
+
+
+@pytest.fixture
+def kept(tmp_path):
+    return lived(tmp_path, WENT_BY, map(cycle_of, range(1, len(WENT) + 1)), known())
+
+
+def test_what_the_run_said_is_there_to_be_chosen_where_its_log_has_it(kept, track):
+    tape = worked_out(rerun_of(kept, track))
+    seen, wide = View(3, gps=True), {"width": 160, "height": 40}
+
+    def pressed(*keys):
+        for key in keys:
+            assert press(key, seen, tape, 0.0)
+        return canvas_of(tape, seen.index + 1, **wide, ways=seen.ways, chosen=seen.chosen).text()
+
+    lines = pressed(",")
+    assert "/  FIELD REPLAY" in lines[1] and "< worked out >" in panel(lines)["> Answers"]
+    lines = pressed("right")
+    assert seen.ways == AsRecorded() and panel(lines)["> Answers"] == "< as recorded >"
+    assert "As options: --as-recorded" in "".join(lines)
+    assert "Enter shows what the run said" in "".join(lines)
+    # With how the run went about it at the scan that is looked at, and since when.
+    ways = panel(lines)
+    assert (ways["Along"], ways["Weigh"], ways["Like this from scan"]) == ("levels", "rarity", "1")
+    ways = panel(pressed("l", "l", "l", "l"))
+    assert seen.index == 7 and seen.ways == AsRecorded()
+    assert (ways["Along"], ways["Weigh"], ways["Like this from scan"]) == ("matches", "alike", "8")
+    # It is another of the ways to go through it, and set against the first as any other.
+    pressed("enter")
+    other = tui._another_way(tape, seen)
+    assert seen.index == 0 and seen.goal == 7
+    finish(other)
+    seen.settle(other)
+    assert other.ways == AsRecorded() and tape.again(AsRecorded()) is other and seen.index == 7
+    said = panel(shown(other, 8, 160, 40, ways=AsRecorded()))
+    doubts = [
+        sum(state_of(one).word in ("uncertain", "held") for one in each.moments)
+        for each in (tape, other)
+    ]
+    assert said["In doubt"] == f"{doubts[0]} → {doubts[1]}"
+    assert as_seen(other.moments) != as_seen(tape.moments)
+    lines = shown(other, 8, 160, 40)
+    assert "/  AS RECORDED" in lines[1]
+    went = "From this scan on the run went about it with --along matches --weigh alike"
+    assert went in "".join(lines[-6:])
+    for cycle in (1, 7, 9):
+        assert "From this scan on" not in "".join(shown(other, cycle, 160, 40))
+    # Each scan is asked of the run that answered at it.
+    assert [other.run_of(at_).weigh is False for at_ in (6, 7)] == [False, True]
+
+
+def test_from_what_the_run_said_any_other_way_is_one_to_work_it_out_in(kept):
+    tape = worked_out(rerun_of(kept, as_recorded=True))
+    # By how it went about it at the scan that is looked at, but for what is changed.
+    assert pressing(tape, ",", "right").ways == Ways()
+    assert pressing(tape, ",", "left", index=9).ways == BY_MATCHES
+    seen = pressing(tape, ",", "down", "right", index=9)
+    assert seen.ways == replace(BY_MATCHES, travel=TRAVELS["bicycle"])
+    lines = shown(tape, 10, 160, 40, ways=seen.ways, chosen=1)
+    assert panel(lines)["Answers"] == "worked out" and "Like this from scan" not in panel(lines)
+    assert "Enter works it out again" in "".join(lines)
+    assert pressing(tape, ",", "right", "right", index=9).ways == AsRecorded()
+    # And as it is there is nothing to do.
+    assert "Esc closes" in "".join(shown(tape, 10, ways=AsRecorded()))
+    assert pressing(tape, ",", "enter").wanted is None
+
+
+def test_a_walk_has_nothing_that_a_run_said_to_choose(tape, alone):
+    for one in (tape, alone):
+        assert [each.name for each in tui.settings_of(one)][:2] == ["Travel", "Walking pace"]
+        assert tape.rerun.unrecorded is not None
+
+
+def test_how_fast_at_the_most_is_as_the_log_has_it(tmp_path):
+    slow = replace(TRAVELS["bicycle"], max_speed_ms=6.0)
+    log = lived(tmp_path, {1: Ways(slow), 8: Ways()}, map(cycle_of, range(1, 31)), known())
+    tape = worked_out(rerun_of(log, as_recorded=True))
+    lines = shown(tape, 2, 160, 40, ways=AsRecorded())
+    assert panel(lines)["Travel"] == "bicycle"
+    seen = pressing(tape, ",", "down", "right")
+    assert seen.ways == Ways(replace(TRAVELS["car"], max_speed_ms=6.0))
+    assert tui.as_options(tape, seen.ways) == "--travel car --max-speed 6"
+    assert panel(shown(tape, 2, 160, 40, ways=seen.ways))["Travel"] == "car"
+    # Where it had none of its own there is none to keep to, however it was opened.
+    opened = worked_out(rerun_of(log, travel=replace(TRAVELS["car"], max_speed_ms=4.0)))
+    for one in (tape, opened):
+        keys = (",", "down", "right") if one is tape else (",", "right", "down", "right")
+        assert pressing(one, *keys, index=9).ways == Ways(TRAVELS["bicycle"])
+        assert pressing(one, *keys).ways == Ways(replace(TRAVELS["car"], max_speed_ms=6.0))
+    # The one it was opened with is kept to over a way of going that has none.
+    seen = pressing(opened, ",", "down", "right", "right")
+    assert seen.ways == Ways(replace(ON_FOOT, max_speed_ms=4.0))
+
+
+def test_how_far_off_it_was_is_there_with_one_more_thing_to_choose(kept, track):
+    tape = worked_out(rerun_of(kept, track, as_recorded=True))
+    for ways in (AsRecorded(), Ways()):
+        assert "Off by" in "".join(shown(tape, 8, *LEAST, ways=ways))
+
+
+def test_what_the_log_does_not_have_is_not_what_the_run_did(kept, track):
+    changed_in(kept, 9, lambda said: None)
+    changed_in(
+        kept, 10, lambda said: {**said, "shown": {**said["shown"], "fraction": 0.3, "score": 0.5}}
+    )
+    changed_in(kept, 12, lambda said: {**said, "shown": {**said["shown"], "score": 0.5}})
+    tape = worked_out(rerun_of(kept, track, as_recorded=True))
+    lines = shown(tape, 9, 120, 40)
+    assert "● NOT IN THE LOG" in "".join(lines) and "Nobody knows what it said" in "".join(lines)
+    assert "The log has no answer for this scan" in "".join(lines[-6:])
+    readings = panel(lines)
+    for one in ("Match", "Mean of 15 s", "Walks that agree", "2 in 3 within", "Going on foot"):
+        assert readings[one] == "—"
+    assert readings["BY THE GPS"] == "no saying" and readings["Networks it knows"] == "4 of 4"
+    # It is one of the things to go and look at, with a GPS or with none.
+    assert tape.next_trouble(7, True) == tape.next_trouble(7, False) == 8
+    assert state_of(tape.moments[8]) == tui.UNSAID and tui.trouble(tape.moments[8], True)
+    # Where it is worked out again as another answer, what is beside it is not of this one.
+    lines = shown(tape, 10, 120, 40)
+    readings = panel(lines)
+    assert re.search(r"A → B .* 30%", "".join(lines)) and readings["Match"] == "100%"
+    for one in ("Mean of 15 s", "Walks that agree", "RSSI cosine", "Going on foot"):
+        assert readings[one] == "—"
+    said = " ".join("".join(lines[-6:]).split())
+    assert "Worked out again it comes out otherwise: " in said and "with a match of" in said
+    assert re.search(r"Settled by +—", "".join(shown(tape, 10, 120, 40, other=True)))
+    # One that was held is, without what comes of working it out.
+    assert state_of(tape.moments[11]) == tui.HELD and tape.moments[11].why is None
+    readings = panel(shown(tape, 8, 120, 40))
+    assert readings["Walks that agree"] == "1" and "%" in readings["Mean of 15 s"]
+
+
+def test_what_was_done_to_the_map_is_under_it(kept, track):
+    later = fingerprints(blocks=2, outing="2026-09-09T10:00:00-03:00/later", days=-4)
+    mine = fingerprints(blocks=2, outing="2026-09-05T17:00:00-03:00/o1", days=0)
+    for more, says in (
+        ([], "The map has changed since"),
+        (mine, "This walk left out"),
+        (later, "Later walks left out"),
+        ([*later, *mine], "This walk and later left out"),
+    ):
+        rerun = rerun_of(kept, None, [*known(), *more], as_recorded=True, sealed="ab" * 32)
+        lines = "".join(shown(Recorded(rerun, "paseo.jsonl").again(rerun.ways), 1))
+        assert says in lines
+        # Worked out by default it is on the map there is, and nothing is said of that.
+        now = rerun_of(kept, None, [*known(), *more], sealed="ab" * 32)
+        lines = "".join(shown(Recorded(now, "paseo.jsonl").again(now.ways), 1))
+        assert ("This walk left out" in lines) == (mine[0] in more)
+        assert "Later" not in lines and "changed since" not in lines
+
+
+def test_the_map_is_the_one_it_was_opened_on_whatever_was_looked_at_before(kept):
+    later = fingerprints(blocks=2, outing="2026-09-09T10:00:00-03:00/later", days=-4)
+    whole = [*known(), *later]
+    by_car = Ways(TRAVELS["car"])
+    for as_recorded, there in ((False, len(whole)), (True, len(known()))):
+        tape = worked_out(rerun_of(kept, None, whole, as_recorded=as_recorded))
+        said = tape.again(AsRecorded())
+        assert len(said.run.fingerprints) == len(known()) and said.rerun.since
+        # What the run said is on the map there was. What is worked out from there is not.
+        other = said.again(by_car)
+        assert len(other.run.fingerprints) == there and bool(other.rerun.since) == as_recorded
+        assert other is tape.again(by_car)
+
+
+def test_a_map_from_after_the_run_has_none_to_show_what_it_said_on(tmp_path):
+    later = fingerprints(outing="2026-09-09T10:00:00-03:00/later", days=-4)
+    log = lived(tmp_path, {1: Ways()}, known=later)
+    tape = worked_out(rerun_of(log, None, later))
+    seen = pressing(tape, ",", "right", "enter")
+    assert tui._another_way(tape, seen) is tape and seen.wanted is None
+    assert seen.said.startswith("It cannot be shown as recorded: all that the map has was walked")
+
+
 def test_how_a_run_scans_is_chosen_while_it_goes_on(going):
     asked = []
 
@@ -2733,6 +2915,23 @@ def test_somebody_works_it_out_in_another_way_and_stays_at_the_scan(log, track):
     assert "As options: --along matches" in "".join(last)
 
 
+def test_that_the_run_went_about_it_otherwise_is_the_first_thing_said(kept, track):
+    says = (
+        "The run itself went about it as by default, from scan 8 on with --along matches --weigh "
+        "alike. For what it said, press , and have Answers as recorded"
+    )
+
+    def said(rerun, *presses):
+        seen = looked_at(rerun, *presses, (9.0, "q")).seen
+        return [says in " ".join("".join(lines[-4:]).split()) for _, lines in seen]
+
+    # Until a key is pressed.
+    assert said(rerun_of(kept, track), (1.0, "right")) == [True, False]
+    # Not where it was asked for in some way, nor as the log has it.
+    assert said(rerun_of(kept, track, along="matches")) == [False]
+    assert said(rerun_of(kept, track, as_recorded=True)) == [False]
+
+
 def test_nothing_is_drawn_again_until_there_is_something_to_see(log, track):
     # A key that does nothing, and a minute of nobody pressing any.
     someone = looked_at(rerun_of(log, track), (1.0, "x"), (60.0, "q"))
@@ -2861,6 +3060,24 @@ def test_the_command_goes_through_a_log_on_the_terminal(desk, command, log, trac
     assert rest.endswith("\x1b[?1049l") and termios.tcgetattr(desk.here) == before
 
 
+def test_the_command_goes_through_what_the_run_said(desk, command, kept, capsys):
+    command[1] = str(kept)
+    keys = (b"From this scan on the run went about it with --along matches", b"q")
+    status, sent = desk([*command, "--as-recorded", "--at", "8"], keys)
+    assert status == 0 and "AS RECORDED" in sent and "FIELD REPLAY" not in sent
+    # And from the other way of looking at it, by its settings.
+    keys = (b"The run itself went about it as by default", b","), (b"worked out", b"\x1b[C")
+    keys = *keys, (b"Enter shows what the run said", b"\r"), (b"AS RECORDED", b"q")
+    status, sent = desk([*command, "--at", "8"], *keys)
+    assert status == 0 and "FIRST" in sent.partition("AS RECORDED")[2]
+    # What is said on the terminal is not said beside it.
+    assert not capsys.readouterr().err
+    status, sent = desk(
+        [*command[:1], str(kept.with_name("escaneos.jsonl")), *command[2:], "--as-recorded"]
+    )
+    assert status == 1 and "error: the log does not have what a run said" in capsys.readouterr().err
+
+
 def test_the_command_opens_at_the_scan_it_is_asked_to(desk, command, capsys):
     for at_scan in ("17", "17:02:41"):
         status, sent = desk([*command, "--at", at_scan], (b"scan 17 of 30", b"q"))
@@ -2914,7 +3131,8 @@ def test_the_run_goes_the_way_it_is_told_to(desk, command, track, monkeypatch, c
 
     monkeypatch.setattr(cli, "Rerun", stands_in)
     ways = {"sequence": "tie", "by_signal": False, "by_rarity": True, "along": "levels"}
-    ways |= {"travel": ON_FOOT, "paced": True}
+    ways |= {"travel": ON_FOOT, "paced": True, "as_recorded": False}
+    ways["sealed"] = hashlib.sha256(Path(command[3]).read_bytes()).hexdigest()
     for flags, options in (
         ([], {}),
         (
@@ -2924,6 +3142,7 @@ def test_the_run_goes_the_way_it_is_told_to(desk, command, track, monkeypatch, c
         (["--no-walking-pace", "--weigh", "alike"], {"paced": False, "by_rarity": False}),
         (["--travel", "car"], {"travel": TRAVELS["car"]}),
         (["--travel", "auto"], {"travel": None}),
+        (["--as-recorded"], {"as_recorded": True}),
     ):
         for beside in ([], ["--gps", str(track)]):
             assert desk([*command, *flags, *beside])[0] == 1

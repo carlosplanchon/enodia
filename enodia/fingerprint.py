@@ -958,6 +958,10 @@ class Location:
     # Best signal fit along the chosen stretch, before the pace adjusts the fraction.
     # Keep it for display so a replay need not fit a scan again.
     rssi_cosine: float | None = field(default=None, compare=False, repr=False)
+    # That another stretch matched as well, of an answer read off the log of a run
+    # (`enodia.replay.said_from_json`), which says so and not which one it was. Nor does it
+    # say how many walks agreed, and `matches` is nought there.
+    doubted: bool = False
 
     @property
     def uncertain(self) -> bool:
@@ -973,6 +977,8 @@ class Location:
         meet there alike, which is exactly when the tie comes up, and "at the
         corner of X, uncertain" said the one thing and then took it back.
         """
+        if self.doubted:
+            return True
         if self.alternative is None or self.settled:
             return False
         here, there = self.place.corner(), self.alternative.corner()
@@ -2551,6 +2557,8 @@ def how_sure(location: Location) -> str:
     speaks once, and the spread of a single look is nought whatever the
     answer, which read as certainty.
     """
+    if not location.matches:  # read off the log of a run, which does not say
+        return f"best similarity {location.score:.0%}"
     if location.matches == 1:
         return f"1 walk, best similarity {location.score:.0%}"
     spread = location.place.metres(location.spread)
@@ -2580,6 +2588,8 @@ def otherwise(location: Location) -> str | None:
         )
     if location.uncertain and location.alternative is not None:
         return f"Uncertain: it could as easily be {said(location.alternative)}"
+    if location.doubted:
+        return "Uncertain: another stretch matched as well, and the log does not say which"
     if location.alone is not None:
         return (
             f"The scan alone would have said {said(location.alone)}. "
@@ -3369,6 +3379,26 @@ def without_walk(
 
     itself = sorted({one.outing for one in fingerprints if its_own(one)})
     return _Rest(one for one in fingerprints if not its_own(one)), tuple(itself)
+
+
+def as_of(
+    fingerprints: Iterable[Fingerprint], when: datetime
+) -> tuple[Sequence[Fingerprint], tuple[str, ...]]:
+    """The map as it was at some time, as far as it says: without the outings that were still
+    being walked by then or have been since, and the names of those.
+
+    A map says when each of its scans was taken and not when an outing went into it, so one
+    that was walked before then and put in it later is taken for one that it had.
+    """
+
+    def later(one: Fingerprint) -> bool:
+        return one.time is not None and one.time >= when
+
+    known = list(fingerprints)
+    since = {one.outing for one in known if one.outing and later(one)}
+    # One that names no outing goes by itself, as it does wherever a map is taken apart.
+    rest = _Rest(one for one in known if one.outing not in since and not later(one))
+    return rest, tuple(sorted(since))
 
 
 def check_map(

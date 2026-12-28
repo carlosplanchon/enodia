@@ -272,6 +272,23 @@ def ways_of(args: argparse.Namespace) -> Ways:
     )
 
 
+def ways_asked(args: argparse.Namespace) -> list[str]:
+    """The options that say how a run goes about its answers, of the ones that were given."""
+    return [
+        flag
+        for flag, given in (
+            ("--travel", args.travel != "foot"),
+            ("--max-speed", args.max_speed is not None),
+            ("--no-walking-pace", not args.walking_pace),
+            ("--along", args.along != "levels"),
+            ("--match", args.match != "networks"),
+            ("--weigh", args.weigh != "rarity"),
+            ("--sequence", args.sequence != "tie"),
+        )
+        if given
+    ]
+
+
 def notes_on(args: argparse.Namespace, walking: bool) -> list[str]:
     """What to know about the options asked for, before anything is run with them.
 
@@ -816,6 +833,13 @@ def build_parser() -> argparse.ArgumentParser:
         "of its last, by its number or by the time it was, HH:MM[:SS]. It is worked out as "
         "--locate --watch does it, with the walk left out of the map if it is there. With --tui, "
         "go through the log from there on",
+    )
+    parser.add_argument(
+        "--as-recorded",
+        action="store_true",
+        help="with --locate LOG and --gps, --tui or --at: the answers that the run gave as it "
+        "went, which --locate --watch --log FILE keeps in the log, and the options it had at each "
+        "scan. Without it they are worked out again, all of them with the options given here",
     )
     parser.add_argument(
         "--watch",
@@ -1985,8 +2009,9 @@ def run_again(args: argparse.Namespace, map_file: Path) -> int:
         records = records_for_outing(
             read_log(args.locate), say_which_walk(args.locate, args.outing)
         )
+        known, sealed = map_as_read(map_file)
         rerun = Rerun(
-            read_map(map_file),
+            known,
             records,
             gps_track(args),
             travel=travel_of(args),
@@ -1995,16 +2020,34 @@ def run_again(args: argparse.Namespace, map_file: Path) -> int:
             by_signal=args.match == "signal",
             by_rarity=args.weigh == "rarity",
             along=args.along,
+            as_recorded=args.as_recorded,
+            sealed=sealed,
         )
+        if not (args.tui or ways_asked(args)) and rerun.otherwise is not None:
+            # Whoever gives none of those options may well take what comes out for what the run
+            # said. One made on a bicycle came out at a walker's pace, and nothing said so.
+            print(
+                f"note: the run itself went about its answers {rerun.otherwise}, by its log. This "
+                "is worked out as by default. --as-recorded has what the run said",
+                file=sys.stderr,
+            )
         at = None if args.at is None else scan_at(rerun.cycles, args.at)
         if at is not None and not args.tui:
             answer = answer_in_run(rerun, at)
             print(format_run_answer(answer, records, args.locate, map_file))
-            if args.map_blame is not None and answer.scans:
-                if answer.gave != at:
-                    print(f"\nIt is still the answer of scan {answer.gave + 1}, and so is this:")
-                here = answer.moment.shown or answer.moment.found
-                explain(args, map_file, rerun.run.fingerprints, answer.scans, here)
+            if args.map_blame is None or not answer.scans or answer.moment.unsaid:
+                return 0
+            if answer.moment.again is not None:
+                print(
+                    "\nWithout --as-recorded, --map-blame says what the answer that comes out now "
+                    "rests on."
+                )
+                return 0
+            if answer.gave != at:
+                print(f"\nIt is still the answer of scan {answer.gave + 1}, and so is this:")
+            here = answer.moment.shown or answer.moment.found
+            ways = ways_of(args) if answer.went is None else answer.went[1]
+            explain(args, map_file, rerun.run.fingerprints, answer.scans, ways, here)
             return 0
         if not args.tui:
             print(format_run_check(rerun.check()))
@@ -2219,7 +2262,7 @@ def run_map(
                 print(
                     "  Its walk is in the map, so it found itself. With --at it is left out of it."
                 )
-            explain(args, map_file, known, scans)
+            explain(args, map_file, known, scans, ways_of(args))
         return 0
     finally:
         voice.close()
@@ -2328,20 +2371,21 @@ def explain(
     map_file: Path,
     known: Sequence[Fingerprint],
     scans: Sequence[InView],
+    ways: Ways,
     kept: Location | None = None,
 ) -> None:
-    """Print what an answer rests on: the one that the last of some scans has on a map, which
-    a run then `kept` to a pace."""
+    """Print what an answer rests on: the one that the last of some scans has on a map, gone
+    about in some `ways`, which a run then `kept` to a pace."""
     folders = folders_of_walks(args, map_file)
     blame = blame_answer(
         known,
         read_sources(map_file),
         scans,
         Files(folders),
-        sequence=args.sequence,
-        by_signal=args.match == "signal",
-        by_rarity=args.weigh == "rarity",
-        along=args.along,
+        sequence=ways.sequence,
+        by_signal=ways.by_signal,
+        by_rarity=ways.by_rarity,
+        along=ways.along,
     )
     print(f"\n{format_answer(blame, args.scans, kept)}")
     tell_what_is_missing(blame.outings, folders)
@@ -2934,6 +2978,17 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         parser.error("--tui-title: only meaningful together with --tui")
     if args.at is not None and not args.locate:
         parser.error("--at: only meaningful together with --locate LOG, to say which scan of it")
+    if args.as_recorded:
+        if not replays(args):
+            parser.error(
+                "--as-recorded: only meaningful together with --locate LOG and --gps, --tui or --at"
+            )
+        others = ways_asked(args)
+        if others:
+            parser.error(
+                f"{', '.join(others)}: not meaningful with --as-recorded, which goes by the "
+                "options that the run had, as its log says them"
+            )
     if blaming and args.locate is not None:
         # The answer is what is asked about, and there is one: not that of every scan of a
         # log, nor what a run that is followed says next, which nobody could read as it goes.

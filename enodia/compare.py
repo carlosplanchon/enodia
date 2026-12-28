@@ -64,9 +64,9 @@ from enodia.replay import (
     RunCheck,
     RunCheckError,
     Ways,
+    as_options,
     column,
     go_through,
-    ways_to_json,
 )
 from enodia.streets import distance_metres
 from enodia.track import GpsTrack
@@ -1134,23 +1134,6 @@ def _levels(levels: Levels) -> list[str]:
             )
         )
     return lines
-
-
-def as_options(ways: Ways) -> str:
-    """The ways of a run that are not the usual ones, as the options of the command for
-    them, or nothing where they are all the usual."""
-    said, usual = ways_to_json(ways), ways_to_json(Ways())
-    words = []
-    for key, value in said.items():
-        if value == usual[key]:
-            continue
-        if key == "walking_pace":
-            words.append("--no-walking-pace")
-        elif key == "max_speed":
-            words.append(f"--max-speed {value:g}")
-        else:
-            words.append(f"--{key} {value}")
-    return " ".join(words)
 
 
 def _on_the_map(check: RunCheck) -> list[Compared]:
