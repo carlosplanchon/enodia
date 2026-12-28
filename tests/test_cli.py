@@ -2382,8 +2382,8 @@ def test_a_run_against_a_map_without_coordinates_cannot_tell_how_you_go(tmp_path
         (
             ["--max-speed", "7"],
             (
-                "together with --geocode, --locate --watch, --locate LOG with --gps or --tui, "
-                "or --compare with --map"
+                "together with --geocode, --locate --watch, --locate LOG with --gps, --tui or "
+                "--at, or --compare with --map"
             ),
         ),
         (["--locate", "--max-speed", "7"], "--max-speed: only meaningful together with --geocode"),
@@ -2401,7 +2401,7 @@ def test_a_run_against_a_map_without_coordinates_cannot_tell_how_you_go(tmp_path
             ["--locate", "--watch", "--max-speed", "7", "--travel", "auto"],
             "--max-speed and --travel auto contradict each other",
         ),
-        (["--check-map", "--travel", "car"], "or --tui, --compare with --map, or --assistant"),
+        (["--check-map", "--travel", "car"], "--tui or --at, --compare with --map, or --assist"),
     ],
 )
 def test_a_speed_or_a_way_of_going_needs_something_to_keep_to_it(flags, says, capsys):
@@ -2417,7 +2417,7 @@ def test_walking_pace_is_only_meaningful_with_watch(capsys):
     assert stopped.value.code == 2
     assert (
         "--no-walking-pace: only meaningful together with --locate --watch, --locate LOG "
-        "with --gps or --tui, or --compare with --map"
+        "with --gps, --tui or --at, or --compare with --map"
     ) in capsys.readouterr().err
 
 
@@ -3005,16 +3005,17 @@ def test_weighing_every_network_alike_reaches_the_check_and_the_lookup(
     # The band was measured weighing by rarity, and is not judged here.
     (band,) = [line for line in out.splitlines() if "within the band" in line]
     assert band.split()[3:] == ["-"] * 6
-    located = []
+    weighed = []
 
-    def placed(fingerprints, scans, **kwargs):
-        located.append(kwargs.get("by_rarity"))
-        return fingerprint.locate_sequence(fingerprints, scans, **kwargs)
+    def placed(*args, by_rarity, **kwargs):
+        weighed.append(by_rarity)
+        return located(*args, by_rarity=by_rarity, **kwargs)
 
-    monkeypatch.setattr(cli, "locate_sequence", placed)
+    located = fingerprint.locate_sequence
+    monkeypatch.setattr(fingerprint, "locate_sequence", placed)
     flags = ["--locate", str(log), "--map", str(mapa), "--weigh", "alike", "--voice", "none"]
     assert cli.main(flags) == 0
-    assert located == [False] and "You are " in capsys.readouterr().out
+    assert weighed == [False] and "You are " in capsys.readouterr().out
     assert cli.build_parser().parse_args([]).weigh == "rarity"
 
 
@@ -3041,7 +3042,7 @@ def test_map_flags_without_a_map_command_are_an_error(flags, capsys):
         cli.main(["--voice", "none", "--button", "off", *flags])
     assert stopped.value.code == 2
     err = capsys.readouterr().err
-    assert "only meaningful together with --map-add, --map-upgrade, --locate, " in err
+    assert "only meaningful together with --map-add, --map-upgrade, --map-blame, --locate, " in err
     for flag in (f for f in flags if f.startswith("--")):
         assert flag in err
 

@@ -38,6 +38,7 @@ from enodia.reconcile import (
     heard_at,
     locate,
     merged_scans,
+    named,
     network_turnover,
     place_by_movement,
     read_notebook,
@@ -1464,6 +1465,24 @@ def test_a_walk_that_pinned_everything_down_says_so(tmp_path, monkeypatch):
 
 
 # --- one corner, written both ways round --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("ends", "what"),
+    [
+        (("Real y Freire", "Real y Solari"), ("Real", "Freire", "Solari")),
+        (("Freire y Real", "Real y Solari"), ("Real", "Freire", "Solari")),
+        (("Freire, Real", "Solari & Real"), ("Real", "Freire", "Solari")),
+        (("REAL y Freire", "Real y Solari"), ("REAL", "Freire", "Solari")),
+        # No street in common, or no two streets: the marks are what there is to say.
+        (("Real y Freire", "Otra y Solari"), ("", "Real y Freire", "Otra y Solari")),
+        (("Kiosco", "Real y Solari"), ("", "Kiosco", "Real y Solari")),
+        # A stop is on no block, and has no two ends.
+        (("Kiosco", "Kiosco"), ("Kiosco", "", "")),
+    ],
+)
+def test_a_block_is_its_street_and_the_two_that_cross_it(ends, what):
+    assert named(*ends) == what
 
 
 def test_a_corner_written_both_ways_round_is_reported_and_not_merged():

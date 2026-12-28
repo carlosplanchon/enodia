@@ -1,7 +1,9 @@
 """Taking a map from before its walks had sources to where each says what it came from."""
 
 import json
+import os
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta
 from itertools import product
 from pathlib import Path
@@ -14,9 +16,10 @@ from test_sources import MADE_WITH, NAME, NOTEBOOK, STOPPED, digest, files, line
 from enodia import cli, upgrade
 from enodia.fingerprint import add_to_map, read_map, read_sources
 from enodia.netlog import one_line
+from enodia.sources import FileRead
 from enodia.streets import read_streets
 from enodia.track import GpsTrack
-from enodia.upgrade import UpgradeError, format_upgrade, upgrade_map
+from enodia.upgrade import Files, UpgradeError, format_upgrade, upgrade_map
 
 
 def older(path, *without):
@@ -543,6 +546,105 @@ def test_a_file_that_was_named_and_cannot_be_read_is_an_error(walk):
         upgrade_map(mapa, [log, note])
     # In a folder it is one of the many things there may be in it.
     assert upgrade_map(mapa, [note.parent])[0].source.placed is None
+
+
+# --- the files of a source -----------------------------------------------------------
+
+
+@pytest.fixture
+def source(walk):
+    """What a map says of where that walk came from."""
+    log, note, *_, mapa = walk
+    add_to_map(mapa, log, note)
+    (said,) = read_sources(mapa).values()
+    return said
+
+
+@as_root
+def test_what_a_folder_has_that_cannot_be_read_is_left_alone(walk, tmp_path, no_pipe_is_opened):
+    # The folder is wherever somebody is when they ask, and has whatever they keep there.
+    log, note, streets, track, _ = walk
+    folder = tmp_path / "paseo"
+    for name in ("tubo.jsonl", "tubo.txt"):
+        os.mkfifo(folder / name)
+    for name in ("ido.jsonl", "ido.txt"):
+        (folder / name).symlink_to(tmp_path / "no-esta")
+    for name in ("carpeta.jsonl", "carpeta.txt"):
+        (folder / name).mkdir()
+    for name, beside in (("ajeno.jsonl", log), ("ajeno.txt", note)):
+        (folder / name).write_bytes(beside.read_bytes())
+        (folder / name).chmod(0)
+    found = Files([folder])
+    assert (found.logs, found.notebooks) == ([log], [note])
+    assert (found.streets, found.tracks) == ([streets], [track])
+
+
+def test_the_log_of_a_source_is_the_one_that_says_what_it_did(walk, source, tmp_path):
+    log, *_ = walk
+    folder = tmp_path / "paseo"
+    found = Files([folder]).log_of(source)
+    assert (found[0], found[2]) == (log, True) and len(found[1]) == 60
+    # And of two that do, the one that is called as it was.
+    copy = folder / "copia.jsonl"
+    copy.write_bytes(log.read_bytes())
+    assert Files([folder]).log_of(source)[0] == log
+    copy.unlink()
+    # Under whatever name it has now, and in a log with more walks in it than that one.
+    longer = [*scans("bbbb2222", start=-86400), *lines(log), *scans("cccc3333", start=86400)]
+    log.unlink()
+    log = jsonl(tmp_path / "todo.jsonl", longer)
+    found = Files([folder, tmp_path]).log_of(source)
+    assert (found[0], found[2]) == (log, True) and len(found[1]) == 60
+    # It is looked for by what it says before it is by its name: what is called as it was is
+    # the walk gone on with, and the one as it was is somewhere else.
+    jsonl(folder / "paseo.jsonl", [*scans(**MADE_WITH), *scans(start=600)])
+    found = Files([folder, tmp_path]).log_of(source)
+    assert (found[0], found[2]) == (log, True)
+    log.unlink()
+    found = Files([folder, tmp_path]).log_of(source)
+    assert (found[0].name, len(found[1]), found[2]) == ("paseo.jsonl", 120, False)
+    (folder / "paseo.jsonl").unlink()
+    assert Files([folder, tmp_path]).log_of(source) is None
+    assert Files([]).log_of(source) is None
+
+
+def test_the_log_of_a_walk_with_no_name_is_told_by_what_it_is_called(walk, tmp_path):
+    # Any log from before walks named themselves would do for it otherwise.
+    log, note, *_, mapa = walk
+    jsonl(log, scans(outing=None))
+    add_to_map(mapa, log, note)
+    (source,) = read_sources(mapa).values()
+    assert Files([tmp_path / "paseo"]).log_of(source)[::2] == (log, True)
+    jsonl(log, scans(outing=None)[1:])
+    other = jsonl(tmp_path / "paseo" / "antes.jsonl", scans(outing=None, start=-86400))
+    assert Files([tmp_path / "paseo"]).log_of(source)[::2] == (log, False)
+    log.unlink()
+    assert other.exists() and Files([tmp_path / "paseo"]).log_of(source) is None
+
+
+def test_the_notebook_of_a_source_is_the_one_that_says_what_it_did(walk, source, tmp_path):
+    _, note, *_ = walk
+    folder = tmp_path / "paseo"
+    copy = folder / "copia.txt"
+    copy.write_bytes(note.read_bytes())
+    assert Files([folder]).notebook_of(source) == (note, True)
+    copy.unlink()
+    moved = note.rename(folder / "otra.txt")
+    assert Files([folder]).notebook_of(source) == (moved, True)
+    # One of the same corners is that of another day, unless it is called as that one was.
+    late = NOTEBOOK.replace("17:01:50", "17:01:40")
+    note.write_text(late, encoding="utf-8")
+    assert Files([folder]).notebook_of(source) == (moved, True)
+    moved.write_text(late, encoding="utf-8")
+    assert Files([folder]).notebook_of(source) == (note, False)
+    note.unlink()
+    assert Files([folder]).notebook_of(source) is None
+    # And of a placing that nobody knows of, or that names no file, there is none to look for.
+    note.write_text(NOTEBOOK, encoding="utf-8")
+    unknown = replace(source, placed=None)
+    assert Files([folder]).notebook_of(unknown) is None
+    unsaid = replace(source, placed=replace(source.placed, notebook=FileRead()))
+    assert Files([folder]).notebook_of(unsaid) is None
 
 
 # --- the command ----------------------------------------------------------------------

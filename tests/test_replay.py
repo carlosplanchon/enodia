@@ -4,6 +4,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import replace
+from datetime import timedelta
 from itertools import groupby, product
 
 import pytest
@@ -47,6 +48,7 @@ from enodia.replay import (
     ways_from_json,
     ways_to_json,
 )
+from enodia.replay import scan_at as which_scan
 from enodia.streets import distance_metres
 from enodia.track import GpsTrack
 
@@ -947,6 +949,63 @@ def test_a_map_that_places_nothing_has_nothing_to_check(tmp_path, known, why):
     records = records_for_outing(read_log(run_log(tmp_path, two_a_second)))
     with pytest.raises(RunCheckError, match=why):
         check_run(known, records, GpsTrack(gps(tmp_path, route(WALKED))))
+
+
+# --- a scan of it ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("said", "which"),
+    [
+        ("1", 0),
+        ("13", 12),
+        ("0013", 12),
+        ("23:59:40", 0),
+        ("23:59", None),  # which is 23:59:00, before it began, and then of the day after
+        ("23:59:49", 0),  # none had been since
+        ("23:59:50", 1),
+        ("00:00", 2),  # the walk went on past midnight
+        ("0:00:09", 2),
+        ("00:01:40", 12),
+    ],
+)
+def test_a_scan_is_told_by_its_number_or_by_when_it_was(said, which):
+    # A scan every ten seconds from 23:59:40.25: its second is the one that is written of it.
+    start = at(7 * 3600 - 20 + 0.25)
+    cycles = [
+        LogRecord(event="scan", cycle=number, time=start + timedelta(seconds=10 * number))
+        for number in range(13)
+    ]
+    if which is None:
+        with pytest.raises(RunCheckError, match=r"23:59: the walk went from 23:59:40 to 00:01:40"):
+            which_scan(cycles, said)
+    else:
+        assert which_scan(cycles, said) == which
+
+
+@pytest.mark.parametrize(
+    ("said", "why"),
+    [
+        ("0", "0: the walk has scans 1 to 3"),
+        ("4", "4: the walk has scans 1 to 3"),
+        ("-1", "-1: a scan is told by its number or by the time, HH:MM[:SS]"),
+        ("17:0", "17:0: a scan is told by its number or by the time, HH:MM[:SS]"),
+        ("\u0661", "\u0661: a scan is told by its number or by the time, HH:MM[:SS]"),
+        ("17:00:21", "17:00:21: the walk went from 17:00:00 to 17:00:20"),
+        ("25:00", "25:00: that is no time of the day"),
+        ("17:00:60", "17:00:60: that is no time of the day"),
+    ],
+)
+def test_a_scan_that_there_is_not_is_none(said, why):
+    cycles = [LogRecord(event="scan", cycle=n, time=at(10 * n)) for n in range(3)]
+    with pytest.raises(RunCheckError) as refused:
+        which_scan(cycles, said)
+    assert str(refused.value) == why
+
+
+def test_a_cycle_with_no_time_is_told_by_its_number_alone():
+    cycles = [LogRecord(event="scan_failed", cycle=1), LogRecord(event="scan", time=at(0))]
+    assert (which_scan(cycles, "1"), which_scan(cycles, "17:00")) == (0, 1)
 
 
 # --- the command ------------------------------------------------------------------

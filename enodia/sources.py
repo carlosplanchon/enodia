@@ -146,17 +146,22 @@ def how_placed(source: Source) -> str:
     """Where a walk came from and how it was placed, in words, by what its files are called."""
     placed = source.placed
     if placed is None:
-        return f"from {_called(source.log)}, and how it was placed is not known"
-    said = f"from {_called(source.log)} and {_called(placed.notebook)}, by "
-    said += "the clock" if placed.pace == "clock" else shown(placed.pace)
+        return f"from {file_called(source.log)}, and how it was placed is not known"
+    return f"from {file_called(source.log)} and {file_called(placed.notebook)}, {by_what(placed)}"
+
+
+def by_what(placed: Placing) -> str:
+    """How the scans of a walk were put where they are, between the corners of its notebook."""
+    said = "by the clock" if placed.pace == "clock" else f"by {shown(placed.pace)}"
     if placed.streets is not None:
-        said += f", along the streets of {_called(placed.streets)}"
+        said += f", along the streets of {file_called(placed.streets)}"
     if placed.gps is not None:
-        said += f", where the GPS of {_called(placed.gps)} was"
+        said += f", where the GPS of {file_called(placed.gps)} was"
     return said
 
 
-def _called(read: FileRead) -> str:
+def file_called(read: FileRead) -> str:
+    """What a file that a map names was called, for a person to read."""
     return "no file" if read.file is None else shown(read.file)
 
 

@@ -195,6 +195,7 @@ enodia --locate --weigh alike                                  # legacy: count e
 enodia --locate --along matches                                # legacy: the middle of what matched, not the levels
 enodia --map other.jsonl --locate                               # a map somewhere else
 enodia --map-upgrade                                           # have an older map say where it came from
+enodia --locate --map-blame                                    # and which walks is that answer from?
 ```
 
 `--match networks` is the default and matches on which networks are in view, each weighed by how
@@ -211,8 +212,9 @@ did about as well.
 An outing already in the map is not added twice, and that is asked of its scans and not of its
 name, so it stays true after the notebook's first crossing is put right. What goes in says where it
 came from: the log, the notebook, the streets and the GPS it was placed by, each with its SHA-256,
-and the pace. [What the map file is](methodology.md#what-the-map-file-is) has all of it, and a map
-from before that is brought up to it [below](#a-map-from-before-its-walks-had-sources).
+and the pace. [What the map file is](methodology.md#what-the-map-file-is) has all of it, `--map-blame`
+[goes from an answer back to it](#following-an-answer-back-to-its-walks), and a map from before that
+is brought up to it [further down](#a-map-from-before-its-walks-had-sources).
 
 `--along levels` is the default. What the map heard along the block becomes, at every point of it,
 how near each network sounds there, each weighed by its rarity unless `--weigh alike`, and the
@@ -406,6 +408,119 @@ directions, and the price of a jump is a number no walk has measured yet. It has
 same: with each of three real outings located from the other two, it put 3,237 of 4,808 scans on
 the right stretch, and `--sequence tie` put 3,232. On the one walk made with it, it came onto a new
 block two scans late once in eighteen turns and was never right where the default was wrong.
+
+## Following an answer back to its walks
+
+```bash
+enodia --map-blame                                    # which walks is the map made of, and what rests on one alone?
+enodia --map-blame solari                             # who has been down that street, when, and on which lines?
+enodia --map-blame puig solari --scans                # the blocks that meet at that corner, scan by scan
+enodia --locate --map-blame                           # scan now: where am I, and what says so?
+enodia --locate watch.jsonl --at 17:42 --map-blame    # and what said so in that run, at 17:42?
+```
+
+A map answers with a place, and what put that place there is some lines of a log, between two lines
+of a notebook, from a day that somebody walked down that street. `--map-blame` goes back to them. It
+changes nothing, neither in the map nor in the answer.
+
+By itself it says what the map is made of. Each outing comes with its files, how it was placed and
+what it was recorded with, and after them the stretches, those that the fewest outings have been
+down first, and of those the ones where that was longest ago. The top of that list is where walking
+again would do the map the most good. An outing is a whole walk, and a pass is one time that it went
+down a stretch. These are the maps of the three walks of Dolores put in one file:
+
+```text
+map.jsonl: 4808 fingerprints, 126 passes over 41 stretches, 3 outings.
+  outing-ae6c33f3ab5f, 2026-09-22 19:04:34 to 19:47:47
+    518 fingerprints, 38 passes over 31 stretches
+    log       dolores-outing.jsonl
+    notebook  dolores-notebook.txt
+    placed by movement, along the streets of dolores-streets.jsonl
+...
+Its stretches, the ones that the fewest outings have been down first, and of those the
+ones where that was longest ago:
+  outings  passes  scans  last walked  stretch
+        1       1     37  2026-12-23   Río Negro, José Joaquín Barrenechea to Santiago Gadea
+        1       1     44  2026-12-23   José Joaquín Barrenechea, Carlos María Solari to Río Negro
+...
+        3       6    223  2026-12-23   Grito de Asencio, Carlos María Solari to Río Negro
+```
+
+With words it is about a street: every pass down each of its blocks, in the order that somebody
+going down it comes to them. A word has to begin one of the words of the name, whatever its case and
+its accents, so Carlos María Solari is `solari` and `maria sol` as well. Where no street is called
+that it is the blocks that have those words between the names of their two ends, which for the two
+streets of a corner are the ones that meet there:
+
+```text
+Carlos María Solari, Carlos P. Puig to Grito de Asencio, 107 m:
+  outing               when                             from                       scans  log        notebook
+  outing-ae6c33f3ab5f  2026-09-22 19:20:01 to 19:21:01  Carlos P. Puig                13  347-368    15-16
+  outing-b09716b3fb44  2026-12-03 21:09:17 to 21:10:26  Carlos P. Puig                70  1199-1293  15-16
+  outing-1a011ea7b86a  2026-12-23 02:16:35 to 02:17:09  Carlos P. Puig                39  1012-1060  21-22
+...
+```
+
+`from` is the end it went down it from. The last two columns are lines of its log and of its
+notebook, counted from one as an editor counts them, so that last pass is
+`sed -n 1012,1060p dolores-gps-outing.jsonl`, and lines 21 and 22 of the notebook are the two
+corners that it was between, with their times. With `--scans` every scan of each pass is under it,
+with its own line, how far along the block it was put, and how many networks it has. A walk that
+sweeps some channels at a time is filled in with what the scans before it heard on the others, and
+those are counted apart, with the lines that they were heard on.
+
+With `--locate` it is about the answer, which is given as it is without it and then taken apart.
+Some of what it says is left out here:
+
+```text
+Scan 384 of dolores-gps-outing.jsonl, 2026-12-23 02:12:21, on its line 607:
+You are between "Río Negro y José Bonifacio Redruello" and "Río Negro y José Pedro Varela", 20% of the way
+...
+The passes most like the scan, down that stretch:
+  alike  best  outing               when                             from                      scans  log        notebook
+    39%   70%  outing-b09716b3fb44  2026-12-03 21:14:44 to 21:14:58  José Pedro Varela            16  1652-1674  19-20
+    20%   23%  outing-ae6c33f3ab5f  2026-09-22 19:25:06 to 19:25:21  José Pedro Varela             4  464-470    19-20
+    19%   24%  outing-ae6c33f3ab5f  2026-09-22 19:35:08 to 19:35:23  José Bonifacio Redruello      4  633-638    28-29
+...
+How far along it is comes 88% from outing-b09716b3fb44 and 12% from outing-ae6c33f3ab5f,
+by the levels they heard there.
+Without outing-b09716b3fb44 it would be at the corner of "Río Negro y José Bonifacio
+Redruello", 20 m away.
+Without outing-ae6c33f3ab5f it would be the same.
+The pace of the run then moved the answer 4 m.
+...
+```
+
+Those passes are what the block was chosen by, each by the few seconds of it that sounded the most
+like the scan, and the ones that sounded like it down other blocks are listed after them. How far
+along the block it is was decided apart, by `--along`, and so is said apart. What the answer would
+be without each outing is asked of the map again with that one taken out, since where two outings
+say the same thing either of them can go, however much of the answer it has. Where more than five
+have a part in it the five with the most are named and the others counted together, and it is those
+five and the ones whose passes are listed that are taken out. It goes by the `--match`, `--weigh`,
+`--along` and `--sequence` that the answer goes by. When nothing is enough like the scan to answer
+with, it says what came nearest.
+
+`--locate LOG` is about the last scan of the log. `--at` is about any other: it gives the answer that
+the run had after that one, by its number, which is the one that `--tui` shows, or by the time,
+`HH:MM` or `HH:MM:SS`, which is the last scan that had been taken by then. The log is gone through up
+to there as `--locate --watch` does it, so the answer is kept to a pace, by `--travel`, and held over
+scans that match nothing, and if the walk is in the map it is left out of it. Without `--at` it is
+not, and `--map-blame` says so, since a walk that is in the map finds itself. `--at` works without
+`--map-blame` too. With `--gps` it says how far from the answer the GPS was, and with `--tui` the run
+opens at that scan. An answer that was being held is taken apart as the scan that gave it left it,
+and that scan is named.
+
+The logs and the notebooks are looked for in the folder where the walks are logged, which `--dir`
+changes, beside the map and in the folder you are in, by what is in them and not by what they are
+called. One that is not there, or that has changed since, is said to be, and then the lines are
+given only of what is still in it as it was. Everything else is in the map. In one from before its
+walks said where they came from that is only who and when, and `--map-upgrade`, which is next, finds
+out the rest.
+
+It does not say whether a pass is where it was walked. A corner noted half a minute late puts the
+scans on either side of it in the wrong place, and how far off the other walks put a pass is not
+enough to tell it by ([what was tried](design.md#an-answer-can-be-followed-back-to-its-lines)).
 
 ## A map from before its walks had sources
 
@@ -721,9 +836,9 @@ them on the whole terminal, one at a time: the answer on the map, the readings b
 whole run on a line under both. Press `f` for the map alone, and again for the rest.
 
 To try it on the December map of Dolores, run this from the checkout and press
-`j`, type `384` and press Enter. From there `n` goes to the next answer that was wrong. The
-heading comes from `--tui-title` when given, otherwise from the file name. The clock and date
-are the scan's.
+`j`, type `384` and press Enter, or add `--at 384` to it, which opens it there and takes a time of
+the day too. From there `n` goes to the next answer that was wrong. The heading comes from
+`--tui-title` when given, otherwise from the file name. The clock and date are the scan's.
 
 ```bash
 enodia --map samples/dolores_busy/dolores-busy-map.jsonl \
@@ -1393,8 +1508,9 @@ enodia --assistant --gps gps.jsonl --streets streets.jsonl  # and it uses these 
 `--assistant` takes the configuration flags and refuses the command ones: `--preflight`,
 `--reconcile`, `--map-add`, `--locate`, `--check-map`, `--geocode`, `--geotag`,
 `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and `--button list` are
-each a command of their own, and the assistant is the menu that runs them. `--compare` is a
-command of its own as well, and is on no screen of the menu yet.
+each a command of their own, and the assistant is the menu that runs them. `--compare`,
+`--map-upgrade` and `--map-blame` are commands of their own as well, and are on no screen of the menu
+yet.
 Asking for both at once exits with status 2, the way any other contradiction on the command
 line does.
 
@@ -1464,8 +1580,8 @@ says which flag is the odd one.
 | flag | needs |
 |---|---|
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
-| `--max-speed` | `--geocode`, `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, `--compare` with `--map`, or `--tui` alone, and not with `--no-walking-pace` or `--travel auto` |
-| `--travel` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, `--compare` with `--map`, `--tui` alone, or `--assistant` |
+| `--max-speed` | `--geocode`, `--locate --watch`, `--locate LOG` with `--gps`, `--tui` or `--at`, `--compare` with `--map`, or `--tui` alone, and not with `--no-walking-pace` or `--travel auto` |
+| `--travel` | `--locate --watch`, `--locate LOG` with `--gps`, `--tui` or `--at`, `--compare` with `--map`, `--tui` alone, or `--assistant` |
 | `--out` | `--geocode`, `--geotag`, `--notebook-from-gps`, `--export-public`, `--dataset-create` or `--dataset-export` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
@@ -1478,16 +1594,19 @@ says which flag is the odd one.
 | `--live-map` | `--locate --watch` or `--assistant` |
 | `--tui` | `--locate LOG`, `--locate --watch`, or neither of them and no other command |
 | `--tui-title` | `--tui` |
-| `--no-walking-pace` | `--locate --watch`, `--locate LOG` with `--gps` or `--tui`, `--compare` with `--map`, or `--tui` alone |
+| `--no-walking-pace` | `--locate --watch`, `--locate LOG` with `--gps`, `--tui` or `--at`, `--compare` with `--map`, or `--tui` alone |
+| `--at` | `--locate LOG` |
+| `--map-blame` | nothing. With words it takes no `--locate`, and with `--locate` it takes no `--watch` and no `--tui`, and a `--gps` only with `--at` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--fix` | `--preflight` |
-| `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson`, `--scans` | `--reconcile` |
+| `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson` | `--reconcile` |
+| `--scans` | `--reconcile`, or `--map-blame` with words or with `--locate` |
 | `--svg` | `--reconcile` or `--shape` |
 | `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |
 | `--pace` | `--dataset-create --dataset-build`, `--reconcile` or `--map-add` |
 | `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch`, `--compare` with `--map` or `--assistant`, and not with `--check-pace` |
-| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-upgrade`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map` |
+| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map` |
 | `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--equipment` | the walk, `--locate --watch` with `--log`, or `--preflight` for the walk it checks, and for a walk not with `--no-log-every-scan`, which leaves out of the log the scan that would say it. `--tui` alone and `--assistant` take it for the runs they start, and it is written by the ones that keep a log |
@@ -1496,10 +1615,11 @@ says which flag is the odd one.
 Each of those exits with status 2, the way a bad command line does.
 
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
-`--map-upgrade`, `--locate`, `--check-map`, `--compare`, `--geocode`, `--geotag`,
+`--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare`, `--geocode`, `--geotag`,
 `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and `--button list` are each
 a whole run, so two of them on one line are refused the same way, instead of one of them running and
-the other being dropped without a word. And a number that cannot be used is refused there too,
+the other being dropped without a word. Only `--locate --map-blame` is one run, which gives an
+answer and takes it apart. And a number that cannot be used is refused there too,
 before anything is read: `--path-loss` has to be above zero, `--interval` and `--card-offset` have
 to be finite, and `--max-speed` both.
 

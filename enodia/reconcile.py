@@ -126,6 +126,23 @@ def corner_streets(name: str) -> tuple[str, str] | None:
     return (halves[0], halves[1])
 
 
+def named(name_from: str, name_to: str) -> tuple[str, str, str]:
+    """A stretch as its street and the two that cross it at its ends, as they are written.
+
+    Without a street where the names of its marks do not say which one it is, and then
+    the two marks are the ends.
+    """
+    if is_stop(name_from, name_to):
+        return name_from, "", ""
+    start, end = corner_streets(name_from), corner_streets(name_to)
+    if start is not None and end is not None:
+        for street, crossing in (start, start[::-1]):
+            for other, last in (end, end[::-1]):
+                if folded(street) == folded(other):
+                    return street, crossing, last
+    return "", name_from, name_to
+
+
 def _corner_halves(name: str) -> tuple[str, ...] | None:
     """The two streets a corner is named after, folded and sorted, or None if it is not one."""
     halves = corner_streets(name)

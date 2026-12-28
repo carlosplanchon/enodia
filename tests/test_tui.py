@@ -103,7 +103,6 @@ from enodia.tui import (
     Window,
     draw,
     go_through_it,
-    named,
     press,
     state_of,
 )
@@ -302,24 +301,6 @@ def test_the_run_is_worked_out_a_little_at_a_time(log, track):
     assert len(tape.moments) == 4
     tape.work(1e9, clock)
     assert tape.done and len(tape.moments) == len(tape.averages) == tape.total
-
-
-@pytest.mark.parametrize(
-    ("ends", "what"),
-    [
-        (("Real y Freire", "Real y Solari"), ("Real", "Freire", "Solari")),
-        (("Freire y Real", "Real y Solari"), ("Real", "Freire", "Solari")),
-        (("Freire, Real", "Solari & Real"), ("Real", "Freire", "Solari")),
-        (("REAL y Freire", "Real y Solari"), ("REAL", "Freire", "Solari")),
-        # No street in common, or no two streets: the marks are what there is to say.
-        (("Real y Freire", "Otra y Solari"), ("", "Real y Freire", "Otra y Solari")),
-        (("Kiosco", "Real y Solari"), ("", "Kiosco", "Real y Solari")),
-        # A stop is on no block, and has no two ends.
-        (("Kiosco", "Kiosco"), ("Kiosco", "", "")),
-    ],
-)
-def test_a_block_is_its_street_and_the_two_that_cross_it(ends, what):
-    assert named(*ends) == what
 
 
 # --- the keys ---------------------------------------------------------------------
@@ -2731,6 +2712,15 @@ def test_somebody_goes_through_a_run(log, track):
     assert [scan_shown(lines) for _, lines in someone.seen] == [1, 3, 12]
 
 
+def test_a_run_opens_at_the_scan_it_is_asked_to(log, track):
+    # Which takes having worked out the ones before it, and it is on its way there until then.
+    someone = Someone((9.0, "right"), (9.5, "q"), tick=0.02)
+    rerun = rerun_of(log, track)
+    go_through_it(Recorded(rerun, "paseo.jsonl"), Plan(rerun.blocks), someone, someone.clock, at=11)
+    seen = [scan_shown(lines) for _, lines in someone.seen]
+    assert seen == sorted(seen) and seen[0] < 12 and seen[-2:] == [12, 13]
+
+
 def test_somebody_works_it_out_in_another_way_and_stays_at_the_scan(log, track):
     # Before the first way has been worked out to its end, which is seen to after the other.
     presses = (0.05, "j", "8", "enter"), (0.3, ",", "down", "down", "right", "enter")
@@ -2845,7 +2835,9 @@ def desk(monkeypatch):
         for _ in range(1000):
             if sent.endswith(b"<done>") or over.wait(0.01):
                 break
-        return status, bytes(sent).decode().removesuffix("<done>")
+        # What the terminal had no room for of the last picture goes when the command does, on a
+        # machine with a lot to do, and that can be from the middle of a character on.
+        return status, bytes(sent).decode(errors="replace").removesuffix("<done>")
 
     run.here = here
     yield run
@@ -2865,6 +2857,15 @@ def test_the_command_goes_through_a_log_on_the_terminal(desk, command, log, trac
     assert "x wrong block" in rest and "No card could scan" in rest
     assert "scan 13 of 30" in rest
     assert rest.endswith("\x1b[?1049l") and termios.tcgetattr(desk.here) == before
+
+
+def test_the_command_opens_at_the_scan_it_is_asked_to(desk, command, capsys):
+    for at_scan in ("17", "17:02:41"):
+        status, sent = desk([*command, "--at", at_scan], (b"scan 17 of 30", b"q"))
+        assert status == 0 and "scan 17 of 30" in sent
+    status, sent = desk([*command, "--at", "31"])
+    assert status == 1 and "\x1b[?1049h" not in sent
+    assert capsys.readouterr().err == "error: 31: the walk has scans 1 to 30\n"
 
 
 def test_the_command_draws_the_streets_it_is_given(desk, command, tmp_path):

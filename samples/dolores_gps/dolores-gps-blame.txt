@@ -1,0 +1,26 @@
+The third outing on the maps of the other two, one scan of every 6: 258 answers of 297.
+What is taken apart is what a run says of the scan before its pace in 297 of the 297.
+Every answer is of both outings, more of one and less of the other.
+
+What there is of them without one of the two
+                           its part   the same   moved    by   another block   no answer
+the one it is more of           83%         14     173   6 m              51          20
+the other                       17%        116     108   0 m              16          18
+
+Without the one that it is less of it is further from where it was than without the other in 25
+of the 221 that have an answer without either.
+
+The pace of the run moves its 1527 answers by 3.9 m at the median and 68 m at the most,
+and 0 of them onto another block.
+
+How far ahead of where its map has it each outing is put by the other two: -8 m, -6 m, +3 m.
+
+The two passes that meet at a corner, against the others down their stretches
+                           as it was noted   15 s late   30 s late
+passes                                 224         224         179
+  furthest off                         27%         33%         45%
+  furthest ahead                       27%         57%         72%
+corners                                116         116          91
+  a pass furthest off                  43%         47%         74%
+  a pass furthest ahead                41%         79%         92%
+  both 8 m ahead                        2%         33%         75%

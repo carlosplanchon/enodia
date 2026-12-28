@@ -752,11 +752,16 @@ def _antennas(said: Any) -> str | None:
     return words
 
 
+def _which_card(radio: Mapping[str, Any]) -> str | None:
+    """Which card one is, by its driver and its number, or None where the log says neither."""
+    said = [_word(radio.get(key)) for key in ("driver", "id")]
+    return " ".join(one for one in said if one is not None) or None
+
+
 def _card(radio: Mapping[str, Any]) -> list[tuple[str, str]]:
     """One card as a log describes it (`provenance.radios`), a line to each thing said."""
     said = {key: _word(radio.get(key)) for key in CARD}
-    named = " ".join(one for key in ("driver", "id") if (one := said[key]) is not None)
-    parts = [(named or "not said") + (f" on {said['bus']}" if said["bus"] else "")]
+    parts = [(_which_card(radio) or "not said") + (f" on {said['bus']}" if said["bus"] else "")]
     parts += [
         f"{words} {said[key]}"
         for key, words in (
@@ -868,6 +873,25 @@ def made_with(side: Side) -> list[tuple[str, str]]:
     if equipment is not None:
         rows.append(("equipment", equipment))
     return rows
+
+
+def recorded_with(captures: Iterable[Mapping[str, Any]]) -> str | None:
+    """What a walk was recorded with, in a line: each card it had, with its firmware, and what
+    its owner had to say of it. None where the walk says nothing of that.
+
+    `captures` are what each run of it said (`capture`), in order. A card that came in on the
+    way, or that took the place of another, is one more.
+    """
+    said: list[str | None] = []
+    for capture in captures:
+        radios = _radios(capture, None)
+        for radio in radios:
+            card, firmware = _which_card(radio) or "a card", _word(radio.get("firmware"))
+            said.append(card if firmware is None else f"{card} with firmware {firmware}")
+        if not radios:
+            said += [words for _, words in _of_the_card(capture, None)]
+        said.append(_word(capture.get("equipment")))
+    return ", ".join(dict.fromkeys(one for one in said if one is not None)) or None
 
 
 # What two recordings can differ in, by the words a report has for it and where each

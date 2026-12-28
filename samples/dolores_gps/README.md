@@ -1,6 +1,6 @@
 # Dolores with a GPS, a third real outing
 
-## Dataset `dolores-20261223-01` · 1.0.4
+## Dataset `dolores-20261223-01` · 1.0.5
 
 [Manifest](manifest.json) · Schema 2 · Capture Enodia unknown · Processing Enodia unknown
 
@@ -158,6 +158,18 @@ was every second of it. The walker chose that.
 
   ```bash
   uv run python samples/dolores_gps/check_matches.py > samples/dolores_gps/dolores-gps-matches.txt
+  ```
+
+- `dolores-gps-blame.txt`: what the answers rest on that `--map-blame` takes apart, and one thing
+  that it does not say. This outing located on the maps of the other two: how much of each answer is
+  of each of them, what there is of it without either, and how far the pace of a run then takes it.
+  And whether a corner that was noted late can be told by what the other outings heard on either
+  side of it, on the map of all three: one corner at a time noted 15 and 30 seconds late in the
+  notebook of each, by how far off the two passes that meet there are and by how far ahead or
+  behind. A minute.
+
+  ```bash
+  uv run python samples/dolores_gps/check_blame.py > samples/dolores_gps/dolores-gps-blame.txt
   ```
 
 - `dolores-gps-handed.txt`: whether a run that is had to work out its answers otherwise while it

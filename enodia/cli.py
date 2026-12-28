@@ -21,6 +21,17 @@ from typing import TYPE_CHECKING, Any
 from enodia import __version__, dataset_cli
 from enodia.anonymize import ExportError, export_outing, format_export, key_path, read_key
 from enodia.awake import kept_awake
+from enodia.blame import (
+    MapOuting,
+    answer_in_run,
+    blame_answer,
+    blame_map,
+    blame_stretches,
+    format_answer,
+    format_map_blame,
+    format_run_answer,
+    format_stretches,
+)
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
 from enodia.channels import INTERVAL, ChannelPlanner, Scanning
 from enodia.compare import CompareError, Side, compare_logs, format_comparison, two_cards
@@ -35,7 +46,6 @@ from enodia.fingerprint import (
     Calibration,
     Fingerprint,
     InView,
-    Levels,
     LiveRun,
     Location,
     Lookups,
@@ -48,15 +58,18 @@ from enodia.fingerprint import (
     check_map,
     format_location,
     format_map_check,
+    how_near,
     how_sure,
-    locate_sequence,
+    located,
     map_as_read,
     map_state,
     otherwise,
     read_map,
+    read_sources,
     scan_now,
     scans_from_log,
     stretch_lines,
+    without_walk,
 )
 from enodia.geocode import (
     MAX_WALKING_SPEED_MS,
@@ -139,13 +152,14 @@ from enodia.replay import (
     format_run_check,
     moment_of,
     said_of,
+    scan_at,
     ways_to_json,
 )
 from enodia.shape import ShapeError, format_shape, placed, shape_of
 from enodia.streets import StreetMap, read_streets, write_streets
 from enodia.system import data_dir, kind_of, map_path, session_log_path, written_whole
 from enodia.track import GpsTrack
-from enodia.upgrade import UpgradeError, format_upgrade, says_how, upgrade_map
+from enodia.upgrade import Files, UpgradeError, format_upgrade, says_how, upgrade_map
 from enodia.voice import BackgroundVoice, ESpeak, VoiceController, default_voice
 
 if TYPE_CHECKING:
@@ -221,8 +235,9 @@ RELEGATED = (
 
 
 def replays(args: argparse.Namespace) -> bool:
-    """Whether every scan of a log is to be located, and not only the last."""
-    return bool(args.locate) and (args.gps is not None or args.tui)
+    """Whether the scans of a log are to be located as a run does it, one after another, and
+    not the last of them alone."""
+    return bool(args.locate) and (args.gps is not None or args.tui or args.at is not None)
 
 
 def travel_of(args: argparse.Namespace) -> Travel | None:
@@ -518,7 +533,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--scans",
         action="store_true",
-        help="with --reconcile: also list the position of every scan",
+        help="with --reconcile: also list the position of every scan; with --map-blame: every "
+        "scan of each pass, with the line of its log",
     )
     parser.add_argument(
         "--geocode",
@@ -747,6 +763,16 @@ def build_parser() -> argparse.ArgumentParser:
         "fingerprint is moved by it",
     )
     parser.add_argument(
+        "--map-blame",
+        nargs="*",
+        metavar="WORD",
+        help="say which walks a map has what it has from, down to the lines of their logs and "
+        "notebooks. By itself, the outings in it, and which of its stretches rest on one of "
+        "them alone, or on an old one. With the words of a street, or of two that cross, every "
+        "pass down it. With --locate, the passes that the answer rests on, and what it would be "
+        "without each outing. The logs are looked for in --dir, beside the map and here",
+    )
+    parser.add_argument(
         "--locate",
         nargs="?",
         const="",
@@ -755,6 +781,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="scan now and say where on the map you are, or, given a log, locate its last "
         "scan, or with --gps or --tui every one of them; says so instead of guessing when nothing "
         "in view matches the map",
+    )
+    parser.add_argument(
+        "--at",
+        metavar="SCAN",
+        help="with --locate LOG: the answer that a run had after this scan of it, and not the one "
+        "of its last, by its number or by the time it was, HH:MM[:SS]. It is worked out as "
+        "--locate --watch does it, with the walk left out of the map if it is there. With --tui, "
+        "go through the log from there on",
     )
     parser.add_argument(
         "--watch",
@@ -1621,8 +1655,8 @@ def telemetry(
         lines.append(state)
     if found is not None:
         lines.append(how_sure(found))
-        if found.within_m is not None:
-            lines.append(f"Within about {5 * round(found.within_m / 5)} m, 2 times in 3")
+        if (near := how_near(found)) is not None:
+            lines.append(near)
         if (sentence := otherwise(found)) is not None:
             lines.append(sentence)
         walking = pace.walking if pace is not None and pace.carried else None
@@ -1913,16 +1947,20 @@ def gps_track(args: argparse.Namespace) -> GpsTrack | None:
 
 
 def run_again(args: argparse.Namespace, map_file: Path) -> int:
-    """`--locate LOG` with `--gps GPS`, `--tui` or both: every scan of a log located as a live
-    run does it, to be gone through on the terminal, or how far they all were from the GPS."""
+    """`--locate LOG` with `--gps GPS`, `--tui` or `--at SCAN`: every scan of a log located as a
+    live run does it, to be gone through on the terminal, or how far they all were from the GPS,
+    or what the run said after one of them."""
     if args.tui:
         # The log of a GPS takes some seconds, and nothing is drawn before them.
         read = [args.locate, *([] if args.gps is None else [args.gps])]
         print(f"Reading {' and '.join(read)}", flush=True)
     try:
+        records = records_for_outing(
+            read_log(args.locate), say_which_walk(args.locate, args.outing)
+        )
         rerun = Rerun(
             read_map(map_file),
-            records_for_outing(read_log(args.locate), say_which_walk(args.locate, args.outing)),
+            records,
             gps_track(args),
             travel=travel_of(args),
             paced=args.walking_pace,
@@ -1931,6 +1969,16 @@ def run_again(args: argparse.Namespace, map_file: Path) -> int:
             by_rarity=args.weigh == "rarity",
             along=args.along,
         )
+        at = None if args.at is None else scan_at(rerun.cycles, args.at)
+        if at is not None and not args.tui:
+            answer = answer_in_run(rerun, at)
+            print(format_run_answer(answer, records, args.locate, map_file))
+            if args.map_blame is not None and answer.scans:
+                if answer.gave != at:
+                    print(f"\nIt is still the answer of scan {answer.gave + 1}, and so is this:")
+                here = answer.moment.shown or answer.moment.found
+                explain(args, map_file, rerun.run.fingerprints, answer.scans, here)
+            return 0
         if not args.tui:
             print(format_run_check(rerun.check()))
             return 0
@@ -1943,7 +1991,7 @@ def run_again(args: argparse.Namespace, map_file: Path) -> int:
     except KeyboardInterrupt:
         print("\nStopped.")
         return 130
-    show_run(rerun, streets, args.tui_title or Path(args.locate).name)
+    show_run(rerun, streets, args.tui_title or Path(args.locate).name, at or 0)
     return 0
 
 
@@ -1992,8 +2040,8 @@ def on_a_terminal() -> bool:
     return drawn_on and os.environ.get("TERM", "dumb") != "dumb"
 
 
-def show_run(rerun: Rerun, streets: StreetMap | None, title: str) -> None:
-    """A run on the whole terminal, until whoever is looking at it leaves."""
+def show_run(rerun: Rerun, streets: StreetMap | None, title: str, at: int = 0) -> None:
+    """A run on the whole terminal, from one of its scans, until whoever is looking at it leaves."""
     # Imported here, as nothing else draws on a terminal.
     from enodia.terminal import colours_of, full_screen
     from enodia.tui import Plan, Recorded, go_through_it
@@ -2003,7 +2051,7 @@ def show_run(rerun: Rerun, streets: StreetMap | None, title: str) -> None:
     # Ctrl+C leaves, and so does a terminal that is gone.
     with suppress(KeyboardInterrupt, EOFError):
         with full_screen(sys.stdin.fileno(), sys.stdout.fileno(), colours) as screen:
-            go_through_it(Recorded(rerun, title), plan, screen)
+            go_through_it(Recorded(rerun, title), plan, screen, at=at)
 
 
 def run_map(
@@ -2113,22 +2161,110 @@ def run_map(
         except (NotebookError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
-        found = locate_sequence(
-            known, scans, sequence=args.sequence, by_signal=by_signal, by_rarity=by_rarity
-        )
-        if args.along == "levels":
-            found = Levels.of(known, by_rarity).place(found, scans[-1])
+        found = located(known, scans, args.sequence, by_signal, by_rarity, args.along)
         print(format_location(found, map_file))
         say_location(voice, found, args.lang, args.ssid_lang)
+        if args.map_blame is not None:
+            walk = records_for_outing(read_log(args.locate), args.outing) if args.locate else ()
+            if without_walk(known, walk)[1]:
+                print(
+                    "  Its walk is in the map, so it found itself. With --at it is left out of it."
+                )
+            explain(args, map_file, known, scans)
         return 0
     finally:
         voice.close()
 
 
-def run_upgrade(args: argparse.Namespace, map_file: Path) -> int:
-    """Have a map say where each of its walks came from, and print what was found out."""
+def folders_of_walks(args: argparse.Namespace, map_file: Path) -> list[Path]:
+    """Where the logs and the notebooks that a map was made of are looked for, when nobody
+    says: where walks are logged, beside the map and here."""
     from enodia.assistant import logs_dir  # not at the top, as `carry_out` says of its own
 
+    folders = [logs_dir(args), map_file.parent, Path.cwd()]
+    if args.locate:
+        folders.insert(1, Path(args.locate).parent)
+    return [one for one in folders if one.is_dir()]
+
+
+def looked_in(folders: Sequence[Path]) -> str:
+    """The folders something was looked for in, for whoever has it somewhere else."""
+    return ", ".join(dict.fromkeys(shown(str(one.resolve())) for one in folders))
+
+
+def tell_what_is_missing(outings: Sequence[MapOuting], folders: Sequence[Path]) -> None:
+    """Say where the files of some outings were looked for, where one of them was not found."""
+    if any(
+        one.log is None or (one.notebook is None and source.placed is not None)
+        for outing in outings
+        for source in outing.sources
+        if (one := outing.written.get(source.name)) is not None
+    ):
+        print(f"\nLooked in {looked_in(folders)}. --dir takes the folder of the logs.")
+
+
+def explain(
+    args: argparse.Namespace,
+    map_file: Path,
+    known: Sequence[Fingerprint],
+    scans: Sequence[InView],
+    kept: Location | None = None,
+) -> None:
+    """Print what an answer rests on: the one that the last of some scans has on a map, which
+    a run then `kept` to a pace."""
+    folders = folders_of_walks(args, map_file)
+    blame = blame_answer(
+        known,
+        read_sources(map_file),
+        scans,
+        Files(folders),
+        sequence=args.sequence,
+        by_signal=args.match == "signal",
+        by_rarity=args.weigh == "rarity",
+        along=args.along,
+    )
+    print(f"\n{format_answer(blame, args.scans, kept)}")
+    tell_what_is_missing(blame.outings, folders)
+
+
+def run_blame(args: argparse.Namespace, map_file: Path) -> int:
+    """Say what a map was made of, or the stretches of it that somebody names."""
+    files = [Path(one) for one in args.map_blame if os.path.isfile(one)]
+    if files and len(files) == len(args.map_blame) and all(kind_of(one) == "map" for one in files):
+        print(
+            f"error: {args.map_blame[0]}: that is a map, and the one to ask about is given with "
+            "--map. Here go the words of a street of it",
+            file=sys.stderr,
+        )
+        return 1
+    if not map_file.exists():
+        print(f"error: {map_file}: {NO_SUCH_MAP}", file=sys.stderr)
+        return 1
+    try:
+        known, sources = read_map(map_file), read_sources(map_file)
+        words = " ".join(args.map_blame)
+        if not words.strip():
+            print(format_map_blame(str(map_file), blame_map(known, sources)))
+            return 0
+        folders = folders_of_walks(args, map_file)
+        blame = blame_stretches(known, sources, words, Files(folders))
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if not blame.stretches:
+        print(
+            f'error: {map_file} has no street called "{shown(words)}", and no corner. '
+            "--map-blame by itself says which it has",
+            file=sys.stderr,
+        )
+        return 1
+    print(format_stretches(blame, args.scans))
+    tell_what_is_missing(blame.outings, folders)
+    return 0
+
+
+def run_upgrade(args: argparse.Namespace, map_file: Path) -> int:
+    """Have a map say where each of its walks came from, and print what was found out."""
     places = [Path(one) for one in args.map_upgrade]
     if places and all(kind_of(one) == "map" for one in places):
         print(
@@ -2140,7 +2276,7 @@ def run_upgrade(args: argparse.Namespace, map_file: Path) -> int:
     if not map_file.exists():
         print(f"error: {map_file}: {NO_SUCH_MAP}", file=sys.stderr)
         return 1
-    here = [one for one in (logs_dir(args), map_file.parent, Path.cwd()) if one.is_dir()]
+    here = folders_of_walks(args, map_file)
     try:
         walks = upgrade_map(map_file, places or here)
     except (UpgradeError, OSError) as exc:
@@ -2149,8 +2285,9 @@ def run_upgrade(args: argparse.Namespace, map_file: Path) -> int:
     print(format_upgrade(str(map_file), walks))
     if not places and any(walk.source is None or walk.source.placed is None for walk in walks):
         # Where that was, for whoever has them somewhere else and never said so.
-        looked = ", ".join(dict.fromkeys(str(one.resolve()) for one in here))
-        print(f"Looked in {looked}. --map-upgrade takes other folders, and files, after it.")
+        print(
+            f"Looked in {looked_in(here)}. --map-upgrade takes other folders, and files, after it."
+        )
     return 0
 
 
@@ -2462,6 +2599,7 @@ def only_prints(args: argparse.Namespace) -> bool:
         or args.open_networks
         or args.compare is not None
         or args.check_map
+        or args.map_blame is not None
         or (args.locate is not None and not args.watch)
         or (args.reconcile and not (args.csv or args.geojson or args.svg))
         or (args.shape and not args.svg)
@@ -2513,12 +2651,19 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             ("--path-loss", args.path_loss != PATH_LOSS_EXPONENT),
             ("--csv", args.csv is not None),
             ("--geojson", args.geojson is not None),
-            ("--scans", args.scans),
         )
         if given
     ]
     if reconcile_only and not args.reconcile:
         parser.error(f"{', '.join(reconcile_only)}: only meaningful together with --reconcile")
+    blaming = args.map_blame is not None
+    if args.scans and not (args.reconcile or blaming):
+        parser.error("--scans: only meaningful together with --reconcile or --map-blame")
+    if args.scans and blaming and not args.map_blame and args.locate is None:
+        parser.error(
+            "--scans: with --map-blame it takes the words of a street, or --locate, to say "
+            "which scans"
+        )
     try:
         # Asked here, with every other thing the command line can get wrong,
         # and not found out by the weighing: `--path-loss 0` used to read the
@@ -2622,6 +2767,22 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         )
     if args.tui_title is not None and not args.tui:
         parser.error("--tui-title: only meaningful together with --tui")
+    if args.at is not None and not args.locate:
+        parser.error("--at: only meaningful together with --locate LOG, to say which scan of it")
+    if blaming and args.locate is not None:
+        # The answer is what is asked about, and there is one: not that of every scan of a
+        # log, nor what a run that is followed says next, which nobody could read as it goes.
+        if args.map_blame:
+            parser.error(
+                "--map-blame: with --locate it takes no words, and says what the answer rests on"
+            )
+        if args.watch or args.tui:
+            parser.error(
+                "--map-blame: not meaningful with --watch or --tui. --locate LOG --at SCAN has "
+                "the answer of one scan of a run to say it of"
+            )
+        if args.gps is not None and args.at is None:
+            parser.error("--map-blame: with --locate LOG --gps it takes --at, to say which scan")
     # `--tui` with nothing to show is where what to show is chosen (`enodia.start`).
     starting = args.tui and args.locate is None and not args.watch
     alone = (
@@ -2641,13 +2802,13 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     paced = args.watch or replays(args) or starting or comparing
     if args.travel != "foot" and not (paced or args.assistant):
         parser.error(
-            "--travel: only meaningful together with --locate --watch, --locate LOG with --gps "
-            "or --tui, --compare with --map, or --assistant"
+            "--travel: only meaningful together with --locate --watch, --locate LOG with --gps, "
+            "--tui or --at, --compare with --map, or --assistant"
         )
     if args.max_speed is not None and not (args.geocode or paced):
         parser.error(
             "--max-speed: only meaningful together with --geocode, --locate --watch, "
-            "--locate LOG with --gps or --tui, or --compare with --map"
+            "--locate LOG with --gps, --tui or --at, or --compare with --map"
         )
     if args.max_speed is not None and paced and not args.walking_pace:
         parser.error("--max-speed and --no-walking-pace contradict each other")
@@ -2656,7 +2817,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if not args.walking_pace and not paced:
         parser.error(
             "--no-walking-pace: only meaningful together with --locate --watch, "
-            "--locate LOG with --gps or --tui, or --compare with --map"
+            "--locate LOG with --gps, --tui or --at, or --compare with --map"
         )
     if args.live_map is not None and not (args.watch or args.assistant):
         parser.error("--live-map: only meaningful together with --locate --watch or --assistant")
@@ -2702,7 +2863,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     mapping = bool(args.map_add) or args.locate is not None or args.check_map
     # The assistant reaches the map too, so naming one is meaningful with it.
     upgrading = args.map_upgrade is not None
-    chooses_a_map = mapping or upgrading or args.assistant or starting or comparing
+    chooses_a_map = mapping or upgrading or blaming or args.assistant or starting or comparing
     if args.pace is not None and not (args.reconcile or args.map_add):
         parser.error("--pace: only meaningful together with --reconcile or --map-add")
     if args.gps is not None and args.locate == "" and not args.watch:
@@ -2742,7 +2903,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if map_only and not chooses_a_map:
         parser.error(
             f"{', '.join(map_only)}: only meaningful together with "
-            "--map-add, --map-upgrade, --locate, --check-map or --compare"
+            "--map-add, --map-upgrade, --map-blame, --locate, --check-map or --compare"
         )
     if comparing and args.map is None:
         # A map of one's own is where --locate looks when it is given none. Two logs are
@@ -2785,6 +2946,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             ("--reconcile", args.reconcile is not None),
             ("--map-add", args.map_add is not None),
             ("--map-upgrade", upgrading),
+            ("--map-blame", blaming and args.locate is None),
             ("--locate", args.locate is not None),
             ("--check-map", args.check_map),
             ("--compare", comparing),
@@ -2911,6 +3073,8 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     map_file = Path(args.map) if args.map else map_path()
     if upgrading:
         return run_upgrade(args, map_file)
+    if blaming and not mapping:
+        return run_blame(args, map_file)
     if mapping:
         return run_map(args, map_file)
 

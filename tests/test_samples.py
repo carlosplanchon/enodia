@@ -440,6 +440,43 @@ def test_what_else_a_scan_is_like_is_what_its_script_reports(monkeypatch):
 
 
 @slow
+def test_the_manual_follows_an_answer_back_as_the_command_does(tmp_path, monkeypatch, capsys):
+    # On the maps of the three outings put one after another, which is a map. What the manual
+    # leaves out of a report is a line of three dots in it.
+    names = {DOLORES: "dolores", DOLORES_BUSY: "dolores-busy", DOLORES_GPS: "dolores-gps"}
+    with open(tmp_path / "map.jsonl", "wb") as mapa:
+        for folder, name in names.items():
+            mapa.write((folder / f"{name}-map.jsonl").read_bytes())
+            for one in (f"{name}-outing.jsonl", f"{name}-notebook.txt"):
+                (tmp_path / one).symlink_to(folder / one)
+    monkeypatch.chdir(tmp_path)
+    manual = (SAMPLES.parent / "docs" / "cli.md").read_text(encoding="utf-8")
+    section = manual.partition("\n## Following an answer back to its walks\n")[2]
+    shown = re.findall(r"```text\n(.*?)```\n", section.partition("\n## ")[0], flags=re.S)
+    asked = (
+        ["--map-blame"],
+        ["--map-blame", "puig", "solari"],
+        ["--locate", "dolores-gps-outing.jsonl", "--at", "384", "--map-blame"],
+    )
+    for flags, report in zip(asked, shown, strict=True):
+        assert cli.main(["--map", "map.jsonl", "--voice", "none", *flags]) == 0
+        rest = capsys.readouterr().out
+        for piece in filter(None, re.split(r"^\.\.\.\n", report, flags=re.M)):
+            _, there, rest = rest.partition(piece)
+            assert there == piece, piece
+
+
+@slow
+def test_what_the_answers_rest_on_is_what_its_script_reports(monkeypatch):
+    # The numbers the design notes give for asking the map again without each outing, and for
+    # not saying of a pass how far off the others put it.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_blame").report(out)
+    assert out.getvalue() == (DOLORES_GPS / "dolores-gps-blame.txt").read_text(encoding="utf-8")
+
+
+@slow
 def test_where_a_run_is_that_was_had_to_go_otherwise_is_what_its_script_reports(monkeypatch):
     # The numbers the design notes give for the scans that are handed to the run that takes
     # over, when how a run works out its answers is changed while it goes on.

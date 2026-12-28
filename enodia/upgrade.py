@@ -14,6 +14,7 @@ is ever moved by this. The log of a walk can be gone, and then what the map has 
 
 from __future__ import annotations
 
+import os
 import re
 import textwrap
 from collections import deque
@@ -23,6 +24,7 @@ from copy import copy
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
+from hashlib import sha256
 from itertools import chain, product
 from pathlib import Path
 from typing import Any, TypeVar
@@ -253,7 +255,9 @@ class Files:
         named, inside = [], []
         for place in map(Path, places):
             if place.is_dir():
-                inside += [*sorted(place.glob("*.json*")), *sorted(place.glob("*.txt"))]
+                there = [*sorted(place.glob("*.json*")), *sorted(place.glob("*.txt"))]
+                # A pipe is no file of a walk, and opening one waits for somebody to write to it.
+                inside += [one for one in there if os.path.isfile(one)]
             else:
                 place.open("rb").close()  # one that was named and is not there is an error
                 named.append(place)
@@ -295,13 +299,57 @@ class Files:
         """
         times = {one.time for one in held}
         for log in self.logs:
-            if log not in self._named:
-                self._named[log] = frozenset(OUTING.findall(log.read_bytes()))
-            if token and token.encode() not in self._named[log]:
+            if token and not self._names(log, token):
                 continue
             records = records_for_outing(read_log(log), token)
             if any(token or when in times for when in _scanned_at(records)):
                 yield log, records
+
+    def _names(self, log: Path, token: str) -> bool:
+        """Whether a walk of that name is anywhere in a log."""
+        if log not in self._named:
+            self._named[log] = frozenset(OUTING.findall(log.read_bytes()))
+        return token.encode() in self._named[log]
+
+    def log_of(self, source: Source) -> tuple[Path, list[LogRecord], bool] | None:
+        """The log that a source of a map is of, with its records of that walk, and whether it
+        still says of it what it said when the walk went into the map. None where none of the
+        logs has it.
+
+        By what is in it, under whatever name it has now, and the one of the name that the map
+        has for it is read first. One that says something else of the walk is given where there
+        is no other: it was gone on with (`--resume`), or a line of it was lost.
+        """
+        changed = None
+        for log in sorted(self.logs, key=lambda path: path.name != source.log.file):
+            if source.outing and not self._names(log, source.outing):
+                continue
+            records, digest = read_walk(log, source.outing)
+            if digest == source.log.sha256:
+                return log, records, True
+            # A walk that wrote no name is known by its log being the very one, or else by what
+            # that is called, which is all that is left to tell it from any other by.
+            if changed is None and records and (source.outing or log.name == source.log.file):
+                changed = log, records, False
+        return changed
+
+    def notebook_of(self, source: Source) -> tuple[Path, bool] | None:
+        """The notebook that the scans of a source were placed by, and whether it still says what
+        it said then, or None where it is not among these or the map does not say which it was.
+
+        By what is in it, as a log (`log_of`). One that says something else is only taken for it
+        by its name: another notebook of the same corners is that of another day.
+        """
+        wanted = None if source.placed is None else source.placed.notebook
+        if wanted is None or wanted.sha256 is None:
+            return None
+        changed = None
+        for notebook in sorted(self.notebooks, key=lambda path: path.name != wanted.file):
+            if sha256(notebook.read_bytes()).hexdigest() == wanted.sha256:
+                return notebook, True
+            if changed is None and notebook.name == wanted.file:
+                changed = notebook, False
+        return changed
 
     def _placings(
         self, log: Path, records: Sequence[LogRecord], held: Sequence[Fingerprint]
@@ -354,9 +402,12 @@ class Files:
 def _may_be_a_notebook(path: Path) -> bool:
     """Whether a file of a folder is worth reading as one, for a file that is none of the rest."""
     try:
-        return path.suffix == ".txt" and path.stat().st_size <= LONGEST_NOTEBOOK
-    except OSError:  # a link to one that is gone
+        if path.suffix != ".txt" or path.stat().st_size > LONGEST_NOTEBOOK:
+            return False
+        path.open("rb").close()
+    except OSError:  # one that is not ours to read is not to stop anybody from reading the rest
         return False
+    return True
 
 
 def _scanned_at(records: Iterable[LogRecord]) -> list[datetime]:

@@ -1,0 +1,1127 @@
+"""What a map says something from, down to the lines of the files that it is written in."""
+
+import json
+import os
+import re
+from collections import Counter
+from dataclasses import replace
+from math import isclose
+
+import pytest
+from test_geotag import at, gps, jsonl, route
+from test_replay import EAST_ALONG_IT, SOUTH_OF_IT, fingerprints, in_view, run_log, spot
+from test_upgrade import said_by
+
+from enodia import cli
+from enodia.blame import (
+    MapPass,
+    RunAnswer,
+    Written,
+    answer_in_run,
+    away_m,
+    blame_answer,
+    blame_map,
+    blame_stretches,
+    called,
+    called_short,
+    format_answer,
+    format_map_blame,
+    format_run_answer,
+    format_stretches,
+    lines_of_scans,
+    stretch_called,
+)
+from enodia.fingerprint import (
+    InView,
+    Levels,
+    Place,
+    add_to_map,
+    located,
+    looks_at,
+    read_map,
+    read_sources,
+    write_map,
+)
+from enodia.netlog import network_from_json, read_log, records_for_outing
+from enodia.replay import Rerun, RunCheckError
+from enodia.upgrade import Files
+
+# Three walks down Calle Real, by the names that they gave themselves.
+FIRST, SECOND, THIRD = "aaaa1111" * 4, "bbbb2222" * 4, "cccc3333" * 4
+CARD = {"interface": "wlan0", "driver": "iwlwifi", "id": "1234:5678", "firmware": "fw-77"}
+
+
+def heard(metres, frequencies):
+    """What a scan of these frequencies hears that far down the street: a router every
+    twenty-three metres, every other one of them at 5 GHz."""
+    return [
+        {**one, "frequency": 5180 if int(one["ssid"][1:]) % 2 else 2412}
+        for one in in_view(metres)
+        if (5180 if int(one["ssid"][1:]) % 2 else 2412) in frequencies
+    ]
+
+
+def walked(folder, name, day, corners, *, cards=1, late=0, **capture):
+    """A walk down Calle Real, from corner to corner in that order, fifty seconds to a block: its
+    log, with a scan of each card every five seconds, and its notebook.
+
+    With one card, what it sweeps at 5 GHz it sweeps every third time, and the other scans are
+    filled in with what that one heard. The first line of the log is empty and a mark of the
+    button follows each corner, and the notebook begins with a remark: nothing is on the line of
+    its own number. In the notebook the corners are `late` seconds after they were.
+    """
+    folder.mkdir(exist_ok=True)
+    start, written = 86400 * day, [""]
+    many = len(corners) - 1
+    for cycle, second in enumerate(range(0, 50 * many + 1, 5), 1):
+        leg = min(second // 50, many - 1)
+        metres = 100 * corners[leg] + 2 * (second - 50 * leg) * (corners[leg + 1] - corners[leg])
+        for card in range(cards):
+            swept = [2412, 5180] if cycle % 3 == 1 else [2412]
+            if cards == 2:
+                swept = [5180] if card else [2412]
+            one = {
+                "time": at(start + second + 0.25 * card).isoformat(timespec="milliseconds"),
+                "event": "scan",
+                "interface": f"wlan{card}",
+                "outing": name,
+                "cycle": cycle,
+                "swept": swept,
+                "networks": heard(metres, swept),
+            }
+            if capture and cycle == 1 and card == 0:
+                one["capture"] = capture
+            written.append(json.dumps(one))
+        if second % 50 == 0:
+            mark = {"time": at(start + second + 1).isoformat(), "event": "mark", "outing": name}
+            written.append(json.dumps({**mark, "number": second // 50 + 1}))
+    log, note = folder / f"{name[:4]}.jsonl", folder / f"{name[:4]}.txt"
+    log.write_text("\n".join(written) + "\n", encoding="utf-8")
+    rows = ["# Calle Real, a pie", ""]
+    for number, corner in enumerate(corners):
+        lat, lon = spot(100 * corner)
+        clock = at(start + 50 * number + late)
+        rows.append(f"{clock:%H:%M:%S} Real y {corner:02d} @ {lat:.6f}, {lon:.6f}")
+    note.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return log, note
+
+
+@pytest.fixture
+def three(tmp_path):
+    """A map of three walks and the folder of their files. The first went down two blocks, the
+    second came back up them with two cards, and the last went down them and a third one."""
+    folder, mapa = tmp_path / "paseos", tmp_path / "mapa.jsonl"
+    for walk in (
+        walked(folder, FIRST, 0, [0, 1, 2], radios=[CARD], equipment="en la mochila"),
+        walked(folder, SECOND, 30, [2, 1, 0], cards=2),
+        walked(folder, THIRD, 60, [0, 1, 2, 3]),
+    ):
+        add_to_map(mapa, *walk)
+    return mapa, folder
+
+
+def of(mapa, *folders):
+    """What a map has and what it says each came from, with the files there are to read."""
+    return read_map(mapa), read_sources(mapa), Files(folders)
+
+
+def view(metres):
+    """A scan of every channel, that far down the street."""
+    frequencies = frozenset({2412, 5180})
+    return InView(list(map(network_from_json, heard(metres, frequencies))), frequencies)
+
+
+def unwrapped(report):
+    return " ".join(report.split())
+
+
+# --- where a walk is written ---------------------------------------------------------
+
+
+def test_every_line_that_a_pass_is_said_to_be_on_has_it(three):
+    # Of all three, and against the files as they are: with a card that sweeps by turns, with
+    # two cards, and with lines between them that are no scans.
+    mapa, folder = three
+    blame = blame_stretches(*of(mapa)[:2], "real", Files([folder]))
+    told = 0
+    for one in (each for stretch in blame.stretches for each in stretch.passes):
+        written = one.written.log.read_text(encoding="utf-8").split("\n")
+        first, last = one.lines
+        for each in one.fingerprints:
+            low, high = one.written.line_of(each)
+            assert first <= low <= high <= last
+            rows = [json.loads(line) for line in written[low - 1 : high]]
+            assert {row["cycle"] for row in rows} == {each.cycle}
+            assert rows[0]["time"] == each.time.isoformat(timespec="milliseconds")
+            there = {network["bssid"] for row in rows for network in row["networks"]}
+            own = {network.bssid for network in each.networks if network.cycle is None}
+            assert own == there
+            # What that scan did not listen for is said to be of the lines that heard it.
+            others = {network.bssid for network in each.networks} - own
+            earlier = one.written.filled_from(each)
+            assert (earlier is None) == (not others)
+            if earlier is not None:
+                many, (above, below) = earlier
+                rows = [json.loads(line) for line in written[above - 1 : below]]
+                before = {n["bssid"] for row in rows for n in row.get("networks", [])}
+                assert many == len(others) and others <= before and below < low
+                told += 1
+        # And of the notebook, the lines of the two corners it was between, as it was walked.
+        book = one.written.notebook.read_text(encoding="utf-8").split("\n")
+        left, reached = (book[number - 1] for number in one.between)
+        assert f"{one.began:%H:%M:%S} {one.came_from} @" in left
+        assert one.came_from in one.place.stretch and one.came_from not in reached
+        assert any(name in reached for name in one.place.stretch)
+    assert told > 20
+
+
+def test_a_scan_from_before_cycles_were_counted_is_found_by_its_time(tmp_path):
+    log = jsonl(
+        tmp_path / "vieja.jsonl",
+        [
+            {"time": at(second).isoformat(), "event": event, "networks": in_view(second)}
+            for second, event in enumerate(("scan", "scan", "mark", "scan"))
+        ],
+    )
+    assert lines_of_scans(read_log(log)) == {(None, at(n)): (n + 1, n + 1) for n in (0, 1, 3)}
+
+
+def test_what_was_heard_earlier_is_on_the_lines_of_every_scan_that_heard_it():
+    # A card that takes three scans to go through its channels, and another beside it.
+    one = fingerprints(blocks=1)[8]
+    turns = [
+        replace(each, cycle=cycle)
+        for each, cycle in zip(one.networks, (1, 2, 1, None), strict=True)
+    ]
+    third = replace(one, cycle=3, networks=turns)
+    lines = {(cycle, at(40 * cycle - 160)): (3 * cycle, 3 * cycle + 1) for cycle in (1, 2)}
+    written = Written(scans={**lines, (3, one.time): (9, 9)})
+    assert written.filled_from(third) == (3, (3, 7))
+
+
+def test_a_scan_of_the_same_number_in_another_log_is_another_scan(three):
+    # The log that is there by that name says something else now, and has a scan of every
+    # number that the map has, at another time.
+    mapa, folder = three
+    walked(folder, FIRST, 1, [0, 1, 2])
+    blame = blame_stretches(*of(mapa)[:2], "real", Files([folder]))
+    (one,) = [each for each in blame.stretches[0].passes if FIRST in each.outing]
+    assert not one.written.same_log and one.written.scans
+    assert one.lines is None and one.written.filled_from(one.fingerprints[1]) is None
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "17:00:00 Real y 00\n17:00:50 Otra y 01\n17:01:40 Real y 02\n",  # another corner
+        "17:00:00 Real y 00\n",  # and none after it
+        "\x00\xff",  # and no notebook at all
+    ],
+)
+def test_a_notebook_that_has_other_corners_now_has_no_line_for_these(three, written):
+    mapa, folder = three
+    note = folder / "aaaa.txt"
+    note.write_text(written, encoding="latin-1")
+    blame = blame_stretches(*of(mapa)[:2], "real", Files([folder]))
+    (one,) = [each for each in blame.stretches[0].passes if FIRST in each.outing]
+    assert one.written.notebook == note and not one.written.same_notebook
+    assert one.between is None
+    # Which way it went is then told by where its scans are.
+    assert one.came_from == "Real y 00"
+    said = format_stretches(blame)
+    assert "aaaa.txt, which has changed since" in said
+
+
+def test_the_way_of_a_pass_is_not_made_up():
+    one = fingerprints(blocks=1)
+    assert MapPass(tuple(one)).came_from == "Real y 00"
+    assert MapPass(tuple(reversed(one))).came_from == "Real y 01"
+    assert MapPass(tuple(one[:1])).came_from is None  # a scan by itself
+    stop = replace(one[0], place=Place("Real y 00", "real y 00", 0.0))
+    assert MapPass((stop, stop)).came_from is None
+    assert Written().line_of(one[0]) is Written().between(one[0]) is None
+
+
+# --- a whole map ---------------------------------------------------------------------
+
+
+def test_a_map_says_which_of_its_stretches_rest_on_one_outing(three):
+    mapa, _ = three
+    known, sources, _ = of(mapa)
+    blame = blame_map(known, sources)
+    assert [(one.passes, one.stretches, one.alone) for one in blame.outings] == [
+        (2, 2, 0),
+        (2, 2, 0),
+        (3, 3, 1),
+    ]
+    assert sum(one.fingerprints for one in blame.outings) == len(known)
+    assert [one.last for one in blame.stretches] == [at(86400 * 60 + s) for s in (150, 45, 95)]
+    assert (
+        format_map_blame("mapa.jsonl", blame)
+        == """\
+mapa.jsonl: 73 fingerprints, 7 passes over 3 stretches, 3 outings.
+  aaaa1111, 2026-09-05 17:00:00 to 17:01:40
+    21 fingerprints, 2 passes over 2 stretches
+    log       aaaa.jsonl
+    notebook  aaaa.txt
+    placed by the clock
+    recorded with iwlwifi 1234:5678 with firmware fw-77, en la mochila
+  bbbb2222, 2026-10-05 17:00:00 to 17:01:40
+    21 fingerprints, 2 passes over 2 stretches
+    log       bbbb.jsonl
+    notebook  bbbb.txt
+    placed by the clock
+  cccc3333, 2026-11-04 17:00:00 to 17:02:30
+    31 fingerprints, 3 passes over 3 stretches, 1 of which no other outing has been down
+    log       cccc.jsonl
+    notebook  cccc.txt
+    placed by the clock
+
+Its stretches, the ones that the fewest outings have been down first, and of those the
+ones where that was longest ago:
+  outings  passes  scans  last walked  stretch
+        1       1     11  2026-11-04   Real, 02 to 03
+        3       3     31  2026-11-04   Real, 00 to 01
+        3       3     31  2026-11-04   Real, 01 to 02"""
+    )
+
+
+def test_the_stretches_that_it_would_do_the_most_for_to_be_walked_again_come_first():
+    # Of the ones that one outing alone has been down, the oldest, and of the ones of one day
+    # those that it went down fewer times, which is all there is to tell them apart by in a
+    # map of one outing.
+    old, new = "2026-09-01T10:00:00-03:00/vieja", "2026-09-04T10:00:00-03:00/nueva"
+    known = [
+        *fingerprints(blocks=4, outing=new, days=1),
+        *(
+            one
+            for one in fingerprints(blocks=3, outing=old, days=4)
+            if one.place.name_from[-1] > "0"
+        ),
+        *(  # the third block once more, later on that day
+            replace(one, walk="again", time=one.time.replace(hour=20))
+            for one in fingerprints(blocks=2, outing=old, days=4)
+            if one.place.name_from == "Real y 01"
+        ),
+    ]
+    only_old = [one for one in known if one.outing == old]
+    said = [one.place.name_from[-1] for one in blame_map(known, {}).stretches]
+    assert said == ["0", "3", "2", "1"]
+    alone = blame_map(only_old, {})
+    assert [(one.place.name_from[-1], len(one.passes)) for one in alone.stretches] == [
+        ("2", 1),
+        ("1", 2),
+    ]
+    report = format_map_blame("mapa.jsonl", alone)
+    assert "Its stretches, the ones that it went down the fewest times first:" in report
+    # With one outing there is nothing to say of what the others have been down.
+    assert "outings  passes" not in report and "no other outing" not in report
+    assert "passes  scans  last walked  stretch" in report
+
+
+def test_a_wait_is_no_stretch_to_walk_again(tmp_path):
+    folder, mapa = tmp_path / "paseos", tmp_path / "mapa.jsonl"
+    log, note = walked(folder, FIRST, 0, [0, 1, 2])
+    waited = note.read_text(encoding="utf-8").replace("17:01:40 Real y 02", "17:01:20 Real y 01")
+    note.write_text(waited, encoding="utf-8")
+    add_to_map(mapa, log, note)
+    blame = blame_map(*of(mapa)[:2])
+    (outing,) = blame.outings
+    assert (outing.passes, outing.stretches, outing.fingerprints) == (1, 1, 17)
+    assert [one.place.name_from for one in blame.stretches] == ["Real y 00"]
+    # It is there to be asked about, by its own name.
+    stop = blame_stretches(*of(mapa)[:2], "real 01", Files([folder])).stretches[-1]
+    assert stretch_called(stop.place) == 'a stop at "Real y 01"'
+    assert stop.passes[0].came_from is None and stop.passes[0].between == (4, 5)
+    # And of a map with nothing else in it there is no stretch to say anything of.
+    waits = blame_map([one for one in read_map(mapa) if one.place.name_from == "Real y 01"], {})
+    said = format_map_blame("mapa.jsonl", waits)
+    assert said.startswith("mapa.jsonl: 7 fingerprints, 0 passes over 0 stretches, 1 outing.\n")
+    assert "Its stretches" not in said
+
+
+def test_a_map_that_does_not_say_where_it_came_from_says_that(tmp_path):
+    blame = blame_map(fingerprints(blocks=1), {})
+    said = format_map_blame("mapa.jsonl", blame)
+    assert "    the map does not say where it came from, which --map-upgrade finds out\n" in said
+    assert format_map_blame("mapa.jsonl", blame_map([], {})) == "There is nothing in mapa.jsonl."
+    # Nor is there anything to say of when, in one that says that of nothing.
+    timeless = [replace(one, time=None) for one in fingerprints(blocks=1)]
+    said = format_map_blame("mapa.jsonl", blame_map(timeless, {}))
+    assert "before, nobody knows when" in said and "last walked" not in said
+
+
+def test_a_map_that_says_which_log_and_not_how_it_was_placed_says_so(three):
+    # Which is what `--map-upgrade` leaves of a walk whose notebook is not to be found.
+    mapa, folder = three
+    known, sources, files = of(mapa, folder)
+    sources = {name: replace(one, placed=None) for name, one in sources.items()}
+    log = "\n    log       cccc.jsonl\n    how it was placed is not known"
+    assert format_map_blame("mapa.jsonl", blame_map(known, sources)).count(log) == 1
+    # The lines of its log are known all the same, and which way it went is by its scans.
+    blame = blame_stretches(known, sources, "03", files)
+    (one,) = blame.stretches[0].passes
+    assert (one.lines, one.between, one.came_from) == ((24, 35), None, "Real y 02")
+    said = format_stretches(blame)
+    assert re.search(r" to 17:02:30  02 +11  24-35 *\n", said) and "  notebook" not in said
+
+
+# --- a street of it ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("words", "street", "stretch"),
+    [
+        ("Carlos María Solari", True, True),
+        ("SOLARI", True, True),
+        ("maria sol", True, True),  # as it is said, and cut short
+        ("solari, carlos", True, True),
+        ("olari", False, False),  # a word is told by how it begins
+        ("puig", False, True),
+        ("solari puig", False, True),
+        ("puig varela", False, True),
+        ("puig rivera", False, False),
+        ("...", False, False),
+        ("", False, False),
+    ],
+)
+def test_a_street_is_called_by_the_words_that_begin_its_name(words, street, stretch):
+    place = Place("Carlos P. Puig y Carlos María Solari", "Carlos María Solari y Varela", 0.5)
+    assert called(place, words) == (street, stretch)
+
+
+def test_marks_that_are_no_corners_of_one_street_are_called_by_their_names():
+    place = Place("Plaza", "Kiosco de\x1b[2J Ana", 0.5)
+    assert called(place, "plaza") == (False, True)
+    assert stretch_called(place) == '"Plaza" to "Kiosco de\\x1b[2J Ana"'
+
+
+@pytest.mark.parametrize("way", ["east", "north", "nowhere"])
+def test_the_blocks_of_a_street_come_in_the_order_that_somebody_going_down_it_would(way):
+    # They are walked in another order, and the map has them in that one. With no coordinates
+    # it is the only one there is. And no street is so straight that it is not a little further
+    # to one side at each block, which is not the way that it goes.
+    def where(metres):
+        aside = 2 * (metres // 100 % 2)
+        return {
+            "east": spot(metres, aside),
+            "north": (-34.9 + metres * SOUTH_OF_IT, -56.2 - aside * EAST_ALONG_IT),
+            "nowhere": None,
+        }[way]
+
+    bare = range(9) if way == "nowhere" else ()
+    known = fingerprints(blocks=9, where=where, bare=bare)
+    order = [4, 0, 8, 2, 6, 1, 3, 7, 5]
+    known.sort(key=lambda one: order.index(int(one.place.name_from[-1])))
+    walked_so = [replace(one, time=at(number)) for number, one in enumerate(known)]
+    blame = blame_stretches(walked_so, {}, "real", Files([]))
+    said = [int(one.place.name_from[-1]) for one in blame.stretches]
+    assert said == (order if way == "nowhere" else sorted(order))
+
+
+def test_a_street_is_told_from_the_ones_that_cross_it():
+    # A block of another that begins at it has its name as well, in the one of its corner.
+    def down(name_from, name_to):
+        return [
+            replace(
+                one, walk=name_from, place=replace(one.place, name_from=name_from, name_to=name_to)
+            )
+            for one in fingerprints(blocks=1)
+        ]
+
+    known = [*down("Rivera y 07", "Rivera y 08"), *down("01 y Real", "01 y Otra"), *fingerprints(2)]
+
+    def asked(words):
+        blame = blame_stretches(known, {}, words, Files([]))
+        return [stretch_called(one.place) for one in blame.stretches]
+
+    assert asked("real") == ["Real, 00 to 01", "Real, 01 to 02"]
+    assert asked("01") == ["01, Real to Otra"]
+    # No street in it is called this one, and it is the block that begins or ends there.
+    assert asked("otra") == ["01, Real to Otra"]
+    # Of more than one, each after the other, and not as they were walked.
+    assert asked("r") == ["Real, 00 to 01", "Real, 01 to 02", "Rivera, 07 to 08"]
+
+
+def test_a_corner_is_the_stretches_that_begin_or_end_at_it(three):
+    mapa, folder = three
+    known, sources, files = of(mapa, folder)
+    blame = blame_stretches(known, sources, "real 01", files)
+    assert [one.place.name_from for one in blame.stretches] == ["Real y 00", "Real y 01"]
+    assert len(blame.outings) == 3
+    # Only the outings that have been there are said.
+    blame = blame_stretches(known, sources, "03", files)
+    assert [one.place.name_from for one in blame.stretches] == ["Real y 02"]
+    assert [THIRD in one.name for one in blame.outings] == [True]
+    assert blame_stretches(known, sources, "rivera", files).stretches == ()
+
+
+def test_every_pass_down_a_street_is_told_with_its_lines(three, monkeypatch):
+    mapa, folder = three
+    monkeypatch.chdir(folder.parent)
+    said = format_stretches(blame_stretches(*of(mapa)[:2], "real", Files([folder])))
+    assert (
+        said
+        == """\
+Real, 00 to 01, 100 m:
+  outing    when                             from  scans  log    notebook
+  aaaa1111  2026-09-05 17:00:00 to 17:00:45  00       10  2-12   3-4
+  bbbb2222  2026-10-05 17:00:50 to 17:01:40  01       11  23-45  4-5
+  cccc3333  2026-11-04 17:00:00 to 17:00:45  00       10  2-12   3-4
+
+Real, 01 to 02, 100 m:
+  outing    when                             from  scans  log    notebook
+  aaaa1111  2026-09-05 17:00:50 to 17:01:40  01       11  13-24  4-5
+  bbbb2222  2026-10-05 17:00:00 to 17:00:45  02       10  2-22   3-4
+  cccc3333  2026-11-04 17:00:50 to 17:01:35  01       10  13-23  4-5
+
+Real, 02 to 03, 100 m:
+  outing    when                             from  scans  log    notebook
+  cccc3333  2026-11-04 17:01:40 to 17:02:30  02       11  24-35  5-6
+
+Those outings:
+  aaaa1111, 2026-09-05 17:00:00 to 17:01:40
+    log       paseos/aaaa.jsonl
+    notebook  paseos/aaaa.txt
+    placed by the clock
+    recorded with iwlwifi 1234:5678 with firmware fw-77, en la mochila
+  bbbb2222, 2026-10-05 17:00:00 to 17:01:40
+    log       paseos/bbbb.jsonl
+    notebook  paseos/bbbb.txt
+    placed by the clock
+  cccc3333, 2026-11-04 17:00:00 to 17:02:30
+    log       paseos/cccc.jsonl
+    notebook  paseos/cccc.txt
+    placed by the clock"""
+    )
+
+
+def test_each_scan_of_a_pass_is_told_with_its_line_and_what_others_heard_for_it(three):
+    mapa, folder = three
+    said = format_stretches(blame_stretches(*of(mapa)[:2], "00", Files([folder])), scans=True)
+    assert (
+        """\
+  aaaa1111  2026-09-05 17:00:00 to 17:00:45  00       10  2-12   3-4
+      time      along  line  networks  heard earlier
+      17:00:00     0%  2            2
+      17:00:05    10%  4            3  1, on 2
+      17:00:10    20%  5            3  1, on 2
+      17:00:15    30%  6            4
+      17:00:20    40%  7            4  2, on 6
+"""
+        in said
+    )
+    # Of two cards, a line to each, and nothing that either had not listened for.
+    assert (
+        """\
+      time      along  line   networks
+      17:00:50   100%  23-24         4
+      17:00:55    90%  26-27         4
+"""
+        in said
+    )
+    assert "The ones heard earlier are those of its networks that are on a channel" in said
+    two_cards = blame_stretches(
+        [one for one in read_map(mapa) if SECOND in one.outing],
+        read_sources(mapa),
+        "real",
+        Files([folder]),
+    )
+    # And where nothing was heard earlier there is nothing to explain of it.
+    assert "earlier" not in format_stretches(two_cards, scans=True)
+
+
+def test_how_far_apart_two_places_are():
+    here = Place("Real y 00", "Real y 01", 0.2, *spot(20), 100.0)
+    there = replace(here, fraction=0.5, lat=spot(50)[0], lon=spot(50)[1])
+    assert away_m(here, there) == pytest.approx(30, abs=0.1)
+    # Along the stretch where the map has no coordinates for them, if it says how long it is.
+    bare = replace(here, lat=None, lon=None)
+    assert away_m(bare, there) == pytest.approx(30)
+    assert away_m(replace(bare, length_m=None), there) is None
+    assert away_m(bare, replace(there, name_to="Real y 02")) is None
+
+
+def test_a_pass_between_marks_that_are_no_corners_is_told_from_the_one_it_left():
+    # Past midnight, and a scan by itself after that, which went nobody knows which way.
+    marks = Place("Plaza", "Kiosco de\x1b[2J Ana", 0.5)
+    known = [
+        replace(one, time=at(7 * 3600 - 30 + second), place=replace(marks, fraction=second / 60))
+        for second, one in zip(range(0, 60, 15), fingerprints(blocks=1), strict=False)
+    ]
+    known.append(replace(known[0], walk="otra", time=at(7 * 3600 + 90)))
+    report = format_stretches(blame_stretches(known, {}, "ana", Files([])))
+    title, _, first, second, *_ = report.splitlines()
+    assert title == '"Plaza" to "Kiosco de\\x1b[2J Ana":'
+    assert unwrapped(first) == "before 2026-09-05 23:59:30 to 09-06 00:00:15 Plaza 4"
+    assert unwrapped(second) == "before 2026-09-06 00:01:30 1"
+    back = [replace(one, place=replace(marks, fraction=1 - one.place.fraction)) for one in known]
+    report = format_stretches(blame_stretches(back, {}, "ana", Files([])))
+    assert "00:00:15  Kiosco de\\x1b[2J Ana  " in report
+
+
+# --- an answer -----------------------------------------------------------------------
+
+WAYS = [
+    {},
+    {"sequence": "path"},
+    {"by_signal": True},
+    {"by_rarity": False},
+    {"along": "matches"},
+    {"sequence": "path", "by_signal": True, "by_rarity": False, "along": "matches"},
+]
+
+
+@pytest.mark.parametrize("ways", WAYS, ids=lambda ways: "+".join(ways) or "as it comes")
+def test_the_answer_that_is_explained_is_the_one_that_was_given(three, ways):
+    # And what it is explained by is what gave it: the looks that chose the stretch, and the
+    # answer there is once an outing is taken out of the map.
+    mapa, folder = three
+    known, sources, files = of(mapa, folder)
+    by = {key: ways[key] for key in ("by_signal", "by_rarity") if key in ways}
+    for metres in (8, 95, 130, 205, 260):
+        scans = [view(metres - back) for back in (20, 10, 0)]
+        blame = blame_answer(known, sources, scans, files, **ways)
+        assert blame.found == located(known, scans, **ways) and blame.found is not None
+        looks = looks_at(known, scans[-1], **by)
+        witnesses = [*blame.there, *blame.elsewhere]
+        assert sorted((one.alike, one.part.lines) for one in witnesses) == sorted(
+            (look.score, one.part.lines)
+            for look in looks
+            for one in witnesses
+            if one.part.fingerprints == tuple(each for _, each in look.scans)
+        )
+        assert len(witnesses) == len(looks)
+        assert {one.part.place.key for one in blame.there} == {blame.found.place.key}
+        assert blame.found.place.key not in {one.part.place.key for one in blame.elsewhere}
+        assert blame.by_levels == (ways.get("along") != "matches")
+        # And the part of it that each outing has, of the fit at that very point or of the looks.
+        parts: Counter[str] = Counter()
+        if blame.by_levels:
+            levels = Levels.of(known, by.get("by_rarity", True))
+            for part, one in levels.shares(blame.found.place, scans[-1]):
+                parts[one.outing] += part
+        else:
+            for one in blame.there:
+                parts[one.part.outing] += one.alike
+        whole = sum(part for part in parts.values() if part > 0)
+        own = {who: part / whole for who, part in parts.items() if part > 0}
+        assert dict(blame.shares) == pytest.approx(own) and isclose(sum(own.values()), 1.0)
+        assert [share for _, share in blame.shares] == sorted(own.values(), reverse=True)
+        assert {one.outing for one in blame.without} >= {one.part.outing for one in blame.there}
+        for one in blame.without:
+            rest = [each for each in known if each.outing != one.outing]
+            assert one.found == located(rest, scans, **ways)
+
+
+def test_what_an_answer_rests_on_is_told_with_the_lines_of_it(three, monkeypatch):
+    mapa, folder = three
+    monkeypatch.chdir(folder)
+    known, sources, files = of(mapa, folder)
+    answer = blame_answer(known, sources, [view(230)], files)
+    there, elsewhere, rest = format_answer(answer).split("\n\n", 2)
+    whole = """\
+The passes most like the scan, down that stretch:
+  alike  best  outing    when                             from  scans  log    notebook
+    76%  100%  cccc3333  2026-11-04 17:01:40 to 17:01:55  02        4  24-28  5-6"""
+    assert there == whole
+    title, heads, *rows = elsewhere.splitlines()
+    assert title == "The ones down others:"
+    # Those say of which stretch they are, and the ones before are of the one of the answer.
+    assert heads == f"{whole.splitlines()[1]}  stretch"
+    assert [row.split() for row in rows] == [
+        "30% 42% bbbb2222 2026-10-05 17:00:00 to 17:00:15 02 4 2-10 3-4 Real, 01 to 02".split(),
+        "25% 42% aaaa1111 2026-09-05 17:01:25 to 17:01:40 01 4 21-24 4-5 Real, 01 to 02".split(),
+    ]
+    whole = """\
+A pass is told by the few seconds of it that are the most like the scan, which are the
+scans counted here. Alike is how alike those are on average, which is what the stretch is
+chosen by, and best the most alike of them.
+
+How far along it is comes from cccc3333 alone.
+Without cccc3333 it would be at the corner of "Real y 02", 34 m away.
+
+Those outings:
+  aaaa1111, 2026-09-05 17:00:00 to 17:01:40
+    log       aaaa.jsonl
+    notebook  aaaa.txt
+    placed by the clock
+    recorded with iwlwifi 1234:5678 with firmware fw-77, en la mochila
+  bbbb2222, 2026-10-05 17:00:00 to 17:01:40
+    log       bbbb.jsonl
+    notebook  bbbb.txt
+    placed by the clock
+  cccc3333, 2026-11-04 17:00:00 to 17:02:30
+    log       cccc.jsonl
+    notebook  cccc.txt
+    placed by the clock"""
+    assert rest == whole
+    said = format_answer(answer, scans=True)
+    assert (
+        """\
+      time      along  alike  line  networks  heard earlier
+      17:01:40     0%    42%  24           4  2, on 22
+      17:01:45    10%    80%  26           4
+"""
+        in said
+    )
+    # Asked for by the matches, that is what it says it goes by.
+    said = format_answer(blame_answer(known, sources, [view(130)], files, along="matches"))
+    assert re.search(r"How far .* and 3\d% from \w{8}, by how alike each was\. ", unwrapped(said))
+
+
+def test_an_outing_that_says_the_same_as_another_can_go(three):
+    # Half of the answer is of each, and it is the same without either. How much of an answer
+    # is of an outing is not how much would change without it.
+    mapa, folder = three
+    known, sources, files = of(mapa, folder)
+    twice = [one for one in known if FIRST in one.outing or THIRD in one.outing]
+    twice = [one for one in twice if one.place.name_from != "Real y 02"]
+    third = [one for one in twice if THIRD in one.outing]
+    same = [replace(one, outing="otra", walk=f"otra{one.walk[-2:]}", source="") for one in third]
+    blame = blame_answer([*third, *same], sources, [view(60)], files)
+    assert [round(share, 2) for _, share in blame.shares] == [0.5, 0.5]
+    assert [one.away_m for one in blame.without] == [pytest.approx(0, abs=1e-6)] * 2
+    # Without either of them, that is, and not without the two.
+    first, second = (called_short(one.outing) for one in blame.without)
+    assert {first, second} == {"cccc3333", "otra"}
+    report = format_answer(blame)
+    assert f"\nWithout {first}, or without {second} it would be the same.\n\nThose" in report
+
+
+def every_day(days):
+    """What is said of an answer on a street that somebody went down once a day for so many
+    days, and heard the same every time."""
+    known = [one for day in range(days) for one in fingerprints(2, f"dia-{day:03d}")]
+    return blame_answer(known, {}, [view(130)], Files([]))
+
+
+def how_far_along(blame):
+    """The sentence of a report that says how much of where an answer is comes from each."""
+    report = unwrapped(format_answer(blame))
+    return re.search(r"How far along it is comes (.*?)\. ", report)[1]
+
+
+@pytest.mark.parametrize(
+    ("days", "each", "others"),
+    [
+        (5, "20%", None),
+        (6, "17%", "17% from 1 other"),
+        (40, "2%", "88% from 35 others"),
+    ],
+)
+def test_the_outings_with_the_most_of_an_answer_are_the_ones_named(days, each, others):
+    # And it is only those that the map is asked again without, with the ones that heard it the
+    # most like the scan: each time is as long as the answer took.
+    blame = every_day(days)
+    assert len(blame.shares) == days
+    said = [f"{each} from dia-{day:03d}" for day in range(5)] + ([] if others is None else [others])
+    *most, last = said
+    assert how_far_along(blame) == f"{', '.join(most)} and {last}, by the levels they heard there"
+    assert [one.outing for one in blame.without] == [f"dia-{day:03d}" for day in range(5)]
+    assert [one.name for one in blame.outings] == [one.outing for one in blame.without]
+
+
+def test_with_no_outing_that_has_enough_of_an_answer_one_is_named_all_the_same():
+    # Of a hundred and thirty none has a hundredth of it, and it was the end of the report.
+    blame = every_day(130)
+    said = "1% from dia-000 and 99% from 129 others, by the levels they heard there"
+    assert how_far_along(blame) == said
+    assert unwrapped(format_answer(blame)).count("ithout dia-") == len(blame.without) == 5
+
+
+def test_too_little_of_an_answer_is_not_worth_a_word():
+    blame = replace(every_day(3), without=())
+    alone = replace(blame, shares=(("a", 0.995), ("b", 0.005)))
+    assert how_far_along(alone) == "from a alone"
+    # Neither of the last two is worth one by itself, and the two of them together are.
+    both = replace(blame, shares=(("a", 0.985), ("b", 0.009), ("c", 0.006)))
+    said = "98% from a and 2% from 2 others, by the levels they heard there"
+    assert how_far_along(both) == said
+
+
+def test_an_outing_that_heard_nothing_of_a_scan_has_no_part_in_its_answer():
+    # It went down the same block, and what it heard there is gone, or was of another band.
+    other = [
+        replace(
+            one,
+            outing="otra",
+            walk="otra",
+            networks=[
+                replace(each, ssid="S", bssid=f"06{each.bssid[2:]}") for each in one.networks
+            ],
+        )
+        for one in fingerprints(blocks=2)
+    ]
+    known = [one for day in range(6) for one in fingerprints(2, f"dia-{day:03d}")]
+    blame = blame_answer([*other, *known], {}, [view(130)], Files([]))
+    assert len(blame.shares) == 6 and "otra" not in dict(blame.shares)
+    assert how_far_along(blame).endswith(" and 17% from 1 other, by the levels they heard there")
+
+
+def test_an_answer_that_moves_by_less_than_can_be_told_is_the_same():
+    blame = every_day(2)
+    first, second = blame.without
+    here, there = replace(first, away_m=0.4), replace(second, away_m=0.6)
+    report = unwrapped(format_answer(replace(blame, without=(here, there))))
+    assert "% of the way, 1 m away. Without dia-000 it would be the same. Those" in report
+    # And so is one that the pace of a run moves by less than that.
+    place = blame.found.place
+    for metres, said in ((0.4, False), (0.6, True)):
+        kept = replace(blame.found, place=replace(place, lat=place.lat + metres * SOUTH_OF_IT))
+        assert ("then moved the answer 1 m." in format_answer(blame, kept=kept)) is said
+
+
+def test_the_name_of_an_outing_is_told_in_one_piece_however_long_it_is():
+    long = "una-vuelta-por-el-barrio-" * 5
+    blame = replace(every_day(2), shares=((long, 1.0),), without=())
+    assert len(long) > 90 and f"\n{long}\nalone." in format_answer(blame)
+
+
+def test_how_many_metres_is_on_the_line_that_says_metres():
+    # Wherever the end of the line comes, which is by how long the names before it are.
+    blame = every_day(2)
+    for long in range(1, 90):
+        there = replace(blame.without[0], outing="x" * long, away_m=8.0)
+        report = format_answer(replace(blame, without=(there,)))
+        assert re.search(r"[ \n]8 m[ \n]away\.\n", report), long
+
+
+def test_what_changes_without_an_outing_is_told_before_what_does_not():
+    blame = every_day(3)
+    first, second, third = blame.without
+    gone = replace(second, found=None, away_m=None)
+    report = unwrapped(format_answer(replace(blame, without=(first, gone, third))))
+    assert (
+        " Without dia-001 nothing on the map would be like the scan. "
+        "Without dia-000, or without dia-002 it would be the same. Those outings: "
+    ) in report
+
+
+def test_without_the_only_outing_there_is_no_map_to_ask(three):
+    mapa, folder = three
+    known, sources, files = of(mapa, folder)
+    only = [one for one in known if THIRD in one.outing]
+    blame = blame_answer(only, sources, [view(130)], files)
+    assert blame.without == ()
+    said = format_answer(blame)
+    assert "How far along it is comes from cccc3333 alone.\n\nThose outings:" in said
+
+
+def test_an_answer_that_rests_on_one_outing_is_nothing_without_it():
+    # The other has been somewhere else, and has no network in common with this.
+    known = fingerprints(blocks=1)
+    far = [
+        replace(one, outing="lejos", walk=f"lejos#{one.place.name_from[-2:]}")
+        for one in fingerprints(blocks=12)
+        if one.place.name_from == "Real y 11"
+    ]
+    scan = InView(list(map(network_from_json, in_view(50))))
+    blame = blame_answer([*known, *far], {}, [scan], Files([]))
+    (one,) = blame.without
+    assert one.found is None is one.away_m
+    assert "Without before nothing on the map would be like the scan." in format_answer(blame)
+
+
+def test_with_no_answer_the_nearest_to_one_are_told(three):
+    # Half of what is in view is of this place and the other half of none: enough to be told
+    # what it is like, and not to say where.
+    mapa, folder = three
+    known, sources, files = of(mapa, folder)
+    strange = [
+        replace(one, bssid=f"0a:00:00:00:{number:02x}:{one.bssid[-2:]}")
+        for number in range(8)
+        for one in view(130)
+    ]
+    scan = InView([*view(130), *strange], frozenset({2412, 5180}))
+    assert located(known, [scan]) is None
+    blame = blame_answer(known, sources, [scan], files)
+    assert blame.found is None and blame.there == blame.without == blame.shares == ()
+    assert len(blame.elsewhere) == 5 and blame.elsewhere[0].part.lines == (13, 17)
+    said = format_answer(blame)
+    assert said.startswith("The passes most like the scan, none of them enough to go by:\n  alike")
+    assert "Real, 01 to 02" in said and "How far along" not in said
+    # And one with nothing of the map in it is like none of it.
+    blame = blame_answer(known, sources, [InView(strange)], files)
+    assert blame.elsewhere == blame.outings == ()
+    assert format_answer(blame) == "Nothing on the map heard any network that is in view."
+
+
+# --- an answer of a run ----------------------------------------------------------------
+
+
+def gone_through(tmp_path, hearing=lambda second: 2.0 * second, seconds=60, every=5, **options):
+    """A walk that heard what there is `hearing(second)` metres down the street, on a map of
+    that street from some days before, and its records."""
+    records = records_for_outing(read_log(run_log(tmp_path, hearing, seconds, every=every)))
+    return Rerun(fingerprints(), records, **options), records
+
+
+def test_the_answer_of_a_run_is_explained_by_the_scans_it_was_worked_out_of(tmp_path):
+    # At every scan of it. That is the answer before it was kept to the pace, which is no
+    # doing of the map, and the last scan is one that nobody could have walked to by then.
+    def hearing(second):
+        return 2.0 * second if second < 55 else 2.0 * second + 60
+
+    rerun, _ = gone_through(tmp_path, hearing)
+    alone, _ = gone_through(tmp_path, hearing, paced=False)
+    for at_scan, moment in enumerate(alone.moments()):
+        said = answer_in_run(rerun.again(rerun.ways), at_scan)
+        assert (said.at, said.gave) == (at_scan, at_scan) and len(said.scans) == min(at_scan + 1, 4)
+        blame = blame_answer(rerun.run.fingerprints, {}, said.scans, Files([]))
+        assert blame.found == replace(moment.found, within_m=None)
+    kept = said.moment.shown
+    moved = away_m(kept.place, blame.found.place)
+    assert moved > 1
+    report = format_answer(blame, kept=kept)
+    assert f"The pace of the run then moved the answer {moved:.0f} m.\n" in report
+    assert "The pace" not in format_answer(blame, kept=blame.found)
+    with pytest.raises(RunCheckError, match="the run has no scan 13"):
+        answer_in_run(rerun.again(rerun.ways), 12)
+
+
+def test_an_answer_that_is_held_is_explained_by_the_scan_that_gave_it(tmp_path):
+    # From the second 30 on nothing is in view, and the answer of before is kept for a while.
+    rerun, records = gone_through(tmp_path, lambda second: 2.0 * second if second < 30 else -900)
+    held = answer_in_run(rerun, 7)
+    assert held.moment.found is None and held.moment.shown is not None
+    assert (held.at, held.gave) == (7, 5) and len(held.scans) == 4
+    known = rerun.run.fingerprints
+    assert blame_answer(known, {}, held.scans, Files([])).found.place.key == (
+        held.moment.shown.place.key
+    )
+    said = format_run_answer(held, records, "corrida.jsonl", "mapa.jsonl").splitlines()
+    assert said[0] == "Scan 8 of corrida.jsonl, 2026-09-05 17:00:35, on its line 8:"
+    assert said[1].startswith("You are ")
+    assert "Nothing on the map looks like the last 2 scans: the answer before stays" in " ".join(
+        said
+    )
+    # And once it is held no more there is none, and the scan itself is what there is to ask of.
+    lost = answer_in_run(rerun.again(rerun.ways), 10)
+    assert lost.moment.shown is None and lost.gave == 10
+    said = format_run_answer(lost, records, "corrida.jsonl", "mapa.jsonl")
+    assert "Not on the map: nothing in mapa.jsonl looks like what is in view." in said
+
+
+def test_an_answer_that_is_not_enough_to_go_by_is_told_as_one(tmp_path):
+    # The first scan that matches, after half a minute of ones that do not, finds nobody yet.
+    rerun, records = gone_through(
+        tmp_path, lambda second: -900 if second < 30 else 2.0 * second, every=2
+    )
+    said = answer_in_run(rerun, 15)
+    assert said.moment.shown is None and said.moment.found is not None and said.gave == 15
+    report = format_run_answer(said, records, "corrida.jsonl", "mapa.jsonl")
+    assert re.search(
+        r"\nNot on the map: .*, not enough to go by\n  The last 15 seconds match", report
+    )
+
+
+def test_a_scan_that_no_card_could_make_has_no_answer_to_explain(tmp_path):
+    log = run_log(tmp_path, lambda second: 2.0 * second, 30, every=5)
+    rows = log.read_text(encoding="utf-8").splitlines()
+    failed = {"time": at(12).isoformat(), "event": "scan_failed", "outing": "o1", "cycle": 9}
+    rows[3:3] = ["", json.dumps({**failed, "reason": "Wi-Fi is \x1b[2J off"})]
+    log.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    records = records_for_outing(read_log(log))
+    said = answer_in_run(Rerun(fingerprints(), records), 3)
+    assert said == RunAnswer(3, 3, said.moment, ()) and said.moment.blocked
+    assert format_run_answer(said, records, "corrida.jsonl", "mapa.jsonl").splitlines() == [
+        "Scan 4 of corrida.jsonl, 2026-09-05 17:00:12, on its line 5:",
+        "No card could scan: Wi-Fi is \\x1b[2J off",
+    ]
+    # The scan after it was made with the ones before it all the same.
+    assert len(answer_in_run(Rerun(fingerprints(), records), 4).scans) == 4
+
+
+# --- the command ---------------------------------------------------------------------
+
+
+def test_the_command_says_what_a_map_is_made_of(three, capsys, monkeypatch):
+    mapa, folder = three
+    monkeypatch.chdir(folder)
+    known, sources, files = of(mapa, folder)
+    whole = format_map_blame(str(mapa), blame_map(known, sources))
+    # Of the files that it is of it needs none: what they were is in the map.
+    assert said_by(capsys, "--map", mapa, "--map-blame") == f"{whole}\n"
+    street = blame_stretches(known, sources, "real 02", files)
+    for words in (["real", "02"], ["REAL 02"]):
+        out = said_by(capsys, "--map", mapa, "--map-blame", *words)
+        assert out == f"{format_stretches(street)}\n"
+    out = said_by(capsys, "--map", mapa, "--scans", "--map-blame", "real", "02")
+    assert out == f"{format_stretches(street, scans=True)}\n"
+
+
+def test_the_command_looks_for_the_files_where_they_are_kept(three, tmp_path, capsys, monkeypatch):
+    mapa, folder = three
+    empty = tmp_path / "vacia"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+    blamed = ["--map", mapa, "--map-blame", "03"]
+    out = said_by(capsys, *blamed, "--dir", empty)
+    assert "    log       cccc.jsonl, not found\n    notebook  cccc.txt, not found\n" in out
+    looked = f"\n\nLooked in {empty.resolve()}, {tmp_path.resolve()}. "
+    assert out.endswith(f"{looked}--dir takes the folder of the logs.\n")
+    out = said_by(capsys, *blamed, "--dir", folder)
+    assert f"    log       {folder}/cccc.jsonl\n" in out and "Looked in" not in out
+    # Beside the map is one of the places. And with only one of the two found, there is one
+    # that is still to be looked for.
+    (folder / "cccc.txt").rename(tmp_path / "libreta.txt")
+    out = said_by(capsys, *blamed, "--dir", empty)
+    assert "cccc.jsonl, not found\n" in out and f"    notebook  {tmp_path}/libreta.txt\n" in out
+    assert "\n\nLooked in " in out
+    (folder / "cccc.jsonl").rename(tmp_path / "otro nombre.jsonl")
+    out = said_by(capsys, *blamed, "--dir", empty)
+    assert f"    log       {tmp_path}/otro nombre.jsonl\n" in out and "Looked in" not in out
+
+
+def test_the_command_says_what_it_cannot_do(three, tmp_path, capsys):
+    mapa, _ = three
+    err = said_by(capsys, "--map", tmp_path / "nada.jsonl", "--map-blame", status=1)
+    assert "nada.jsonl: no such map. --map-add builds one" in err
+    err = said_by(capsys, "--map", mapa, "--map-blame", "rivera\x1b[2J", status=1)
+    assert err == (
+        f'error: {mapa} has no street called "rivera\\x1b[2J", and no corner. --map-blame by '
+        "itself says which it has\n"
+    )
+    # The map is the one of --map, and somebody will give it here.
+    err = said_by(capsys, "--map-blame", mapa, status=1)
+    assert err.startswith(f"error: {mapa}: that is a map, and the one to ask about is given with")
+
+
+def test_a_word_that_something_here_is_called_by_is_still_a_word(
+    three,
+    tmp_path,
+    capsys,
+    monkeypatch,
+    no_pipe_is_opened,
+):
+    # It is only looked at to see whether somebody gave the map where the words go.
+    mapa, folder = three
+    monkeypatch.chdir(tmp_path)
+    os.mkfifo(tmp_path / "Real")
+    (tmp_path / "02").mkdir()
+    (tmp_path / "y").write_text("nada\n", encoding="utf-8")
+    out = said_by(capsys, "--map", mapa, "--dir", folder, "--map-blame", "Real", "y", "02")
+    assert out.count("Real, 0") == 2 and "Looked in" not in out
+    err = said_by(capsys, "--map", mapa, "--map-blame", mapa.name, "Real", status=1)
+    assert 'has no street called "mapa.jsonl Real"' in err
+
+
+def test_the_command_explains_the_answer_that_it_gives(three, capsys, monkeypatch):
+    mapa, folder = three
+    monkeypatch.chdir(folder)
+    walked(folder, "dddd4444" * 4, 90, [0, 1, 2])
+    located_so = ["--voice", "none", "--map", mapa, "--locate", "dddd.jsonl"]
+    plain = said_by(capsys, *located_so)
+    out = said_by(capsys, *located_so, "--map-blame")
+    assert out.startswith(plain) and plain.startswith("You are ")
+    assert "How far along it is comes " in unwrapped(out) and "found itself" not in out
+    assert "Those outings:\n  aaaa1111, " in out and "dddd4444" not in out
+    # In the ways that the answer was asked for in, and with the scans that it rests on.
+    out = said_by(capsys, *located_so, "--along", "matches", "--scans", "--map-blame")
+    assert "by how alike each was." in unwrapped(out) and "\n      time      along  alike  " in out
+    # A walk that is in the map finds itself, and every number of it is of that.
+    out = said_by(capsys, *located_so[:-1], "cccc.jsonl", "--map-blame")
+    assert (
+        "\n  Its walk is in the map, so it found itself. With --at it is left out of it.\n" in out
+    )
+    assert " 100%  cccc3333  " in out
+
+
+def test_a_scan_of_now_is_explained_as_well(three, capsys, monkeypatch):
+    mapa, folder = three
+    monkeypatch.chdir(folder)
+    monkeypatch.setattr(cli, "scan_now", lambda interfaces: view(230))
+    out = said_by(capsys, "--voice", "none", "--map", mapa, "--locate", "--map-blame")
+    known, sources, files = of(mapa, folder)
+    assert out.endswith(f"\n\n{format_answer(blame_answer(known, sources, [view(230)], files))}\n")
+    assert out.startswith("You are between ") and "found itself" not in out
+
+
+def test_the_command_says_what_a_run_said_after_a_scan_of_it(three, capsys, monkeypatch):
+    # The walk is in the map, and is left out of it as it is for a run gone through again.
+    mapa, folder = three
+    monkeypatch.chdir(folder)
+    asked = ["--voice", "none", "--map", mapa, "--locate", "cccc.jsonl", "--at"]
+    known, sources, files = of(mapa, folder)
+    records = read_log("cccc.jsonl")
+    for said, at_scan in (("5", 4), ("17:00:20", 4), ("17:00:23", 4), ("31", 30)):
+        answer = answer_in_run(Rerun(known, records), at_scan)
+        plain = format_run_answer(answer, records, "cccc.jsonl", mapa)
+        assert said_by(capsys, *asked, said) == f"{plain}\n"
+    assert plain.startswith("Scan 31 of cccc.jsonl, 2026-11-04 17:02:30, on its line 35:\n")
+    answer = answer_in_run(Rerun(known, records), 4)
+    without = [one for one in known if THIRD not in one.outing]
+    out = said_by(capsys, *asked, "5", "--map-blame")
+    blame = blame_answer(without, sources, answer.scans, files)
+    assert out.endswith(f"\n\n{format_answer(blame, kept=answer.moment.shown)}\n")
+    assert THIRD[:8] not in out
+    err = said_by(capsys, *asked, "32", status=1)
+    assert err == "error: 32: the walk has scans 1 to 31\n"
+
+
+def test_an_answer_of_a_run_is_set_against_a_gps_where_there_is_one(three, capsys, monkeypatch):
+    mapa, folder = three
+    monkeypatch.chdir(folder)
+    start = 86400 * 60
+    legs = [(start - 10, spot(0, 12)), (start + 60, spot(120, 12)), (start + 160, spot(320, 300))]
+    gps(folder, route(legs))
+    asked = ["--voice", "none", "--map", mapa, "--locate", "cccc.jsonl", "--gps", "gps.jsonl"]
+    out = said_by(capsys, *asked, "--at", "10")
+    assert re.search(r"\n  The GPS was 1\d m from there\n$", out)
+    # The third block is only in the walk itself, and off what the rest of the map has.
+    out = said_by(capsys, *asked, "--at", "31")
+    assert re.search(r"\n  The GPS had you 2\d\d m from the nearest block of the map\n$", out)
+    # An answer that is not where somebody was is told so, and that they were off the map.
+    gps(folder, route([(start - 10, spot(0, 300)), (start + 160, spot(320, 300))]))
+    out = said_by(capsys, *asked, "--at", "10")
+    assert re.search(
+        r"\n  The GPS was 3\d\d m from there\n"
+        r"  The GPS had you 3\d\d m from the nearest block of the map\n$",
+        out,
+    )
+    (folder / "gps.jsonl").write_text(json.dumps(route(legs)[0]) + "\n", encoding="utf-8")
+    out = said_by(capsys, *asked, "--at", "10")
+    assert "\n  Not set against the GPS: " in out
+
+
+def test_what_is_held_is_explained_by_the_scan_that_gave_it(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    write_map("mapa.jsonl", fingerprints())
+    run_log(tmp_path, lambda second: 2.0 * second if second < 30 else -900, 60, every=5)
+    asked = ["--voice", "none", "--map", "mapa.jsonl", "--locate", "corrida.jsonl", "--map-blame"]
+    out = said_by(capsys, *asked, "--at", "8")
+    assert "\n\nIt is still the answer of scan 6, and so is this:\n\nThe passes most like" in out
+    assert "still the answer" not in said_by(capsys, *asked, "--at", "6")
+    out = said_by(capsys, *asked, "--at", "12")
+    assert out.endswith("\n\nNothing on the map heard any network that is in view.\n")
+    # And where no card could scan there is no answer, and nothing to say of what it rests on.
+    failed = {"time": at(61).isoformat(), "event": "scan_failed", "outing": "o1", "cycle": 13}
+    with open("corrida.jsonl", "a", encoding="utf-8") as log:
+        log.write(json.dumps({**failed, "reason": "Wi-Fi is off"}) + "\n")
+    out = said_by(capsys, *asked, "--at", "13")
+    assert out.endswith("on its line 13:\nNo card could scan: Wi-Fi is off\n")
+
+
+@pytest.mark.parametrize(
+    ("flags", "said"),
+    [
+        (["--check-map"], "--map-blame, --check-map: each of these is a command of its own"),
+        (["--outing", "ab"], "--outing: only meaningful together with --reconcile"),
+        (["--pace", "clock"], "--pace: only meaningful together with --reconcile or --map-add"),
+        (["--scans"], "--scans: with --map-blame it takes the words of a street, or --locate"),
+        (["--travel", "car"], "--travel: only meaningful together with"),
+        (["--at", "5"], "--at: only meaningful together with --locate LOG"),
+        (["--locate", "--at", "5"], "--at: only meaningful together with --locate LOG"),
+        (["real", "--locate"], "--map-blame: with --locate it takes no words"),
+        (["--locate", "--watch"], "--map-blame: not meaningful with --watch or --tui"),
+        (["--locate", "log.jsonl", "--tui"], "--map-blame: not meaningful with --watch or --tui"),
+        (["--tui"], "--tui: "),
+        (["--locate", "log.jsonl", "--gps", "g.jsonl"], "--gps it takes --at, to say which scan"),
+        (["--assistant"], "--assistant: --map-blame is a command of its own"),
+    ],
+)
+def test_what_does_not_go_with_the_command_is_refused(flags, said, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--map-blame", *flags])
+    assert stopped.value.code == 2 and said in capsys.readouterr().err

@@ -1748,6 +1748,80 @@ def test_a_run_sets_each_scan_against_the_map_once(monkeypatch, sequence, how):
     assert looked_up == ([WALKED] if sequence == "tie" else [WALKED, CORNER])
 
 
+@BOTH
+@pytest.mark.parametrize("along", ["levels", "matches"])
+@pytest.mark.parametrize("how", [{}, {"by_signal": True}, {"by_rarity": False}], ids=str)
+def test_the_last_of_some_scans_is_where_a_run_has_it_after_them(sequence, along, how):
+    # `--locate` and a run say the same of a scan, but for the pace that a run keeps to.
+    known = [*lookalike_map(), *lookalike_blocks()[0], *lookalike_blocks()[1]]
+    scans = [InView(scan) for scan in (WALKED, CORNER, [net("Z")], slope(0.2), CORNER, WALKED)]
+    run = fingerprint.LiveRun(known, sequence=sequence, along=along, **how)
+    steps = run.follow(iter(scans), lambda: 0.0)
+    for at, step in enumerate(steps):
+        alone = fingerprint.located(known, scans[: at + 1], sequence, along=along, **how)
+        # The card is learned as a run goes, and has had nothing to learn from yet.
+        assert alone == (step.found and replace(step.found, within_m=None))
+
+
+@pytest.mark.parametrize("how", [{}, {"by_signal": True}, {"by_rarity": False}], ids=str)
+def test_the_looks_at_a_scan_are_the_ones_it_is_located_by(how):
+    known = two_minutes_apart()
+    scan = InView([net("A"), net("B")], TWO_FOUR)
+    looks = fingerprint.looks_at(known, scan, **how)
+    found = locate_scan(known, scan, **how)
+    assert found.matches == len(looks) == 2 and found.score == looks[0].best
+    for look in looks:
+        # Each with the scans in it, and how alike each of them is: the mean is the look's.
+        assert look.score == pytest.approx(mean(alike for alike, _ in look.scans))
+        assert look.best == max(alike for alike, _ in look.scans)
+        assert {one.walk for _, one in look.scans} == {look.scans[0][1].walk}
+        for alike, one in look.scans:
+            assert alike == pytest.approx(
+                fingerprint.similarity(
+                    fingerprint._asked(scan)[0],
+                    one,
+                    how.get("by_signal", False),
+                    None if "by_rarity" in how else key_weights(known),
+                    TWO_FOUR,
+                )
+            )
+    # No more than there is a say for, and with no floor the ones that have none.
+    assert fingerprint.looks_at(known, scan, neighbours=1, **how) == looks[:1]
+    barely = InView([net("A"), *(net(name) for name in "MNOPQRSTUVWXYZ")])
+    assert (
+        fingerprint.looks_at(known, barely, **how)
+        == []
+        != fingerprint.looks_at(known, barely, floor=0.0, **how)
+    )
+    assert fingerprint.looks_at(known, [], **how) == []
+    # The weights are worked out once by whoever asks of many scans.
+    assert fingerprint.looks_at(known, scan, by_rarity=key_weights(known)) == (
+        fingerprint.looks_at(known, scan)
+    )
+
+
+def two_minutes_apart():
+    """One block walked by two outings, a scan every five seconds, and by a third that heard
+    nothing of what they did."""
+    clock = datetime(2026, 9, 22, 18, 0, tzinfo=UTC)
+    return [
+        mark(
+            step / 4,
+            *(net(name) for name in heard),
+            walk=f"{outing}#0",
+            when=clock + timedelta(days=day, seconds=5 * step),
+        )
+        for day, (outing, hears) in enumerate(
+            {
+                "uno": ("AB", "AB", "ABC", "BC", "CD"),
+                "dos": ("AC", "AB", "B", "BD", "D"),
+                "tres": "ZZZZZ",
+            }.items()
+        )
+        for step, heard in enumerate(hears)
+    ]
+
+
 def test_a_sequence_that_is_neither_tie_nor_path_is_refused():
     with pytest.raises(ValueError, match="'tie' or 'path'"):
         locate_sequence(lookalike_map(), [CORNER], "vote")
@@ -3377,6 +3451,45 @@ def test_the_levels_leave_out_what_the_scan_could_not_hear():
         for one in block
     ]
     assert fingerprint.Levels.of(old).place(answer_at(0.5), alone).place.fraction > 0.5
+
+
+@pytest.mark.parametrize("heard_on", [None, TWO_FOUR], ids=["all it heard", "one band"])
+@pytest.mark.parametrize("by_rarity", [True, False])
+def test_the_shares_of_a_fit_add_up_to_it(by_rarity, heard_on):
+    # Of three outings with the block each their own way, and one of them with a network that
+    # the scan could not hear: whose the fit is, to the last of it.
+    block = [
+        *graded_block(outing="uno"),
+        *(
+            replace(one, networks=(*one.networks, tuned("Cinco", 5180, -40)), outing="dos")
+            for one in graded_block(outing="dos")[2:8]
+        ),
+        mark(0.4, net("Ajena", -50), walk="tres#0"),
+    ]
+    levels = fingerprint.Levels.of(block, by_rarity)
+    for fraction in (0.05, 0.5, 0.95):
+        scan = InView(list(slope(fraction)), heard_on)
+        placed = levels.place(answer_at(0.5), scan)
+        shares = levels.shares(placed.place, scan)
+        # The line is read at one of the hundred points that the block is worked out at.
+        assert sum(share for share, _ in shares) == pytest.approx(placed.rssi_cosine, abs=1e-6)
+        assert len(shares) == len(block)
+        by_place = {(one.outing, one.place.fraction): share for share, one in shares}
+        # The nearest have the most of it, and one with nothing of the scan has none.
+        nearest = max(by_place, key=by_place.get)
+        assert abs(nearest[1] - placed.place.fraction) <= 0.1
+        assert [share for share, one in shares if one.walk == "tres#0"] == [0.0]
+
+
+def test_there_are_no_shares_of_a_fit_that_there_is_not():
+    scan, there = slope(0.3), Place("Alfa", "Bravo", 0.3)
+    levels = fingerprint.Levels.of(graded_block())
+    assert levels.shares(Place("Charlie", "Delta", 0.3), scan) == []
+    assert fingerprint.Levels.of(graded_block()[:1]).shares(there, scan) == []
+    # All of them at one point draw no line, and count as much each.
+    at_one = [replace(one, place=there) for one in graded_block()[3:5]]
+    shares = fingerprint.Levels.of(at_one).shares(there, graded_block()[3].networks)
+    assert [share for share, _ in shares] == [pytest.approx(0.5, abs=0.01)] * 2
 
 
 def lookalike_blocks():

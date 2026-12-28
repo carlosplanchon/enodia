@@ -1010,6 +1010,9 @@ class Look:
     best: float  # the best single scan among them
     when: datetime | None
     outing: str
+    # The scans in it, each with how alike it and the one asked about are, for whoever wants to
+    # know what an answer came from (`enodia.blame`). No part of what makes two looks the same.
+    scans: tuple[tuple[float, Fingerprint], ...] = field(default=(), compare=False, repr=False)
 
 
 def _looks_around(stamps: Sequence[float]) -> list[tuple[int, int]]:
@@ -1089,6 +1092,7 @@ def _look(scored: Sequence[tuple[float, Fingerprint]], floor: float) -> Look | N
         max(score for score, _ in beside),
         max((one.time for _, one in beside if one.time is not None), default=None),
         beside[0][1].outing,
+        tuple(beside),
     )
 
 
@@ -1172,16 +1176,16 @@ def _walks(fingerprints: Iterable[Fingerprint]) -> list[list[Fingerprint]]:
     return list(walks.values())
 
 
-def _ranked(
+def _looks(
     fingerprints: Sequence[Fingerprint],
     query: Mapping[str, float | None],
     by_signal: bool,
-    neighbours: int,
     floor: float,
     weights: Rarity | None,
     heard_on: AbstractSet[int] | None = None,
-) -> list[Candidate]:
-    """`_candidates` worked out: every fingerprint of the map scored against the scan.
+) -> list[Look]:
+    """The look of each walk of the map at the scan, where it has one that is evidence, the best
+    first: every fingerprint of the map scored against the scan.
 
     Of the rest of a map that `check_map` asks again and again, only the walks
     that heard a network of the scan (`_Rest.near`). Every other walk scores
@@ -1193,12 +1197,46 @@ def _ranked(
         scored = [(similarity(query, one, by_signal, weights, heard_on), one) for one in walk]
         if (look := _look(scored, floor)) is not None:
             looks.append(look)
-    if not looks:
-        return []
     looks.sort(key=lambda look: look.score, reverse=True)
+    return looks
 
+
+def looks_at(
+    fingerprints: Sequence[Fingerprint],
+    networks: Iterable[SeenNetwork],
+    by_signal: bool = False,
+    neighbours: int = NEIGHBOURS,
+    floor: float = SIMILARITY_FLOOR,
+    by_rarity: bool | Rarity = True,
+) -> list[Look]:
+    """What `locate_scan` goes by, for the same arguments: the looks that chose the stretch,
+    the best first, each with the scans in it.
+
+    With no `floor`, also the ones that were too unlike the scan to be evidence of anything,
+    for whoever wants to know how far a scan that is on no map is from the nearest of it.
+    """
+    query, heard_on = _asked(networks)
+    if not query:
+        return []
+    if isinstance(by_rarity, Rarity):
+        weights: Rarity | None = by_rarity
+    else:
+        weights = key_weights(fingerprints) if by_rarity else None
+    return _looks(fingerprints, query, by_signal, floor, weights, heard_on)[:neighbours]
+
+
+def _ranked(
+    fingerprints: Sequence[Fingerprint],
+    query: Mapping[str, float | None],
+    by_signal: bool,
+    neighbours: int,
+    floor: float,
+    weights: Rarity | None,
+    heard_on: AbstractSet[int] | None = None,
+) -> list[Candidate]:
+    """`_candidates` worked out, from the best looks at the scan (`_looks`)."""
     groups: dict[tuple[str, str], list[Look]] = {}
-    for look in looks[:neighbours]:
+    for look in _looks(fingerprints, query, by_signal, floor, weights, heard_on)[:neighbours]:
         groups.setdefault(look.place.key, []).append(look)
     ranked = sorted(
         groups.values(), key=lambda group: max(one.score for one in group), reverse=True
@@ -1888,6 +1926,28 @@ def _direction(networks: Iterable[SeenNetwork], weigh: Rarity | None) -> dict[st
     return {key: part / length for key, part in near.items()}
 
 
+def _directions(
+    on_stretch: Iterable[Fingerprint],
+    weigh: Rarity | None,
+    heard_on: AbstractSet[int] | None = None,
+) -> list[tuple[Fingerprint, dict[str, float]]]:
+    """The fingerprints of a stretch that have levels, each with what it heard as a direction.
+
+    `heard_on` is the frequencies a scan listened on (`listened`), and each
+    fingerprint is then only what that scan could have heard there
+    (`Fingerprint.keys_on`), as `similarity` sets the two side by side.
+    """
+    heard = []
+    for one in on_stretch:
+        networks: Iterable[SeenNetwork] = one.networks
+        if heard_on is not None:
+            could = one.keys_on(heard_on)
+            networks = [network for network in one.networks if network.key in could]
+        if seen := _direction(networks, weigh):
+            heard.append((one, seen))
+    return heard
+
+
 @dataclass(frozen=True)
 class _Profile:
     """What the map heard along one stretch, as a direction at every point of it with data."""
@@ -1895,6 +1955,11 @@ class _Profile:
     grid: tuple[float, ...]  # fractions of the stretch with data enough around them
     shares: dict[str, tuple[float, ...]]  # each network's part of the direction at each of them
     line: StretchLine | None  # coordinates against the fraction
+
+
+def _length_of(on_stretch: Iterable[Fingerprint]) -> float:
+    """How long a stretch is, in metres, or a block where nothing in the map says."""
+    return next((one.place.length_m for one in on_stretch if one.place.length_m), BLOCK_M)
 
 
 def _profile(
@@ -1914,21 +1979,13 @@ def _profile(
     over every answer the two were alike, 15.4 m and 15.3 m. A part below
     nothing, where a line carries on past its data, is nothing.
 
-    `heard_on` is the frequencies a scan listened on (`listened`), and each
-    fingerprint is then only what that scan could have heard there
-    (`Fingerprint.keys_on`), as `similarity` sets the two side by side.
+    `heard_on` is the frequencies a scan listened on, for what it could have
+    heard and no more (`_directions`).
     """
-    heard: list[tuple[float, dict[str, float]]] = []
-    for one in on_stretch:
-        networks: Iterable[SeenNetwork] = one.networks
-        if heard_on is not None:
-            could = one.keys_on(heard_on)
-            networks = [network for network in one.networks if network.key in could]
-        if seen := _direction(networks, weigh):
-            heard.append((one.place.fraction, seen))
+    heard = [(one.place.fraction, seen) for one, seen in _directions(on_stretch, weigh, heard_on)]
     if len(heard) < 2:
         return None
-    length = next((one.place.length_m for one in on_stretch if one.place.length_m), BLOCK_M)
+    length = _length_of(on_stretch)
     steps = max(round(length / LEVELS_STEP_M), 10)
     keys = sorted({key for _, seen in heard for key in seen})
     grid: list[float] = []
@@ -2110,6 +2167,72 @@ class Levels:
         # The tie has had its say, and the other stretch is no longer this one's.
         moved = replace(place, fraction=fraction, lat=lat, lon=lon)
         return replace(found, place=moved, rival=None, rssi_cosine=fit[0])
+
+    def shares(
+        self, place: Place, networks: Iterable[SeenNetwork]
+    ) -> list[tuple[float, Fingerprint]]:
+        """How much of the fit at a place of a stretch comes from each fingerprint of it.
+
+        That is, of the cosine between what a scan hears and what the map heard there
+        (`fit`). What the map heard there is a line through what was heard around it, which
+        is a sum with a term for each fingerprint, so the cosine is one as well, and these
+        are its terms. The one of a fingerprint that the scan hears nothing of is nought, and
+        near the end of what was walked, where a line leans on the near side of its data and
+        away from the far one, a far one can take from the fit and be less than that.
+
+        For a place where this put an answer. Nothing, for a stretch that has no fit.
+        """
+        heard, heard_on = _direction(networks, self.weigh), listened(networks)
+        on_stretch = self.by_stretch.get(place.key, [])
+        parts = _directions(on_stretch, self.weigh, heard_on)
+        if len(parts) < 2:
+            return []
+        length = _length_of(on_stretch)
+        offsets = [(one.place.fraction - place.fraction) * length for one, _ in parts]
+        near = [exp(-(x * x) / (2 * LEVELS_WIDTH_M**2)) for x in offsets]
+        s0 = sum(near)
+        s1 = sum(w * x for w, x in zip(near, offsets, strict=True))
+        s2 = sum(w * x * x for w, x in zip(near, offsets, strict=True))
+        spread = s0 * s2 - s1 * s1
+        # What each of them counts for in the line of `_profile`, read where the place is.
+        if spread > 1e-9 * s0 * s2:
+            counts = [w * (s2 - s1 * x) / spread for w, x in zip(near, offsets, strict=True)]
+        else:
+            counts = [w / s0 for w in near]
+        fitted: dict[str, float] = {}
+        for count, (_, seen) in zip(counts, parts, strict=True):
+            for key, part in seen.items():
+                fitted[key] = fitted.get(key, 0.0) + count * part
+        there = {key: part for key, part in fitted.items() if part > 0.0}
+        size = sqrt(sum(part * part for part in there.values())) or 1.0
+        return [
+            (
+                count
+                * sum(heard[key] * seen[key] for key in heard if key in seen and key in there)
+                / size,
+                one,
+            )
+            for count, (one, seen) in zip(counts, parts, strict=True)
+        ]
+
+
+def located(
+    fingerprints: Sequence[Fingerprint],
+    scans: Sequence[Iterable[SeenNetwork]],
+    sequence: str = "tie",
+    by_signal: bool = False,
+    by_rarity: bool = True,
+    along: str = "levels",
+) -> Location | None:
+    """Where the last of a run of scans puts you, as `--locate` says it: on the stretch that
+    `locate_sequence` has it on, and along it where the levels put it (`Levels`), unless
+    `along` is "matches".
+
+    It is also what a live run makes of the scan before it keeps it to a pace (`LiveRun`).
+    """
+    weigh = key_weights(fingerprints) if by_rarity else False
+    found = locate_sequence(fingerprints, scans, sequence, by_signal, by_rarity=weigh)
+    return Levels.of(fingerprints, weigh).place(found, scans[-1]) if along == "levels" else found
 
 
 def follow(
@@ -2394,6 +2517,13 @@ def otherwise(location: Location) -> str | None:
             f"{before('puts', 'put')} it here."
         )
     return None
+
+
+def how_near(location: Location) -> str | None:
+    """How far off an answer may be, or None of one that a run did not say it of (`within_m`)."""
+    if location.within_m is None:
+        return None
+    return f"Within about {5 * round(location.within_m / 5)} m, 2 times in 3"
 
 
 def rounded_down(share: float) -> str:

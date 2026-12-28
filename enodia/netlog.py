@@ -243,6 +243,9 @@ class LogRecord:
     boot_id: str | None = None
     # What `time` said in the log, where `steadied` had to change it.
     wall: datetime | None = field(default=None, compare=False)
+    # Which line of its file it was read from, counted from one as an editor counts them. None
+    # of one that came off the radio, and of a cycle put together from the records of its cards.
+    line: int | None = field(default=None, compare=False)
 
     # First successful scan of each recording run, including a --resume, and of each part of
     # one from where somebody changed how it scans.
@@ -662,7 +665,7 @@ def network_from_json(fields: dict[str, Any]) -> SeenNetwork:
     )
 
 
-def _record_from_json(fields: dict[str, Any]) -> LogRecord:
+def _record_from_json(fields: dict[str, Any], line: int | None = None) -> LogRecord:
     stamp = fields.get("time")
     networks = fields.get("networks")
     return LogRecord(
@@ -700,6 +703,7 @@ def _record_from_json(fields: dict[str, Any]) -> LogRecord:
         capture=_described(fields.get("capture")),
         ways=_described(fields.get("ways")),
         said=_described(fields.get("said")),
+        line=line,
     )
 
 
@@ -1386,18 +1390,25 @@ def read_log_counting(path: str | Path) -> tuple[list[LogRecord], int]:
 
 
 def _lines_read(path: str | Path) -> Iterator[tuple[str, LogRecord | None]]:
-    """Each line of a log that has something on it, with the record it is, or None."""
-    for line in lines_of(Path(path).read_text(encoding="utf-8", errors="replace")):
-        if not line.strip():
-            continue
-        try:
-            fields = said_in(line, parse_constant=_refuse_constant)
-        except ValueError:
-            fields = None
-        record = None
-        if isinstance(fields, dict):
-            record = _record_from_json(readable(fields, line))
-        yield line, record
+    """Each line of a log that has something on it, with the record it is, or None.
+
+    A record knows which line it is on, for whoever is told of it to go and look. By the
+    newlines alone, as an editor counts, and what `lines_of` cuts one more time is on the
+    line it was cut from.
+    """
+    written = Path(path).read_text(encoding="utf-8", errors="replace")
+    for at, whole_line in enumerate(written.split("\n"), 1):
+        for line in lines_of(whole_line):
+            if not line.strip():
+                continue
+            try:
+                fields = said_in(line, parse_constant=_refuse_constant)
+            except ValueError:
+                fields = None
+            record = None
+            if isinstance(fields, dict):
+                record = _record_from_json(readable(fields, line), at)
+            yield line, record
 
 
 def read_log(path: str | Path) -> list[LogRecord]:

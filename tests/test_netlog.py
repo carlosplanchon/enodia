@@ -4,6 +4,7 @@ import json
 import re
 import sys
 import unicodedata
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -936,6 +937,29 @@ def test_blank_lines_in_a_log_are_skipped(tmp_path, monkeypatch):
         f.write("\n   \n")
     NetworkLog(path).record_scan([ap(ssid="Cafe")])
     assert [b.networks[0].ssid for b in read_log(path)] == ["Home", "Cafe"]
+
+
+def test_a_record_knows_the_line_of_its_file_that_it_is_on(tmp_path):
+    # As an editor counts them, and with the empty ones counted, the one that cannot be read
+    # and the one that holds a record more than it should, as `jq --seq` and a form feed after
+    # each had them. Whoever is told a line goes to look at it.
+    rows = [
+        "",
+        '{"event": "scan", "cycle": 1}',
+        "   ",
+        '{"event": "scan", "cycle": ',
+        '\x1e{"event": "scan", "cycle": 2}\x0c{"event": "scan", "cycle": 3}',
+        '{"event": "mark", "number": 1, "interface": "a\u2028b"}\r',
+        '{"event": "scan", "cycle": 4}',
+    ]
+    path = tmp_path / "paseo.jsonl"
+    path.write_bytes("\n".join(rows).encode())
+    read = read_log(path)
+    assert [(one.cycle, one.line) for one in read] == [(1, 2), (2, 5), (3, 5), (None, 6), (4, 7)]
+    # It is where the record was read and no part of what it says, and one that came off the
+    # radio was read nowhere.
+    assert read[0] == replace(read[0], line=None)
+    assert NetworkLog(tmp_path / "otro.jsonl").record_scan([ap()]).line is None
 
 
 def test_the_frequency_survives_where_a_channel_number_would_not(tmp_path, monkeypatch):

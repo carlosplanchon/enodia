@@ -233,6 +233,18 @@ as_root = pytest.mark.skipif(
 )
 
 
+@pytest.fixture
+def no_pipe_is_opened(monkeypatch):
+    """To open a pipe is to wait until somebody writes to it, and here nobody ever does."""
+    opens = Path.open
+
+    def opened(path, *args, **options):
+        assert not path.is_fifo(), path
+        return opens(path, *args, **options)
+
+    monkeypatch.setattr(Path, "open", opened)
+
+
 @contextmanager
 def no_room_past(size):
     """While this lasts a file takes `size` bytes and no more, which is what a disk that

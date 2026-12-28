@@ -52,7 +52,7 @@ from enodia.fingerprint import (
     stretch_lines,
 )
 from enodia.netlog import LogRecord, channel_for, counted, how_long
-from enodia.reconcile import FILL_WITHIN, corner_streets, folded, is_stop
+from enodia.reconcile import FILL_WITHIN, folded, named
 from enodia.replay import (
     Blocks,
     Compared,
@@ -266,23 +266,6 @@ def trouble(moment: Moment, gps: bool) -> str | None:
     if moment.found is None:
         return HELD.word
     return UNSURE.word if moment.shown.uncertain else None
-
-
-def named(name_from: str, name_to: str) -> tuple[str, str, str]:
-    """A stretch as its street and the two that cross it at its ends, as they are written.
-
-    Without a street where the names of its marks do not say which one it is, and then
-    the two marks are the ends.
-    """
-    if is_stop(name_from, name_to):
-        return name_from, "", ""
-    start, end = corner_streets(name_from), corner_streets(name_to)
-    if start is not None and end is not None:
-        for street, crossing in (start, start[::-1]):
-            for other, last in (end, end[::-1]):
-                if folded(street) == folded(other):
-                    return street, crossing, last
-    return "", name_from, name_to
 
 
 def _seen(moment: Moment, gps: bool) -> State:
@@ -2966,8 +2949,9 @@ def go_through_it(
     plan: Plan | None,
     screen: Terminal,
     clock: Callable[[], float] = time.monotonic,
+    at: int = 0,
 ) -> None:
-    """Show a run, a scan at a time, until somebody has seen enough.
+    """Show a run, a scan at a time, from one of its scans, until somebody has seen enough.
 
     It is one thing after another and no threads: some of the run is worked out, what there
     is of it is drawn, and the keyboard is looked at, some twenty times a second until the
@@ -2976,7 +2960,7 @@ def go_through_it(
     Gone through in another way (`Ways`) it is another tape of the same walk. The first is
     worked out to its end too, once that one is, since the one is set against the other.
     """
-    view = View(table=plan is None, gps=tape.gps)
+    view = View(goal=at or None, table=plan is None, gps=tape.gps)
     shown: tuple[tuple[int, int], View] | None = None  # what was asked for the last time
     many, last = (0, 0), 0.0  # and how much of the run there was, and when that was
     while True:

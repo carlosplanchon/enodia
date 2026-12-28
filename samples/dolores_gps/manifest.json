@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
   "dataset_id": "dolores-20261223-01",
-  "dataset_version": "1.0.4",
-  "parent_sha256": "855b310334e0edee94dd1fd9f42a3518b253bf7a848d8348bbfb7b04600ebcdb",
+  "dataset_version": "1.0.5",
+  "parent_sha256": "7fe380cd093b213ae638b5b974983acf50cc8163cc02fbc7b19070e90b814efb",
   "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
   "captures": [
     {
@@ -58,6 +58,11 @@
       "role": "script",
       "bytes": 9057,
       "sha256": "46c027b2e89b94229cb6ff77bddd891b30e4d17a68b65d32c55afad19f568761"
+    },
+    "check_blame.py": {
+      "role": "script",
+      "bytes": 13280,
+      "sha256": "1a37be4d6b02918e7bb811712e598e318a9f92198634e8e0e7567cc3e359a115"
     },
     "check_equipment.py": {
       "role": "script",
@@ -118,6 +123,11 @@
       "role": "result",
       "bytes": 5879,
       "sha256": "813aa19c964bf4837bfbb34e8b931a98839524e964ef43c37f916db2886441ba"
+    },
+    "dolores-gps-blame.txt": {
+      "role": "result",
+      "bytes": 1531,
+      "sha256": "a989902c696d777b59fbf59e4cbd392f8d21ec2869c30b4d2e6a82326403bd8a"
     },
     "dolores-gps-check.txt": {
       "role": "result",
@@ -256,9 +266,9 @@
     },
     "README.md": {
       "role": "readme",
-      "bytes": 14897,
-      "sha256": "ec7ec592bd29151b7978a1ff2db278007d35b9c3a20583ed05585273e6d11ccb"
+      "bytes": 15616,
+      "sha256": "a6f8f660825ac071eb71aec9ad3f4ee6b8779ab05522859c9790edacaafffbc8"
     }
   },
-  "manifest_sha256": "7fe380cd093b213ae638b5b974983acf50cc8163cc02fbc7b19070e90b814efb"
+  "manifest_sha256": "68bec3652bacfa49cfa018d0e0f956cf8602d4069a33bd0c5167b870e3a76f81"
 }

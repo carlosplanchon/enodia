@@ -2478,6 +2478,65 @@ if one of them differs the map is left as it was. The lines it has nothing to sa
 bytes, the ones that are not even text included, and so does whatever somebody else had put in a
 line. What a later Enodia wrote is not touched: this one cannot tell what it would be losing.
 
+## An answer can be followed back to its lines
+
+Once a map said which log and which notebook each of its walks came from, there was still nobody to
+ask it. An answer that looked wrong was a place and a percentage, and all there was to do about it
+was to walk everything again. `--map-blame` goes the other way, from an answer or from a street to
+the lines that it came out of.
+
+**What it takes apart is the answer that was given.** Looking for what is like the scan and listing
+it is easy, and it explains some answer, which now and then is another one. So the answer is worked
+out again by the code that gave it, with the scans before it having the say that they had, and what
+is told are the terms of those sums. Of 297 scans of the third outing, on the maps of the other two,
+what was taken apart was what the run had said of the scan in every one. An answer of a run is that
+and one thing more, the pace that it is kept to, which is no doing of the map: it moved the 1,527
+answers of that run by 3.9 m at the median and none of them onto another block. So the answer is
+taken apart as it was before that, and how far the pace took it is said after it.
+
+**How much of an answer is of an outing is not how much would change without it.** An answer is a
+block and a point of it, and the two come from different things. The block is the one that the
+passes most like the scan went down. The point is where what the scan hears is nearest to what the
+map heard along the block, which is a sum with a term for each fingerprint, so what part of it each
+outing has is known and nothing has to be estimated. It would be cheap to stop there. But where two
+outings heard the same either of them can go, and one with little of the answer may be what keeps it
+on its block. So the map is asked again without each of them, which costs as much as the answer did.
+With those two maps the outing that an answer was more of had 83% of it at the median, and without
+that one 71 of the 258 answers were on another block or were none. Without the other 34 were. And of
+the 221 that had an answer either way, in 25 it was the other that changed it more
+(`dolores-gps-blame.txt`). It is asked without the five that have the most of the answer and without
+the ones that chose the block, and no others. Down a street that somebody walks every day each of a
+hundred outings has a hundredth of the answer, and any of them can go.
+
+**A line is of a file that says what it said.** A fingerprint knows the cycle of its scan, and a log
+has a cycle of that number on some line whether or not it is the log that the scan came from. A
+wrong line looks exactly like a right one. So the file is looked for by the digest that the map has
+of it, whatever it is called by now, and where none has that one, the log with that walk in it, or
+the notebook of that name, is said to have changed. In a log that has changed a scan is found by its
+cycle and its time together, and in a notebook that has, the two crossings have to be the ones that
+the pass was between. Where they are not there is no line to give, and none is given.
+
+**What somebody wants to know about is seldom the last scan.** It is what they were told an hour
+before the end, at a corner that they remember by the time it was. `--locate LOG` was only ever of
+the last one. So `--at` goes through the run again up to the scan that somebody says, and gives the
+answer that the run had then. That it is the run is the point of it. A scan looked up on the whole
+map would now and then have another answer, and where the walk was added to the map since, it would
+find itself. A run also goes on showing its last answer over scans that match nothing, and nothing
+on the map is like such a scan. What explains that answer is the scan that gave it, however long
+before, and it is the one that is taken apart.
+
+**It does not say that a pass is in the wrong place.** A column with how far from where the map has
+a pass the other outings put it was tried, for finding a corner that was noted late. It does not
+find one. One corner at a time was noted half a minute late in the notebooks of the three walks of
+Dolores, and at 74% of them one of the two passes that meet there was the furthest off of its block.
+With the corners as they had been noted, one already was at 43%. What does tell is which way they
+are off, next to which way the rest of their outing is, since each has a lag of its own. The others
+put the three of them 8 m behind where the map has them, 6 m behind and 3 m ahead, and two passes
+that went opposite ways are as far apart as both lags together. By that it was 92% against 41%, and
+both passes were 8 m ahead or more at 75% of the late corners and at 2% of the others. That is
+finding out which corner to put right. It is worth having, and it is another thing to ask for, so it
+is measured and is not in the program yet.
+
 ## A temporary file is a name somebody else can get to first
 
 The map is added to whole or not at all, which means writing it beside itself and moving it

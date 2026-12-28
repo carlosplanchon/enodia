@@ -28,6 +28,7 @@ from enodia.compare import (
     moment,
     paired,
     readings,
+    recorded_with,
     two_cards,
 )
 from enodia.fingerprint import TRAVELS, Place, write_map
@@ -460,6 +461,31 @@ def test_what_a_log_says_of_its_equipment_is_printed_only_as_far_as_it_is_words(
     assert ("antennas", "2 to receive with and 1 to send with") in made_with(
         side(tmp_path, "c", walked(first=bare))
     )
+
+
+CARDS_LINE = "iwlwifi 1234:5678 with firmware fw-77"
+
+
+@pytest.mark.parametrize(
+    ("captures", "said"),
+    [
+        ([], None),
+        ([{"first_cycle": 1, "radios": None, "equipment": None}], None),
+        ([RECORDED], f"{CARDS_LINE}, in the backpack"),
+        # Gone on with the same, it is the same, and with another card there is one more.
+        ([RECORDED, RECORDED], f"{CARDS_LINE}, in the backpack"),
+        (
+            [RECORDED, RECORDED | {"radios": [CARD, DONGLE]}],
+            f"{CARDS_LINE}, in the backpack, mt7921u abcd:0002 with firmware fw-2024",
+        ),
+        # What a log of Enodia 0.15.0 had of a card, and what no log should have.
+        ([{"wifi_cards": ["iwlwifi 1234:5678", 7]}], "iwlwifi 1234:5678"),
+        ([{"radios": [{"driver": 5, "firmware": "a\x1b[2Jb"}]}], "a card with firmware a\\x1b[2Jb"),
+        ([{"radios": "none", "equipment": ["x"]}], None),
+    ],
+)
+def test_what_a_walk_was_recorded_with_goes_in_a_line(captures, said):
+    assert recorded_with(captures) == said
 
 
 # --- two cards on one laptop ---------------------------------------------------------

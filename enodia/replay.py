@@ -23,6 +23,7 @@ to be worked out (`enodia.tui`). The report is of those same answers.
 
 from __future__ import annotations
 
+import re
 import textwrap
 from collections import Counter, deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -119,6 +120,46 @@ def cycles_of(records: Sequence[LogRecord]) -> list[LogRecord]:
 def _cycle(scan: LogRecord) -> object:
     """What puts the scans of two cards in one cycle, as `merged_scans` has it."""
     return scan.time if scan.cycle is None else scan.cycle
+
+
+# A scan of a run as somebody asks for it: by its number, or by the time of day.
+WHICH_SCAN = re.compile(
+    r"(?P<number>\d{1,9})|(?P<h>\d{1,2}):(?P<m>\d{2})(?::(?P<s>\d{2}))?", re.ASCII
+)
+
+
+def scan_at(cycles: Sequence[LogRecord], said: str) -> int:
+    """Which of the cycles of a walk somebody means, from nought.
+
+    By its number, counted from one, which is how it is counted where a run is gone through on
+    the terminal. Or by the time of day, HH:MM or HH:MM:SS, and then it is the last one that
+    had been by then, which is the one whose answer there was. The times are told to the
+    second there too, so a scan is of the whole of the second that it was in.
+    """
+    found = WHICH_SCAN.fullmatch(said)
+    if found is None:
+        raise RunCheckError(f"{said}: a scan is told by its number or by the time, HH:MM[:SS]")
+    if found["number"] is not None:
+        if 1 <= int(found["number"]) <= len(cycles):
+            return int(found["number"]) - 1
+        raise RunCheckError(f"{said}: the walk has scans 1 to {len(cycles)}")
+    times = [
+        (one.time.replace(microsecond=0), at)
+        for at, one in enumerate(cycles)
+        if one.time is not None
+    ]
+    first, last = times[0][0], times[-1][0]
+    try:
+        asked = first.replace(
+            hour=int(found["h"]), minute=int(found["m"]), second=int(found["s"] or 0)
+        )
+    except ValueError as exc:  # 25:00
+        raise RunCheckError(f"{said}: that is no time of the day") from exc
+    if asked < first:
+        asked += timedelta(days=1)  # a walk that went on past midnight
+    if asked > last:
+        raise RunCheckError(f"{said}: the walk went from {first:%H:%M:%S} to {last:%H:%M:%S}")
+    return max(at for when, at in times if when <= asked)
 
 
 def go_through(run: LiveRun, cycles: Sequence[LogRecord]) -> Iterator[Step | None]:
