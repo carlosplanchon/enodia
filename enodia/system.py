@@ -130,8 +130,11 @@ def kind_of(path: Path) -> str | None:
     "log", "gps", "map" or "streets", and None for one that is empty, that is
     none of them or that cannot be read. By what is in it and not by its name:
     they are all called something.jsonl, and nobody has to call any of them
-    anything in particular.
+    anything in particular. A pipe is none of them, and is not opened to find
+    out: that waits for somebody to write to it (`files_named`).
     """
+    if not os.path.isfile(path):
+        return None
     try:
         with path.open("rb") as lines:
             for _ in range(LINES_TO_TELL):
@@ -146,6 +149,26 @@ def kind_of(path: Path) -> str | None:
     except OSError:
         pass
     return None
+
+
+def files_named(directory: Path, *patterns: str) -> list[Path]:
+    """The files of a directory that are called like one of some patterns, by their names, and
+    none where they cannot be listed.
+
+    What is called so and is no file is left out. Whoever lists these opens each of them, to
+    see what it is, and to open a pipe is to wait until somebody writes to it. One called
+    `x.jsonl` among the logs had every walk hang before its first word, with nothing on the
+    screen to say why, on its way to choosing where to record.
+    """
+    try:
+        there = [path for pattern in patterns for path in sorted(directory.glob(pattern))]
+    # `Path.glob` swallows the errors it meets while walking, so on this
+    # Python a directory that cannot be read comes back empty rather than
+    # raising. The guard is for the one that raises instead, and a menu that
+    # was only listing files is not worth a traceback either way.
+    except OSError:  # pragma: no cover - glob does not raise here
+        return []
+    return [path for path in there if os.path.isfile(path)]
 
 
 def session_logs(directory: Path) -> list[Path]:
@@ -166,16 +189,10 @@ def session_logs(directory: Path) -> list[Path]:
     it was left. A GPS logging in the same directory writes every second, so its
     file was always the newest, and `--resume` carried the walk on inside it.
     """
-    try:
-        names = sorted(directory.glob("*.jsonl"))
-    except OSError:  # pragma: no cover - glob does not raise here
-        return []
     written = []
-    for path in names:
-        try:
+    for path in files_named(directory, "*.jsonl"):
+        with suppress(OSError):  # one that went away since it was listed
             written.append((path.stat().st_mtime, path))
-        except OSError:
-            continue
     newest = [path for _, path in sorted(written, reverse=True)]
     return [path for path in newest if kind_of(path) in ("log", None)]
 

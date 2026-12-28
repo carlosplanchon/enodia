@@ -15,6 +15,7 @@ from enodia.system import (
     asterpipe_log,
     battery,
     data_dir,
+    files_named,
     kind_of,
     lid_switch_setting,
     made_whole,
@@ -312,7 +313,7 @@ ROWS = {
 }
 
 
-def test_a_file_is_told_by_what_is_in_it_and_not_by_its_name(tmp_path):
+def test_a_file_is_told_by_what_is_in_it_and_not_by_its_name(tmp_path, no_pipe_is_opened):
     # They are all called something.jsonl, and nobody has to call any of them
     # anything in particular.
     file = tmp_path / "algo.jsonl"
@@ -329,6 +330,9 @@ def test_a_file_is_told_by_what_is_in_it_and_not_by_its_name(tmp_path):
     file.write_bytes(b"\x1f\x8b\x08\x00\xff\xfe\n")
     assert kind_of(file) is None
     assert kind_of(tmp_path) is None and kind_of(tmp_path / "no-esta.jsonl") is None
+    # A pipe is not opened to find out, since that waits for somebody to write to it.
+    os.mkfifo(tmp_path / "tubo.jsonl")
+    assert kind_of(tmp_path / "tubo.jsonl") is None
     # Nor does a line of brackets, deeper than any Python reads: telling which file this
     # is used to end there, with every command that asks.
     file.write_text("[" * 200_000 + "\n" + json.dumps(ROWS["streets"]) + "\n")
@@ -427,6 +431,23 @@ def test_listing_the_logs_of_a_directory_creates_nothing(tmp_path):
     # is a directory with one broken name in it reported as an empty one.
     (here / "roto.jsonl").symlink_to(tmp_path / "se-fue.jsonl")
     assert session_logs(here) == [newer, older]
+
+
+def test_what_is_no_file_is_no_log_whatever_it_is_called(tmp_path, no_pipe_is_opened):
+    # The walk hung before its first word with a pipe among the logs, which opens once somebody
+    # writes to it. And one that carried on took a folder, the newest there was, for its log.
+    log, now = tmp_path / "2026-09-14T11-45-00.jsonl", datetime(2026, 9, 14, 12, tzinfo=TZ)
+    log.write_text(json.dumps(ROWS["log"]) + "\n")
+    os.mkfifo(tmp_path / "tubo.jsonl")
+    (tmp_path / "carpeta.jsonl").mkdir()
+    for one, ago in ((log, 60), (tmp_path / "tubo.jsonl", 2), (tmp_path / "carpeta.jsonl", 1)):
+        os.utime(one, (now.timestamp() - ago,) * 2)
+    assert session_logs(tmp_path) == [log]
+    assert session_log_path(tmp_path, now, resume=True) == (log, True)
+    # Those of some other name are not asked for, and those of two are, the ones of each together.
+    (tmp_path / "libreta.txt").write_text("17:00 A\n")
+    assert files_named(tmp_path, "*.txt", "*.jsonl") == [tmp_path / "libreta.txt", log]
+    assert files_named(tmp_path / "no-esta", "*") == []
 
 
 def beside(file):

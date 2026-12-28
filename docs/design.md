@@ -1274,7 +1274,10 @@ were. With one minute it was up to 305 of them, and half of the 5,040 after the 
 (`dolores-gps-handed.txt`). Four minutes of that outing are 239 to 265 scans, and going through them
 costs between one and two seconds on the laptop of the outings, with the 3,025 fingerprints of the
 maps of the other two. It is spent at the key, with the screen still and the radio going on, so that
-the scan it was waiting for is the first of the other ways.
+the scan it was waiting for is the first of the other ways. With thirty thousand fingerprints it
+costs nine and a half, and what comes of a change is said for ten. Those were counted from the key,
+so on a map of that size it was gone about as soon as it was drawn. They are counted from when the
+change is done.
 
 **What a run has learned of the card is kept, and whether it learns it is not changed.** Two things
 are of the whole run, and four minutes do not give them back. One is how many scans somebody was
@@ -1846,6 +1849,12 @@ espeak-ng comes with could be called instead of starting a program for each phra
 to stop. Loaded once, it had the first of the audio in 0.8 ms where the program takes 4.3, over 40
 phrases, which nobody hears before a phrase of a second or more. But a call that is stuck inside
 this process is one that nothing can end, and a fault in the library would end the walk with it.
+
+Nor is anything waited for on the way to the first scan. The folder of the logs is gone through to
+see whether there is a walk to go on with, each file by what is in it, and to open a pipe is to wait
+until somebody writes to it. With one called `x.jsonl` in there a walk, `--assistant` and `--tui`
+hung, with nothing on the screen to say why. What is no file is left out now, whatever it is called.
+A folder was taken for a log, and `--resume` went on with it where it was the newest.
 
 That is the other half of the same argument. Refusing bad input at the door is worth doing
 because the alternative is a wrong answer. Refusing to carry on when a peripheral read fails

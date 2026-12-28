@@ -18,6 +18,7 @@ from enodia import assistant, cli, preflight, repair
 from enodia.assistant import (
     Outing,
     count,
+    files_of,
     map_tokens,
     notebook_candidates,
     notebooks_for,
@@ -313,6 +314,18 @@ def test_a_notebook_is_offered_and_never_assumed(tmp_path):
     # A text file that is not a notebook is not offered, and the log never is.
     (logs / "vacio.txt").write_text("\n\n# solo comentarios\n")
     assert [path.name for path, _ in notebook_candidates(logs, tmp_path)] == ["libreta.txt"]
+
+
+def test_a_pipe_near_a_log_is_not_opened_to_see_what_it_is(tmp_path, no_pipe_is_opened):
+    # The menu is drawn from what there is in two folders, and it waited for ever at a pipe.
+    logs = walked(tmp_path)
+    streets = tmp_path / "calles.jsonl"
+    streets.write_text('{"road": "Rivera", "line": [[-34.9, -56.1], [-34.9, -56.2]]}\n')
+    for folder in (logs, tmp_path):
+        for name in ("tubo.txt", "tubo.jsonl"):
+            os.mkfifo(folder / name)
+    assert [path.name for path, _ in notebook_candidates(logs, tmp_path)] == ["libreta.txt"]
+    assert files_of("streets", logs, tmp_path) == [streets]
 
 
 @as_root

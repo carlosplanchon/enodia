@@ -3070,3 +3070,8 @@ class Watching:
                 self._shown = None
             elif not press(key, self.view, self.tape, self.clock()):
                 raise KeyboardInterrupt
+            else:
+                # From when it is done and not from when it was asked for. To go about it in
+                # another way takes some seconds on a large map, and with as many of them as
+                # what comes of it is said for, it was never seen.
+                self.view.until = self.clock() + SAID_S

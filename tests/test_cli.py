@@ -649,6 +649,45 @@ def test_check_pace_reports_errors_like_reconcile(tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
+    ("flags", "why"),
+    [
+        (["--check-pace", "--csv", "out"], "--csv: not meaningful with --check-pace. A check is"),
+        (["--check-passes", "--geojson", "out"], "--geojson: not meaningful with --check-passes."),
+        (["--check-passes", "--svg", "out"], "--svg: not meaningful with --check-passes. A check"),
+        (["--check-corners", "--scans"], "--scans: not meaningful with --check-corners. A check"),
+        (
+            ["--check-passes", "--check-pace", "--scans", "--csv", "out"],
+            "--csv, --scans: not meaningful with --check-pace or --check-passes. A check is",
+        ),
+        (
+            ["--check-pace", "--check-corners", "--path-loss", "2"],
+            "--path-loss: not meaningful with --check-pace or --check-corners. Of the checks, ",
+        ),
+        (["--check-corners", "--pace", "clock"], "--pace: not meaningful with --check-corners,"),
+    ],
+)
+def test_a_check_takes_nothing_that_it_would_drop(flags, why, tmp_path, capsys):
+    # The two that there were first took all of these. `--csv` with one of them ended with 0,
+    # and there was no file and not a word of it.
+    log, nb = reconcilable(tmp_path)
+    flags = [str(tmp_path / one) if one == "out" else one for one in flags]
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--reconcile", str(log), str(nb), *flags])
+    assert stopped.value.code == 2
+    said = capsys.readouterr()
+    assert why in " ".join(said.err.split()) and said.out == ""
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_passes_are_checked_with_the_path_loss_they_are_given(tmp_path, capsys):
+    log, nb = reconcilable(tmp_path)
+    for others in ([], ["--check-pace", "--pace", "movement"], ["--check-corners"]):
+        command = ["--reconcile", str(log), str(nb), "--check-passes", *others]
+        assert cli.main([*command, "--path-loss", "2"]) == 0
+        assert "walked more than once" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
     "flags",
     [
         ["--pace", "clock"],

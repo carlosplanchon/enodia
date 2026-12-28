@@ -14,7 +14,6 @@ is ever moved by this. The log of a walk can be gone, and then what the map has 
 
 from __future__ import annotations
 
-import os
 import re
 import textwrap
 from collections import deque
@@ -81,7 +80,7 @@ from enodia.sources import (
     source_to_json,
 )
 from enodia.streets import StreetMap, read_streets
-from enodia.system import kind_of
+from enodia.system import files_named, kind_of
 from enodia.track import GpsTrack
 
 # What this finds out of a fingerprint, and a later look may find out better. All else that a
@@ -249,9 +248,7 @@ class Files:
         named, inside = [], []
         for place in map(Path, places):
             if place.is_dir():
-                there = [*sorted(place.glob("*.json*")), *sorted(place.glob("*.txt"))]
-                # A pipe is no file of a walk, and opening one waits for somebody to write to it.
-                inside += [one for one in there if os.path.isfile(one)]
+                inside += files_named(place, "*.json*", "*.txt")
             else:
                 place.open("rb").close()  # one that was named and is not there is an error
                 named.append(place)

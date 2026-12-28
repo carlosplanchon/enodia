@@ -2166,9 +2166,10 @@ def test_how_a_run_scans_is_chosen_while_it_goes_on(going):
     assert tui.as_options(mute, mute.ways) == "--voice none"
 
 
-def followed(going, ways=None, refused="", now=62.0, **scanning):
+def followed(going, ways=None, refused="", now=62.0, takes=lambda: None, **scanning):
     """A run that is going on, of which how it scans and how it is worked out can be chosen, and
-    what was asked of it. What it is had to go by is gone by, unless that is `refused`."""
+    what was asked of it. What it is had to go by is gone by, unless that is `refused`, and
+    `takes` is called while it is seen to."""
     asked = []
 
     def change(to):
@@ -2177,6 +2178,7 @@ def followed(going, ways=None, refused="", now=62.0, **scanning):
 
     def go_by(to):
         asked.append(to)
+        takes()
         if refused:
             raise RunCheckError(refused)
         return LiveRun(known(), by_rarity=to.by_rarity)
@@ -2839,7 +2841,7 @@ def desk(monkeypatch):
         # machine with a lot to do, and that can be from the middle of a character on.
         return status, bytes(sent).decode(errors="replace").removesuffix("<done>")
 
-    run.here = here
+    run.here, run.sent = here, sent
     yield run
     over.set()
     somebody.join(5.0)
@@ -3411,6 +3413,21 @@ def test_a_terminal_that_takes_nothing_does_not_hold_the_run(going):
     assert "the last scan 4 s ago" in state_line(someone.seen[0][1])
 
 
+def test_what_comes_of_a_change_is_said_however_long_it_took(going):
+    # With thirty thousand fingerprints on the map and a scan a second it takes nine and a half,
+    # and with more of either longer than anything is said for, which was from the key on.
+    def takes():
+        someone.now += 12.0
+
+    live, _ = followed(going, takes=takes)
+    keys = (62.5, *TO_TRAVEL, "right"), (63.0, "enter")
+    watching, someone = watched(live, *keys)
+    watching.rest(30.0)
+    said = "It is worked out like that from the next scan on."
+    seen = [when for when, lines in someone.seen if said in "".join(lines)]
+    assert seen[0] == 75.0 and 84.0 <= seen[-1] < 85.0
+
+
 def test_ctrl_l_draws_a_run_that_goes_on_again_too(going):
     watching, someone = watched(going(62.0), (62.1, "\x0c"))
     watching.rest(0.2)
@@ -3527,14 +3544,27 @@ def test_the_command_follows_a_run_on_the_terminal(desk, follow, tapes):
     assert as_seen(live.moments) == as_seen([*again.moments[:many], *unsaid])
 
 
-def test_how_it_scans_is_changed_while_it_goes_on(desk, follow, tapes):
+def third_waits_for(desk, follow, words):
+    """Have the third scan not end until something is on the terminal, which is what is said of
+    a change that was asked for while it was made.
+
+    The clock goes ten seconds on from each scan to the next here, which is as long as anything
+    is said for. The scan used to end as soon as the change was made, and wherever that was
+    before it was drawn it never was: once in some hundreds of times, on a machine with a lot
+    to do.
+    """
+
     def waits(cycle):
-        # The third scan does not end until the change was asked for, and is as it was.
         until = follow.real_clock() + 15.0
-        while cycle == 3 and tapes[0].ways.sweep != "all" and follow.real_clock() < until:
+        while cycle == 3 and words not in desk.sent and follow.real_clock() < until:
             threading.Event().wait(0.01)
 
     follow.before = staticmethod(waits)
+
+
+def test_how_it_scans_is_changed_while_it_goes_on(desk, follow):
+    # The third scan is as it was, and the next is the first that is made the other way.
+    third_waits_for(desk, follow, b"It scans like that from the next scan on.")
     keys = (b"scan 2", b","), (b"HOW IT SCANS", b"\x1b[C"), (b"Enter has it", b"\r")
     made_with = ("--equipment", "antenna out of the backpack")
     status, sent = desk([*follow.command, *follow.kept, *made_with, "--cycles", "5"], *keys)
@@ -3556,14 +3586,8 @@ def test_how_it_scans_is_changed_while_it_goes_on(desk, follow, tapes):
 
 
 def test_how_it_is_worked_out_is_changed_while_it_goes_on(desk, follow, tapes):
-    def waits(cycle):
-        # The third scan does not end until the change was asked for, and is the first that
-        # is worked out that way.
-        until = follow.real_clock() + 15.0
-        while cycle == 3 and tapes[0].ways.travel != "bicycle" and follow.real_clock() < until:
-            threading.Event().wait(0.01)
-
-    follow.before = staticmethod(waits)
+    # The third scan is the first that is worked out that way.
+    third_waits_for(desk, follow, b"It is worked out like that from the next scan on.")
     keys = (
         (b"scan 2", b","),
         (b"HOW IT IS WORKED OUT", b"\x1b[B\x1b[B\x1b[B\x1b[C"),
@@ -3600,13 +3624,7 @@ def test_how_it_is_worked_out_is_changed_while_it_goes_on(desk, follow, tapes):
 
 
 def test_how_somebody_goes_is_left_to_the_run_while_it_goes_on(desk, follow, tapes):
-    def waits(cycle):
-        # The third scan does not end until the change was asked for.
-        until = follow.real_clock() + 15.0
-        while cycle == 3 and tapes[0].ways.travel != AUTO and follow.real_clock() < until:
-            threading.Event().wait(0.01)
-
-    follow.before = staticmethod(waits)
+    third_waits_for(desk, follow, b"It is worked out like that from the next scan on.")
     keys = (
         (b"scan 2", b","),
         (b"HOW IT IS WORKED OUT", b"\x1b[B\x1b[B\x1b[B\x1b[D"),

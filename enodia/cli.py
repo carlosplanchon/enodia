@@ -2780,22 +2780,42 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if reconcile_only and not args.reconcile:
         parser.error(f"{', '.join(reconcile_only)}: only meaningful together with --reconcile")
     blaming = args.map_blame is not None
-    if args.check_corners and args.reconcile:
-        unwritten = [
+    checks = [
+        flag
+        for flag, given in (
+            ("--check-pace", args.check_pace),
+            ("--check-passes", args.check_passes),
+            ("--check-corners", args.check_corners),
+        )
+        if given
+    ]
+    if checks and args.reconcile:
+        # A check is printed and that is all there is of it. The first two used to take these
+        # and drop them: `--check-passes --csv FILE` ended with 0, and there was no file.
+        of_the_report = [
             flag
             for flag, given in (
                 ("--csv", args.csv is not None),
                 ("--geojson", args.geojson is not None),
                 ("--svg", args.svg is not None),
                 ("--scans", args.scans),
-                ("--pace", args.pace is not None),
             )
             if given
         ]
-        if unwritten:
+        if of_the_report:
             parser.error(
-                f"{', '.join(unwritten)}: not meaningful with --check-corners, which is about the "
-                "notebook, and says nothing of the networks nor of where each scan was"
+                f"{', '.join(of_the_report)}: not meaningful with {' or '.join(checks)}. A check "
+                "is printed in place of the report of the walk and of the files that go with it"
+            )
+        if args.path_loss != PATH_LOSS_EXPONENT and not args.check_passes:
+            parser.error(
+                f"--path-loss: not meaningful with {' or '.join(checks)}. Of the checks, "
+                "--check-passes is the one that places the access points"
+            )
+        if args.pace is not None and args.check_corners:
+            parser.error(
+                "--pace: not meaningful with --check-corners, which is about the notebook, and "
+                "says nothing of where each scan was"
             )
     if args.scans and not (args.reconcile or blaming):
         parser.error("--scans: only meaningful together with --reconcile or --map-blame")

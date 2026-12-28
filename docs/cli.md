@@ -157,6 +157,10 @@ enodia --compare LOG LOG --map map.jsonl                       # two sets of equ
 
 `--check-pace` needs coordinates on the crossings, since it measures in metres along the walk.
 `--check-passes` needs none: it compares two passes over one stretch against each other.
+A check of `--reconcile` is printed in place of the report of the walk, so none of the three takes
+what goes with that report: `--csv`, `--geojson`, `--svg` and `--scans`. `--check-passes` is the one
+of them that places the access points, and so the one that takes `--path-loss`.
+
 `--check-map` needs a map with at least two passes in it, and holds out one outing at a time, or
 one pass down one stretch when the map holds a single outing, never a single scan, since a
 scan's neighbour was taken five seconds later and sees almost the same networks. Its table has
@@ -628,8 +632,8 @@ and puts it in by the new notebook.
 `--map-add` asks this of every walk as it goes in, and says nothing where nothing looks off. A walk
 placed by a GPS (`--gps`) is not asked, since it does not matter to it when a corner was noted, and
 `--gps` does not go with `--check-corners` either: `--notebook-from-gps` writes a notebook that
-nobody had to note. Nor do `--csv`, `--geojson`, `--svg`, `--scans` and `--pace`, which are of the
-networks and of where each scan was.
+nobody had to note. Nor do `--csv`, `--geojson`, `--svg`, `--scans`, `--pace` and `--path-loss`,
+which are of the networks and of where each scan was.
 
 By itself, `--check-corners` goes through the map, each walk by the notebook that placed it. The map
 says which that is, and it is looked for by its SHA-256 where the walks are logged, in the folder of
@@ -1717,16 +1721,18 @@ says which flag is the odd one.
 | `--no-walking-pace` | `--locate --watch`, `--locate LOG` with `--gps`, `--tui` or `--at`, `--compare` with `--map`, or `--tui` alone |
 | `--at` | `--locate LOG` |
 | `--map-blame` | nothing. With words it takes no `--locate`, and with `--locate` it takes no `--watch` and no `--tui`, and a `--gps` only with `--at` |
-| `--check-corners` | nothing, and it is then of every walk in the map. With `--reconcile` it is of that notebook, and takes no `--csv`, `--geojson`, `--svg`, `--scans`, `--pace` or `--gps` |
+| `--check-corners` | nothing, and it is then of every walk in the map. With `--reconcile` it is of that notebook, and takes no `--pace` or `--gps` |
 | `--replace` | `--map-add` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--fix` | `--preflight` |
-| `--check-pace`, `--check-passes`, `--path-loss`, `--csv`, `--geojson` | `--reconcile` |
-| `--scans` | `--reconcile`, or `--map-blame` with words or with `--locate` |
-| `--svg` | `--reconcile` or `--shape` |
+| `--check-pace`, `--check-passes` | `--reconcile` |
+| `--csv`, `--geojson` | `--reconcile`, and with none of its three checks |
+| `--scans` | `--reconcile` with none of its three checks, or `--map-blame` with words or with `--locate` |
+| `--svg` | `--reconcile` with none of its three checks, or `--shape` |
+| `--path-loss` | `--reconcile`, and of its three checks only with `--check-passes` |
 | `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |
-| `--pace` | `--dataset-create --dataset-build`, `--reconcile` or `--map-add` |
+| `--pace` | `--dataset-create --dataset-build`, `--reconcile` or `--map-add`, and not with `--check-corners` |
 | `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch`, `--compare` with `--map` or `--assistant`, and not with `--check-pace` or `--check-corners` |
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map`. `--map` alone goes with `--check-corners` too |
 | `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |

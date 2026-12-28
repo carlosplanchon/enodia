@@ -1376,11 +1376,6 @@ def test_a_map_that_is_not_there_is_an_error_and_no_empty_map(at_home, capsys):
 @pytest.mark.parametrize(
     ("command", "why"),
     [
-        (["--reconcile", "a", "b", "--check-corners", "--csv", "c"], "--csv: not meaningful with"),
-        (["--reconcile", "a", "b", "--check-corners", "--svg", "c"], "--svg: not meaningful with"),
-        (["--reconcile", "a", "b", "--check-corners", "--geojson", "c"], "--geojson: not"),
-        (["--reconcile", "a", "b", "--check-corners", "--scans"], "--scans: not meaningful with"),
-        (["--reconcile", "a", "b", "--check-corners", "--pace", "clock"], "--pace: not meaningful"),
         (["--reconcile", "a", "b", "--check-corners", "--gps", "c"], "is for a walk without one"),
         (["--check-corners", "--match", "signal"], "--match: not meaningful with --check-cor"),
         (

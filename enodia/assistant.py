@@ -53,6 +53,7 @@ from enodia.streets import distance_metres, read_streets
 from enodia.system import (
     asterpipe_log,
     data_dir,
+    files_named,
     kind_of,
     map_path,
     open_page,
@@ -302,18 +303,6 @@ def outing_summaries(logs: Sequence[Path], on_map: set[str] | None) -> list[Outi
     return sorted(found, key=lambda one: (one.began is not None, one.began), reverse=True)
 
 
-def _named(directory: Path, pattern: str) -> list[Path]:
-    """The files of a directory whose names match, and none where they cannot be listed."""
-    try:
-        return sorted(directory.glob(pattern))
-    # `Path.glob` swallows the errors it meets while walking, so on this
-    # Python a directory that cannot be read comes back empty rather than
-    # raising. The guard is for the one that raises instead, and a menu that
-    # was only listing files is not worth a traceback either way.
-    except OSError:  # pragma: no cover - glob does not raise here
-        return []
-
-
 def notebook_candidates(beside: Path, here: Path) -> list[tuple[Path, int]]:
     """The files near a log that read as a notebook, with how many crossings each has.
 
@@ -325,7 +314,7 @@ def notebook_candidates(beside: Path, here: Path) -> list[tuple[Path, int]]:
     """
     found: dict[Path, tuple[Path, int]] = {}
     for directory in (beside, here):
-        for path in _named(directory, "*.txt"):
+        for path in files_named(directory, "*.txt"):
             crossings = crossings_in(path)
             if crossings >= LEAST_CROSSINGS:
                 # The same file under two names when `--dir .` is one of the two.
@@ -366,7 +355,7 @@ def files_of(kind: str, *directories: Path) -> list[Path]:
     """The files of one kind in some directories, each of them once (`kind_of`)."""
     found: dict[Path, Path] = {}
     for directory in directories:
-        for path in _named(directory, "*.json*"):
+        for path in files_named(directory, "*.json*"):
             if kind_of(path) == kind:
                 found.setdefault(path.resolve(), path)
     return list(found.values())
