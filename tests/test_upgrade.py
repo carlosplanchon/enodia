@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from conftest import as_root
+from test_compare import CARD, DONGLE
 from test_geotag import at, gps, jsonl, route
 from test_sources import MADE_WITH, NAME, NOTEBOOK, STOPPED, digest, files, lines, scans
 
@@ -150,8 +151,10 @@ def test_a_log_that_is_missing_some_of_the_scans_is_not_said_to_be_missing(walk,
     assert (found.log, found.source) == ("paseo.jsonl", None) and mapa.read_bytes() == before
     said = format_upgrade("mapa.jsonl", [found])
     assert "paseo.jsonl has it, but not each scan as it is in the map" in said
-    # Nor one that has none of them: it is of that walk, by its name.
+    # Nor one that has none of them: it is of that walk, by its name. Of two it is the first.
     jsonl(log, scans(start=1))
+    assert upgrade_map(mapa, [tmp_path / "paseo"]) == [found]
+    jsonl(tmp_path / "paseo" / "zeta.jsonl", scans()[:10])
     assert upgrade_map(mapa, [tmp_path / "paseo"]) == [found]
 
 
@@ -228,8 +231,16 @@ def test_a_frequency_that_is_another_one_is_another_walk(walk, tmp_path):
     add_to_map(mapa, log, note)
     text = older(mapa).read_text(encoding="utf-8")
     mapa.write_text(text.replace('"frequency": 5180', '"frequency": 5200', 1), encoding="utf-8")
+    before = mapa.read_bytes()
     (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
-    assert found.source.placed is None
+    assert (found.log, found.source) == ("paseo.jsonl", None) and mapa.read_bytes() == before
+    # And the log that has it so is the one, whatever else there is beside it. It was heard two
+    # scans before the first that has a place.
+    first, *rest = scans(**MADE_WITH)
+    first = json.loads(json.dumps(first).replace("5180", "5200"))
+    jsonl(tmp_path / "paseo" / "zeta.jsonl", [first, *rest])
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert (found.log, found.source.placed.pace) == ("zeta.jsonl", "clock")
 
 
 def test_a_map_from_before_the_scans_were_filled_in_keeps_what_each_heard(
@@ -548,6 +559,195 @@ def test_a_file_that_was_named_and_cannot_be_read_is_an_error(walk):
     assert upgrade_map(mapa, [note.parent])[0].source.placed is None
 
 
+# --- two logs of one walk --------------------------------------------------------------
+
+
+ONE, OTHER = ({**MADE_WITH, "radios": [card]} for card in (CARD, DONGLE))
+
+
+@pytest.fixture
+def logs(walk, tmp_path):
+    """Puts some logs of that walk in its folder in the place of its own, and has the map made
+    with one of them, as an older Enodia made it. Gives what the map was before it was older."""
+    log, note, *_, mapa = walk
+    log.unlink()
+
+    def put(made_with, by_movement=False, **said):
+        for name, rows in said.items():
+            jsonl(tmp_path / "paseo" / f"{name}.jsonl", rows)
+        mapa.unlink(missing_ok=True)
+        add_to_map(mapa, tmp_path / "paseo" / f"{made_with}.jsonl", note, by_movement)
+        built = mapa.read_bytes()
+        older(mapa)
+        return built
+
+    return put
+
+
+@pytest.mark.parametrize("made_with", ["a", "b"])
+def test_which_of_two_logs_with_the_same_scans_it_was_is_not_guessed(
+    walk, logs, tmp_path, made_with
+):
+    # The first by its name was taken, and what the walk was recorded with was then a card that
+    # had no part in it, for good: a walk that says where it came from is not looked at again.
+    *_, mapa = walk
+    built = logs(made_with, a=scans(**ONE), b=scans(**OTHER))
+    before = mapa.read_bytes()
+    for _ in range(2):
+        (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+        assert mapa.read_bytes() == before and found.log is found.source is None
+        assert [rival.log.name for rival in found.rivals] == ["a.jsonl", "b.jsonl"]
+        assert [rival.source.captures[0]["radios"] for rival in found.rivals] == [[CARD], [DONGLE]]
+        assert found.differ == ("what recorded it",)
+    # Whoever knows says it, by naming that one beside the folder that has them both.
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo", tmp_path / "paseo" / f"{made_with}.jsonl"])
+    assert mapa.read_bytes() == built and not found.rivals
+    # And naming both is to name neither.
+    older(mapa)
+    named = [tmp_path / "paseo" / name for name in ("a.jsonl", "b.jsonl", "libreta.txt")]
+    assert len(upgrade_map(mapa, named)[0].rivals) == 2 and mapa.read_bytes() == before
+
+
+def test_which_of_two_logs_it_was_is_not_guessed_for_a_walk_with_no_name(walk, logs, tmp_path):
+    *_, mapa = walk
+    logs("b", a=scans("", **ONE), b=scans("", **OTHER), c=scans("", 86400, **ONE))
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert [rival.log.name for rival in found.rivals] == ["a.jsonl", "b.jsonl"]
+
+
+@pytest.mark.parametrize("made_with", ["a", "b"])
+def test_of_two_logs_the_one_that_says_more_is_the_one(walk, logs, tmp_path, made_with):
+    # A copy that lost what recorded it does not say that it was another card.
+    *_, mapa = walk
+    said = {"a": scans(), "b": scans(), made_with: scans(**ONE)}
+    built = logs(made_with, **said)
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert found.log == f"{made_with}.jsonl" and mapa.read_bytes() == built
+    # Each may say something that the other does not, and then neither has it all.
+    logs("a", a=scans(**ONE, equipment="la de casa"), b=scans(**ONE, kernel="6.1"))
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert len(found.rivals) == 2 and found.differ == ("what recorded it",)
+    # And to have been made with one card more is not to say more of the one there was.
+    logs("a", a=scans(**ONE), b=scans(**{**ONE, "radios": [CARD, DONGLE]}))
+    assert len(upgrade_map(mapa, [tmp_path / "paseo"])[0].rivals) == 2
+
+
+def test_a_log_that_went_on_or_was_copied_makes_no_difference(walk, logs, tmp_path, monkeypatch):
+    # They say the same of the scans that the map has, whatever number each has in its log.
+    log, note, *_, mapa = walk
+    whole = scans(**ONE)
+    whole[50]["capture"] = OTHER  # past the last corner of the notebook
+    numbered = [{**row, "cycle": row["cycle"] + 100} for row in whole]
+    built = logs("b", b=whole, c=numbered, a=[{**row, "mine": 1} for row in whole[:45]])
+    log.write_bytes((tmp_path / "paseo" / "b.jsonl").read_bytes())
+    placed = []
+
+    def placing(log, *how, **more):
+        placed.append(log.name)
+        return reconcile(log, *how, **more)
+
+    reconcile = upgrade.reconcile
+    monkeypatch.setattr(upgrade, "reconcile", placing)
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert found.log == "a.jsonl" and not found.rivals
+    assert found.source.placed.notebook.file == note.name
+    # The one that is there under two names is gone through once.
+    assert placed == ["a.jsonl", "b.jsonl", "c.jsonl"]
+    older(mapa)
+    upgrade_map(mapa, [tmp_path / "paseo" / "b.jsonl", tmp_path / "paseo"])
+    assert mapa.read_bytes() == built
+
+
+def test_what_each_scan_listened_on_has_to_be_the_same_too(walk, logs, tmp_path):
+    # A network that is missing says that it was not there only where it was listened for.
+    *_, mapa = walk
+    wider = [{**row, "swept": [*row["swept"], 5200]} for row in scans(**ONE)]
+    logs("b", a=wider, b=scans(**ONE))
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert found.differ == ("what each scan listened on",) and len(found.rivals) == 2
+    logs("b", a=[{**wider[0], "capture": OTHER}, *wider[1:]], b=scans(**ONE))
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert found.differ == ("what recorded it", "what each scan listened on")
+    # The channel of each network as well, which the map says, but for one from before it did.
+    both = [{**row, "swept": [*row["swept"], 2417]} for row in scans(**ONE)]
+    moved = json.loads(json.dumps(both).replace('"frequency": 2412', '"frequency": 2417'))
+    built = logs("b", a=moved, b=both)
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert found.log == "b.jsonl" and mapa.read_bytes() == built
+    older(mapa)
+    before = mapa.read_bytes()
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo" / name for name in ("a.jsonl", "b.jsonl")])
+    assert found.log == "b.jsonl" and found.source.placed is None
+    mapa.write_bytes(before)
+    older(mapa, "frequency")
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert found.differ == ("what each scan listened on",) and len(found.rivals) == 2
+
+
+@pytest.mark.parametrize(
+    ("since", "rivals"),
+    [((20, 30), 2), ((35, 36), 2), ((36, 40), 0)],
+    ids=["on the way", "at the last corner", "past it"],
+)
+def test_what_recorded_a_scan_is_what_the_last_run_before_it_was_made_with(
+    walk, logs, tmp_path, since, rivals
+):
+    # The card was another from one scan on, or from a later one. The last scan that is in the
+    # map is the thirty-fifth.
+    *_, mapa = walk
+    said = {"a": scans(**ONE), "b": scans(**ONE)}
+    for rows, cycle in zip(said.values(), since, strict=True):
+        rows[cycle - 1]["capture"] = OTHER
+    logs("b", **said)
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert len(found.rivals) == rivals and (found.differ == ("what recorded it",)) == bool(rivals)
+
+
+@pytest.mark.parametrize("made_with", ["a", "b"])
+def test_a_log_that_gives_the_places_goes_before_one_that_has_the_scans(
+    walk, logs, tmp_path, made_with
+):
+    # By the networks it matters which other scans there were, which the map may not have.
+    _, note, *_, mapa = walk
+    lacking = scans(**OTHER)
+    del lacking[4]
+    said = {"a": lacking, "b": lacking, made_with: scans(**ONE)}
+    logs(made_with, True, **said)
+    rows = [row for row in lines(mapa) if row["time"] != at(20).isoformat()]
+    jsonl(mapa, rows)
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert (found.log, found.source.placed.pace) == (f"{made_with}.jsonl", "movement")
+    # With no notebook to tell them by they are two again.
+    older(mapa)
+    note.unlink()
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert len(found.rivals) == 2 and [one.source.placed for one in found.rivals] == [None, None]
+
+
+@pytest.mark.parametrize("other", ["card", "sweep"])
+def test_what_the_map_says_of_a_walk_already_is_not_changed_for_another_log(
+    walk, logs, tmp_path, other
+):
+    # Somebody said which log it was and had no notebook then. It turns up beside both.
+    _, note, *_, mapa = walk
+    folder = tmp_path / "paseo"
+    wider = [{**row, "swept": [*row["swept"], 5200]} for row in scans(**OTHER)]
+    built = logs("b", a=scans(**ONE) if other == "card" else wider, b=scans(**OTHER))
+    corners = note.read_bytes()
+    note.unlink()
+    (found,) = upgrade_map(mapa, [folder / "b.jsonl", folder])
+    assert found.log == "b.jsonl" and found.source.placed is None
+    said = mapa.read_bytes()
+    note.write_bytes(corners)
+    # The other one gives its places, and is not the one the map says it is of.
+    kept = (folder / "b.jsonl").rename(tmp_path / "b.jsonl")
+    (found,) = upgrade_map(mapa, [folder])
+    assert (found.log, found.source) == ("a.jsonl", None) and mapa.read_bytes() == said
+    kept.rename(folder / "b.jsonl")
+    (found,) = upgrade_map(mapa, [folder])
+    assert found.log == "b.jsonl" and mapa.read_bytes() == built
+
+
 # --- the files of a source -----------------------------------------------------------
 
 
@@ -712,6 +912,35 @@ def test_with_no_files_named_they_are_looked_for_where_they_are_kept(
     monkeypatch.chdir(empty)
     out = said_by(capsys, "--map", mapa, "--dir", tmp_path / "paseo", "--map-upgrade")
     assert "from paseo.jsonl and libreta.txt" in out
+
+
+def test_the_command_says_which_logs_it_may_be_and_how_to_say_which_it_is(
+    walk, logs, tmp_path, capsys, monkeypatch
+):
+    *_, mapa = walk
+    logs("b", a=scans(**ONE), b=scans(**OTHER), c=scans())
+    before = mapa.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    out = said_by(capsys, "--map", mapa, "--map-upgrade", tmp_path / "paseo")
+    assert out.splitlines() == [
+        f"1 walk in {mapa} did not say where it came from:",
+        "  2026-09-05T17:00:10-03:00/3f9a2c1d, 33 fingerprints",
+        "    3 logs have each of its scans, and do not say the same of what recorded it:",
+        "      paseo/a.jsonl: iwlwifi 1234:5678 with firmware fw-77",
+        "      paseo/b.jsonl: mt7921u abcd:0002 with firmware fw-2024",
+        "      paseo/c.jsonl: it does not say",
+        "    It stays as it was. To say which it is, name that one and the folder of the rest:",
+        "    --map-upgrade LOG FOLDER",
+        "Each fingerprint is where it was.",
+    ]
+    assert mapa.read_bytes() == before
+    out = said_by(capsys, "--map", mapa, "--map-upgrade", "paseo/b.jsonl", "paseo")
+    assert "    from b.jsonl and libreta.txt, by the clock\n" in out
+    # With nothing to tell between them in that line, it is their names and no more.
+    wider = [{**row, "swept": [*row["swept"], 5200]} for row in scans(**OTHER)]
+    logs("b", a=wider, b=scans(**OTHER), c=scans(**OTHER))
+    out = said_by(capsys, "--map", mapa, "--map-upgrade", "paseo")
+    assert "do not say the same of what each scan listened on:\n      paseo/a.jsonl\n" in out
 
 
 def test_the_command_refuses_what_it_cannot_do(walk, tmp_path, capsys):

@@ -688,8 +688,15 @@ again. Of each walk it says one of these:
 - **From which log, and that how it was placed is not known.** The scans are in that log, and no
   notebook there gives those places. Most likely it was put right after the walk had gone in, and the
   one that gave them is gone. Each fingerprint has its scan all the same.
+- **That several logs have each of its scans, and do not say the same of them.** By one of them
+  another card recorded the walk than by the rest, or a scan listened on other channels, and only
+  one can be what happened. The walk stays as it was. The logs are named, with what each says
+  recorded it, and whoever knows which it was says so by naming that one beside the folder that has
+  the rest, as in `--map-upgrade walks/tuesday.jsonl walks/`. A copy of a log that says the same as
+  it, or less, is not one of these.
 - **That a log has the walk, but not each scan as it is in the map.** Some of the scans are missing
-  from it, or somebody changed what they heard, there or in the map. The walk stays as it was.
+  from it, or somebody changed what they heard, there or in the map, or the map says already that
+  something else recorded them. The walk stays as it was.
 - **That no log here has it.** It stays as it was too, and finds you as well as it did.
 
 Without a PATH it looks where the walks are logged, which `--dir` changes, in the folder of the map

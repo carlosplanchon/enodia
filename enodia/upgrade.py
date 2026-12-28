@@ -10,6 +10,11 @@ was placed, whether anybody remembers it or not, and the map says so from there 
 Where nothing gives those places, as when a notebook was put right after its walk had gone in,
 the map keeps the ones it has and says that how they were come by is not known. No fingerprint
 is ever moved by this. The log of a walk can be gone, and then what the map has is all there is.
+
+Two notebooks that give the same places are one as far as the map goes, and either of them is
+how the walk was placed. Two logs with the same scans are not, since a log also says what the
+walk was recorded with and what each scan listened on, and that happened one way and not two.
+Where they say otherwise of it, and nothing tells which of them it was, the map stays as it was.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from itertools import chain, product
 from pathlib import Path
 from typing import Any, TypeVar
 
+from enodia.compare import recorded_with
 from enodia.fingerprint import (
     Fingerprint,
     Place,
@@ -50,11 +56,10 @@ from enodia.netlog import (
     LogRecord,
     SeenNetwork,
     counted,
+    integer,
     one_line,
     outing_shown,
-    read_log,
     read_walk,
-    records_for_outing,
     shown,
 )
 from enodia.reconcile import (
@@ -86,6 +91,10 @@ from enodia.track import GpsTrack
 # What this finds out of a fingerprint, and a later look may find out better. All else that a
 # line of a map says is left as the line has it.
 FOUND_OUT = ("source", "cycle", "swept")
+# What two logs with the same scans can say otherwise, in the words that a report has for each.
+# Not how their cycles are numbered: a cycle is of the log that the source names beside it.
+RECORDED = "what recorded it"
+LISTENED = "what each scan listened on"
 # Bytes: far past the notebook of any walk, which has a line for each corner, and short of what
 # there may be under a name in .txt in a folder that nobody named, the one somebody is in.
 LONGEST_NOTEBOOK = 1 << 20
@@ -101,13 +110,38 @@ class UpgradeError(ValueError):
 
 
 @dataclass(frozen=True)
+class Rival:
+    """One of the logs that a walk may have come from, where they do not say the same of it."""
+
+    log: Path
+    source: Source  # what the map would say of the walk by this one
+
+
+@dataclass(frozen=True)
 class Walk:
     """What was found out of one walk of a map."""
 
     outing: str
     fingerprints: int
-    log: str | None  # what the log that has it is called, or None where none of them has
+    # What the log that has it is called, or None where none of them has, or where it is not
+    # known which of the `rivals` it is.
+    log: str | None
     source: Source | None  # None where the map says of it what it said before, and no more
+    rivals: tuple[Rival, ...] = ()
+    differ: tuple[str, ...] = ()  # and what those do not say the same of, in words
+
+
+@dataclass(frozen=True)
+class _Telling:
+    """A log that has every scan of a walk as the map has it, and what comes of going by it."""
+
+    log: Path
+    found: Found
+
+    @cached_property
+    def says(self) -> dict[str, list[Any]]:
+        source, prints = self.found
+        return _said_of(prints, {source.name: source})
 
 
 @dataclass
@@ -128,23 +162,25 @@ def upgrade_map(map_path: str | Path, places: Iterable[str | Path]) -> list[Walk
     another is not looked in.
 
     A walk that says how it was placed is left as it is, and one that only says which log it
-    is from is looked for again, since its notebook may have turned up.
+    is from is looked for again, since its notebook may have turned up. So nothing goes in that
+    is not known: a guess would be left as it is as well, and nobody would look at it again.
     """
     files = Files(places)
     Path(map_path).stat()  # one that is not there is an error, and no reason to leave a lock
     with map_locked(map_path) as target:
         before = target.read_bytes()
+        held, sources = map_in(before)
+        in_turn = iter(held)  # each with what its source says for it (`swept`)
         lines = [
-            _Line(written, says or {}, None if says is None else fingerprint_from_json(says))
+            _Line(written, says or {}, next(in_turn) if fingerprint_from_json(says or {}) else None)
             # One byte that is no text is left where it is, as it is by whoever adds to a map.
             for written, says in map_lines(before.decode("utf-8", errors="surrogateescape"))
         ]
-        held, sources = map_in(before)
         walks, replaced = [], set()
         for outing, rows in _unexplained(lines, sources).items():
-            log, found = files.origin(outing, [one for _, one in rows])
-            source, whole = found or (None, [])
-            walks.append(Walk(outing, len(rows), None if log is None else log.name, source))
+            walk, whole = files.origin(outing, [one for _, one in rows], sources)
+            walks.append(walk)
+            source = walk.source
             if source is None:
                 continue
             # Where the map has that source already, its line stays, and these go by it.
@@ -264,37 +300,66 @@ class Files:
                 kinds[kind].append(path)
             elif kind is None and (path in named or _may_be_a_notebook(path)):
                 self.notebooks.append(path)
+        self._told = frozenset(named)  # by somebody, and not only found in a folder
 
-    def origin(self, outing: str, held: Sequence[Fingerprint]) -> tuple[Path | None, Found | None]:
-        """The log that has a walk of a map, and where its fingerprints came from: None for the
-        first when none of the logs has it, and for the second when no more is known for it,
-        as when the log is of the walk and is missing some of its scans."""
-        there, partly = None, None
-        for log, records in self._logs_of(outing_token(outing), held):
-            for result in self._placings(log, records, held):
-                whole = _the_same(held, result)
-                if whole is not None:
-                    return log, whole
-            if partly is None:
-                there, partly = log, _as_heard(held, log, records)
-        return there, partly
+    def origin(
+        self, outing: str, held: Sequence[Fingerprint], sources: Mapping[str, Source]
+    ) -> tuple[Walk, list[Fingerprint]]:
+        """What these files say of where a walk of a map came from, and its fingerprints with
+        what that adds, or none of them where the map is to stay as it was.
+
+        A log by which a notebook gives the places that the map has says more than one that has
+        the scans and no more. Where several of a kind have them, one that was named, and not
+        only its folder, is the one. And where none was, it is the one that says all that the
+        others do, if there is one. The first was taken, whatever the others said, and which
+        was the first went by what they were called: a walk made with one card came out as made
+        with another.
+        """
+        there, placed, heard = None, [], []
+        already = _said_of(held, sources)
+        for log, records, digest in self._logs_of(outing_token(outing), held):
+            there = there or log.name
+            tried = (_the_same(held, result) for result in self._placings(log, records, held))
+            whole = next((found for found in tried if found is not None), None)
+            found = whole or _as_heard(held, log, records, digest)
+            if found is not None:
+                telling = _Telling(log, found)
+                if _has_all(telling.says, already):  # what the map says is left as it is
+                    (heard if whole is None else placed).append(telling)
+        has_it = placed or heard
+        has_it = [one for one in has_it if one.log in self._told] or has_it
+        for one in has_it:
+            if all(_has_all(one.says, other.says) for other in has_it):
+                source, prints = one.found
+                return Walk(outing, len(held), one.log.name, source), prints
+        if not has_it:
+            return Walk(outing, len(held), there, None), []
+        differ = tuple(
+            what
+            for what in (RECORDED, LISTENED)
+            if any(one.says[what] != has_it[0].says[what] for one in has_it)
+        )
+        rivals = tuple(Rival(one.log, one.found[0]) for one in has_it)
+        return Walk(outing, len(held), None, None, rivals, differ), []
 
     def _logs_of(
         self, token: str, held: Sequence[Fingerprint]
-    ) -> Iterator[tuple[Path, list[LogRecord]]]:
+    ) -> Iterator[tuple[Path, list[LogRecord], str]]:
         """The logs that have a walk, by the name it wrote in them or, where it wrote none, by
-        the moment of any of its scans, each with its records of it.
+        the moment of any of its scans, each with its records of it and the SHA-256 of those.
+        One that is there twice, under two names or in two folders, is one.
 
         The names are looked for among the bytes of each log, once. Reading a log takes some
         tenths of a second, and there can be a year of them for a map of a few.
         """
-        times = {one.time for one in held}
+        times, read = {one.time for one in held}, set()
         for log in self.logs:
             if token and not self._names(log, token):
                 continue
-            records = records_for_outing(read_log(log), token)
-            if any(token or when in times for when in _scanned_at(records)):
-                yield log, records
+            records, digest = read_walk(log, token)
+            if digest not in read and any(token or when in times for when in _scanned_at(records)):
+                read.add(digest)
+                yield log, records, digest
 
     def _names(self, log: Path, token: str) -> bool:
         """Whether a walk of that name is anywhere in a log."""
@@ -456,11 +521,7 @@ def _the_same(held: Sequence[Fingerprint], result: Reconciliation) -> Found | No
     for looks in (result, replace(result, scans=[])):
         prints = fingerprints_from(looks, name)
         whole = _each_in_turn(map(_where, held), ((_where(one), one) for one in prints))
-        if (
-            whole is not None
-            and result.source is not None
-            and all(map(_on_its_channels, held, whole))
-        ):
+        if whole is not None and result.source is not None:
             return as_added(result.source, prints), whole
     return None
 
@@ -471,13 +532,6 @@ def _where(one: Fingerprint) -> tuple[object, ...]:
     if is_stop(*place.stretch):
         place = replace(place, fraction=0.0)
     return _as_told(replace(one, place=place))
-
-
-def _on_its_channels(old: Fingerprint, new: Fingerprint) -> bool:
-    return all(
-        was.frequency in (None, now.frequency)
-        for was, now in zip(old.networks, new.networks, strict=True)
-    )
 
 
 def _each_in_turn(
@@ -501,7 +555,40 @@ def _each_in_turn(
     return found
 
 
-def _as_heard(held: Sequence[Fingerprint], log: Path, records: Sequence[LogRecord]) -> Found | None:
+def _said_of(prints: Sequence[Fingerprint], sources: Mapping[str, Source]) -> dict[str, list[Any]]:
+    """What a map says of how each of some fingerprints was heard, or what it would by a log."""
+    return {
+        RECORDED: [_made_with(sources.get(one.source), one.cycle) for one in prints],
+        LISTENED: [[one.swept, *(network.frequency for network in one.networks)] for one in prints],
+    }
+
+
+def _made_with(source: Source | None, cycle: int | None) -> dict[str, Any] | None:
+    """What recorded the scan of that cycle: what the last run of its walk to begin no later
+    than it was made with, or None where its source does not say."""
+    made = None
+    for one in () if source is None else source.captures:
+        began = integer(one.get("first_cycle"))
+        if began is None or cycle is None or began <= cycle:
+            made = {key: value for key, value in one.items() if key != "first_cycle"}
+    return made
+
+
+def _has_all(one: Any, other: Any) -> bool:
+    """Whether what one says has all that another does. What either leaves out, or has as null,
+    it does not say, and that is not to say something else."""
+    if other is None:
+        return True
+    if isinstance(one, dict) and isinstance(other, dict):
+        return all(_has_all(one.get(key), value) for key, value in other.items())
+    if isinstance(one, list) and isinstance(other, list):
+        return len(one) == len(other) and all(map(_has_all, one, other))
+    return one == other
+
+
+def _as_heard(
+    held: Sequence[Fingerprint], log: Path, records: Sequence[LogRecord], digest: str
+) -> Found | None:
     """The fingerprints of a map with what their log alone says of them, or None unless each
     is a scan of it: which cycle it was, and what it listened on. How they were placed is not
     known, and where they are is then what tells this placing from another."""
@@ -518,7 +605,7 @@ def _as_heard(held: Sequence[Fingerprint], log: Path, records: Sequence[LogRecor
         replace(one, networks=_from_when(one, scan), cycle=scan.cycle, swept=scan.swept)
         for one, scan in zip(held, heard, strict=True)
     ]
-    read = FileRead(log.name, read_walk(log, token)[1])
+    read = FileRead(log.name, digest)
     where = [
         [one.time.isoformat() if one.time else None, *one.place.stretch, one.place.fraction]
         for one in held
@@ -535,7 +622,7 @@ def _from_when(one: Fingerprint, scan: LogRecord) -> tuple[SeenNetwork, ...]:
     return tuple(
         replace(
             network,
-            frequency=network.frequency or there[network.key].frequency,
+            frequency=there[network.key].frequency,
             cycle=there[network.key].cycle,
         )
         if network.identified
@@ -559,6 +646,9 @@ def format_upgrade(name: str, walks: Sequence[Walk]) -> str:
     lines = [f"{counted(len(walks), 'walk')} in {name} did not say where {came} from:"]
     for walk in walks:
         lines.append(f"  {outing_shown(walk.outing)}, {counted(walk.fingerprints, 'fingerprint')}")
+        if walk.rivals:
+            lines += _which_of_them(walk)
+            continue
         if walk.log is None:
             found = "no log here has it, so it stays as it was"
         elif walk.source is None:
@@ -570,15 +660,42 @@ def format_upgrade(name: str, walks: Sequence[Walk]) -> str:
             found = f"{how_placed(walk.source)}: no notebook here gives its places"
         else:
             found = how_placed(walk.source)
-        lines.append(
-            textwrap.fill(
-                found,
-                90,
-                initial_indent="    ",
-                subsequent_indent="    ",
-                break_long_words=False,
-                break_on_hyphens=False,
-            )
-        )
+        lines.append(_filled(found, "    "))
     lines.append("Each fingerprint is where it was.")
     return "\n".join(lines)
+
+
+def _which_of_them(walk: Walk) -> list[str]:
+    """That nothing tells which of some logs a walk came from, with what each says that it was
+    recorded with, for whoever knows, and what to do about it."""
+    made = [recorded_with(one.source.captures) for one in walk.rivals]
+    alike = len(set(made)) == 1
+    first = (
+        f"{len(made)} logs have each of its scans, and do not say the same of "
+        f"{' and '.join(walk.differ)}:"
+    )
+    last = (
+        "It stays as it was. To say which it is, name that one and the folder of the rest: "
+        "--map-upgrade LOG FOLDER"
+    )
+    return [
+        _filled(first, "    "),
+        *(
+            _filled(
+                from_here(one.log) + ("" if alike else f": {what or 'it does not say'}"), "      "
+            )
+            for one, what in zip(walk.rivals, made, strict=True)
+        ),
+        _filled(last, "    "),
+    ]
+
+
+def _filled(said: str, indent: str) -> str:
+    return textwrap.fill(
+        said,
+        90,
+        initial_indent=indent,
+        subsequent_indent=indent,
+        break_long_words=False,
+        break_on_hyphens=False,
+    )

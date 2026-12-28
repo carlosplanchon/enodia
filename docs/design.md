@@ -2515,6 +2515,23 @@ good one: a corner of the notebook was put right after its walk had gone in, and
 walk a second time and keeps the places it had. The notebook there is now is not the one those
 places came from, and the map says so, which until now nobody could have told.
 
+Which log it was can be one more thing that cannot be found out. Two notebooks that give the same
+places are one as far as the map goes: either of them, as the map names it, is a way to come by
+those places again. That was taken to go for the logs as well, and the first that gave the places
+was the one. But a log also says what happened: what recorded the walk, and which channels each scan
+listened on. With two logs of the same scans, each by a card of its own, the one taken was the first
+by its name, and a walk made with the second came out as recorded by the card of the first. Nothing
+was said of it, and it was for good, since a walk that says where it came from is not looked at
+again.
+
+So every log that has the walk is gone through now, and one is taken where it says all that the
+others do. That is how a copy that lost something is told from the log it is a copy of, and two that
+say the same of every scan in the map are as good as each other. Where neither has all that the
+other says the walk stays as it was, and somebody has to say which it is, by naming it. What the map
+says is asked before anybody is: which channel each network was on, which it has had since 0.9.0,
+and what recorded the walk, where its log had been found and its notebook had not. A log that says
+otherwise than that is not the one, whatever places it gives.
+
 And it never moves a fingerprint. Placing them again with the notebook that is right is worth doing,
 and it is another thing to ask for. Somebody who runs this on the only copy of a map, with half of
 the logs gone, has to be able to know beforehand that the worst it can do is nothing. So what it is
