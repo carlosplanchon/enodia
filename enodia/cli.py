@@ -35,6 +35,15 @@ from enodia.blame import (
 from enodia.button import ButtonMarker, find_button_devices, list_input_devices
 from enodia.channels import INTERVAL, ChannelPlanner, Scanning
 from enodia.compare import CompareError, Side, compare_logs, format_comparison, two_cards
+from enodia.corners import (
+    NOT_FOUND,
+    CornersChecked,
+    check_corners,
+    check_map_corners,
+    format_corner_check,
+    format_walk_check,
+    write_put_right,
+)
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
 from enodia.draw import LATE_S, live_map, mapped_places, svg_map, svg_shape
 from enodia.fingerprint import (
@@ -78,8 +87,10 @@ from enodia.geocode import (
     format_geocoding,
     geocode_notebook,
     geocoded_path,
+    left_alone,
     notebook_marks,
     parse_proxy,
+    read_crossings,
     write_geocoded,
 )
 from enodia.geotag import (
@@ -523,6 +534,15 @@ def build_parser() -> argparse.ArgumentParser:
         "two directions, which is what a scan's lag looks like; needs no coordinates",
     )
     parser.add_argument(
+        "--check-corners",
+        action="store_true",
+        help="say which corners of a notebook were noted late, or early, and when each would have "
+        "been passed: by the pace of the walk, and by what the other outings of the map heard "
+        "down the same blocks. With --reconcile, those of that notebook, and with --out a copy of "
+        "it is written with them put right. By itself, those of every walk in the map whose log "
+        "and notebook are found; needs coordinates on the crossings",
+    )
+    parser.add_argument(
         "--csv", metavar="FILE", help="with --reconcile: also write the located networks as CSV"
     )
     parser.add_argument(
@@ -557,6 +577,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="with --geocode, --geotag or --notebook-from-gps: where to write the notebook "
         "(default: the original's name with .geo, or with .gps for --geotag, before its "
         "suffix, and the log's name with .notebook.txt for --notebook-from-gps). With "
+        "--reconcile --check-corners: the notebook to write with its corners put right. With "
         "--dataset-create or --dataset-export: a new directory",
     )
     parser.add_argument(
@@ -751,6 +772,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar=("LOG", "NOTEBOOK"),
         help="reconcile an outing and add its scans to the map, as fingerprints of the "
         "places they were taken from; an outing already in the map is not added twice",
+    )
+    parser.add_argument(
+        "--replace",
+        action="store_true",
+        help="with --map-add: where the outing is in the map already, take out what the map has "
+        "of it and put this in its place, as after a corner of its notebook was put right",
     )
     parser.add_argument(
         "--map-upgrade",
@@ -2074,7 +2101,9 @@ def run_map(
                 outing=say_which_walk(log, args.outing),
                 gps=gps_track(args),
             )
-            added, outing = add_outing(map_file, result)
+            before = len(read_map(map_file)) if args.replace else 0
+            added, outing = add_outing(map_file, result, instead=args.replace)
+            known = read_map(map_file) if added else []
         except (GeotagError, NotebookError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -2082,13 +2111,33 @@ def run_map(
             print("\n".join(format_gps(result.gps, len(result.placed))))
         name = outing_shown(outing)
         if added:
-            print(f"{counted(added, 'fingerprint')} from the outing of {name} added to {map_file}")
+            what = f"{counted(added, 'fingerprint')} from the outing of {name}"
+            gone = before + added - len(known) if args.replace else 0
+            if gone:
+                print(f"{what} put in {map_file}, in place of the {gone} it had of it")
+            else:
+                print(f"{what} added to {map_file}{', which had none' if args.replace else ''}")
+            if result.gps is None:  # which knew where it was without the times of the corners
+                checked = check_corners(result, known)
+                if checked.off or checked.all_off:
+                    print(f"\n{corners_shown(checked, notebook, map_file)}")
+                if checked.off:
+                    print(
+                        "\n--reconcile LOG NOTEBOOK --check-corners --out FILE writes the notebook "
+                        "with that put right,\nand --map-add LOG FILE --replace puts the walk in "
+                        "the map by it."
+                    )
         elif not outing:
             print("Nothing added: no scan of that log fell between two crossings.")
         else:
             print(f"The outing of {name} is already in {map_file}: nothing added.")
             if not says_how(map_file, outing):
                 print("The map does not say how it was placed, which --map-upgrade finds out.")
+            elif result.source is not None and result.source.name not in read_sources(map_file):
+                print(
+                    "What the map has was placed by another notebook, or in another way. --replace "
+                    "takes that\nout and puts this in its place."
+                )
         return 0
 
     if args.check_map:
@@ -2174,6 +2223,77 @@ def run_map(
         return 0
     finally:
         voice.close()
+
+
+def corners_shown(checked: CornersChecked, notebook: str, map_file: Path | None) -> str:
+    """Which corners of a notebook look off, with the line of it that each is on."""
+    return format_corner_check(
+        checked,
+        shown(notebook),
+        [one.line for one in read_crossings(notebook)],
+        None if map_file is None else shown(str(map_file)),
+    )
+
+
+def corners_of_the_notebook(
+    args: argparse.Namespace, streets: StreetMap | None, walk: str | None
+) -> str:
+    """Which corners of the notebook being reconciled look off, and what was written of it.
+
+    On the map that is named, or on one's own where there is one. With neither the walk has
+    its own pace to go by, which tells the most of it.
+    """
+    log, notebook = args.reconcile
+    out = None if args.out is None else Path(args.out)
+    if out is not None and out.exists():  # said before the walk is gone through, and not after
+        raise NotebookError(left_alone(out))
+    map_file = Path(args.map) if args.map else map_path()
+    if args.map and not map_file.exists():
+        raise NotebookError(f"{map_file}: {NO_SUCH_MAP}")
+    known = read_map(map_file)
+    result = reconcile(log, notebook, streets=streets, outing=walk)
+    checked = check_corners(result, known)
+    said = corners_shown(checked, notebook, map_file if known else None)
+    if out is None:
+        hint = "\n\n--out FILE writes a copy of the notebook with that put right."
+        return said + hint if checked.off else said
+    if not checked.off:
+        return (
+            f"{said}\n\nNothing was written to {shown(str(out))}: there is no corner to put right."
+        )
+    records = records_for_outing(read_log(log), walk)
+    write_put_right(notebook, out, checked, button_marks(records))
+    many = counted(len(checked.off), "corner")
+    said += (
+        f"\n\n{shown(str(out))} is {shown(notebook)} with {many} put right, and when each was "
+        "noted in a comment beside it."
+    )
+    if without_walk(known, records)[1]:
+        said += "\n--map-add LOG NOTEBOOK --replace, with that one, puts the walk in the map by it."
+    return said
+
+
+def run_corners(args: argparse.Namespace, map_file: Path) -> int:
+    """Say which corners of the notebooks that a map was made by look off, walk by walk."""
+    if not map_file.exists():
+        print(f"error: {map_file}: {NO_SUCH_MAP}", file=sys.stderr)
+        return 1
+    try:
+        known, sources = read_map(map_file), read_sources(map_file)
+        folders = folders_of_walks(args, map_file)
+        called, lost = shown(str(map_file)), False
+        if not known:
+            print(f"There is nothing in {called}.")
+        # Each as it is worked out: some seconds a walk, and a map has a year of them.
+        for walk in check_map_corners(known, sources, Files(folders)):
+            print(f"{format_walk_check(walk, called)}\n", flush=True)
+            lost = lost or walk.why_not.endswith(NOT_FOUND)
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if lost:
+        print(f"Looked in {looked_in(folders)}. --dir takes the folder of the logs.")
+    return 0
 
 
 def folders_of_walks(args: argparse.Namespace, map_file: Path) -> list[Path]:
@@ -2351,7 +2471,7 @@ def run_reconcile(args: argparse.Namespace) -> int:
         drawn = walked_streets(args.streets)
         walk = say_which_walk(log, args.outing)
         gps = gps_track(args)
-        if args.check_pace or args.check_passes:
+        if args.check_pace or args.check_passes or args.check_corners:
             reports = []
             if args.check_pace:
                 reports.append(format_pace_check(check_pace(log, notebook, drawn, walk)))
@@ -2369,6 +2489,8 @@ def run_reconcile(args: argparse.Namespace) -> int:
                         )
                     )
                 )
+            if args.check_corners:
+                reports.append(corners_of_the_notebook(args, drawn, walk))
             print("\n\n".join(reports))
             return 0
         result = reconcile(
@@ -2600,8 +2722,9 @@ def only_prints(args: argparse.Namespace) -> bool:
         or args.compare is not None
         or args.check_map
         or args.map_blame is not None
+        or (args.check_corners and args.out is None)
         or (args.locate is not None and not args.watch)
-        or (args.reconcile and not (args.csv or args.geojson or args.svg))
+        or (args.reconcile and not (args.csv or args.geojson or args.svg or args.out))
         or (args.shape and not args.svg)
         or (args.preflight and not args.fix)
         or args.dataset_list is not None
@@ -2657,6 +2780,23 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if reconcile_only and not args.reconcile:
         parser.error(f"{', '.join(reconcile_only)}: only meaningful together with --reconcile")
     blaming = args.map_blame is not None
+    if args.check_corners and args.reconcile:
+        unwritten = [
+            flag
+            for flag, given in (
+                ("--csv", args.csv is not None),
+                ("--geojson", args.geojson is not None),
+                ("--svg", args.svg is not None),
+                ("--scans", args.scans),
+                ("--pace", args.pace is not None),
+            )
+            if given
+        ]
+        if unwritten:
+            parser.error(
+                f"{', '.join(unwritten)}: not meaningful with --check-corners, which is about the "
+                "notebook, and says nothing of the networks nor of where each scan was"
+            )
     if args.scans and not (args.reconcile or blaming):
         parser.error("--scans: only meaningful together with --reconcile or --map-blame")
     if args.scans and blaming and not args.map_blame and args.locate is None:
@@ -2721,11 +2861,16 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         parser.error(f"{', '.join(geocode_only)}: only meaningful together with --geocode")
     # `--out` belongs to the commands that write a file of their own.
     from_gps = args.notebook_from_gps
-    if args.out is not None and not (args.geocode or args.geotag or from_gps or args.export_public):
+    mending = args.reconcile and args.check_corners
+    if args.out is not None and not (
+        args.geocode or args.geotag or from_gps or args.export_public or mending
+    ):
         parser.error(
-            "--out: only meaningful together with --geocode, --geotag, --notebook-from-gps "
-            "or --export-public"
+            "--out: only meaningful together with --geocode, --geotag, --notebook-from-gps, "
+            "--reconcile --check-corners or --export-public"
         )
+    if args.replace and not args.map_add:
+        parser.error("--replace: only meaningful together with --map-add")
     if args.trust_clock and not (args.geotag or from_gps or args.gps is not None or args.assistant):
         parser.error(
             "--trust-clock: only meaningful together with --geotag, --notebook-from-gps, --gps "
@@ -2861,9 +3006,18 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.geocode and args.area is None:
         parser.error("--geocode: --area is needed, to say which city the notebook walks")
     mapping = bool(args.map_add) or args.locate is not None or args.check_map
+    checking = args.check_corners and not args.reconcile  # the walks of a map, and not one of a log
     # The assistant reaches the map too, so naming one is meaningful with it.
     upgrading = args.map_upgrade is not None
-    chooses_a_map = mapping or upgrading or blaming or args.assistant or starting or comparing
+    chooses_a_map = (
+        mapping
+        or upgrading
+        or blaming
+        or args.check_corners
+        or args.assistant
+        or starting
+        or comparing
+    )
     if args.pace is not None and not (args.reconcile or args.map_add):
         parser.error("--pace: only meaningful together with --reconcile or --map-add")
     if args.gps is not None and args.locate == "" and not args.watch:
@@ -2889,6 +3043,11 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             "--gps: not meaningful with --check-pace, which compares the two ways of doing "
             "without one"
         )
+    if args.gps is not None and args.check_corners:
+        parser.error(
+            "--gps: not meaningful with --check-corners, which is for a walk without one. "
+            "--notebook-from-gps writes the notebook of a walk by when a GPS passed each corner"
+        )
     map_only = [
         flag
         for flag, given in (
@@ -2903,7 +3062,14 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if map_only and not chooses_a_map:
         parser.error(
             f"{', '.join(map_only)}: only meaningful together with "
-            "--map-add, --map-upgrade, --map-blame, --locate, --check-map or --compare"
+            "--map-add, --map-upgrade, --map-blame, --locate, --check-map, --check-corners or "
+            "--compare"
+        )
+    ways_of_finding = [flag for flag in map_only if flag != "--map"]
+    if ways_of_finding and args.check_corners:
+        parser.error(
+            f"{', '.join(ways_of_finding)}: not meaningful with --check-corners, which knows what "
+            "block each scan is on and finds nobody on the map"
         )
     if comparing and args.map is None:
         # A map of one's own is where --locate looks when it is given none. Two logs are
@@ -2949,6 +3115,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             ("--map-blame", blaming and args.locate is None),
             ("--locate", args.locate is not None),
             ("--check-map", args.check_map),
+            ("--check-corners", checking),
             ("--compare", comparing),
             ("--export-public", args.export_public is not None),
         )
@@ -3075,6 +3242,8 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return run_upgrade(args, map_file)
     if blaming and not mapping:
         return run_blame(args, map_file)
+    if checking:
+        return run_corners(args, map_file)
     if mapping:
         return run_map(args, map_file)
 

@@ -1,6 +1,6 @@
 # Dolores with a GPS, a third real outing
 
-## Dataset `dolores-20261223-01` · 1.0.5
+## Dataset `dolores-20261223-01` · 1.0.6
 
 [Manifest](manifest.json) · Schema 2 · Capture Enodia unknown · Processing Enodia unknown
 
@@ -170,6 +170,19 @@ was every second of it. The walker chose that.
 
   ```bash
   uv run python samples/dolores_gps/check_blame.py > samples/dolores_gps/dolores-gps-blame.txt
+  ```
+
+- `dolores-gps-corners.txt`: whether `--check-corners` finds a corner that was noted late, or early,
+  and names none that was not. Each of the three outings with the other two as the map, and by its
+  own pace alone: with every corner as it was noted, with one at a time noted 10 to 30 seconds off,
+  or one of the two lines of a stop, with several at once or two in a row, and with all of them late
+  alike. And what is not to be taken for it: a wait that nobody wrote down, a block that was hurried
+  down, the walk going on at another pace, coordinates that are off, and the corner of another outing
+  being the late one. A minute and a half.
+
+  ```bash
+  uv run python samples/dolores_gps/check_corners.py \
+    > samples/dolores_gps/dolores-gps-corners.txt
   ```
 
 - `dolores-gps-handed.txt`: whether a run that is had to work out its answers otherwise while it

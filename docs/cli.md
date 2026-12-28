@@ -145,6 +145,7 @@ written whole or not at all: if the disk fills half way, the name keeps the file
 ```bash
 enodia --reconcile LOG notebook.geo.txt --check-pace            # which pace method finds the crossings again
 enodia --reconcile LOG notebook.txt --check-passes              # how far apart two passes put the same networks
+enodia --reconcile LOG notebook.geo.txt --check-corners         # was a corner of it noted late, or early?
 enodia --check-map                                             # hold out a pass and locate it from the rest
 enodia --check-map --match signal                              # the same, scored on signal as well
 enodia --check-map --weigh alike                               # the same, every network counted alike
@@ -176,12 +177,15 @@ each of the three can and cannot tell you.
 
 Those three go by your own walks. With the log of a GPS that went along there is a fourth, which
 goes by where you really were: [checking a run against a GPS](#checking-a-run-against-a-gps).
+`--check-corners` measures nothing of Enodia. It is about what you wrote, and
+[further down](#a-corner-noted-late-or-early).
 
 ## The map, and finding yourself again
 
 ```bash
 enodia --map-add LOG notebook.txt                               # add an outing to the map
 enodia --map-add LOG notebook.txt --streets streets.jsonl        # along the street shapes
+enodia --map-add LOG notebook.txt --replace                      # in place of what the map has of that outing
 enodia --locate                                                # scan now: where am I?
 enodia --locate LOG                                            # or a log's last scan, with the ones before it
 enodia --locate LOG --sequence path                            # experimental: let the scans before it choose the path
@@ -210,7 +214,10 @@ network the same, which is what the matching did up to Enodia 0.1.9, and on thre
 did about as well.
 
 An outing already in the map is not added twice, and that is asked of its scans and not of its
-name, so it stays true after the notebook's first crossing is put right. What goes in says where it
+name, so it stays true after the notebook's first crossing is put right. `--replace` is for that
+notebook: what the map has of the outing is taken out, and this goes in where it was refused. As one
+goes in its corners are set against the rest of the map, and any that look
+[noted late, or early](#a-corner-noted-late-or-early) are said. What goes in says where it
 came from: the log, the notebook, the streets and the GPS it was placed by, each with its SHA-256,
 and the pace. [What the map file is](methodology.md#what-the-map-file-is) has all of it, `--map-blame`
 [goes from an answer back to it](#following-an-answer-back-to-its-walks), and a map from before that
@@ -519,8 +526,120 @@ walks said where they came from that is only who and when, and `--map-upgrade`, 
 out the rest.
 
 It does not say whether a pass is where it was walked. A corner noted half a minute late puts the
-scans on either side of it in the wrong place, and how far off the other walks put a pass is not
-enough to tell it by ([what was tried](design.md#an-answer-can-be-followed-back-to-its-lines)).
+scans on either side of it in the wrong place, and which corner that was is another question, the
+one that comes next.
+
+## A corner noted late, or early
+
+```bash
+enodia --reconcile LOG notebook.geo.txt --check-corners                  # was a corner of it noted late, or early?
+enodia --reconcile LOG notebook.geo.txt --check-corners --out right.txt  # and write it with that put right
+enodia --map-add LOG right.txt --replace                                 # the walk goes in the map again, by that one
+enodia --check-corners                                                   # and in every walk of the map?
+```
+
+The scans between two corners are placed by when the notebook says that you passed each. A corner
+noted half a minute late has some forty metres of the next block on the one before it, and that is
+where the map tells whoever walks there next that they are. Nothing in the notebook shows it.
+`--check-corners` says which corners look noted at another time than they were passed, and when each
+would have been.
+
+This is the December walk of Dolores with one of its corners noted 27 seconds late, and the other
+two walks in the map. It takes two or three seconds:
+
+```text
+1 of the 39 corners of notebook.txt looks noted at the wrong time:
+
+  line 10, 21:04:20, Treinta y Tres Orientales, José Bonifacio Redruello
+    Noted 28 s late, give or take 5: 21:03:52 would fit. The block before it took 95 s
+    and the one after it 40, which at the pace of the walk are 66 and 64. What the
+    others heard has it from 21:03:49 to 21:03:53.
+
+By the pace of the walk, which is 1.5 m/s and from block to block keeps within 7% of
+what it is around it, and at 39 of them by what 2 other outings of map.jsonl heard. One
+that is 21 s off nearly always shows.
+
+--out FILE writes a copy of the notebook with that put right.
+```
+
+It goes by two things. One is your pace: a corner noted late has the block before it taking longer
+than your blocks do and the one after it less, by as many seconds. The other is what the other walks
+of the map heard down those two blocks, which tells by what you were hearing when you were at the
+corner. The map is your own, or the one `--map` names. Without one, and where nobody else has been,
+it goes by the pace alone, and says so.
+
+**A wait is not a late corner.** Neither is a hurry, nor getting on a bus. A wait makes a block take
+longer as well, and a hurry makes it take less, so what gives a corner away is a long block beside
+one that is as much too short, in a walk that goes at one pace before them and after them. Of 774
+waits that nobody had written down, from 20 seconds to three minutes long, on those three walks,
+none had a corner named. Of 126 blocks gone down in half of their time 2 had, or 3 by the pace
+alone, and of as many where the walk went on at twice its pace from there, 1 or none. If you
+remember that you stood there, it was a wait whatever this says of it, and
+[the corner goes on two lines](formats.md#a-stop).
+
+**How far off it has to be.** The last line of the report says it of your walk. On those three, one
+corner at a time was noted late or early, every one of them, and this is how many were named:
+
+| noted off by | 10 s | 15 s | 20 s | 30 s |
+|---|---:|---:|---:|---:|
+| with the other two walks in the map | 101 of 258 | 206 of 258 | 228 of 256 | 189 of 198 |
+| by the pace alone | 13 of 258 | 115 of 258 | 214 of 256 | 183 of 198 |
+
+The time it gave for them was some 2 seconds off at the median, and as they had been noted none was
+named ([the measurement](../samples/dolores_gps/dolores-gps-corners.txt)). Those were two outings at a
+walk and one at some 10 km/h, down blocks of a hundred metres.
+
+**Several at once** do not hide each other, nor do two in a row. With one corner in every seven
+noted 20 to 35 seconds off, 166 of 170 were named with the other walks in the map and 167 by the
+pace alone, and none that was right. With three waits on the same walk that nobody had written down
+they were 139, and by the pace alone 127, along with 13 that were right. So where it names several
+by the pace alone, and you know that you waited here and there, look at each before you go by it.
+
+**What it cannot tell.**
+
+- By the pace alone, two things have the very blocks of a late corner, and the report says so when it
+  names one by that. One is a wait at the corner before that you made up for on the block after: of
+  117 like that, with 20 seconds of wait, 102 were named. The other is coordinates that are off along
+  the street: with 30 m of it, 51 of 123. With the other walks in the map they were 8 and 6.
+- The first corner and the last have a block on one side only, and so has each of the two lines of a
+  stop. By the pace alone nothing is told of them. The other walks do tell of one that was noted
+  before you got there, or after you had gone on. The other way round you waited at it, for all that
+  anybody can tell.
+- Nothing is told of a corner beside a block that you waited on, which may have been waited on for
+  that much longer. Nor of five or more in a row that are off by the same, since the blocks between
+  them take what they should.
+- It takes six blocks with coordinates on both of their corners to know your pace, which `--geocode`
+  and `--geotag` put there. With fewer it says that there is no telling.
+- A pace that changes a lot from one block to the next hides all but the largest, and the last line
+  says so.
+- With every corner noted as late as the next, no block is any longer than it should be. The other
+  walks do tell that, and from 15 seconds on it says that the whole of the notebook is off. A watch
+  that is not with the clock of the laptop does it, and so does a name left out near the beginning,
+  with each one after it at the time of the one before. And so do times without their seconds, which
+  are half a minute early on the whole.
+
+**Putting it right.** `--out` writes the notebook under another name, and never over a file that is
+there. Each corner that looks off has the time that would fit, with the one it was noted at in a
+comment beside it, and every other line is as it was. One that took its time from a button mark has
+the time in place of the mark, and the rest keep theirs. Read it before you go by it: it is what
+fits, and you were there. Then `--map-add` with `--replace` takes out what the map has of that walk
+and puts it in by the new notebook.
+
+`--map-add` asks this of every walk as it goes in, and says nothing where nothing looks off. A walk
+placed by a GPS (`--gps`) is not asked, since it does not matter to it when a corner was noted, and
+`--gps` does not go with `--check-corners` either: `--notebook-from-gps` writes a notebook that
+nobody had to note. Nor do `--csv`, `--geojson`, `--svg`, `--scans` and `--pace`, which are of the
+networks and of where each scan was.
+
+By itself, `--check-corners` goes through the map, each walk by the notebook that placed it. The map
+says which that is, and it is looked for by its SHA-256 where the walks are logged, in the folder of
+the map and in the one you are in, or where `--dir` says. A walk whose notebook has been changed
+since is not asked, and is named with what to do about it, and so is one whose files are not there.
+A walk of a map from Enodia 0.16.0 or earlier says nothing of its notebook, until
+[`--map-upgrade`](#a-map-from-before-its-walks-had-sources) finds it out.
+
+[The design notes](design.md#a-corner-noted-late-is-told-by-its-two-blocks) have what was tried and
+how it decides.
 
 ## A map from before its walks had sources
 
@@ -1509,8 +1628,9 @@ enodia --assistant --gps gps.jsonl --streets streets.jsonl  # and it uses these 
 `--reconcile`, `--map-add`, `--locate`, `--check-map`, `--geocode`, `--geotag`,
 `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and `--button list` are
 each a command of their own, and the assistant is the menu that runs them. `--compare`,
-`--map-upgrade` and `--map-blame` are commands of their own as well, and are on no screen of the menu
-yet.
+`--map-upgrade`, `--map-blame` and `--check-corners` over a whole map are commands of their own as
+well, and are on no screen of the menu yet. Whether a corner of one notebook was noted late is asked
+from RECONCILE.
 Asking for both at once exits with status 2, the way any other contradiction on the command
 line does.
 
@@ -1582,7 +1702,7 @@ says which flag is the odd one.
 | `--area`, `--marks`, `--proxy`, `--overpass-url` | `--geocode` |
 | `--max-speed` | `--geocode`, `--locate --watch`, `--locate LOG` with `--gps`, `--tui` or `--at`, `--compare` with `--map`, or `--tui` alone, and not with `--no-walking-pace` or `--travel auto` |
 | `--travel` | `--locate --watch`, `--locate LOG` with `--gps`, `--tui` or `--at`, `--compare` with `--map`, `--tui` alone, or `--assistant` |
-| `--out` | `--geocode`, `--geotag`, `--notebook-from-gps`, `--export-public`, `--dataset-create` or `--dataset-export` |
+| `--out` | `--geocode`, `--geotag`, `--notebook-from-gps`, `--reconcile --check-corners`, `--export-public`, `--dataset-create` or `--dataset-export` |
 | `--trust-clock` | `--geotag`, `--notebook-from-gps`, `--gps` or `--assistant` |
 | `--names-from` | `--notebook-from-gps`, which needs `--streets` itself |
 | `--corners` | `--shape` |
@@ -1597,6 +1717,8 @@ says which flag is the odd one.
 | `--no-walking-pace` | `--locate --watch`, `--locate LOG` with `--gps`, `--tui` or `--at`, `--compare` with `--map`, or `--tui` alone |
 | `--at` | `--locate LOG` |
 | `--map-blame` | nothing. With words it takes no `--locate`, and with `--locate` it takes no `--watch` and no `--tui`, and a `--gps` only with `--at` |
+| `--check-corners` | nothing, and it is then of every walk in the map. With `--reconcile` it is of that notebook, and takes no `--csv`, `--geojson`, `--svg`, `--scans`, `--pace` or `--gps` |
+| `--replace` | `--map-add` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--fix` | `--preflight` |
@@ -1605,8 +1727,8 @@ says which flag is the odd one.
 | `--svg` | `--reconcile` or `--shape` |
 | `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |
 | `--pace` | `--dataset-create --dataset-build`, `--reconcile` or `--map-add` |
-| `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch`, `--compare` with `--map` or `--assistant`, and not with `--check-pace` |
-| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map` |
+| `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch`, `--compare` with `--map` or `--assistant`, and not with `--check-pace` or `--check-corners` |
+| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map`. `--map` alone goes with `--check-corners` too |
 | `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--equipment` | the walk, `--locate --watch` with `--log`, or `--preflight` for the walk it checks, and for a walk not with `--no-log-every-scan`, which leaves out of the log the scan that would say it. `--tui` alone and `--assistant` take it for the runs they start, and it is written by the ones that keep a log |
@@ -1615,11 +1737,12 @@ says which flag is the odd one.
 Each of those exits with status 2, the way a bad command line does.
 
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
-`--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare`, `--geocode`, `--geotag`,
-`--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and `--button list` are each
-a whole run, so two of them on one line are refused the same way, instead of one of them running and
-the other being dropped without a word. Only `--locate --map-blame` is one run, which gives an
-answer and takes it apart. And a number that cannot be used is refused there too,
+`--map-upgrade`, `--map-blame`, `--check-corners`, `--locate`, `--check-map`, `--compare`,
+`--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and
+`--button list` are each a whole run, so two of them on one line are refused the same way, instead
+of one of them running and the other being dropped without a word. Only `--locate --map-blame` is one
+run, which gives an answer and takes it apart, and `--reconcile --check-corners`, which asks it of
+one notebook. And a number that cannot be used is refused there too,
 before anything is read: `--path-loss` has to be above zero, `--interval` and `--card-offset` have
 to be finite, and `--max-speed` both.
 

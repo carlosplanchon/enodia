@@ -397,10 +397,11 @@ def test_reconciling_from_the_menu_runs_the_same_function_as_the_flag(
 def test_each_reconcile_choice_asks_for_a_different_report(capsys, tmp_path, monkeypatch):
     walked(tmp_path)
     seen = taken(monkeypatch, "run_reconcile")
-    started(tmp_path, "3", "1", "1", "1", "2", "3", "m", "q", monkeypatch=monkeypatch)
-    assert [one.scans for one in seen] == [True, False, False]
-    assert [one.check_pace for one in seen] == [False, True, False]
-    assert [one.check_passes for one in seen] == [False, False, True]
+    started(tmp_path, "3", "1", "1", "1", "2", "3", "5", "m", "q", monkeypatch=monkeypatch)
+    assert [one.scans for one in seen] == [True, False, False, False]
+    assert [one.check_pace for one in seen] == [False, True, False, False]
+    assert [one.check_passes for one in seen] == [False, False, True, False]
+    assert [one.check_corners for one in seen] == [False, False, False, True]
 
 
 def test_adding_to_the_map_turns_off_every_command_it_is_not(capsys, tmp_path, monkeypatch):

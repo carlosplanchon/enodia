@@ -477,6 +477,17 @@ def test_what_the_answers_rest_on_is_what_its_script_reports(monkeypatch):
 
 
 @slow
+def test_which_corners_are_found_to_be_noted_late_is_what_its_script_reports(monkeypatch):
+    # The numbers the manual and the design notes give for `--check-corners`, and for what it
+    # does not take for a late corner.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_corners").report(out)
+    beside = DOLORES_GPS / "dolores-gps-corners.txt"
+    assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
+@slow
 def test_where_a_run_is_that_was_had_to_go_otherwise_is_what_its_script_reports(monkeypatch):
     # The numbers the design notes give for the scans that are handed to the run that takes
     # over, when how a run works out its answers is changed while it goes on.

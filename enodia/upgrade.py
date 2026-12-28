@@ -18,7 +18,7 @@ import os
 import re
 import textwrap
 from collections import deque
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from copy import copy
 from dataclasses import dataclass, replace
@@ -37,6 +37,7 @@ from enodia.fingerprint import (
     fingerprint_from_json,
     fingerprint_to_json,
     fingerprints_from,
+    is_source_of,
     map_in,
     map_lines,
     map_locked,
@@ -76,7 +77,6 @@ from enodia.sources import (
     Source,
     captures_in,
     how_placed,
-    source_from_json,
     source_name,
     source_to_json,
 )
@@ -164,7 +164,7 @@ def upgrade_map(map_path: str | Path, places: Iterable[str | Path]) -> list[Walk
         after = "".join(
             f"{line.written}\n"
             for line in lines
-            if line.one is not None or not _is_one_of(replaced, line.says)
+            if line.one is not None or not is_source_of(replaced, line.says)
         ).encode(errors="surrogateescape")
         # Read back before it takes the place of the other. The logs of some of these walks
         # may be gone, and then nothing but this file knows where they were.
@@ -201,12 +201,6 @@ def _unexplained(
         if source is None or (source.placed is None and source.schema <= MAP_SCHEMA):
             walks.setdefault(line.one.outing, []).append((line, line.one))
     return walks
-
-
-def _is_one_of(sources: Collection[str], says: Mapping[str, Any]) -> bool:
-    """Whether a line of a map is one of these sources."""
-    source = source_from_json(says)
-    return source is not None and source.name in sources
 
 
 def _completed(
@@ -397,6 +391,14 @@ class Files:
                 trusting = copy(careful)
                 trusting.trust_clock = True
                 yield trusting
+
+
+def from_here(path: Path) -> str:
+    """Where a file is, from the folder that somebody is in where it is inside of that."""
+    try:
+        return shown(str(path.relative_to(Path.cwd())))
+    except ValueError:
+        return shown(str(path))
 
 
 def _may_be_a_notebook(path: Path) -> bool:

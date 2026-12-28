@@ -31,7 +31,7 @@ import tempfile
 import textwrap
 import time
 from collections import Counter, deque
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -281,17 +281,21 @@ def _held_as(known: Iterable[Fingerprint], name: str, times: AbstractSet[datetim
 
     Under this very name, or under another one of the same walk with a scan
     taken at one of `times`: the same walk and the same moment is the same scan,
-    whatever the outing was called when it went in. See `add_to_map`.
+    whatever the outing was called when it went in. See `add_to_map`. A walk that
+    went in as two, by a notebook for each half, can have scans here of both, once
+    one of the two is corrected: it is the half that has the most of them.
     """
     token = outing_token(name)
-    for one in known:
-        if not one.outing:
-            continue
-        if one.outing == name:
-            return one.outing
-        if token and one.time in times and outing_token(one.outing) == token:
-            return one.outing
-    return None
+    held = Counter(
+        one.outing
+        for one in known
+        if one.outing
+        and (
+            one.outing == name
+            or (token and one.time in times and outing_token(one.outing) == token)
+        )
+    )
+    return held.most_common(1)[0][0] if held else None
 
 
 def fingerprints_from(result: Reconciliation, outing: str) -> list[Fingerprint]:
@@ -442,11 +446,13 @@ def write_map(
     fingerprints: Iterable[Fingerprint],
     unless_outing: str | None = None,
     sources: Iterable[Source] = (),
+    instead: bool = False,
 ) -> int:
     """Add fingerprints to a map file, all of them or none, and say how many.
 
     Each of `sources` goes in before the first of its fingerprints, and one that has none
-    here does not go in.
+    here does not go in. None of them goes in when the map holds `unless_outing` already, or
+    else, with `instead`, what it had of that outing is taken out for these to go in.
 
     One JSON object per line, the same shape as everything else Enodia writes.
     Unlike the log, which is appended to line by line because a walk that loses
@@ -466,10 +472,21 @@ def write_map(
     with map_locked(path) as target:
         before = target.read_bytes() if target.exists() else b""
         there, said = map_in(before)
-        if unless_outing is not None and _held_as(there, unless_outing, times) is not None:
-            # Asked under the lock and not before it, so that two runs adding the
-            # same outing cannot both find it absent and both put it on.
-            return 0
+        # Asked under the lock and not before it, so that two runs adding the
+        # same outing cannot both find it absent and both put it on.
+        held_as = None if unless_outing is None else _held_as(there, unless_outing, times)
+        if held_as is not None:
+            if not instead:
+                return 0
+            before = _without_outing(before, held_as)
+            there, said = map_in(before)
+            # The other half of a walk that went in as two is still there, and a scan goes in
+            # once: one that the corrected notebook now has too stays where it was.
+            token = outing_token(held_as)
+            taken = {one.time for one in there if token and outing_token(one.outing) == token}
+            prints = [one for one in prints if one.time not in taken]
+            if not prints:  # the walk is there twice over, in a map that somebody put together
+                return 0
         # As it was to the last byte, one that is no text among them. The map used to be put
         # into words for this and back, and one such byte in it, which is no obstacle to
         # finding yourself on that map, was the end of adding to it.
@@ -482,6 +499,28 @@ def write_map(
         added = "".join(f"{line}\n" for line in as_lines(prints, sources, already))
         put_in_place(target, before + added.encode())
     return len(prints)
+
+
+def _without_outing(written: bytes, outing: str) -> bytes:
+    """A map as it is written, without the fingerprints of one outing and without the sources
+    that nothing left in it is of. Every other line as it was, to the last byte."""
+    lines = [
+        (line, says or {}, None if says is None else fingerprint_from_json(says))
+        for line, says in map_lines(written.decode("utf-8", errors="surrogateescape"))
+    ]
+    left = {one.source for _, _, one in lines if one is not None and one.outing != outing}
+    gone = {one.source for _, _, one in lines if one is not None and one.outing == outing} - left
+    return "".join(
+        f"{line}\n"
+        for line, says, one in lines
+        if (not is_source_of(gone, says) if one is None else one.outing != outing)
+    ).encode(errors="surrogateescape")
+
+
+def is_source_of(names: Collection[str], says: Mapping[str, Any]) -> bool:
+    """Whether a line of a map is one of the sources with these names."""
+    source = source_from_json(says)
+    return source is not None and source.name in names
 
 
 def as_lines(
@@ -692,11 +731,12 @@ def add_to_map(
     streets: StreetMap | None = None,
     outing: str | None = None,
     gps: Whereabouts | None = None,
+    instead: bool = False,
 ) -> tuple[int, str]:
     """Reconcile one outing and add its scans to the map. Returns (added, outing).
 
     See `reconcile` for what each argument does, and `add_outing` for when an
-    outing is refused.
+    outing is refused, and for `instead`.
     """
     return add_outing(
         map_path,
@@ -708,10 +748,13 @@ def add_to_map(
             outing=outing,
             gps=gps,
         ),
+        instead,
     )
 
 
-def add_outing(map_path: str | Path, result: Reconciliation) -> tuple[int, str]:
+def add_outing(
+    map_path: str | Path, result: Reconciliation, instead: bool = False
+) -> tuple[int, str]:
     """Add a reconciled outing's scans to the map. Returns (added, outing).
 
     An outing already in the map is refused rather than added again: appending
@@ -731,6 +774,10 @@ def add_outing(map_path: str | Path, result: Reconciliation) -> tuple[int, str]:
     holds, is the outing being there already. Two notebooks for two parts of
     one walk share no scan and both go in, as they always did, and a name with
     no token in it, from a log written before there was one, is compared whole.
+
+    With `instead`, an outing already in the map is not refused: what the map had
+    of it is taken out, and these take its place. That is for a notebook that was
+    put right, whose walk is in the map as the notebook had it before.
     """
     name = outing_name(result)
     if not name:
@@ -741,10 +788,10 @@ def add_outing(map_path: str | Path, result: Reconciliation) -> tuple[int, str]:
     # asking and the writing.
     times = frozenset(one.time for one in prints if one.time is not None)
     held = _held_as(read_map(map_path), name, times)
-    if held is not None:
+    if held is not None and not instead:
         return 0, held
     sources = [] if result.source is None else [as_added(result.source, prints)]
-    return write_map(map_path, prints, unless_outing=name, sources=sources), name
+    return write_map(map_path, prints, name, sources, instead), name
 
 
 def as_added(source: Source, fingerprints: Iterable[Fingerprint]) -> Source:
@@ -1956,6 +2003,17 @@ class _Profile:
     shares: dict[str, tuple[float, ...]]  # each network's part of the direction at each of them
     line: StretchLine | None  # coordinates against the fraction
 
+    def cosines(self, heard: Mapping[str, float]) -> list[float] | None:
+        """How well what a scan hears (`_direction`) fits each point of the grid, or None where
+        it shares no network with the stretch."""
+        shared = sorted(heard.keys() & self.shares.keys())
+        if not shared:
+            return None
+        return [
+            sum(heard[key] * self.shares[key][index] for key in shared)
+            for index in range(len(self.grid))
+        ]
+
 
 def _length_of(on_stretch: Iterable[Fingerprint]) -> float:
     """How long a stretch is, in metres, or a block where nothing in the map says."""
@@ -2078,6 +2136,7 @@ class Levels:
         else:
             self.weigh = key_weights(fingerprints) if by_rarity else None
         self.fitted: dict[tuple[tuple[str, str], frozenset[int]], _Profile | None] = {}
+        self.heard_on: dict[tuple[str, str], frozenset[int]] = {}
 
     @classmethod
     def of(cls, fingerprints: Sequence[Fingerprint], by_rarity: bool | Rarity = True) -> Self:
@@ -2098,16 +2157,14 @@ class Levels:
         frequencies, and filled in (`filled_in`), as a run's scans are, on one.
         """
         on_stretch = self.by_stretch.get(key, [])
-        unheard: frozenset[int] = frozenset()
-        if heard_on is not None:
-            unheard = frozenset(
-                frequency
+        if key not in self.heard_on:  # which takes going through all that was heard there
+            self.heard_on[key] = frozenset(
+                network.frequency
                 for one in on_stretch
                 for network in one.networks
-                if network.identified
-                and (frequency := network.frequency) is not None
-                and frequency not in heard_on
+                if network.identified and network.frequency is not None
             )
+        unheard = frozenset() if heard_on is None else self.heard_on[key] - heard_on
         if (key, unheard) not in self.fitted:
             self.fitted[key, unheard] = _profile(
                 on_stretch, self.weigh, heard_on if unheard else None
@@ -2124,21 +2181,33 @@ class Levels:
         that shares no network with the scan.
         """
         profile = self.profile(place.key, heard_on)
-        if profile is None:
+        cosines = None if profile is None else profile.cosines(heard)
+        if profile is None or cosines is None:
             return None
-        shared = sorted(heard.keys() & profile.shares.keys())
-        if not shared:
-            return None
-        fits = []
-        for index, fraction in enumerate(profile.grid):
-            cosine = sum(heard[key] * profile.shares[key][index] for key in shared)
-            # Rounded, and then the nearest to where the matching put it: a
-            # stretch that says nothing about one point over another leaves it there.
-            fits.append((-round(cosine, 9), abs(fraction - place.fraction), fraction))
+        # Rounded, and then the nearest to where the matching put it: a
+        # stretch that says nothing about one point over another leaves it there.
         # Never empty: the point of the grid nearest any fingerprint is within a
         # step of it, and the fit there has that fingerprint's full weight.
-        best, _, fraction = min(fits)
+        best, _, fraction = min(
+            (-round(cosine, 9), abs(fraction - place.fraction), fraction)
+            for fraction, cosine in zip(profile.grid, cosines, strict=True)
+        )
         return -best, fraction, profile
+
+    def likeness(
+        self, key: tuple[str, str], networks: Iterable[SeenNetwork]
+    ) -> list[tuple[float, float]] | None:
+        """How like what the map heard at each point of a stretch a scan is: the points that
+        there is anything to say of, as fractions of it, each with the cosine there.
+
+        All of them nought for a scan that hears nothing that was heard down it, and None for a
+        stretch that the map has nothing to say of.
+        """
+        profile = self.profile(key, listened(networks))
+        if profile is None:
+            return None
+        cosines = profile.cosines(_direction(networks, self.weigh))
+        return list(zip(profile.grid, cosines or [0.0] * len(profile.grid), strict=True))
 
     def place(self, found: Location | None, networks: Iterable[SeenNetwork]) -> Location | None:
         """This answer, with its fraction where what the scan hears fits the stretch best.

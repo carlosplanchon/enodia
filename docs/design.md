@@ -2534,8 +2534,166 @@ are off, next to which way the rest of their outing is, since each has a lag of 
 put the three of them 8 m behind where the map has them, 6 m behind and 3 m ahead, and two passes
 that went opposite ways are as far apart as both lags together. By that it was 92% against 41%, and
 both passes were 8 m ahead or more at 75% of the late corners and at 2% of the others. That is
-finding out which corner to put right. It is worth having, and it is another thing to ask for, so it
-is measured and is not in the program yet.
+finding out which corner to put right, and it is another thing to ask for. It is what
+`--check-corners` does, by what comes next and not by this.
+
+## A corner noted late is told by its two blocks
+
+Every scan of a walk is placed between the times of two corners, and each of those is one press of a
+button or one line of a notebook. One that came half a minute late has some forty metres of a block
+on the block before it, and in a map that is where whoever walks there next is told that they are.
+Nothing in the notebook shows it, and `--map-blame` could follow an answer back to that very line
+and have nothing to say of it.
+
+**The pace of the walk says most of it.** From block to block the three walks of Dolores kept within
+6, 7 and 10% of the pace that they had around there. A corner noted late has the block before it
+taking longer than at that pace and the one after it less, and both by as many seconds as it was
+late. The pace is that of the six blocks nearest to the corner, without the two that it is between,
+and not that of the whole walk: on foot in Dolores it went from 1.3 to 1.7 m/s and back within
+forty minutes.
+
+**A wait looks like half of that, and a hurry like the other half.** Somebody stops to tie a shoe or
+to talk, nobody writes it down, and the block takes a minute longer. Somebody runs to catch a light,
+and it takes half of its time. Those happen on every walk, and a check that took them for a corner
+noted late would be one more thing to be ignored. So what was measured at a corner is not set
+against a limit. It is set against each thing that would explain it:
+
+- the corner was noted so many seconds late, or early;
+- somebody waited beside it, on either block or at the corner;
+- somebody hurried down one of the two;
+- the walk went on at another pace from somewhere on those two blocks, as of somebody who got on a
+  bus, and each block takes what the ones on its side of there do;
+- the corner was right, and it is that of another walk that was not.
+
+How badly each of them fits is how far it leaves what was measured, in times the doubt that there is
+about it, squared and added up. A corner is said to be off when the first fits better than any of
+the others by 5, or by 7 with the pace alone to go by, and by no less than what it leaves over
+itself, and when in that many seconds the walk went 15 m or more. A long block with nothing short
+after it is a wait, however long it is.
+
+The hurry and the bus were not there at first. Nobody gets down a block in half the time, it seemed,
+so the short one gave a corner away, and no wait that was tried had one named. Then each block of
+the three walks was gone down in half of its time, one after another, and by the pace alone 91 of
+the 126 had a corner named beside them. With the hurry among the explanations 3 have. Then the walks
+went on at twice their pace from one corner after another, and 35 of 117 were named, and at three
+times it from three quarters of the way down a block, where 60 of 114 had one named. With that one
+among them too none has by the pace alone, and with the map no more than 2 of the 126.
+
+**Two things are just like it by the pace alone.** Whoever waits at a corner, and makes up for it on
+the block after the next one, leaves the one in between with the two blocks of a corner noted late.
+With 20 s of wait, 102 of 117 of those were named by the pace alone. And a corner whose coordinates
+are off along the street has one block that looks longer than it is and one that looks shorter: with
+30 m of it, 51 of 123 were. There is nothing in the pace to tell either by, and the report says so
+wherever it names a corner by that. With the map they were 8, 7 of them where the others had not
+been down both of the blocks, and 6.
+
+**What other walks heard says the rest.** Where the map has others down both of the blocks, the
+corner is put at each second that it may have been passed at, the scans before and after it are
+shared out down the two blocks, and at one of those seconds they hear what the others heard where
+that puts them. When the walk got to the corner and when it went on from it are asked apart. At a
+corner that was noted late they are one moment, and at one where somebody waited they are two. How
+far from where the map has a pass the others put it had been tried before, for `--map-blame`, and
+did not tell which corner it was. This does, because it asks when the corner was passed and not how
+far off a pass is. Three things had to be seen to first:
+
+- **Each walk has a lag.** A scan is dated when its sweep ends and has heard the street of some
+  seconds before, by a sweep of its own length on every walk. Two that went down a block the same
+  way are off by the difference of their two lags, and two that went opposite ways by the sum, so
+  the others have a walk late on some of its blocks and early on the rest. Both numbers are worked
+  out from all of its corners together and taken out. What the others then said of the corners that
+  a GPS had timed was 2.4 s off, and it had been 4.7 s off with one number for all of them.
+- **It may be the other one that was noted late.** The corner of the walk that is right then looks
+  early by as much. But both of its blocks take what they take, and that is the last of the
+  explanations. The notebook of another walk was given a corner 25 seconds off in 56 different
+  places, that walk was the map, and none of the corners of the one that was right was named for it.
+- **A walk that is in the map agrees with itself.** So nothing that the map heard while the walk was
+  going on has a say, which leaves out a second laptop that went along as well: it was placed by the
+  very same notes.
+
+**A corner with a block on one side alone needs the others.** That is the first one and the last,
+and each of the two lines of a stop. Its one block is long or short, and a wait or a hurry explains
+that as well as a late note does, so by the pace alone nothing is said of it. What others heard does
+tell of one that was noted before the walk got there, or after it had gone on. With a stop of a
+minute made at every other corner, and one of its two lines 25 s off that way, 102 of 118 were named
+and no other was. The other way round somebody stood there for longer than the notebook says. Where
+they stood was asked too, by what they were hearing meanwhile, and a wait 30 m down the block still
+came out as one at the corner in up to 36 of 123. So nothing is said of those.
+
+**One corner that is off makes three look off.** The block after it is too short for the next one as
+well, and what others heard is at odds with both of its neighbours. So what explains the most is put
+right first, and the walk is looked at again as if it had been noted so, until there is no more.
+
+**And some of them hide each other.** Two in a row that are late alike have the block between them
+as long as it should be, so neither has a long block on one side and a short one on the other. One
+at a time, 7 of 222 such corners were found. When one of the two is later than the other, each has
+two blocks that say something else of it. And a corner that is right, between two that are late, has
+the very blocks of an early one, and it was the one that got named.
+
+So the pace is asked about the whole walk and not about a corner: which of them would have to be
+struck out of the notebook for what is left of it to go at its pace? Without a corner the two blocks
+beside it are one, and that takes what the two take whenever the corner was passed. Each corner that
+is struck out costs the 7 that it takes to say of one that it is off. Each block that is left costs
+how far it is from the pace, and never more than twice those 7, since it may have been waited on or
+hurried down. The cheapest account of the walk is come by from one end of it to the other.
+
+The last of those was missing at first, as the hurry had been, and what somebody had waited was
+shared out among the corners after it. In thirty notebooks with every corner as it was noted, and
+three waits in each that nobody had written down, 51 corners were named by the pace alone. Now none
+is.
+
+That is only how they are come by. With enough of them put somewhere else there is nothing that some
+corners in a row do not explain, so each has then to be off by itself, with the others right and by
+what other walks heard too. This is how many were named with several off at once, by 20 to 35 s and
+at random, and with two of them in a row:
+
+| | with the other two walks in the map | right ones named | by the pace alone | right ones named |
+|---|---:|---:|---:|---:|
+| one corner in every 20 | 59 of 60 | 0 | 59 of 60 | 0 |
+| one in every 7 | 166 of 170 | 0 | 167 of 170 | 0 |
+| one in every 4 | 285 of 300 | 1 | 267 of 300 | 2 |
+| one in every 7, and three waits | 139 of 170 | 0 | 127 of 170 | 13 |
+| two in a row, both by 25 s | 215 of 222 | 1 | 215 of 222 | 1 |
+| two in a row, by 20 and 40 s | 380 of 388 | 0 | 368 of 388 | 0 |
+| two in a row, 25 s late and 25 s early | 172 of 176 | 0 | 174 of 176 | 0 |
+
+Whoever stands at the lights has a walk like the one with three waits, and there the pace alone is
+not to be trusted with several off. Two things it does not tell at all. One is a corner beside a
+block that was waited on, which may have been waited on for that much longer. The other is five in a
+row or more that are off alike, where a wait at one end and a hurry at the other are the simpler
+account.
+
+**A notebook that is all of it late has no corner that is.** Every block is as long as it should be,
+and the check used to say that none of the corners looked off, which was true and no help. Where
+there are others, all of the corners are moved together, and at some number of seconds the whole walk
+hears what they heard. As they were noted, those of the three walks were within 6 s of it, and with
+every corner 20 or 40 s late or early it gave those seconds and that. From 15 s on it is said. The
+same notebooks without their seconds come out 26 to 44 s early, and they are: each time is read as
+the start of its minute.
+
+This is what it finds, with one corner at a time noted late or early, every corner of each of the
+three walks (`dolores-gps-corners.txt`):
+
+| noted off by | 10 s | 15 s | 20 s | 30 s |
+|---|---:|---:|---:|---:|
+| with the other two walks in the map | 101 of 258 | 206 of 258 | 228 of 256 | 189 of 198 |
+| by the pace alone | 13 of 258 | 115 of 258 | 214 of 256 | 183 of 198 |
+
+What it gave for the right time was some 2 s off at the median. In 3 of those 1,940 notebooks it
+named a corner that was right, the one beside it. With the corners as they had been noted it named
+none, and none after any of 774 waits of 20 seconds to three minutes that nobody had written down.
+Of the ones that are missing at 30 s the two ends are 6 of the 9 with the map, and 10 of the 15
+without it. The numbers of the rule were chosen on these same three, two of them at a walk and one
+at some 10 km/h, in one town of hundred-metre blocks, and another that comes out otherwise would be
+worth more than any of this. So the report says of each walk how many seconds off a corner of it has
+to be, by the pace that it had.
+
+**Nothing is put right without being asked.** What it gives is a time that would fit, and whoever
+walked was there. They may remember that they stood at that corner, and then the notebook says so on
+two lines and the time in it was right. So it is written into another file, with when each was noted
+beside it, and the notebook is left alone. And the map goes on refusing a walk it has, since that is
+what keeps one from being counted twice. `--replace` is for whoever means it: that walk's lines are
+taken out, and its source with them where nothing else in the map is of it, and every other line
+stays as it is, to the last byte.
 
 ## A temporary file is a name somebody else can get to first
 

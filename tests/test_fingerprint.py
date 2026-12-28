@@ -3453,6 +3453,22 @@ def test_the_levels_leave_out_what_the_scan_could_not_hear():
     assert fingerprint.Levels.of(old).place(answer_at(0.5), alone).place.fraction > 0.5
 
 
+def test_every_point_of_a_stretch_says_how_like_it_a_scan_is():
+    levels = fingerprint.Levels.of(graded_block())
+    key = Place("Alfa", "Bravo", 0.0).key
+    for fraction in (0.05, 0.5, 0.95):
+        there = levels.likeness(key, slope(fraction))
+        assert [where for where, _ in there] == sorted(where for where, _ in there)
+        best, cosine = max(there, key=lambda one: one[1])
+        placed = levels.place(answer_at(0.5), slope(fraction))
+        assert best == placed.place.fraction
+        assert round(cosine, 9) == placed.rssi_cosine
+    # One that hears nothing of what was heard there is like no point of it, and a stretch
+    # that nobody has been down has no points.
+    assert {cosine for _, cosine in levels.likeness(key, [net("Ajena", -50)])} == {0.0}
+    assert levels.likeness(Place("Charlie", "Delta", 0.0).key, slope(0.5)) is None
+
+
 @pytest.mark.parametrize("heard_on", [None, TWO_FOUR], ids=["all it heard", "one band"])
 @pytest.mark.parametrize("by_rarity", [True, False])
 def test_the_shares_of_a_fit_add_up_to_it(by_rarity, heard_on):

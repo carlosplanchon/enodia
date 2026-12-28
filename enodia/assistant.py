@@ -1097,6 +1097,7 @@ def reconcile_menu(session: Session) -> Screen | None:
             ("2", "Does reading the pace beat the clock?"),
             ("3", "One block walked twice: do the passes agree?"),
             ("4", "Add it to the map"),
+            ("5", "Was a corner of the notebook noted late, or early?"),
             ("m", "Main menu"),
         ],
         default="",
@@ -1117,8 +1118,10 @@ def reconcile_menu(session: Session) -> Screen | None:
             scans=chosen == "1",
             check_pace=chosen == "2",
             check_passes=chosen == "3",
-            # The clock against the pace is a question about doing without one.
-            gps=None if chosen == "2" else as_typed(session.gps),
+            check_corners=chosen == "5",
+            # The clock against the pace is a question about doing without one, and so is
+            # whether a corner was noted when it was passed.
+            gps=None if chosen in ("2", "5") else as_typed(session.gps),
             streets=as_typed(session.streets),
         )
     )

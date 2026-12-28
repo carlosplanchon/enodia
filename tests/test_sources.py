@@ -308,6 +308,95 @@ def test_a_walk_in_two_notebooks_is_two_sources(tmp_path):
     assert (one.placed.notebook.file, other.placed.notebook.file) == ("ida.txt", "vuelta.txt")
 
 
+# --- a walk that takes the place of itself -------------------------------------
+
+
+def test_a_walk_put_in_again_takes_the_place_of_what_the_map_had_of_it(tmp_path):
+    log, note, *_ = files(tmp_path)
+    mapa, right = tmp_path / "mapa.jsonl", tmp_path / "bien.txt"
+    other = jsonl(tmp_path / "otro.jsonl", scans("0" * 32, 1000))
+    later = NOTEBOOK.replace("17:0", "17:1").replace("17:10:10", "17:17:00")
+    (tmp_path / "otra.txt").write_text(later.replace("17:11:50", "17:18:00"), encoding="utf-8")
+    add_to_map(mapa, log, note)
+    old = mapa.read_bytes()
+    # What other programs left in it is kept, down to a byte that is no text and a line that
+    # says nothing, and so is another walk.
+    add_to_map(mapa, other, tmp_path / "otra.txt")
+    others = mapa.read_bytes()[len(old) :] + b'{"note": "caf\xe9"}\nnada\n'
+    mapa.write_bytes(old + others)
+    right.write_text(NOTEBOOK.replace("17:01:50", "17:01:20"), encoding="utf-8")
+
+    assert add_to_map(mapa, log, right)[0] == 0
+    assert mapa.read_bytes() == old + others
+    many, name = add_to_map(mapa, log, right, instead=True)
+    assert (many, name) == (33, f"{at(10).isoformat()}/{NAME}")
+    assert mapa.read_bytes().startswith(others)
+    fresh = tmp_path / "nuevo.jsonl"
+    add_to_map(fresh, log, right)
+    assert mapa.read_bytes() == others + fresh.read_bytes()
+    # The same way once more is the same map.
+    assert add_to_map(mapa, log, right, instead=True)[0] == 33
+    assert mapa.read_bytes() == others + fresh.read_bytes()
+
+
+def test_one_that_is_not_in_the_map_goes_in_as_any_other(tmp_path):
+    log, note, *_ = files(tmp_path)
+    mapa, other = tmp_path / "mapa.jsonl", tmp_path / "otro.jsonl"
+    assert add_to_map(mapa, log, note, instead=True)[0] == add_to_map(other, log, note)[0] == 33
+    assert mapa.read_bytes() == other.read_bytes()
+
+
+def test_the_other_half_of_a_walk_stays_when_one_is_put_right(tmp_path):
+    log, *_ = files(tmp_path)
+    first, second, right = (tmp_path / f"{name}.txt" for name in ("ida", "vuelta", "bien"))
+    corners = NOTEBOOK.splitlines(keepends=True)
+    first.write_text("".join(corners[:2]), encoding="utf-8")
+    second.write_text("17:01:51 A y C @ -34.9, -56.199\n" + corners[2], encoding="utf-8")
+    mapa = tmp_path / "mapa.jsonl"
+    for note in (first, second):
+        add_to_map(mapa, log, note)
+    halves = {one.outing: one.source for one in read_map(mapa)}
+    mine, other = halves.values()
+    # Ten seconds more of the walk are now of the first half, and the map has them of the
+    # other: two scans, that stay where they were, since each of them was heard once.
+    right.write_text(corners[0] + corners[1].replace("17:01:50", "17:02:00"), encoding="utf-8")
+    many, name = add_to_map(mapa, log, right, instead=True)
+    assert many == 21
+    now = read_map(mapa)
+    assert len({one.time for one in now}) == len(now) == 33
+    assert {one.outing for one in now} == halves.keys() and name in halves
+    assert other in read_sources(mapa) and mine not in read_sources(mapa)
+    # And one that has more of the other half than of its own takes the place of that.
+    second.write_text("17:01:40 A y C @ -34.9, -56.199\n" + corners[2], encoding="utf-8")
+    assert add_to_map(mapa, log, second, instead=True)[0] == 12
+    assert len({one.time for one in read_map(mapa)}) == len(read_map(mapa)) == 33
+
+
+def test_nothing_is_taken_out_when_there_is_nothing_to_put_in_its_place(tmp_path):
+    # The same walk twice, in a map that somebody made out of two: by one notebook, and by
+    # another that begins ten seconds later and has it under another name for that.
+    log, note, *_ = files(tmp_path)
+    mapa, beside, later = (tmp_path / name for name in ("mapa.jsonl", "otro.jsonl", "tarde.txt"))
+    later.write_text(NOTEBOOK.replace("17:00:10", "17:00:20"), encoding="utf-8")
+    add_to_map(mapa, log, later)
+    add_to_map(beside, log, note)
+    twice = beside.read_bytes() + mapa.read_bytes()
+    mapa.write_bytes(twice)
+    later.write_text(NOTEBOOK.replace("17:00:10", "17:00:30"), encoding="utf-8")
+    assert add_to_map(mapa, log, later, instead=True)[0] == 0
+    assert mapa.read_bytes() == twice
+
+
+def test_a_walk_that_gave_itself_no_name_takes_its_place_by_when_it_began(tmp_path):
+    log = jsonl(tmp_path / "viejo.jsonl", scans(""))
+    note, mapa = tmp_path / "libreta.txt", tmp_path / "mapa.jsonl"
+    note.write_text(NOTEBOOK, encoding="utf-8")
+    add_to_map(mapa, log, note)
+    note.write_text(NOTEBOOK.replace("17:01:50", "17:01:20"), encoding="utf-8")
+    assert add_to_map(mapa, log, note, instead=True)[0] == 33
+    assert len(read_map(mapa)) == 33 and len(read_sources(mapa)) == 1
+
+
 # --- what a source is called ---------------------------------------------------
 
 

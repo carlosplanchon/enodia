@@ -1,0 +1,72 @@
+Each outing with the other two as the map.
+
+Every corner as it was noted
+                             named   heard by others   all of them late by   its pace within   shows from
+September                  0 of 39                39                  -6 s                6%         19 s
+December                   0 of 39                39                  -6 s                7%         21 s
+this one                   0 of 51                34                   2 s               10%         24 s
+
+One corner noted late, or early, on the map of the other two: how many of them are named
+                                10 s        15 s        20 s       30 s
+September                   20 of 78    59 of 78    73 of 78   76 of 78
+December                    26 of 78    65 of 78    68 of 78   76 of 78
+this one                   55 of 102   82 of 102   87 of 100   37 of 42
+the two ends, of those       1 of 12     2 of 12     4 of 11    4 of 10
+another one named                  0           0           0          0
+off by, at the median            1 s         2 s         2 s        2 s
+
+One corner noted late, or early, by its pace alone: how many of them are named
+                               10 s        15 s        20 s       30 s
+September                   4 of 78    25 of 78    65 of 78   74 of 78
+December                    1 of 78    24 of 78    64 of 78   73 of 78
+this one                   8 of 102   66 of 102   85 of 100   36 of 42
+the two ends, of those      0 of 12     0 of 12     0 of 11    0 of 10
+another one named                 1           0           1          1
+off by, at the median           3 s         2 s         2 s        2 s
+
+A stop of 60 s on two lines, with the map: how many have one of the two named
+                           as noted   25 s late   25 s early   another one
+when it was got to          0 of 63     2 of 63     52 of 58             0
+when it was left            0 of 63    50 of 60      2 of 63             0
+
+A wait at a corner, or on the way, that nobody wrote down: how many have a corner named
+                              20 s      60 s     180 s
+once it is noted           0 of 43   0 of 43   0 of 43
+halfway to the next        0 of 43   0 of 43   0 of 43
+before the next            0 of 43   0 of 43   0 of 43
+once it is noted *         0 of 43   0 of 43   0 of 43
+halfway to the next *      0 of 43   0 of 43   0 of 43
+before the next *          0 of 43   0 of 43   0 of 43
+* by the pace alone
+
+What else is no corner noted late: how many have one named
+                           with the map   by others' word   by the pace alone
+a block in half its time       2 of 126                 0            3 of 126
+a block in 0.7 of it           0 of 126                 0            0 of 126
+on at twice the pace           1 of 126                 1            0 of 126
+on at half the pace            2 of 126                 1            1 of 126
+20 s of wait made up for       8 of 117                 1          102 of 117
+coordinates 30 m off           6 of 123                 4           51 of 123
+
+A corner noted 25 s late, or early, in the notebook of another outing, that being the map:
+0 of 56 have one of this one named.
+
+Several corners noted 20 to 35 s late or early at once: how many of them are named
+                           with the map   another one   by the pace alone   another one
+one in 20                      59 of 60             0            59 of 60             0
+one in 7                     166 of 170             0          167 of 170             0
+one in 4                     285 of 300             1          267 of 300             2
+none, and three waits            0 of 0             0              0 of 0             0
+one in 7, and three waits     139 of 170             0          127 of 170            13
+
+Two corners in a row noted late or early: how many of them are named
+                           with the map   another one   by the pace alone   another one
+25 s, both of them           215 of 222             1          215 of 222             1
+20 s one and 40 s the other     380 of 388             0          368 of 388             0
+25 s, one late and one early     172 of 176             0          174 of 176             0
+
+Every corner noted so much later: how late it says that all of them are
+                           -40 s   -20 s    0 s   20 s   40 s   no seconds
+September                  -46 s   -26 s   -6 s   14 s   34 s        -44 s
+December                   -46 s   -26 s   -6 s   14 s   34 s        -40 s
+this one                   -38 s   -18 s    2 s   22 s   42 s        -26 s

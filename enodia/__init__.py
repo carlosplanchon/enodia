@@ -9,6 +9,7 @@ from importlib.metadata import version
 __version__ = version("enodia")
 
 from enodia.button import ButtonMarker, InputDevice, find_button_devices, list_input_devices
+from enodia.corners import check_corners
 from enodia.draw import Frame, svg_map
 from enodia.fingerprint import (
     Fingerprint,
@@ -92,6 +93,7 @@ __all__ = [
     "WifiMonitor",
     "add_to_map",
     "battery",
+    "check_corners",
     "check_map",
     "check_pace",
     "check_passes",

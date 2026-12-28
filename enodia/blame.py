@@ -53,7 +53,7 @@ from enodia.reconcile import distance_metres, folded, is_stop, named
 from enodia.replay import Moment, Rerun, RunCheckError
 from enodia.sources import Source, by_what, file_called
 from enodia.streets import east_north
-from enodia.upgrade import Files
+from enodia.upgrade import Files, from_here
 
 # A scan of a walk, by its cycle and by when it was: the first is None in a log from before
 # cycles were counted.
@@ -665,14 +665,6 @@ def _corner_left(one: MapPass) -> str:
     return shown(start if folded(mark) == one.place.key[0] else end)
 
 
-def _from_here(path: Path) -> str:
-    """Where a file is, from the folder that somebody is in where it is inside of that."""
-    try:
-        return shown(str(path.relative_to(Path.cwd())))
-    except ValueError:
-        return shown(str(path))
-
-
 def _source_said(source: Source, written: Written | None) -> list[str]:
     """Where an outing came from, a file to a line, and what there is to know of each before
     going by what it says: that it is not where it was looked for, or has changed since."""
@@ -686,7 +678,7 @@ def _source_said(source: Source, written: Written | None) -> list[str]:
         )
     rows = []
     for what, read, path, same in files:
-        said = file_called(read) if path is None else _from_here(path)
+        said = file_called(read) if path is None else from_here(path)
         if written is not None and path is None:
             said += ", not found"
         elif not same:
