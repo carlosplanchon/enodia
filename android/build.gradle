@@ -29,6 +29,27 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    def signingStore = System.getenv('ENODIA_ANDROID_KEYSTORE_FILE')
+    def signingPassword = System.getenv('ENODIA_ANDROID_KEYSTORE_PASSWORD')
+    def signingAlias = System.getenv('ENODIA_ANDROID_KEY_ALIAS')
+    def signingKeyPassword = System.getenv('ENODIA_ANDROID_KEY_PASSWORD')
+    if (signingStore && signingPassword && signingAlias && signingKeyPassword) {
+        signingConfigs {
+            release {
+                storeFile file(signingStore)
+                storePassword signingPassword
+                keyAlias signingAlias
+                keyPassword signingKeyPassword
+            }
+        }
+        buildTypes {
+            release {
+                signingConfig signingConfigs.release
+                minifyEnabled false
+            }
+        }
+    }
 }
 
 def stageEnodia = tasks.register('stageEnodia', Sync) {

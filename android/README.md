@@ -18,7 +18,7 @@ Con el límite de Android activo, Enodia pide un escaneo aproximadamente cada 31
 
 ## Compilar desde el código
 
-Requiere JDK 17, Python 3.11, Gradle 8.10.2 y las herramientas de Android SDK 35. El APK admite Android 8 o superior, con ARM de 32 o 64 bits o x86 de 64 bits.
+Requiere JDK 17, Python 3.11, Gradle 8.10.2 y las herramientas de Android SDK 35. El APK admite Android 8 o superior, con ARM de 32 o 64 bits o x86 de 64 bits. Para que los APKs de Actions se actualicen entre sí y conserven los datos locales, configurá en GitHub los secretos `ENODIA_ANDROID_KEYSTORE_BASE64`, `ENODIA_ANDROID_KEYSTORE_PASSWORD`, `ENODIA_ANDROID_KEY_ALIAS` y `ENODIA_ANDROID_KEY_PASSWORD` con una clave privada persistente. Sin esos secretos, Actions publica una build de prueba firmada por el runner y Android puede exigir reinstalar la app para pasar a otra build.
 
 ```sh
 sdkmanager 'platforms;android-35' 'build-tools;35.0.0'

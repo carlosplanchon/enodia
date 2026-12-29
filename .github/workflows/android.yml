@@ -25,8 +25,25 @@ jobs:
         with:
           python-version: '3.11'
       - name: Build and verify the APK
+        id: apk
+        env:
+          ENODIA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ENODIA_ANDROID_KEYSTORE_BASE64 }}
+          ENODIA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ENODIA_ANDROID_KEYSTORE_PASSWORD }}
+          ENODIA_ANDROID_KEY_ALIAS: ${{ secrets.ENODIA_ANDROID_KEY_ALIAS }}
+          ENODIA_ANDROID_KEY_PASSWORD: ${{ secrets.ENODIA_ANDROID_KEY_PASSWORD }}
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
+          if [[ -n "$ENODIA_ANDROID_KEYSTORE_BASE64" && -n "$ENODIA_ANDROID_KEYSTORE_PASSWORD" && -n "$ENODIA_ANDROID_KEY_ALIAS" && -n "$ENODIA_ANDROID_KEY_PASSWORD" ]]; then
+            export ENODIA_ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/enodia-release.keystore"
+            echo "$ENODIA_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ENODIA_ANDROID_KEYSTORE_FILE"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            APK_TASK=assembleRelease
+            APK_PATH=android/build/outputs/apk/release/enodia-android-release.apk
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            APK_TASK=assembleDebug
+            APK_PATH=android/build/outputs/apk/debug/enodia-android-debug.apk
+          fi
           if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
@@ -35,10 +52,11 @@ jobs:
             --output "$RUNNER_TEMP/gradle.zip"
           echo "31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26  $RUNNER_TEMP/gradle.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
-          "$RUNNER_TEMP/gradle-8.10.2/bin/gradle" -p android --no-daemon assembleDebug lintDebug testDebugUnitTest
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify android/build/outputs/apk/debug/enodia-android-debug.apk
+          "$RUNNER_TEMP/gradle-8.10.2/bin/gradle" -p android --no-daemon "$APK_TASK" lintDebug testDebugUnitTest
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK_PATH"
+          echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: enodia-android-apk-${{ github.sha }}
-          path: android/build/outputs/apk/debug/enodia-android-debug.apk
+          path: ${{ steps.apk.outputs.apk_path }}
           if-no-files-found: error
