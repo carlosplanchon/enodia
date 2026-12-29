@@ -44,6 +44,7 @@ from enodia.fingerprint import (
     read_map,
     read_sources,
 )
+from enodia.merge import merge_maps
 from enodia.netlog import read_log
 from enodia.reconcile import NotebookError, Waypoint, button_marks, reconcile
 from enodia.upgrade import Files
@@ -1181,6 +1182,59 @@ def test_each_walk_of_a_map_is_asked_by_the_notebook_that_placed_it(tmp_path, ma
     assert unwrapped(" ".join(well[1:])) == (
         f"None of the 13 corners of {there} looks noted at the wrong time."
     )
+
+
+def test_a_walk_that_a_map_has_by_two_notebooks_is_asked_of_each(tmp_path, mapa):
+    # The one that goes before says a line more, and nothing from the seventh corner on, so
+    # the rest is by the other, whose lines are numbered otherwise. All of it was asked of the
+    # notebook of its first scan.
+    folder, ours, theirs = tmp_path / "paseos", tmp_path / "nuestro.jsonl", tmp_path / "suyo.jsonl"
+    log, note = walked(folder, late={3: 30, 9: 30})
+    add_to_map(ours, log, note, by_movement=True)
+    _, other = walked(folder, note="otra")
+    rows = other.read_text("utf-8").splitlines(keepends=True)[:7]
+    clock, _, corner = rows[2].partition(" ")
+    rows.insert(3, f"{clock[:-1]}{int(clock[-1]) + 1} {corner}")  # a second at that corner
+    other.write_text("".join(rows), encoding="utf-8")
+    add_to_map(theirs, log, other)
+    merge_maps(mapa, [ours, theirs])
+    *_, one, rest = check_map_corners(
+        read_map(mapa), read_sources(mapa), Files([folder, tmp_path / "otros"])
+    )
+    assert one.outing == rest.outing and one.notebook == str(other)
+    assert (one.checked.off, len(one.checked.points)) == ((), 8)
+    # The corner that it has late where the map goes by the other puts nothing anywhere.
+    assert rest.notebook == f"{note}, lines 7 to 13," and len(rest.checked.points) == 7
+    assert off(rest.checked) == {3: pytest.approx(30, abs=5)}
+    said = unwrapped(format_walk_check(rest, "mapa.jsonl"))
+    assert f"1 of the 7 corners of {note}, lines 7 to 13, looks noted at the wrong time: " in said
+    assert "time: line 10, " in said
+    # And neither part is another outing that was down the same blocks.
+    assert "by what 2 other outings of mapa.jsonl heard" in said
+    # Nor are the two parts of one of those.
+    known = read_map(mapa)
+    half = [one for one in known if SECOND in one.outing][60:]
+    halves = [replace(one, outing=f"vuelta/{SECOND}") if one in half else one for one in known]
+    assert len({one.outing for one in halves}) == 4
+    *_, rest = check_map_corners(halves, read_sources(mapa), Files([folder, tmp_path / "otros"]))
+    assert "by what 2 other outings of" in unwrapped(format_walk_check(rest, "mapa.jsonl"))
+
+
+def test_a_map_that_has_a_walk_twice_is_asked_of_the_notebook_of_each(tmp_path, mapa):
+    # As `cat` leaves two that both have it, one of them with a corner put right.
+    folder = tmp_path / "paseos"
+    was, now = tmp_path / "antes.jsonl", tmp_path / "ahora.jsonl"
+    log, note = walked(folder, late={5: 30})
+    add_to_map(was, log, note)
+    _, right = walked(folder, note="bien")
+    add_to_map(now, log, right)
+    with mapa.open("ab") as file:
+        file.write(was.read_bytes() + now.read_bytes())
+    *_, one, other = check_map_corners(
+        read_map(mapa), read_sources(mapa), Files([folder, tmp_path / "otros"])
+    )
+    assert (one.notebook, other.notebook) == (str(note), str(right))
+    assert off(one.checked) == {5: pytest.approx(30, abs=3)} and other.checked.off == ()
 
 
 def test_one_pressed_with_the_button_is_read_with_the_marks_of_its_log(tmp_path, mapa):

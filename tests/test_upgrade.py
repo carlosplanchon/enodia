@@ -15,9 +15,9 @@ from test_geotag import at, gps, jsonl, route
 from test_sources import MADE_WITH, NAME, NOTEBOOK, STOPPED, digest, files, lines, scans
 
 from enodia import cli, upgrade
-from enodia.fingerprint import add_to_map, read_map, read_sources
+from enodia.fingerprint import add_to_map, read_map, read_sources, untold, write_map
 from enodia.netlog import one_line
-from enodia.sources import FileRead
+from enodia.sources import FileRead, Replaced
 from enodia.streets import read_streets
 from enodia.track import GpsTrack
 from enodia.upgrade import Files, UpgradeError, format_upgrade, upgrade_map
@@ -393,6 +393,63 @@ def test_two_notebooks_for_two_parts_of_a_walk_are_told_apart(walk, tmp_path):
     assert mapa.read_bytes() == built
 
 
+def test_a_walk_that_two_maps_had_otherwise_is_found_by_the_notebook_of_each(walk, tmp_path):
+    # Put together, it is part by one of them and part by the other, under the one name since
+    # both begin at the same scan. No notebook gives the places of the two parts at once.
+    log, note, *_, mapa = walk
+    half = note.with_name("media.txt")
+    corners = NOTEBOOK.replace("17:01:50", "17:01:20").splitlines(keepends=True)
+    half.write_text("".join(corners[:2]), encoding="utf-8")
+    parts = {}
+    for one in (half, note):
+        other = tmp_path / f"{one.stem}.jsonl"
+        add_to_map(other, log, one)
+        known = read_map(older(other))
+        parts[untold(NAME, known)] = known
+    (first, some), (second, whole) = parts.items()
+    assert first.name != second.name and len(some) == 15
+    write_map(
+        mapa,
+        [
+            *(replace(one, source=first.name) for one in some),
+            *(replace(one, source=second.name) for one in whole[15:]),
+        ],
+        sources=[first, second],
+    )
+    assert len({one.outing for one in read_map(mapa)}) == 1
+    before = as_it_was(mapa)
+    found = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert [one.source.placed.notebook.file for one in found] == ["media.txt", "libreta.txt"]
+    assert [one.fingerprints for one in found] == [15, 18] and as_it_was(mapa) == before
+    assert set(read_sources(mapa)) == {one.source.name for one in found}
+    # Where both are by the same one after all, where they came from is said once.
+    built = tmp_path / "construido.jsonl"
+    add_to_map(built, log, note)
+    names = "1" * 16, "2" * 16
+    mapa.write_bytes(b"")
+    write_map(
+        mapa,
+        [replace(one, source=names[at >= 15]) for at, one in enumerate(whole)],
+        sources=[replace(second, name=one) for one in names],
+    )
+    assert len(upgrade_map(mapa, [log, note])) == 2 and mapa.read_bytes() == built.read_bytes()
+
+
+def test_a_walk_made_to_share_says_which_key_its_names_were_made_with(walk, tmp_path):
+    # As its log does, whether its notebook is at hand or not.
+    log, note, *_, mapa = walk
+    records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    records[0]["pseudonyms"] = "key-0123456789ab"
+    jsonl(log, records)
+    add_to_map(mapa, log, note)
+    older(mapa)
+    for there in ([log], [log, note]):
+        (found,) = upgrade_map(mapa, there)
+        assert (found.source.placed is None) == (len(there) == 1)
+        (source,) = read_sources(mapa).values()
+        assert source.pseudonyms == "key-0123456789ab"
+
+
 def test_the_walks_of_one_log_are_each_looked_for_in_it(walk, tmp_path):
     log, note, *_, mapa = walk
     jsonl(log, [*scans(**MADE_WITH), *scans("bbbb2222", 86400)])
@@ -439,12 +496,51 @@ def test_two_scans_of_one_second_that_heard_the_same_are_each_its_own(walk, tmp_
     assert [one.cycle for one in read_map(mapa)] == list(range(3, 36))
 
 
+def test_what_a_map_says_that_no_log_knows_stays_with_the_walk(walk, tmp_path):
+    # Who it is from, and what it was put in the place of. With the second gone, a copy from
+    # before the notebook was put right would undo it once the two were put together.
+    log, note, *_, mapa = walk
+    add_to_map(mapa, log, note)
+    built = mapa.read_bytes()
+    said = {"given_by": ("Ana",), "replaced": Replaced(2, ("0" * 16,), ((at(200), at(210)),))}
+    known = older(mapa) and read_map(mapa)
+    untold_ = replace(untold(NAME, known), **said)
+    known = [replace(one, source=untold_.name) for one in known]
+    mapa.write_bytes(b"")
+    write_map(mapa, known, sources=[untold_])
+    # First with its log alone, and then with the notebook that it was placed by too.
+    beside = note.rename(tmp_path / "libreta.txt")
+    (found,) = upgrade_map(mapa, [log])
+    assert found.source.log.sha256 == digest(log) and found.source.placed is None
+    (source,) = read_sources(mapa).values()
+    assert source == replace(found.source, **said) and source.name != untold_.name
+    (found,) = upgrade_map(mapa, [log, beside])
+    (source,) = read_sources(mapa).values()
+    assert source.placed is not None and source == replace(found.source, **said)
+    # Once more there is nothing to find out, and nothing to write.
+    there = mapa.stat().st_ino
+    upgrade_map(mapa, [log, beside])
+    assert mapa.stat().st_ino == there
+    first, *rows = lines(mapa)
+    assert rows == [json.loads(line) for line in built.splitlines()[1:]]
+    kept = {key: value for key, value in first.items() if key not in ("given_by", "replaced")}
+    whole = json.loads(built.splitlines()[0])
+    whole["placed"]["notebook"]["file"] = "libreta.txt"
+    assert kept == whole
+    # And where the map has the walk by that source already, it is what that one says.
+    mapa.write_bytes(built)
+    write_map(mapa, known, sources=[untold_])
+    (found,) = upgrade_map(mapa, [log, beside])
+    (source,) = read_sources(mapa).values()
+    assert len(read_map(mapa)) == 66 and source == replace(found.source, **said)
+
+
 def test_a_map_that_would_not_say_the_same_is_not_written(walk, tmp_path, monkeypatch, capsys):
     # The last thing before the file is replaced, for whatever nobody thought of.
     log, note, *_, mapa = walk
     add_to_map(mapa, log, note)
     before = older(mapa).read_bytes()
-    monkeypatch.setattr(upgrade, "_completed", lambda says, one, source: {**says, "fraction": 0})
+    monkeypatch.setattr(upgrade, "completed", lambda says, one, source: {**says, "fraction": 0})
     with pytest.raises(UpgradeError, match="left as it was"):
         upgrade_map(mapa, [tmp_path / "paseo"])
     assert cli.main(["--map", str(mapa), "--map-upgrade", str(tmp_path / "paseo")]) == 1

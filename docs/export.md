@@ -38,6 +38,15 @@ with the value, so a name that happens to read like an address cannot be tested 
 address space, and an address is folded to one spelling first, the way `netlog.address` folds it
 on the way in.
 
+**The log says which key it was, and not what the key is.** Two walks exported under two keys
+have no access point in common, down one street and on one afternoon, and nothing in either file
+said why. A map took both and had half of itself that nobody would ever find anything by. So the
+first scan of an exported log has `pseudonyms`, the name of the key: an HMAC of a word that is
+always the same, shortened as the others are. Whoever has the key gets the same one again, and
+whoever has not learns nothing of it. It does tell that two walks were exported with one key. So
+did the access points that both heard, wherever they went down one street, and the name of the
+card, which on most laptops is made from one and the same `wlan0`.
+
 **The notebook is rewritten and not patched.** `--geocode` keeps every byte of the notebook it
 edits, comments included, because there the operator's own notes are worth keeping. Here they
 are arbitrary prose about somebody's afternoon, and the only way to be certain none of it goes

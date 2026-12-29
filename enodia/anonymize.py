@@ -387,6 +387,22 @@ class Names:
         self.numbered[(kind, canonical)] = made
         return made
 
+    @property
+    def key_name(self) -> str:
+        """What the key of these names is called in the log that has them.
+
+        The access points of two walks exported under two keys have no name in common, down
+        the same street and on the same day, and nothing in the two files said why: a map took
+        both, and half of what it had was of no use to whoever was looked up in it. So the log
+        says which key it was, by a name that is made as the others are and tells nobody the
+        key. It is another one for each of the two shapes an address goes out in, since the
+        same access point does not go by the same name in both.
+
+        That two walks went out under one key could be told already, by the name of the card,
+        which on most laptops is made from one and the same `wlan0`.
+        """
+        return self.of("key", "as an address" if self.mac_shaped else "as a name")
+
 
 def _canonical(kind: str, value: str) -> str:
     """One spelling of a value, so that one thing gets one pseudonym.
@@ -739,7 +755,10 @@ def export_log(
         if out is None:
             withheld += 1
             continue
+        told = {name: out[name] for name in ("time", "event", "capture") if name in out}
         if record.is_scan:
+            if not scans:  # once, on its first scan, as a log says what is so of all of it
+                told["pseudonyms"] = names.key_name
             scans += 1
         # Counted by what identifies them after the substitution, which is the
         # address when there is one and the name when there is not: the same
@@ -750,7 +769,7 @@ def export_log(
             for one in out.get("networks", ())
             if one["bssid"] or one["ssid"]
         )
-        rows.append(one_line(out))
+        rows.append(one_line({**told, **out}))
     return rows, scans, len(seen), withheld
 
 

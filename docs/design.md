@@ -1919,9 +1919,11 @@ then took it a second time, every fingerprint of it doubled, and `--check-map` h
 out against the other and reported a map that knew the street from another day. So it is asked
 of the scans: one of the same walk, by its token, taken at the same moment as one the map holds
 is the outing being there already, whatever it was called when it went in. Two notebooks for two
-parts of one walk share no scan, and both still go in. A map that already holds a walk twice is
-not repaired, since which of the two placings is the right one is not something it knows, and
-`--check-map` names the two instead of measuring one against the other in silence.
+parts of one walk share no scan, and both still go in. A map that already holds a walk twice has it
+named by `--check-map`, instead of one measured against the other in silence. Which of the two
+placings is the right one is not something it knows. Whoever has the notebook that is right puts
+that one in the place of both with `--replace`, and [putting the map into
+itself](#two-maps-are-one-whoever-puts-them-together) leaves one of them.
 
 A network with nothing to identify it is kept in the log and left out of all of this. A network
 is known by its BSSID, or by its name when the backend gives no BSSID, which iwd sometimes does
@@ -2057,7 +2059,9 @@ went on changing a little more than for somebody standing still, which tells aga
 
 So the GPS decides the fraction along a block and nothing else. The blocks stay the notebook's,
 and the map does not say which of its scans a GPS placed or trust those more: on these numbers
-that would be a complication with nothing to show for it. Where the GPS cannot say, a scan keeps
+that would be a complication with nothing to show for it. Only where
+[two maps](#two-maps-are-one-whoever-puts-them-together) have one walk in two ways does the one by a
+GPS go before the other, since one of them has to. Where the GPS cannot say, a scan keeps
 its share of the way between the scans either side that it did place, because its share of the
 whole block could put it tens of metres behind the scan a second before.
 
@@ -2786,6 +2790,109 @@ beside it, and the notebook is left alone. And the map goes on refusing a walk i
 what keeps one from being counted twice. `--replace` is for whoever means it: that walk's lines are
 taken out, and its source with them where nothing else in the map is of it, and every other line
 stays as it is, to the last byte.
+
+## Two maps are one, whoever puts them together
+
+`cat` was how two maps were put together, and where no walk is in both it is as good a way as any.
+One that is in both was in the result twice. With a corner of the second outing of Dolores forty
+seconds late in one of the two, 68 of 122 answers on those streets were in doubt, against 31 with
+either of them alone. And that is the ordinary case and not an odd one: two people have a walk in
+common because one of them gave it to the other, and the corner was put right after that.
+
+What is put together is walks, then, and not lines. A scan happened once, so it goes in once,
+however many maps have it and wherever each of them has it. It is known by its walk and its moment,
+and a walk by the name it drew at random as it began, which is the one thing about it that nobody
+works out and nobody can change by working it out again.
+
+**No map goes first.** It would have been easy to have what the map holds stay and what comes fill
+in the rest, which is what `--map-add` does. Then the map of one person with another's in it is not
+the map of the other with the first one's in it, and where a street is depends from then on on which
+of two files somebody named first. So for each scan of a walk that two maps have in two ways, which
+of them goes in is told by what the two placings say of themselves and by nothing else: not by the
+map each is in, how much else that has or when it was put in. The one that was put right goes before
+the one that was not, one that says how it was placed before one that does not, and then whatever
+is known to put a scan nearer to where it was. The last of the reasons is none, the name of the
+placing, which is a hash, and is there so that everybody ends with the same one. When it comes to
+that the report says that nothing says which is right.
+
+With that the order stops mattering, and how many go at a time, and doing it again. The file is the
+same to the last byte, since its lines are in an order of their own too, and two people can see that
+they have the same map by comparing two digests. Nor is there anything to keep of what was put into
+what. A map that remembered it would be another one for each way of getting to it, and nothing that
+it is used for would come out any different.
+
+It was tempting to have the map choose. `--check-corners` can often tell which of two notebooks has
+a corner late, and it tells by the other walks that are in the map. So the answer changes with which
+of them are in it yet, and of three maps it would come out one way or another by which two were put
+together first. It is left for a person to ask, and `--replace` for them to settle it.
+
+**What was put right has to say so.** `--replace` took the lines of a walk out and put others in,
+and left no trace of it. Between that map and a copy of it from a month before there was then
+nothing to tell which was the later one by, and half of the time the correction would have been
+undone. So a placing says what it was put in the place of, and how many times over that was done. It
+is a count and not a date, because what has to be known is which of two was made by somebody who had
+seen the other, and that one counts one more than whatever it saw, whatever the clocks of the two
+laptops say. Two people who put one walk right on their own have the same count, and nothing says
+which of them is right, which is how it is.
+
+A scan can also be left with no place at all. The last corner turns out never to have been reached,
+and the notebook put right ends before it. Taking those scans out is not enough, since the copy from
+before has them and nothing in the map says that they are missing on purpose. So the placing says
+that as well, from which scan to which. It goes on saying it once none of its own scans is in the
+map any more, or a third map that has them would bring them back or not by which of the three went
+in first.
+
+**A walk by two notebooks is one walk.** Each scan is by the better of the placings that have it, so
+where the better notebook begins at a later corner the scans before that are by the other. What a
+map calls an outing says when its first scan with a place was, and so the two parts go by two names.
+That was so of a walk with a notebook for each half as well, and they were taken for two outings.
+With the third outing of Dolores by two notebooks, one of them without its first four corners and
+its last three, and the second outing in the map, `--check-map` located each part by the other,
+which had been down the next block a few seconds away: 1,085 of the 1,783 scans on their block and
+11.1 m off at the median. With the walk held out whole they are 986 and 12.5 m. It is the name that
+a walk gave itself that says which one it is, there as here. And what is asked of a notebook, which
+corner of it is late or whether it gives the places that the map has, is asked of each for the part
+that is by it.
+
+A map that holds a walk twice, made with `cat`, is taken for what it would be with each scan once.
+With `--replace` the copy that the notebook is of went out and the other stayed, with the scans that
+both had. The map from before that has them in both, and put together with it the copy that had gone
+out was the better of the two and came back for those.
+
+**What nobody knows is said to be so.** What Enodia 0.16.0 or earlier put in a map says nothing of
+how it was placed. It goes in as it was, with a source that says that nothing is known of it, and
+`--map-upgrade` is what finds out the rest, with the logs at hand. For a while it went in without
+one, since there was nothing to say there. Then which placing of the walk a scan was by could only
+be told by where all the scans beside it are, and with some lines taken out of one map by hand and
+some others out of another, what the two made was a third placing, and a different file once either
+of them was put in it again. Nor can such a source say that a scan has no place, where the walk gave
+itself no name: with none of its own scans left it could not say of which walk that was.
+
+**Two maps can have nothing to say to each other.** A walk that was exported has the names of its
+key for the access points, and one exported under another key has others for the very same ones.
+With the first two outings of Dolores in a map, the scans of the third were 14.1 m off at the
+median. With the second of them under another key they were 21.7 m off, and by the first one alone
+17.5: half of such a map finds nobody, and the answers of the other half were further off for it. So
+an export says which key it was, by a name made with that key, and walks that can have no name in
+common are not put in one map, by `--map-merge` or by `--map-add`. That is asked of what the names
+look like as well, since a walk as it was recorded says nothing of any key.
+
+**Who a walk is from** is what somebody says with `--from`, and never what a file or an account on
+the machine is called. A map is handed on, and with it whatever is written in it, so a person's name
+is there because somebody put it there.
+
+It was tried on maps made at random out of a few walks, with several scans in one second, a notebook
+for each half, corners put right, copies kept from any moment, two put together with `cat`, lines
+taken out by hand and lines of other programs. Three at a time they were put together in every
+order, in one go and one by one, and each result with itself and with the three again. In the end
+26,356 cases gave one file each whatever the order, with each scan in it once and none lost, and of
+39,959 walks put right along the way none was undone by the map from before it. Before that it had
+found what nobody had thought of: the copy that came back in a map that has a walk twice, which took
+some thousands of cases to turn up, that a walk which gave itself no name was another one once its
+first corner was put right, and that a map made with `cat` could say of one source that it had been
+put right and that it had not, and was taken at the last of its words. What is said above of maps
+from Enodia 0.16.0 or earlier it had not shown in 40,000 cases, since few of the maps that it made
+were like those. Nearly two of every three of the 26,356 are from runs with many of them.
 
 ## A temporary file is a name somebody else can get to first
 

@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -508,8 +509,10 @@ def test_what_a_walk_was_made_with_is_in_its_manifest_and_out_of_what_is_shared(
     }
     # Words that no digest and no pseudonym can hold by chance, and then the scans themselves.
     text = "".join(file.read_text() for file in public.iterdir())
-    for withheld in ("private-", "fw-7", "zz99", '"asked"', "took_ms", "5180", "c" * 40):
+    for withheld in ("private-", "fw-7", "zz99", '"asked"', "took_ms", "c" * 40):
         assert withheld not in text
+    # A frequency is four digits that a digest does hold, once in some 200 times that this is run.
+    assert not re.search(r"\b5180\b", text)
     scans = read_log(public / "outing.jsonl")
     assert [(one.capture, one.asked, one.took_ms) for one in scans] == [(None, None, None)] * 3
 

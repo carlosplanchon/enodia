@@ -261,6 +261,10 @@ class LogRecord:
     # and where the run had somebody after it (`enodia.replay.said_of`).
     # Both name streets, so `public_record` leaves the one out and the export the other.
     said: dict[str, Any] | None = None
+    # Which key made the names that a walk made to share has for its access points, on its first
+    # scan (`enodia.anonymize.Names.key_name`). None in every other log, whose networks go by
+    # the address each was heard with, and in an export by Enodia 0.16.0 or earlier.
+    pseudonyms: str | None = None
 
     @property
     def is_scan(self) -> bool:
@@ -703,6 +707,7 @@ def _record_from_json(fields: dict[str, Any], line: int | None = None) -> LogRec
         capture=_described(fields.get("capture")),
         ways=_described(fields.get("ways")),
         said=_described(fields.get("said")),
+        pseudonyms=text(fields.get("pseudonyms")),
         line=line,
     )
 
@@ -739,6 +744,7 @@ def record_to_json(record: LogRecord) -> dict[str, Any]:
         ("boottime", record.boottime),
         ("boot_id", record.boot_id),
         ("capture", record.capture),
+        ("pseudonyms", record.pseudonyms),
         ("ways", record.ways),
         ("outing", record.outing),
         ("interface", record.interface),

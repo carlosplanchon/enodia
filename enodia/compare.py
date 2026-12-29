@@ -1020,7 +1020,8 @@ def _or_dash(value: float | None, as_said: str) -> str:
     return "-" if value is None else as_said.format(value)
 
 
-def _listed(words: Sequence[str]) -> str:
+def listed(words: Sequence[str]) -> str:
+    """Some words as the list that a sentence has of them."""
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
@@ -1068,7 +1069,7 @@ def _made_with(found: Comparison) -> list[str]:
     if differ is not None:
         of_them = [one for one in differ if one != ASKED]
         told = (
-            f"By their logs the two differ in {_listed(of_them)}."
+            f"By their logs the two differ in {listed(of_them)}."
             if of_them
             else "Their logs say the same of the equipment of both."
         )

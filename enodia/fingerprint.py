@@ -26,6 +26,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import os
+import re
 import stat
 import tempfile
 import textwrap
@@ -64,6 +65,7 @@ from enodia.netlog import (
     records_for_outing,
     said_in,
     seen_network,
+    shown,
     text,
 )
 from enodia.provenance import software
@@ -84,7 +86,19 @@ from enodia.reconcile import (
     signal_weight,
     swept_by_any,
 )
-from enodia.sources import PLACED_BY, Source, source_from_json, source_to_json
+from enodia.sources import (
+    PLACED_BY,
+    FileRead,
+    Source,
+    all_said,
+    has_no_place,
+    in_place_of,
+    precedence,
+    source_from_json,
+    source_name,
+    source_to_json,
+    without_place,
+)
 from enodia.streets import EARTH_RADIUS_M, StreetMap
 
 # --- A place, in a frame that does not depend on which walk saw it -----------
@@ -266,6 +280,22 @@ def outing_name(result: Reconciliation) -> str:
     return f"{when.isoformat()}/{scan.outing}" if scan.outing else when.isoformat()
 
 
+def walk_of(outing: str, source: Source | None = None) -> str:
+    """Which walk an outing of a map is, by what it is called there and by its source, for the
+    same one to be known whatever its notebook said and whichever map it is in.
+
+    By the name it gave itself. One from before walks had a name is known by its log, whose
+    digest is of its lines and no others. The rest of what a map calls it is when its first
+    scan with a place was, and that is a matter of the notebook: with the first corner put
+    right it was another walk, and all of its scans went in twice. It is all there is to go by
+    where the map does not say which log it was, and `--map-upgrade` finds that out.
+    """
+    token = outing_token(outing)
+    if source is not None:
+        token = token or source.outing or source.log.sha256 or ""
+    return token or outing
+
+
 def outing_token(name: str) -> str:
     """The token of the walk an outing of the map came from, or "" when its name has none.
 
@@ -276,7 +306,30 @@ def outing_token(name: str) -> str:
     return name.partition("/")[2]
 
 
-def _held_as(known: Iterable[Fingerprint], name: str, times: AbstractSet[datetime]) -> str | None:
+def under_one_name(fingerprints: Sequence[Fingerprint]) -> Sequence[Fingerprint]:
+    """A map with each of its outings under one name, the first of those that it has it under.
+
+    A walk goes by two where each half of it had a notebook of its own, or where two maps were
+    put together and the better of its two notebooks began at a later corner (`enodia.merge`).
+    It is one outing all the same, and to count it for two is to have more days on a street
+    than anybody went down it.
+    """
+    names = sorted({one.outing for one in fingerprints})
+    first: dict[str, str] = {}
+    for name in names:
+        first.setdefault(walk_of(name), name)
+    if len(first) == len(names):
+        return fingerprints
+    return [replace(one, outing=first[walk_of(one.outing)]) for one in fingerprints]
+
+
+def _held_as(
+    there: Iterable[Fingerprint],
+    said: Mapping[str, Source],
+    name: str,
+    source: Source | None,
+    times: AbstractSet[datetime],
+) -> str | None:
     """The name a map already holds these scans under, or None when it does not hold them.
 
     Under this very name, or under another one of the same walk with a scan
@@ -285,14 +338,14 @@ def _held_as(known: Iterable[Fingerprint], name: str, times: AbstractSet[datetim
     went in as two, by a notebook for each half, can have scans here of both, once
     one of the two is corrected: it is the half that has the most of them.
     """
-    token = outing_token(name)
+    walk = walk_of(name, source)
     held = Counter(
         one.outing
-        for one in known
+        for one in there
         if one.outing
         and (
             one.outing == name
-            or (token and one.time in times and outing_token(one.outing) == token)
+            or (one.time in times and walk_of(one.outing, said.get(one.source)) == walk)
         )
     )
     return held.most_common(1)[0][0] if held else None
@@ -441,6 +494,64 @@ def map_locked(path: str | Path) -> Iterator[Path]:
         os.close(handle)
 
 
+class OtherNamesError(ValueError):
+    """What was to go into a map has names for its access points that none in the map can have."""
+
+
+# What an access point goes by in a map: the name that an export gave it (`Names.of`), or its
+# address, which can also be one of those, made to look like an address (`--mac-shaped`).
+SHAPES = {
+    "names given by --export-public": re.compile(r"ap-[0-9a-f]{12}"),
+    "addresses": re.compile(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}"),
+}
+# What the access points of a walk go by: the key their names were made with, where its source
+# says one, and what they look like, where that is one of those.
+Naming = tuple[str | None, str | None]
+
+
+def namings(prints: Iterable[Fingerprint], sources: Mapping[str, Source]) -> set[Naming]:
+    """What the access points of each of the walks of a map go by."""
+    found: dict[tuple[str, str], str | None] = {}
+    for one in prints:
+        walk = one.outing, one.source
+        if found.get(walk) is None:
+            found[walk] = next(
+                (
+                    shape
+                    for network in one.networks
+                    for shape, looks_so in SHAPES.items()
+                    if network.bssid and looks_so.fullmatch(network.bssid)
+                ),
+                None,
+            )
+    return {
+        (sources[source].pseudonyms if source in sources else None, shape)
+        for (_, source), shape in found.items()
+    }
+
+
+def never_alike(these: Collection[Naming], those: Collection[Naming]) -> tuple[str, str] | None:
+    """What the access points of some walks go by and what those of some others do, in words,
+    where that says that none of the one can be one of the other. None where one may be.
+
+    A scan is found on a map by the access points the two have in common, so walks that can
+    have none are two maps in one file, and each is of no use to whoever is looked up by the
+    names of the other. Nor does it do no harm. Every seventh scan of the third outing of
+    Dolores was 17.5 m off, at the median, on the map of the first, 14.1 m with the second in it
+    as well, and 21.7 m with the second in it under the names of another key.
+    """
+
+    def apart(one: Naming, other: Naming) -> bool:
+        return any(this and that and this != that for this, that in zip(one, other, strict=True))
+
+    if not these or not those or not all(apart(one, other) for one in these for other in those):
+        return None
+    (key, shape), (other_key, other_shape) = min(these, key=str), min(those, key=str)
+    if key and other_key and key != other_key:
+        return f"names made with {shown(key)}", f"names made with {shown(other_key)}"
+    return str(shape), str(other_shape)
+
+
 def write_map(
     path: str | Path,
     fingerprints: Iterable[Fingerprint],
@@ -452,7 +563,8 @@ def write_map(
 
     Each of `sources` goes in before the first of its fingerprints, and one that has none
     here does not go in. None of them goes in when the map holds `unless_outing` already, or
-    else, with `instead`, what it had of that outing is taken out for these to go in.
+    else, with `instead`, these take the place of what it had of that outing
+    (`_in_their_place`).
 
     One JSON object per line, the same shape as everything else Enodia writes.
     Unlike the log, which is appended to line by line because a walk that loses
@@ -464,7 +576,7 @@ def write_map(
     Either the whole walk is on the map or none of it is, and the second is a
     state the same command can still repair.
     """
-    prints = list(fingerprints)
+    prints, named = list(fingerprints), {one.name: one for one in sources}
     if not prints:
         return 0
     times = frozenset(one.time for one in prints if one.time is not None)
@@ -472,21 +584,23 @@ def write_map(
     with map_locked(path) as target:
         before = target.read_bytes() if target.exists() else b""
         there, said = map_in(before)
-        # Asked under the lock and not before it, so that two runs adding the
-        # same outing cannot both find it absent and both put it on.
-        held_as = None if unless_outing is None else _held_as(there, unless_outing, times)
-        if held_as is not None:
-            if not instead:
+        apart = never_alike(namings(prints, named), namings(there, said))
+        if apart is not None:
+            raise OtherNamesError(
+                f"the access points of that walk go by {apart[0]}, and those of {path} by "
+                f"{apart[1]}, so no scan of the one could be found by the other. It goes into a "
+                "map of its own, which --map names"
+            )
+        if unless_outing is not None:
+            # Asked under the lock and not before it, so that two runs adding the
+            # same outing cannot both find it absent and both put it on.
+            source = named.get(prints[0].source)
+            if not instead and _held_as(there, said, unless_outing, source, times) is not None:
                 return 0
-            before = _without_outing(before, held_as)
+            before, changed = _in_their_place(before, prints, unless_outing, named)
+            if not changed:
+                return 0
             there, said = map_in(before)
-            # The other half of a walk that went in as two is still there, and a scan goes in
-            # once: one that the corrected notebook now has too stays where it was.
-            token = outing_token(held_as)
-            taken = {one.time for one in there if token and outing_token(one.outing) == token}
-            prints = [one for one in prints if one.time not in taken]
-            if not prints:  # the walk is there twice over, in a map that somebody put together
-                return 0
         # As it was to the last byte, one that is no text among them. The map used to be put
         # into words for this and back, and one such byte in it, which is no obstacle to
         # finding yourself on that map, was the end of adding to it.
@@ -496,25 +610,131 @@ def write_map(
         # by hand and is back, as this Enodia places it, which may not be the one it names.
         held = {one.source for one in there}
         already = {name: source for name, source in said.items() if name in held}
-        added = "".join(f"{line}\n" for line in as_lines(prints, sources, already))
+        added = "".join(f"{line}\n" for line in as_lines(prints, named.values(), already))
         put_in_place(target, before + added.encode())
     return len(prints)
 
 
-def _without_outing(written: bytes, outing: str) -> bytes:
-    """A map as it is written, without the fingerprints of one outing and without the sources
-    that nothing left in it is of. Every other line as it was, to the last byte."""
-    lines = [
+# A line of a map: as it is written, what it says, and the fingerprint that is, if any.
+_Row = tuple[str, Mapping[str, Any], Fingerprint | None]
+
+
+def _in_their_place(
+    written: bytes, prints: Sequence[Fingerprint], outing: str, sources: dict[str, Source]
+) -> tuple[bytes, bool]:
+    """A map as it is written, without what these fingerprints of a walk go in the place of
+    (`in_place_of`), and whether that leaves anything to be written. Every other line as it was,
+    to the last byte.
+
+    Their source, one of `sources`, comes to say what that was, and who the map has the walk
+    from. Where the map has each of them as they are, all there may be to add is from whom.
+    """
+    rows: list[_Row] = [
         (line, says or {}, None if says is None else fingerprint_from_json(says))
         for line, says in map_lines(written.decode("utf-8", errors="surrogateescape"))
     ]
-    left = {one.source for _, _, one in lines if one is not None and one.outing != outing}
-    gone = {one.source for _, _, one in lines if one is not None and one.outing == outing} - left
+    said, source = map_in(written)[1], sources.get(prints[0].source)
+    token, which = outing_token(outing), walk_of(outing, source)
+    walk: dict[tuple[str, str], list[tuple[str, Fingerprint]]] = {}
+    for line, _, one in rows:
+        if one is not None and (
+            one.outing == outing or walk_of(one.outing, said.get(one.source)) == which
+        ):
+            walk.setdefault((one.outing, one.source), []).append((line, one))
+    whole = all_said(
+        each
+        for _, says, one in rows
+        if one is None and (each := source_from_json(says)) is not None
+    )
+    held = {
+        key: whole.get(key[1]) or untold(token, [one for _, one in scans])
+        for key, scans in walk.items()
+    }
+    # One that has no scan left, and says of some that they have no place (`Replaced.dropped`).
+    named = {one.source for _, _, one in rows if one is not None}
+    held |= {
+        ("", name): one
+        for name, one in whole.items()
+        if name not in named and walk_of("", one) == which
+    }
+    if source is not None:
+        given = {who for one in held.values() for who in one.given_by}
+        source = replace(source, given_by=tuple(sorted({*source.given_by, *given})))
+        lines = [one_line(fingerprint_to_json(one, source.swept)) for one in prints]
+        for key, one in held.items():
+            if one.name == source.name and lines == [line for line, _ in walk.get(key, ())]:
+                sources[source.name] = replace(one, given_by=source.given_by)
+                return _without(rows, {key}), one.given_by != source.given_by
+    times = frozenset(one.time for one in prints if one.time is not None)
+    keys = sorted(held, key=lambda key: (*precedence(held[key]), held[key].name))
+    source, out = in_place_of(
+        source or Source("", token, FileRead()),  # of a reconciliation of no files
+        times,
+        [
+            (
+                held[key],
+                frozenset(one.time for _, one in walk.get(key, ()) if one.time is not None),
+            )
+            for key in keys
+        ],
+    )
+    if source.name:
+        sources[source.name] = source
+    # And whatever else the map has of a scan that this says where it is, or that it is nowhere.
+    out = {keys[at] for at in out}
+    again = {
+        one.time
+        for scans in walk.values()
+        for _, one in scans
+        if one.time is not None and (one.time in times or has_no_place(source, one.time))
+    }
+    return _without(rows, out, walk, again), True
+
+
+def _without(
+    rows: Iterable[_Row],
+    out: Collection[tuple[str, str]],
+    walk: Collection[tuple[str, str]] = (),
+    times: AbstractSet[datetime] = frozenset(),
+) -> bytes:
+    """The lines of a map without what it has of some outings by some of their sources, nor any
+    scan of a `walk`, which is some of those too, that was taken at one of these times, nor a
+    source that nothing is left of. One stays that says of some scans that they have no place,
+    since they go on having none."""
+    rows = list(rows)
+    goes = [
+        one is not None
+        and (
+            (one.outing, one.source) in out
+            or (one.time in times and (one.outing, one.source) in walk)
+        )
+        for _, _, one in rows
+    ]
+    there = {one.source for (_, _, one), gone in zip(rows, goes, strict=True) if one and not gone}
+    were = {one.source for (_, _, one), gone in zip(rows, goes, strict=True) if one and gone}
+
+    def stays(says: Mapping[str, Any]) -> bool:
+        source = source_from_json(says)
+        if source is None or source.name in there or source.name not in were:
+            return True
+        return bool(without_place(source))
+
     return "".join(
         f"{line}\n"
-        for line, says, one in lines
-        if (not is_source_of(gone, says) if one is None else one.outing != outing)
+        for (line, says, one), gone in zip(rows, goes, strict=True)
+        if not gone and (one is not None or stays(says))
     ).encode(errors="surrogateescape")
+
+
+def untold(outing: str, prints: Iterable[Fingerprint], log: FileRead | None = None) -> Source:
+    """The source of fingerprints that nothing says how they were placed. Where they are is
+    then all there is to tell this placing of their walk from another by."""
+    read = log or FileRead()
+    where = [
+        [one.time.isoformat() if one.time else None, *one.place.stretch, one.place.fraction]
+        for one in prints
+    ]
+    return Source(source_name(outing, read, None, where), outing, read)
 
 
 def is_source_of(names: Collection[str], says: Mapping[str, Any]) -> bool:
@@ -732,11 +952,12 @@ def add_to_map(
     outing: str | None = None,
     gps: Whereabouts | None = None,
     instead: bool = False,
+    given_by: str | None = None,
 ) -> tuple[int, str]:
     """Reconcile one outing and add its scans to the map. Returns (added, outing).
 
     See `reconcile` for what each argument does, and `add_outing` for when an
-    outing is refused, and for `instead`.
+    outing is refused, and for `instead` and `given_by`.
     """
     return add_outing(
         map_path,
@@ -749,11 +970,15 @@ def add_to_map(
             gps=gps,
         ),
         instead,
+        given_by,
     )
 
 
 def add_outing(
-    map_path: str | Path, result: Reconciliation, instead: bool = False
+    map_path: str | Path,
+    result: Reconciliation,
+    instead: bool = False,
+    given_by: str | None = None,
 ) -> tuple[int, str]:
     """Add a reconciled outing's scans to the map. Returns (added, outing).
 
@@ -772,12 +997,15 @@ def add_outing(
     reported a map that knew the street from another day. So a scan of the same
     walk, by the token the walk wrote, taken at the same moment as one the map
     holds, is the outing being there already. Two notebooks for two parts of
-    one walk share no scan and both go in, as they always did, and a name with
-    no token in it, from a log written before there was one, is compared whole.
+    one walk share no scan and both go in, as they always did. A walk with no token, from
+    a log written before there was one, is known by that log (`walk_of`).
 
     With `instead`, an outing already in the map is not refused: what the map had
     of it is taken out, and these take its place. That is for a notebook that was
-    put right, whose walk is in the map as the notebook had it before.
+    put right, whose walk is in the map as the notebook had it before. Nothing is added
+    where the map has every scan of it as this has them already.
+
+    `given_by` is who the outing is from, where it is somebody else's, for the map to say it.
     """
     name = outing_name(result)
     if not name:
@@ -787,10 +1015,14 @@ def add_outing(
     # as, and once inside the lock, where the answer cannot go stale between the
     # asking and the writing.
     times = frozenset(one.time for one in prints if one.time is not None)
-    held = _held_as(read_map(map_path), name, times)
+    target = Path(map_path)
+    there, said = map_in(target.read_bytes() if target.exists() else b"")
+    held = _held_as(there, said, name, result.source, times)
     if held is not None and not instead:
         return 0, held
     sources = [] if result.source is None else [as_added(result.source, prints)]
+    if given_by:
+        sources = [replace(one, given_by=(given_by,)) for one in sources]
     return write_map(map_path, prints, name, sources, instead), name
 
 
@@ -3164,7 +3396,9 @@ class HeldOutScan:
         A map built from one walk will find that walk again and prove nothing.
         This is what says so.
         """
-        return self.found is not None and set(self.found.outings) <= {self.outing}
+        if self.found is None:
+            return False
+        return {walk_of(name) for name in self.found.outings} <= {walk_of(self.outing)}
 
 
 def _shared_mark(truth: Place, found: Place) -> tuple[float, float] | None:
@@ -3239,37 +3473,43 @@ def map_summary(fingerprints: Sequence[Fingerprint]) -> MapSummary:
         len(fingerprints),
         len({one.walk for one in fingerprints}),
         len({one.place.key for one in fingerprints}),
-        tuple(sorted({one.outing for one in fingerprints if one.outing})),
+        tuple(sorted({one.outing for one in under_one_name(fingerprints) if one.outing})),
     )
 
 
 def doubled_walks(fingerprints: Sequence[Fingerprint]) -> list[tuple[str, ...]]:
     """The names under which a map holds the same scans of one walk more than once.
 
-    One tuple of names for each walk it happened to. `add_to_map` no longer lets
-    it happen, and a map can be older than that: an outing added again after the
-    first crossing of its notebook moved went in a second time under a second
-    name. Nothing here repairs it, since which of the two placings is the right
-    one is not something the map knows. It is found so that it can be said.
+    One tuple of names for each walk it happened to, with a name in it as often as the map has
+    those scans under it. `add_to_map` no longer lets it happen, and a map can be older than
+    that: an outing added again after the first crossing of its notebook moved went in a second
+    time under a second name. Or it is two maps put together with `cat` where both had the walk,
+    under one name as a rule, and then the source of each scan tells the two apart. Two scans of
+    one second are not one scan twice, and their cycles say so.
     """
-    held: dict[str, dict[datetime, list[str]]] = {}
+    held: dict[str, dict[datetime, Counter[tuple[str, str]]]] = {}
+    scans: Counter[tuple[object, ...]] = Counter()
     for one in fingerprints:
-        token = outing_token(one.outing)
-        if token and one.time is not None:
-            names = held.setdefault(token, {}).setdefault(one.time, [])
-            if one.outing not in names:
-                names.append(one.outing)
+        if not one.outing or one.time is None:
+            continue
+        scans[one.outing, one.source, one.time, one.cycle] += 1
+        times = 1 if one.cycle is None else scans[one.outing, one.source, one.time, one.cycle]
+        ways = held.setdefault(walk_of(one.outing), {}).setdefault(one.time, Counter())
+        ways[one.outing, one.source] = max(ways[one.outing, one.source], times)
     found = []
     for moments in held.values():
-        twice = {name for names in moments.values() if len(names) > 1 for name in names}
-        if twice:
-            found.append(tuple(sorted(twice)))
+        most: Counter[tuple[str, str]] = Counter()
+        for ways in moments.values():
+            if ways.total() > 1:
+                most |= ways
+        if most:
+            found.append(tuple(sorted(outing for outing, _ in most.elements())))
     return found
 
 
 def _by_outing(fingerprints: Sequence[Fingerprint]) -> bool:
     """Whether the map holds enough outings to hold one out whole."""
-    return len({one.outing for one in fingerprints}) > 1
+    return len({walk_of(one.outing) for one in fingerprints}) > 1
 
 
 class _Rest(list[Fingerprint]):
@@ -3334,6 +3574,11 @@ class _Rest(list[Fingerprint]):
         return self._levels[by_rarity]
 
 
+def _held_with(one: Fingerprint, by_outing: bool) -> str:
+    """What a fingerprint is held out with: its outing, whole, or its one pass down a stretch."""
+    return walk_of(one.outing) if by_outing else one.walk
+
+
 class Lookups:
     """What `check_map` has asked one map, kept for the checks after it to ask again.
 
@@ -3355,7 +3600,7 @@ class Lookups:
         """The map with the outing, or the walk, `key` held out."""
         if key not in self._rest:
             self._rest[key] = _Rest(
-                one for one in self.fingerprints if (one.outing if by_outing else one.walk) != key
+                one for one in self.fingerprints if _held_with(one, by_outing) != key
             )
         return self._rest[key]
 
@@ -3394,7 +3639,7 @@ def as_of(
     def later(one: Fingerprint) -> bool:
         return one.time is not None and one.time >= when
 
-    known = list(fingerprints)
+    known = under_one_name(list(fingerprints))
     since = {one.outing for one in known if one.outing and later(one)}
     # One that names no outing goes by itself, as it does wherever a map is taken apart.
     rest = _Rest(one for one in known if one.outing not in since and not later(one))
@@ -3421,6 +3666,12 @@ def check_map(
     seconds after the held-out walk's last one, a few metres on: the copy of
     the question that holding out a walk rather than a single scan was meant to
     keep out, arriving at the end of every stretch instead.
+
+    An outing is a walk, by whatever names a map has it (`walk_of`). With the
+    third outing of Dolores by two notebooks, one of them from the fifth corner
+    on, each of its two parts was located by the other: 1085 of its 1783 scans
+    on their block and 11.1 m off at the median, where they are 986 and 12.5 m
+    by the other outing in that map.
 
     A map of a single outing still holds out a walk, since that is all there
     is: an outing that doubled back is tested on the pass it did not train on,
@@ -3472,7 +3723,7 @@ def check_map(
     by_outing = _by_outing(fingerprints)
     groups: dict[str, list[Fingerprint]] = {}
     for one in fingerprints:
-        groups.setdefault(one.outing if by_outing else one.walk, []).append(one)
+        groups.setdefault(_held_with(one, by_outing), []).append(one)
     if len(groups) < 2:
         return []
     results = []
@@ -3772,11 +4023,13 @@ def format_map_check(
     for names in doubled_walks(fingerprints):
         lines.append("")
         lines.append(
-            "  One walk is in this map more than once, the same scans under each of these names:\n"
-            + "".join(f"    {name}\n" for name in names)
-            + "  It was added again after its notebook changed, when that still gave it a new "
-            "name.\n  Each copy was located from the other, which flatters this result, and "
-            "every\n  fingerprint of it counts twice. Take the lines of all but one of those "
-            "names out\n  of the map file, and run this again."
+            "  One walk is in this map more than once, the same scans each time:\n"
+            + "".join(f"    {shown(name)}\n" for name in names)
+            + "  Its notebook changed after it was added, when that still gave it a new name, or "
+            "two maps\n  that had it were put together with cat. Every fingerprint of it counts "
+            "more than once,\n  and one copy was located from another where their names are not "
+            "the same, which flatters\n  this result. --map-add LOG NOTEBOOK --replace, with the "
+            "notebook that is right, leaves\n  that one alone. Without the notebook, --map-merge "
+            "with this map itself has each scan\n  once."
         )
     return "\n".join(lines)

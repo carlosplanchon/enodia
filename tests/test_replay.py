@@ -1398,6 +1398,13 @@ def test_the_map_as_it_was_has_no_outing_that_was_not_over_by_then():
     rest, since = as_of(known, during[10].time)
     assert list(rest) == [*before, *unnamed[:10], *undated] and since == ("b", "c")
     assert as_of(known, after[-1].time + timedelta(seconds=1)) == (known, ())
+    # Nor is one over by the end of the first half of it, for having a notebook for each.
+    first = fingerprints(blocks=1, outing="ida/3f9a2b10", days=0)
+    then = [
+        replace(one, outing="vuelta/3f9a2b10", time=one.time + timedelta(hours=1)) for one in first
+    ]
+    rest, since = as_of([*before, *first, *then], then[10].time)
+    assert list(rest) == before and since == ("ida/3f9a2b10",)
 
 
 @pytest.mark.parametrize(

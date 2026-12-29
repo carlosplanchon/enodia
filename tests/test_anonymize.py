@@ -1,7 +1,9 @@
 """Tests for the publishable copy: what it substitutes, and what it refuses to promise."""
 
+import hashlib
 import json
 import os
+import re
 import stat
 import threading
 from pathlib import Path
@@ -22,7 +24,9 @@ from enodia.anonymize import (
     read_key,
     what_went_in,
 )
-from enodia.netlog import read_log
+from enodia.blame import blame_map, format_map_blame
+from enodia.fingerprint import OtherNamesError, add_to_map, read_map, read_sources
+from enodia.netlog import read_log, record_to_json
 from enodia.reconcile import reconcile
 from enodia.streets import distance_metres
 
@@ -903,6 +907,49 @@ def test_two_exports_of_one_walk_under_two_keys_are_not_the_same_file(tmp_path):
     yours = export_outing(log, paper, tmp_path / "yours", OTHER)
     assert mine.log.read_bytes() != yours.log.read_bytes()
     assert mine.notebook.read_bytes() != yours.notebook.read_bytes()
+
+
+def test_the_log_that_goes_out_says_which_key_its_names_are_of(tmp_path):
+    # The names of two keys have nothing in common, and a map took the walks of both.
+    log, paper = outing(tmp_path)
+    said = []
+    for number, (key, shaped) in enumerate(
+        ((KEY, False), (KEY, False), (OTHER, False), (KEY, True))
+    ):
+        went = export_outing(log, paper, tmp_path / str(number), key, mac_shaped=shaped).log
+        first, *rest = map(json.loads, went.read_text(encoding="utf-8").splitlines())
+        # Once, on its first scan, which here is not the first line of the log that it is of.
+        assert first["event"] == "scan" and not any("pseudonyms" in one for one in rest)
+        assert list(first)[:3] == ["time", "event", "pseudonyms"]
+        record = read_log(went)[0]
+        assert record.pseudonyms == first["pseudonyms"] == record_to_json(record)["pseudonyms"]
+        said.append(record.pseudonyms)
+        assert re.fullmatch("key-[0-9a-f]{12}", said[-1])
+    mine, again, yours, shaped = said
+    assert mine == again and len({mine, yours, shaped}) == 3
+    # It tells nobody the key, nor what else that key would make a name of.
+    assert KEY.hex()[:12] not in mine and hashlib.sha256(KEY).hexdigest()[:12] not in mine
+    # A log of the one who walked has no such name, and one that is no text is none.
+    assert all(record.pseudonyms is None for record in read_log(log))
+    went.write_text(json.dumps({**first, "pseudonyms": 7}) + "\n", encoding="utf-8")
+    assert read_log(went)[0].pseudonyms is None
+
+
+def test_a_map_says_which_key_the_names_of_a_walk_are_of(tmp_path):
+    log, paper = outing(tmp_path)
+    went = export_outing(log, paper, tmp_path / "copia", KEY)
+    mapa = tmp_path / "mapa.jsonl"
+    assert add_to_map(mapa, went.log, went.notebook)[0]
+    (source,) = read_sources(mapa).values()
+    assert source.pseudonyms == Names(KEY).key_name
+    assert f"its access points go by names made with {source.pseudonyms}\n" in format_map_blame(
+        "mapa.jsonl", blame_map(read_map(mapa), read_sources(mapa))
+    )
+    # The same walk as its own log has it can be none of the walks of that map.
+    before = mapa.read_bytes()
+    with pytest.raises(OtherNamesError, match="go by addresses, and those of"):
+        add_to_map(mapa, log, paper)
+    assert mapa.read_bytes() == before
 
 
 def test_one_address_written_two_ways_is_one_access_point(tmp_path):

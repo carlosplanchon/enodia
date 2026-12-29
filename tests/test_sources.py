@@ -25,7 +25,9 @@ from enodia.sources import (
     PLACED_BY,
     FileRead,
     Placing,
+    Replaced,
     Source,
+    has_no_place,
     how_placed,
     source_from_json,
     source_name,
@@ -318,7 +320,7 @@ def test_a_walk_put_in_again_takes_the_place_of_what_the_map_had_of_it(tmp_path)
     later = NOTEBOOK.replace("17:0", "17:1").replace("17:10:10", "17:17:00")
     (tmp_path / "otra.txt").write_text(later.replace("17:11:50", "17:18:00"), encoding="utf-8")
     add_to_map(mapa, log, note)
-    old = mapa.read_bytes()
+    old, (old_source,) = mapa.read_bytes(), read_sources(mapa)
     # What other programs left in it is kept, down to a byte that is no text and a line that
     # says nothing, and so is another walk.
     add_to_map(mapa, other, tmp_path / "otra.txt")
@@ -331,12 +333,21 @@ def test_a_walk_put_in_again_takes_the_place_of_what_the_map_had_of_it(tmp_path)
     many, name = add_to_map(mapa, log, right, instead=True)
     assert (many, name) == (33, f"{at(10).isoformat()}/{NAME}")
     assert mapa.read_bytes().startswith(others)
+    # What went in is what goes into a map that had none of it, and says what it replaced.
     fresh = tmp_path / "nuevo.jsonl"
     add_to_map(fresh, log, right)
-    assert mapa.read_bytes() == others + fresh.read_bytes()
-    # The same way once more is the same map.
-    assert add_to_map(mapa, log, right, instead=True)[0] == 33
-    assert mapa.read_bytes() == others + fresh.read_bytes()
+    source, *rows = lines(fresh)
+    now = [json.loads(line) for line in mapa.read_bytes()[len(others) :].splitlines()]
+    replaced = {"times": 1, "sources": [old_source], "dropped": []}
+    assert now == [{**source, "replaced": replaced}, *rows]
+    # The same way once more is the same map, and nothing to be put in it.
+    before = mapa.read_bytes()
+    assert add_to_map(mapa, log, right, instead=True) == (0, name)
+    assert mapa.read_bytes() == before
+    # To go back to the notebook from before is to put the walk in once more, and says so.
+    assert add_to_map(mapa, log, note, instead=True)[0] == 33
+    (back,) = (one for one in read_sources(mapa).values() if one.outing == NAME)
+    assert (back.name, back.replaced) == (old_source, Replaced(2, (source["source"],)))
 
 
 def test_one_that_is_not_in_the_map_goes_in_as_any_other(tmp_path):
@@ -358,23 +369,79 @@ def test_the_other_half_of_a_walk_stays_when_one_is_put_right(tmp_path):
     halves = {one.outing: one.source for one in read_map(mapa)}
     mine, other = halves.values()
     # Ten seconds more of the walk are now of the first half, and the map has them of the
-    # other: two scans, that stay where they were, since each of them was heard once.
+    # other: two scans, that go where the notebook that was put right has them, since each of
+    # them was heard once.
     right.write_text(corners[0] + corners[1].replace("17:01:50", "17:02:00"), encoding="utf-8")
     many, name = add_to_map(mapa, log, right, instead=True)
-    assert many == 21
+    assert many == 23
     now = read_map(mapa)
     assert len({one.time for one in now}) == len(now) == 33
     assert {one.outing for one in now} == halves.keys() and name in halves
-    assert other in read_sources(mapa) and mine not in read_sources(mapa)
+    said = read_sources(mapa)
+    assert other in said and mine not in said
+    # It went over a part of the other as well, and that has no scan without a place for it.
+    (corrected,) = said.keys() - {other}
+    assert said[corrected].replaced == Replaced(1, tuple(sorted((mine, other))))
     # And one that has more of the other half than of its own takes the place of that.
     second.write_text("17:01:40 A y C @ -34.9, -56.199\n" + corners[2], encoding="utf-8")
-    assert add_to_map(mapa, log, second, instead=True)[0] == 12
+    assert add_to_map(mapa, log, second, instead=True)[0] == 15
+    assert len({one.time for one in read_map(mapa)}) == len(read_map(mapa)) == 33
+    said = read_sources(mapa)
+    (last,) = said.keys() - {corrected}
+    assert said[last].replaced == Replaced(2, tuple(sorted((mine, other, corrected))))
+
+
+def test_a_scan_that_a_notebook_put_right_has_no_place_for_is_said_to_have_none(tmp_path):
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note)
+    # The last corner was never got to, and what was heard on the way there is nowhere now.
+    note.write_text("".join(NOTEBOOK.splitlines(keepends=True)[:2]), encoding="utf-8")
+    assert add_to_map(mapa, log, note, instead=True)[0] == 21
+    (source,) = read_sources(mapa).values()
+    assert source.replaced.dropped == ((at(115), at(170)),)
+    assert has_no_place(source, at(140)) and not has_no_place(source, at(110))
+    # With the rest of the walk in a notebook of its own it has one again, and that says so.
+    second = tmp_path / "vuelta.txt"
+    second.write_text(
+        "17:01:51 A y C @ -34.9, -56.199\n" + NOTEBOOK.splitlines()[2], encoding="utf-8"
+    )
+    assert add_to_map(mapa, log, second)[0] == 12
+    first, rest = read_sources(mapa).values()
+    assert first == source and rest.replaced == Replaced(2, tuple(sorted(source_names(source))))
     assert len({one.time for one in read_map(mapa)}) == len(read_map(mapa)) == 33
 
 
-def test_nothing_is_taken_out_when_there_is_nothing_to_put_in_its_place(tmp_path):
+def test_a_notebook_put_right_that_is_of_little_of_a_walk_takes_the_place_of_all_of_it(tmp_path):
+    # It is the same notebook, with the first and the last of its corners gone. What the map had
+    # of the rest stayed as it was where the new one had no more than half of it.
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note)
+    note.write_text(
+        "17:00:40 A y B @ -34.900000, -56.200000\n17:01:10 A y C @ -34.900000, -56.199000\n",
+        encoding="utf-8",
+    )
+    assert add_to_map(mapa, log, note, instead=True)[0] == len(read_map(mapa)) == 7
+    (source,) = read_sources(mapa).values()
+    # Each side of it by itself, and none of what is between.
+    assert source.replaced.dropped == ((at(10), at(35)), (at(75), at(170)))
+    assert [has_no_place(source, at(second)) for second in (35, 40, 70, 75)] == [
+        True,
+        False,
+        False,
+        True,
+    ]
+
+
+def source_names(source):
+    return {source.name, *source.replaced.sources}
+
+
+def test_a_walk_that_was_in_a_map_twice_is_in_it_once_when_it_is_put_right(tmp_path):
     # The same walk twice, in a map that somebody made out of two: by one notebook, and by
-    # another that begins ten seconds later and has it under another name for that.
+    # another that begins ten seconds later and has it under another name for that. Nothing
+    # could be put in its place, since each scan of it was there already in the other copy.
     log, note, *_ = files(tmp_path)
     mapa, beside, later = (tmp_path / name for name in ("mapa.jsonl", "otro.jsonl", "tarde.txt"))
     later.write_text(NOTEBOOK.replace("17:00:10", "17:00:20"), encoding="utf-8")
@@ -383,18 +450,53 @@ def test_nothing_is_taken_out_when_there_is_nothing_to_put_in_its_place(tmp_path
     twice = beside.read_bytes() + mapa.read_bytes()
     mapa.write_bytes(twice)
     later.write_text(NOTEBOOK.replace("17:00:10", "17:00:30"), encoding="utf-8")
-    assert add_to_map(mapa, log, later, instead=True)[0] == 0
-    assert mapa.read_bytes() == twice
+    assert add_to_map(mapa, log, later, instead=True)[0] == 29
+    now = read_map(mapa)
+    assert len({one.time for one in now}) == len(now) == 29
+    assert len({one.source for one in now}) == len(read_sources(mapa)) == 1
 
 
-def test_a_walk_that_gave_itself_no_name_takes_its_place_by_when_it_began(tmp_path):
+@pytest.mark.parametrize("right_first", [True, False])
+def test_a_map_that_has_a_source_in_two_ways_is_gone_by_all_that_it_says(right_first, tmp_path):
+    # Two maps put together with cat, where one had the walk put right and back again and the
+    # other as it was at first, by the same notebook. The last of the two lines was what
+    # counted, and with that one what was put in its place next said that it was the first
+    # time, and lost to the map it was made from.
+    log, note, *_ = files(tmp_path)
+    mapa, was, right = (tmp_path / name for name in ("mapa.jsonl", "otro.jsonl", "bien.txt"))
+    right.write_text(NOTEBOOK.replace("17:01:50", "17:01:20"), encoding="utf-8")
+    add_to_map(was, log, note)
+    for one in (note, right, note):
+        add_to_map(mapa, log, one, instead=True)
+    both = [mapa.read_bytes(), was.read_bytes()]
+    mapa.write_bytes(b"".join(both if right_first else both[::-1]))
+    right.write_text(NOTEBOOK.replace("17:01:50", "17:01:30"), encoding="utf-8")
+    assert add_to_map(mapa, log, right, instead=True)[0] == 33
+    (source,) = read_sources(mapa).values()
+    assert source.replaced.times == 3 and len(source.replaced.sources) == 2
+    # Nor is it lost where all there is to say, by the notebook that it has, is who it is from.
+    one, other = (each.splitlines(keepends=True) for each in both)
+    mapa.write_bytes(b"".join([one[0], *other] if right_first else [other[0], *one]))
+    assert add_to_map(mapa, log, note, instead=True, given_by="Ana")[0] == 33
+    (source,) = read_sources(mapa).values()
+    assert source.replaced.times == 2 and source.given_by == ("Ana",)
+
+
+@pytest.mark.parametrize("change", [("17:01:50", "17:01:20"), ("17:00:10", "17:00:30")])
+def test_a_walk_that_gave_itself_no_name_is_known_by_its_log(change, tmp_path):
+    # What the map calls it is when its first scan with a place was. With the time of the
+    # first corner put right it was another walk, and went in a second time.
     log = jsonl(tmp_path / "viejo.jsonl", scans(""))
     note, mapa = tmp_path / "libreta.txt", tmp_path / "mapa.jsonl"
     note.write_text(NOTEBOOK, encoding="utf-8")
     add_to_map(mapa, log, note)
-    note.write_text(NOTEBOOK.replace("17:01:50", "17:01:20"), encoding="utf-8")
-    assert add_to_map(mapa, log, note, instead=True)[0] == 33
-    assert len(read_map(mapa)) == 33 and len(read_sources(mapa)) == 1
+    before = mapa.read_bytes()
+    note.write_text(NOTEBOOK.replace(*change), encoding="utf-8")
+    assert add_to_map(mapa, log, note) == (0, at(10).isoformat())
+    assert mapa.read_bytes() == before
+    many = 33 if change[0] == "17:01:50" else 29
+    assert add_to_map(mapa, log, note, instead=True)[0] == many
+    assert len(read_map(mapa)) == many and len(read_sources(mapa)) == 1
 
 
 # --- what a source is called ---------------------------------------------------
@@ -489,6 +591,13 @@ def test_what_is_not_what_it_should_be_in_a_source_is_not_known():
     assert odd.log == FileRead() and odd.captures == ({"a": 1},)
     assert odd.placed.notebook == odd.placed.gps == FileRead() and odd.placed.streets is None
     assert odd.placed.trust_clock is False and set(odd.placed.software.values()) == {None}
+    # From when to when is two moments, and neither has to come first.
+    first, last = at(10).isoformat(), at(60).isoformat()
+    spans = [[last, first], [first, last, last], [first, "ayer", last], [first], [3, last], "ayer"]
+    said = source_from_json({**whole, "replaced": {"times": 2, "sources": [3], "dropped": spans}})
+    assert said.replaced == Replaced(2, (), ((at(10), at(60)),))
+    for junk in (7, "dos", {}, {"times": 0}, {"times": "2"}, {"times": True}):
+        assert source_from_json({**whole, "replaced": junk}).replaced is None
 
 
 def test_what_is_not_the_number_of_a_scan_in_a_fingerprint_is_none(tmp_path):

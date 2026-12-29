@@ -1403,6 +1403,26 @@ def test_with_two_outings_the_whole_outing_is_held_out_and_its_next_stretch_with
     assert "placed across a mark                    0              0" in report
 
 
+def test_a_walk_that_a_map_has_by_two_notebooks_is_held_out_whole():
+    # The second half of it goes by another name, which says when its first scan was. Taken for
+    # another outing, it answered for the end of the first half from a few seconds after it.
+    first, then = (f"2026-09-05T17:0{minute}:00-03:00/3f9a2b10" for minute in (0, 5))
+    both = [
+        mark(0.98, net("A"), net("B"), walk=f"{first}#0", street=("Alfa", "Bravo")),
+        mark(0.02, net("A"), net("B"), walk=f"{then}#0", street=("Bravo", "Charlie")),
+    ]
+    other = mark(0.5, net("X"), walk="2026-09-12T17:00:00-03:00/c41d77e2#0")
+    results = check_map([*both, other])
+    assert [held.abstained for held in results] == [True, True, True]
+    assert not any(held.own_outing_only for held in results)  # where there is no answer
+    summary = map_summary([*both, other])
+    assert summary.outings == (first, other.outing) and "2 outings" in summary.describe()
+    # By itself it is one outing, and what finds one half by the other is the walk itself.
+    assert map_summary(both).outings == (first,)
+    assert [held.own_outing_only for held in check_map(both)] == [True, True]
+    assert "Each walk held out in turn" in format_map_check(both, *[check_map(both)] * 6)
+
+
 def test_the_check_reports_both_methods_side_by_side():
     walks = two_walks()
     report = format_map_check(
@@ -2439,8 +2459,8 @@ def test_the_same_scan_is_refused_under_the_lock_too_whatever_its_outing_is_call
 
 def test_a_map_that_holds_one_walk_twice_is_told_so_by_the_check():
     # What the map was left with by an outing added again under a second name:
-    # the same scans twice. Nothing repairs it, since which placing is right is
-    # not something the map knows, and the report says it rather than measuring
+    # the same scans twice. Which placing is right is not something the map knows,
+    # and the report says it, and what can be done about it, rather than measuring
     # each copy against the other and calling that a result.
     start = datetime(2026, 9, 5, 17, 5, tzinfo=TZ)
 
@@ -2468,11 +2488,25 @@ def test_a_map_that_holds_one_walk_twice_is_told_so_by_the_check():
         check_map(doubled, keep_pace=True),
         check_map(doubled, by_signal=True, calibrate=True),
     )
-    assert "One walk is in this map more than once, the same scans under each of these names:" in (
-        report
-    )
-    assert f"    {once}\n    {again}\n  It was added again after its notebook changed" in report
-    assert "Take the lines of all but one of those names out\n  of the map file" in report
+    assert "One walk is in this map more than once, the same scans each time:" in report
+    assert f"    {once}\n    {again}\n  Its notebook changed after it was added" in report
+    assert "--map-add LOG NOTEBOOK --replace, with the" in report and "--map-merge" in report
+
+    # Two maps put together with cat, where both have the walk: under one name, and then the
+    # source of each scan tells the copies apart, or its cycle where they are placed alike.
+    def of(source, cycles=True):
+        return [
+            replace(one, source=source, cycle=at if cycles else None)
+            for at, one in enumerate(copy(once), 1)
+        ]
+
+    assert doubled_walks([*of("a" * 16), *of("b" * 16)]) == [(once, once)]
+    assert doubled_walks([*of("a" * 16), *of("a" * 16), *of("b" * 16)]) == [(once, once, once)]
+    assert doubled_walks([*of("a" * 16), *of("a" * 16)]) == [(once, once)]
+    # Two scans of one second, which old maps do not number, are not one scan twice.
+    assert doubled_walks([*of("", False), *of("", False)]) == []
+    second = [replace(one, time=start) for one in of("a" * 16)]
+    assert doubled_walks(second) == []
 
     # Two outings on two days, and two parts of one walk, are neither of them that.
     other = "2026-09-12T17:05:00-03:00/c41d77e2"
@@ -2480,7 +2514,8 @@ def test_a_map_that_holds_one_walk_twice_is_told_so_by_the_check():
     assert doubled_walks(apart) == []
     parts = [*copy(once)[:2], *copy(again)[2:]]
     assert doubled_walks(parts) == []
-    # A fingerprint with no time, or of a walk with no token, is nothing to go by.
+    # A fingerprint with no time is nothing to go by, nor is what an old map calls a walk
+    # that wrote no name when nothing tells its scans apart.
     assert doubled_walks([replace(one, time=None) for one in doubled]) == []
     assert doubled_walks([replace(one, outing="lunes") for one in doubled]) == []
     report = format_map_check(

@@ -3108,7 +3108,7 @@ def test_map_flags_without_a_map_command_are_an_error(flags, capsys):
         cli.main(["--voice", "none", "--button", "off", *flags])
     assert stopped.value.code == 2
     err = capsys.readouterr().err
-    assert "only meaningful together with --map-add, --map-upgrade, --map-blame, --locate, " in err
+    assert "only meaningful together with --map-add, --map-merge, --map-upgrade, " in err
     for flag in (f for f in flags if f.startswith("--")):
         assert flag in err
 

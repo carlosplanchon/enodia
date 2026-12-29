@@ -15,6 +15,13 @@ has the name it gave itself, its log is what it is, and so is what recorded it. 
 scan was is worked out, from that log and a notebook, and is worked out again when the
 notebook is put right, or by a later Enodia. That is what `placed` says, and all of it: with
 the same files, the same way, anybody has the same map.
+
+So one walk can be in two maps in two ways, and each scan of it goes once into the map that
+comes of putting those together (`enodia.merge`). Which way is a matter of what the sources
+say (`precedence`), and that has to be the same for everybody and in whatever order the maps
+are put together, or two people with the same walks would not have the same map. The one thing
+that the files do not say is that somebody put a notebook right, so a source that went in the
+place of another says that it did (`Replaced`).
 """
 
 from __future__ import annotations
@@ -23,11 +30,13 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Self
 
-from enodia.netlog import LogRecord, frequencies, integer, shown, text
+from enodia.netlog import LogRecord, frequencies, integer, parse_timestamp, shown, text
 
 # The layout of a source, and of the fingerprints that name one. The first had fingerprints
 # and no sources, and says its number nowhere. It is on each source and not at the top of the
@@ -38,6 +47,9 @@ DIGEST = re.compile("[0-9a-f]{64}")
 # What did the placing, as a log says what did the recording. The version of ifpeek is left
 # to the log: it scans, and has no part in where a scan was.
 PLACED_BY = ("enodia_version", "git_commit", "git_dirty")
+# The numbers a version begins with, for the later of two to be told. No longer than any that
+# there will be: a map changes hands, and Python turns no number of thousands of digits into one.
+VERSION = re.compile(r"([0-9]{1,9})\.([0-9]{1,9})(?:\.([0-9]{1,9}))?")
 
 
 @dataclass(frozen=True)
@@ -81,6 +93,28 @@ class Placing:
     software: Mapping[str, Any] = field(default_factory=dict)
 
 
+# From when to when, the two included.
+Span = tuple[datetime, datetime]
+
+
+@dataclass(frozen=True)
+class Replaced:
+    """What a placing of a walk was put in the place of, in a map that had that walk already.
+
+    A corner of a notebook is put right, and for as long as there is a copy of the map from
+    before there are two placings of the walk, and nothing in either says which is the one put
+    right. So the one that was put in the place of the other says it. And of the scans that the
+    other had a place for and this one has none it says that they have none, or the copy from
+    before would bring them back.
+    """
+
+    # One more than what it was put in the place of says, so of two placings of a walk the one
+    # that was put there last says more. To go back to a notebook from before is one more too.
+    times: int = 1
+    sources: tuple[str, ...] = ()  # what those are called, and the ones that they had replaced
+    dropped: tuple[Span, ...] = ()
+
+
 @dataclass(frozen=True)
 class Source:
     """One walk as a map has it: what was recorded, and how its scans were placed.
@@ -102,13 +136,38 @@ class Source:
     # the cycle it began at: a fingerprint is of the last that began no later than its own.
     captures: tuple[Mapping[str, Any], ...] = ()
     schema: int = MAP_SCHEMA
+    # Which key the names of its access points were made with, as its log says it, for a walk
+    # that somebody made to share. None where they are the addresses that were heard, and where
+    # nothing says.
+    pseudonyms: str | None = None
+    replaced: Replaced | None = None
+    # Who the walk is from, as whoever put it in the map said it. It is of the walk, and no
+    # matter of how that was placed.
+    given_by: tuple[str, ...] = ()
+
+    @property
+    def says_nothing(self) -> bool:
+        """Whether it does not say where its walk came from: neither which log nor how it was
+        placed. Of a walk from a map that had no source for it, there is no more to say."""
+        return self.log.sha256 is None and self.placed is None
+
+    @property
+    def names_its_walk(self) -> bool:
+        """Whether it says which walk it is of: what that called itself, or the log it is in."""
+        return bool(self.outing or self.log.sha256)
 
     @classmethod
     def of(cls, records: Sequence[LogRecord], log: FileRead, placed: Placing) -> Self:
         """The source that a walk placed so is, from the records of it."""
         outing = next((one.outing for one in records if one.outing), "")
-        captures = captures_in(records)
-        return cls(source_name(outing, log, placed), outing, log, placed, captures=captures)
+        return cls(
+            source_name(outing, log, placed),
+            outing,
+            log,
+            placed,
+            captures=captures_in(records),
+            pseudonyms=pseudonyms_in(records),
+        )
 
 
 def source_name(outing: str, log: FileRead, placed: Placing | None, places: object = None) -> str:
@@ -142,6 +201,141 @@ def captures_in(records: Iterable[LogRecord]) -> tuple[dict[str, Any], ...]:
     )
 
 
+def pseudonyms_in(records: Iterable[LogRecord]) -> str | None:
+    """Which key the names of the access points of a walk were made with, as its log says it."""
+    return next((one.pseudonyms for one in records if one.pseudonyms), None)
+
+
+# --- Two placings of one walk --------------------------------------------------
+
+
+def precedence(source: Source) -> tuple[Any, ...]:
+    """What a map goes by to have a scan where one placing of its walk has it and not where
+    another does: the one with the most of this.
+
+    First, which of them was put in the place of another, and how many times over: that is
+    somebody saying which is right. Then what is known to have a scan nearer to where it was:
+    that it says how it was placed, a GPS, the clock before the networks (4 m from the corner
+    against 9 on the first real outing), the streets as they are drawn, and a later Enodia.
+    After that nothing does, and whoever puts two of them together is told so.
+    """
+    placed = source.placed
+    version = None if placed is None else VERSION.match(placed.software.get("enodia_version") or "")
+    return (
+        source.replaced.times if source.replaced else 0,
+        placed is not None,
+        placed is not None and placed.gps is not None,
+        placed is not None and placed.pace == "clock",
+        placed is not None and placed.streets is not None,
+        tuple(int(one or 0) for one in version.groups()) if version else (),
+    )
+
+
+def without_place(source: Source) -> tuple[Span, ...]:
+    """From when to when a placing says that the scans of its walk are nowhere.
+
+    One that does not say which walk that is says it of none. Once its own scans are where a
+    better placing has them, nothing is left to tell whose the others were, and a scan of a
+    third map was in the one that the three made, or was not, by which two went first.
+    """
+    return source.replaced.dropped if source.replaced and source.names_its_walk else ()
+
+
+def has_no_place(source: Source, when: datetime) -> bool:
+    """Whether a placing says of a scan of its walk that it is nowhere."""
+    return any(first <= when <= last for first, last in without_place(source))
+
+
+def with_all_said(source: Source, others: Iterable[Source]) -> Source:
+    """A source with all that it and some others say of what it was put in the place of, and of
+    who its walk is from, where those are what a map said of the same scans before."""
+    every = [source, *others]
+    before = [one.replaced for one in every if one.replaced is not None]
+    given = tuple(sorted({who for one in every for who in one.given_by}))
+    if not before:
+        return replace(source, given_by=given)
+    replaced = Replaced(
+        max(one.times for one in before),
+        tuple(sorted({name for one in before for name in one.sources})),
+        tuple(sorted({span for one in before for span in one.dropped})),
+    )
+    return replace(source, replaced=replaced, given_by=given)
+
+
+def all_said(lines: Iterable[Source]) -> dict[str, Source]:
+    """The sources that a map says, by name, each with all that any of its lines says of it.
+
+    A map that was put together with `cat` can say one in two ways, as it was before it was put
+    in the place of another and as it was after. With the last of them alone, what was put in
+    the place of that said that it was the first time, and lost to a copy from before.
+    """
+    found: dict[str, Source] = {}
+    for one in lines:
+        found[one.name] = with_all_said(one, [found[one.name]] if one.name in found else [])
+    return found
+
+
+def in_place_of(
+    source: Source,
+    moments: AbstractSet[datetime],
+    held: Sequence[tuple[Source, AbstractSet[datetime]]],
+) -> tuple[Source, list[int]]:
+    """A placing of a walk as a map that has the walk takes it when it is to go in all the same:
+    saying what it is put in the place of. And which of the placings that the map `held` go out.
+
+    Each of those is given with the moments of its scans, and `moments` are the ones that the
+    new one has a place for. A scan that is in two of them is of the new one. What goes out is
+    the one that has the most scans in it, whose notebook this is, put right, and with it any
+    other that has more than half of its own: the notebooks of the two halves of a walk may
+    have been made into one. The rest of a half that this one only reaches into stays.
+
+    A map that was put together with `cat` can have a scan by two of its own, and it is of the
+    last of the two in `held`, as it would be once the map has it once. It was of whichever
+    stayed, and a copy from before, where the one that went out had it, brought that one back.
+    """
+    shared = [len(moments & has) for _, has in held]
+    out = [at for at, (_, has) in enumerate(held) if 2 * shared[at] > len(has)]
+    most = max(range(len(held)), key=lambda at: shared[at], default=None)
+    if most is not None and shared[most] and most not in out:
+        out = sorted([*out, most])
+    over = [
+        one
+        for at, (one, _) in enumerate(held)
+        if at in out or shared[at] or any(has_no_place(one, when) for when in moments)
+    ]
+    if not over:
+        return source, []
+    of = {when: at for at, (_, has) in enumerate(held) for when in has}
+    gone = {when for when, at in of.items() if at in out} - moments
+    dropped = set(_spans(gone, sorted(of.keys() | moments)))
+    if source.replaced is not None:
+        dropped.update(source.replaced.dropped)
+    before = [one.replaced for one in (source, *over) if one.replaced is not None]
+    names = {one.name for one in over} | {name for one in before for name in one.sources}
+    replaced = Replaced(
+        1 + max((one.times for one in before), default=0),
+        tuple(sorted(names - {source.name})),
+        tuple(sorted(dropped)) if source.names_its_walk else (),
+    )
+    return replace(source, replaced=replaced), out
+
+
+def _spans(some: AbstractSet[datetime], known: Iterable[datetime]) -> list[Span]:
+    """From when to when are the moments that are `some` of those `known`, which are in order,
+    in as few spans as have none of the others in them."""
+    spans: list[Span] = []
+    inside = False
+    for when in known:
+        if when in some:
+            first = spans.pop()[0] if inside else when
+            spans.append((first, when))
+        inside = when in some
+    return spans
+
+
+# --- In words ------------------------------------------------------------------
+
+
 def how_placed(source: Source) -> str:
     """Where a walk came from and how it was placed, in words, by what its files are called."""
     placed = source.placed
@@ -160,6 +354,11 @@ def by_what(placed: Placing) -> str:
     return said
 
 
+def times_over(many: int) -> str:
+    """How many times something was done, as a sentence has it."""
+    return {0: "never", 1: "once", 2: "twice"}.get(many, f"{many} times")
+
+
 def file_called(read: FileRead) -> str:
     """What a file that a map names was called, for a person to read."""
     return "no file" if read.file is None else shown(read.file)
@@ -172,8 +371,10 @@ def source_to_json(source: Source) -> dict[str, Any]:
     and no `event` least of all, which every line of a log has. With one, a map kept beside the
     logs was one more of them to Enodia 0.16.0, and `--resume`, which goes on with the walk of
     the newest, would have gone on with it inside the map.
+
+    The last three are only in the ones that have them to say, which are few.
     """
-    return {
+    said: dict[str, Any] = {
         "source": source.name,
         "schema": source.schema,
         "outing": source.outing or None,
@@ -181,6 +382,21 @@ def source_to_json(source: Source) -> dict[str, Any]:
         "placed": None if source.placed is None else _placing_to_json(source.placed),
         "swept": None if source.swept is None else sorted(source.swept),
         "captures": [dict(one) for one in source.captures],
+    }
+    if source.pseudonyms:
+        said["pseudonyms"] = source.pseudonyms
+    if source.replaced is not None:
+        said["replaced"] = replaced_to_json(source.replaced)
+    if source.given_by:
+        said["given_by"] = list(source.given_by)
+    return said
+
+
+def replaced_to_json(replaced: Replaced) -> dict[str, Any]:
+    return {
+        "times": replaced.times,
+        "sources": list(replaced.sources),
+        "dropped": [[first.isoformat(), last.isoformat()] for first, last in replaced.dropped],
     }
 
 
@@ -223,7 +439,26 @@ def source_from_json(fields: Mapping[str, Any]) -> Source | None:
         if isinstance(captures, list)
         else (),
         schema,
+        text(fields.get("pseudonyms")) or None,
+        _replaced_from_json(fields.get("replaced")),
+        _words_from_json(fields.get("given_by")),
     )
+
+
+def _words_from_json(said: Any) -> tuple[str, ...]:
+    return tuple(one for one in said if text(one)) if isinstance(said, list) else ()
+
+
+def _replaced_from_json(said: Any) -> Replaced | None:
+    times = integer(said.get("times"), 1) if isinstance(said, dict) else None
+    if times is None:
+        return None
+    dropped = []
+    for span in said["dropped"] if isinstance(said.get("dropped"), list) else ():
+        ends = [when for one in _words_from_json(span) if (when := parse_timestamp(one))]
+        if len(ends) == 2 == len(span):
+            dropped.append((min(ends), max(ends)))
+    return Replaced(times, _words_from_json(said.get("sources")), tuple(dropped))
 
 
 def _file_from_json(said: Any) -> FileRead | None:

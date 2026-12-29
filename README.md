@@ -128,6 +128,8 @@ The map says of each walk which log and which notebook it came from, and how its
 
 A corner noted late, or early, puts the scans beside it on the wrong block, and nothing in the notebook shows it. `--map-add` says so when one looks it, by your pace and by what your other walks heard there. `enodia --reconcile walk.jsonl notebook.geo.txt --check-corners --out right.txt` writes the notebook with that put right, and `enodia --map-add walk.jsonl right.txt --replace` puts the walk in the map by it. [What it can tell](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#a-corner-noted-late-or-early).
 
+Somebody else's map of the same town goes into yours with `enodia --map-merge theirs.jsonl`. A walk that both have goes in once, as the one that was put right has it, and it is the same map whichever of you does it. [What it goes by](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#putting-maps-together).
+
 With neither corners nor a GPS, `enodia --shape walk.jsonl --svg shape.svg` can still draw the way you went, if the walk was long enough and crossed itself often enough, and says so if it was not. [What it takes](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#drawing-a-walk-from-its-scans-alone).
 
 The lookup is the one command that goes online. To keep it apart from your own address, send it through Tor: install the `socks` extra (`uv tool install "enodia[socks]"`), start the Tor daemon (on Arch Linux, `sudo pacman -S tor` and `sudo systemctl start tor`), and add `--proxy socks5://127.0.0.1:9050`. [Through Tor](https://github.com/carlosplanchon/enodia/blob/main/docs/methodology.md#through-tor-if-you-want) says what that hides and what it does not.

@@ -49,6 +49,7 @@ from enodia.fingerprint import (
     outing_name,
     outing_token,
     put_in_place,
+    untold,
     usual_sweep,
 )
 from enodia.geotag import gps_during
@@ -81,8 +82,9 @@ from enodia.sources import (
     Source,
     captures_in,
     how_placed,
-    source_name,
+    pseudonyms_in,
     source_to_json,
+    with_all_said,
 )
 from enodia.streets import StreetMap, read_streets
 from enodia.system import files_named, kind_of
@@ -177,21 +179,26 @@ def upgrade_map(map_path: str | Path, places: Iterable[str | Path]) -> list[Walk
             for written, says in map_lines(before.decode("utf-8", errors="surrogateescape"))
         ]
         walks, replaced = [], set()
-        for outing, rows in _unexplained(lines, sources).items():
+        for (outing, _), rows in _unexplained(lines, sources).items():
             walk, whole = files.origin(outing, [one for _, one in rows], sources)
             walks.append(walk)
             source = walk.source
             if source is None:
                 continue
             # Where the map has that source already, its line stays, and these go by it.
-            usual = sources.get(source.name, source).swept
+            there = sources.get(source.name)
             for (line, was), one in zip(rows, whole, strict=True):
-                line.written = one_line(_completed(line.says, one, usual))
+                line.written = one_line(completed(line.says, one, (there or source).swept))
                 line.one = one
                 replaced.add(was.source)
-            if source.name not in sources:
+            # What the map said of these is of them still: who they are from, and what they were
+            # put in the place of. No log knows either (`enodia.merge`).
+            were = [sources[name] for name in {was.source for _, was in rows} if name in sources]
+            said = with_all_said(there or source, were)
+            if said != there:
                 first = rows[0][0]
-                first.written = f"{one_line(source_to_json(source))}\n{first.written}"
+                first.written = f"{one_line(source_to_json(said))}\n{first.written}"
+                sources[source.name] = said
         if all(walk.source is None for walk in walks):
             return walks
         # The source of a walk of which only the log had been found, now that it has another.
@@ -222,23 +229,25 @@ def says_how(map_path: str | Path, outing: str) -> bool:
 
 def _unexplained(
     lines: Iterable[_Line], sources: Mapping[str, Source]
-) -> dict[str, list[tuple[_Line, Fingerprint]]]:
-    """The lines of each walk whose placing the map does not say, by what it calls the walk.
+) -> dict[tuple[str, str], list[tuple[_Line, Fingerprint]]]:
+    """The lines of each walk whose placing the map does not say, by what it calls the walk and
+    by the source that it has for them: one that two maps had, before they were put together,
+    can be part by one notebook and part by another, and no notebook gives the places of both.
 
     What a later Enodia wrote is not among them: whatever this one cannot read in the source
     it gave a walk, it is not for this one to write it again.
     """
-    walks: dict[str, list[tuple[_Line, Fingerprint]]] = {}
+    walks: dict[tuple[str, str], list[tuple[_Line, Fingerprint]]] = {}
     for line in lines:
         if line.one is None or not line.one.outing:
             continue
         source = sources.get(line.one.source)
         if source is None or (source.placed is None and source.schema <= MAP_SCHEMA):
-            walks.setdefault(line.one.outing, []).append((line, line.one))
+            walks.setdefault((line.one.outing, line.one.source), []).append((line, line.one))
     return walks
 
 
-def _completed(
+def completed(
     says: Mapping[str, Any], one: Fingerprint, usual: frozenset[int] | None
 ) -> dict[str, Any]:
     """A line of a map with what was found out of it, and all else that it said, as it said
@@ -605,14 +614,13 @@ def _as_heard(
         replace(one, networks=_from_when(one, scan), cycle=scan.cycle, swept=scan.swept)
         for one, scan in zip(held, heard, strict=True)
     ]
-    read = FileRead(log.name, digest)
-    where = [
-        [one.time.isoformat() if one.time else None, *one.place.stretch, one.place.fraction]
-        for one in held
-    ]
-    name = source_name(token, read, None, where)
-    source = Source(name, token, read, None, usual_sweep(whole), captures_in(records))
-    return source, [replace(one, source=name) for one in whole]
+    source = replace(
+        untold(token, held, FileRead(log.name, digest)),
+        swept=usual_sweep(whole),
+        captures=captures_in(records),
+        pseudonyms=pseudonyms_in(records),
+    )
+    return source, [replace(one, source=source.name) for one in whole]
 
 
 def _from_when(one: Fingerprint, scan: LogRecord) -> tuple[SeenNetwork, ...]:

@@ -52,10 +52,12 @@ from enodia.fingerprint import (
     map_as_read,
     read_map,
     read_sources,
+    untold,
     write_map,
 )
 from enodia.netlog import network_from_json, read_log, records_for_outing
 from enodia.replay import Rerun, RunCheckError, Ways
+from enodia.sources import Replaced
 from enodia.upgrade import Files
 
 # Three walks down Calle Real, by the names that they gave themselves.
@@ -376,6 +378,81 @@ def test_a_map_that_says_which_log_and_not_how_it_was_placed_says_so(three):
     assert (one.lines, one.between, one.came_from) == ((24, 35), None, "Real y 02")
     said = format_stretches(blame)
     assert re.search(r" to 17:02:30  02 +11  24-35 *\n", said) and "  notebook" not in said
+
+
+def test_a_map_says_who_a_walk_is_from_and_how_many_times_it_was_put_right(three):
+    mapa, folder = three
+    known, sources, _ = of(mapa, folder)
+    first, second, third = sources
+    sources[first] = replace(sources[first], given_by=("Ana", "Zoë"), replaced=Replaced(1))
+    sources[second] = replace(
+        sources[second], given_by=("Berta",), replaced=Replaced(3), pseudonyms="key-0123456789ab"
+    )
+    said = format_map_blame("mapa.jsonl", blame_map(known, sources))
+    assert (
+        "\n    placed by the clock\n    put right once since a map first had it\n    recorded with "
+    ) in said
+    assert (
+        "\n    placed by the clock\n    put right 3 times since a map first had it\n"
+        "    its access points go by names made with key-0123456789ab\n"
+    ) in said
+    assert "\n    given by Ana and Zoë\n    log       aaaa.jsonl\n" in said
+    assert (
+        "\n    given by Berta\n    log       bbbb.jsonl\n" in said and said.count("given by") == 2
+    )
+    # What a file says is what somebody wrote in it.
+    sources[third] = replace(sources[third], given_by=("\x1b[31mAna\u202e",))
+    said = format_map_blame("mapa.jsonl", blame_map(known, sources))
+    assert "\x1b" not in said and "\u202e" not in said and "[31mAna" in said
+
+
+def test_a_walk_that_a_map_has_by_two_notebooks_is_one_outing(three):
+    # The half of it from the second corner on goes by when its own first scan was. Taken for
+    # another outing it was named twice, with a share of the answer each time, and what there
+    # would be without it was with the other half of it still in the map.
+    mapa, folder = three
+    known, sources, files = of(mapa, folder)
+    own = [one for one in known if THIRD in one.outing]
+    when = next(one.time for one in own if one.place.name_from == "Real y 01")
+    name = f"{when.isoformat()}/{THIRD}"
+    halves = [
+        replace(one, outing=name, walk=one.walk.replace(one.outing, name))
+        if THIRD in one.outing and one.time >= when
+        else one
+        for one in known
+    ]
+    assert len({one.outing for one in halves}) == 4
+    one_way, other_way = (
+        [
+            format_map_blame("mapa.jsonl", blame_map(some, sources)),
+            format_stretches(blame_stretches(some, sources, "real", files)),
+            format_answer(blame_answer(some, sources, [view(98)], files)),
+        ]
+        for some in (known, halves)
+    )
+    assert one_way == other_way and "3 outings." in unwrapped(one_way[0])
+
+
+def test_a_source_that_says_nothing_but_who_gave_the_walk_is_none_to_look_for(tmp_path, three):
+    # As a merge leaves one of a map from before there were sources, with somebody's name on it.
+    known = fingerprints(blocks=1)
+    source = replace(untold("", known), given_by=("Ana",), replaced=None)
+    known = [replace(one, source=source.name) for one in known]
+    said = format_map_blame("mapa.jsonl", blame_map(known, {source.name: source}))
+    assert (
+        "    given by Ana\n"
+        "    the map does not say where it came from, which --map-upgrade finds out\n"
+    ) in said
+    assert "how it was placed" not in said and "\n    log " not in said
+    # Nor is any log that has the walk said to be the one, though one is at hand.
+    mapa, folder = three
+    known, _, files = of(mapa, folder)
+    own = [one for one in known if THIRD in one.outing]
+    source = untold(THIRD, own)
+    own = [replace(one, source=source.name) for one in own]
+    for some in ({}, {source.name: source}):
+        blame = blame_stretches(own, some, "03", files)
+        assert [one.lines for one in blame.stretches[0].passes] == [None]
 
 
 # --- a street of it ------------------------------------------------------------------

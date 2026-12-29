@@ -31,7 +31,7 @@ from math import inf
 from pathlib import Path
 from statistics import fmean
 
-from enodia.compare import recorded_with
+from enodia.compare import listed, recorded_with
 from enodia.fingerprint import (
     LOOK_BACK,
     SIMILARITY_FLOOR,
@@ -46,12 +46,13 @@ from enodia.fingerprint import (
     located,
     looks_at,
     outing_token,
+    under_one_name,
 )
 from enodia.geocode import Crossing, read_crossings
 from enodia.netlog import LogRecord, SeenNetwork, counted, outing_shown, shown
 from enodia.reconcile import distance_metres, folded, is_stop, named
 from enodia.replay import AsRecorded, Moment, Rerun, RunCheckError, Ways, in_words
-from enodia.sources import Source, by_what, file_called
+from enodia.sources import Source, by_what, file_called, times_over
 from enodia.streets import east_north
 from enodia.upgrade import Files, from_here
 
@@ -347,7 +348,7 @@ def blame_map(fingerprints: Sequence[Fingerprint], sources: Mapping[str, Source]
 
     A stop (`is_stop`) is no stretch that anybody can walk again, and is not among them.
     """
-    passes = _passes(fingerprints)
+    passes = _passes(under_one_name(fingerprints))
     stretches = [one for one in _stretches(passes) if not is_stop(*one.place.key)]
     return MapBlame(_outings(passes, sources), tuple(sorted(stretches, key=_by_need)))
 
@@ -382,14 +383,14 @@ def blame_stretches(
     A street, with all of its blocks, or where no street is called that, the stretches with
     those words between their two marks. None, where there is nothing of the kind in the map.
     """
-    passes = _passes(fingerprints)
+    passes = _passes(under_one_name(fingerprints))
     asked = {one.place.key: called(one.place, words) for one in passes}
     by_street = any(street for street, _ in asked.values())
     wanted = [one for one in passes if asked[one.place.key][0 if by_street else 1]]
     written = {
         source: Written.of(sources[source], files)
         for source in dict.fromkeys(one.fingerprints[0].source for one in wanted)
-        if source in sources
+        if source in sources and not sources[source].says_nothing
     }
     told = [
         replace(one, written=written.get(one.fingerprints[0].source, Written())) for one in wanted
@@ -492,6 +493,7 @@ def blame_answer(
     asked of the map with it taken out, since how much it counts for and how much it changes
     are two things: where two outings say the same, either can go.
     """
+    fingerprints = under_one_name(fingerprints)
     *_, scan = scans
 
     def answer(known: Sequence[Fingerprint]) -> Location | None:
@@ -532,7 +534,7 @@ def blame_answer(
     written = {
         name: Written.of(sources[name], files)
         for name in dict.fromkeys(one.fingerprints[0].source for one in passes)
-        if name in sources
+        if name in sources and not sources[name].says_nothing
     }
     witnesses = [_witness(look, written) for look in looks]
     return AnswerBlame(
@@ -603,7 +605,7 @@ def answer_in_run(rerun: Rerun, at: int) -> RunAnswer:
 WIDE = 90  # columns, for what is a sentence: a table takes what it takes
 
 
-def _filled(said: str, indent: str = "") -> str:
+def filled(said: str, indent: str = "") -> str:
     """A sentence in lines, with every name in it in one piece and no metres at the start of a
     line, away from how many they are."""
     return textwrap.fill(
@@ -673,8 +675,26 @@ def _corner_left(one: MapPass) -> str:
 
 
 def _source_said(source: Source, written: Written | None) -> list[str]:
-    """Where an outing came from, a file to a line, and what there is to know of each before
-    going by what it says: that it is not where it was looked for, or has changed since."""
+    """Where an outing came from, a file to a line, and what else its source says of it."""
+    placed, rows, told = source.placed, [], []
+    if not source.says_nothing:
+        rows = _files_said(source, written)
+        told.append(
+            "how it was placed is not known" if placed is None else f"placed {by_what(placed)}"
+        )
+    if source.replaced is not None:
+        told.append(f"put right {times_over(source.replaced.times)} since a map first had it")
+    made = recorded_with(source.captures)
+    if made is not None:
+        told.append(f"recorded with {made}")
+    if source.pseudonyms:
+        told.append(f"its access points go by names made with {shown(source.pseudonyms)}")
+    return rows + [filled(one, "    ") for one in told]
+
+
+def _files_said(source: Source, written: Written | None) -> list[str]:
+    """The log and the notebook of an outing, and what there is to know of each before going by
+    what it says: that it is not where it was looked for, or has changed since."""
     log = source.log, None if written is None else written.log, written is None or written.same_log
     files = [("log", *log)]
     placed = source.placed
@@ -691,10 +711,7 @@ def _source_said(source: Source, written: Written | None) -> list[str]:
         elif not same:
             said += ", which has changed since"
         rows.append(f"    {what:<8}  {said}")
-    how = "how it was placed is not known" if placed is None else f"placed {by_what(placed)}"
-    made = recorded_with(source.captures)
-    told = [how] if made is None else [how, f"recorded with {made}"]
-    return rows + [_filled(one, "    ") for one in told]
+    return rows
 
 
 def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str]:
@@ -711,10 +728,13 @@ def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str
             )
             if one.alone:
                 has += f", {one.alone} of which no other outing has been down"
-            lines.append(_filled(has, "    "))
-        if not one.sources:
+            lines.append(filled(has, "    "))
+        given = sorted({shown(who) for source in one.sources for who in source.given_by})
+        if given:
+            lines.append(filled(f"given by {listed(given)}", "    "))
+        if all(source.says_nothing for source in one.sources):
             unsaid = "the map does not say where it came from, which --map-upgrade finds out"
-            lines.append(_filled(unsaid, "    "))
+            lines.append(filled(unsaid, "    "))
         for source in one.sources:
             lines += _source_said(source, one.written.get(source.name))
     return lines
@@ -728,7 +748,7 @@ def format_map_blame(name: str, blame: MapBlame) -> str:
     passes = sum(len(one.passes) for one in blame.stretches)
     alone = len(blame.outings) == 1  # and then it has what the map has
     lines = [
-        _filled(
+        filled(
             f"{name}: {counted(prints, 'fingerprint')}, {counted(passes, 'pass', 'passes')} over "
             f"{counted(len(blame.stretches), 'stretch', 'stretches')}, "
             f"{counted(len(blame.outings), 'outing')}."
@@ -753,7 +773,7 @@ def format_map_blame(name: str, blame: MapBlame) -> str:
             else "the ones that the fewest outings have been down first, and of those the ones "
             "where that was longest ago"
         )
-        lines += ["", _filled(f"Its stretches, {first}:"), *_table(rows, {0, 1, 2})]
+        lines += ["", filled(f"Its stretches, {first}:"), *_table(rows, {0, 1, 2})]
     return "\n".join(lines)
 
 
@@ -796,7 +816,7 @@ def format_stretches(blame: MapBlame, scans: bool = False) -> str:
                 lines += _scans_said(each)
         lines.append("")
     if scans and any(one.written.filled_from(each) for one in passes for each in one.fingerprints):
-        lines += [_filled(EARLIER), ""]
+        lines += [filled(EARLIER), ""]
     return "\n".join([*lines, "Those outings:", *_outings_said(blame.outings)])
 
 
@@ -843,7 +863,7 @@ def format_run_answer(
         rows.append(format_location(found, map_path))
     near = None if found is None else how_near(found)
     told = [near, moment.why, *_by_its_log(answer), *_by_the_gps(moment)]
-    return "\n".join([*rows, *(_filled(one, "  ") for one in told if one is not None)])
+    return "\n".join([*rows, *(filled(one, "  ") for one in told if one is not None)])
 
 
 def _by_its_log(answer: RunAnswer) -> list[str]:
@@ -923,9 +943,9 @@ def format_answer(blame: AnswerBlame, scans: bool = False, kept: Location | None
                 lines += _scans_said(one.part, one.each)
         if some:
             lines.append("")
-    lines += [_filled(ALIKE), ""]
+    lines += [filled(ALIKE), ""]
     if found is not None:
-        lines += [*map(_filled, _rests_on(blame, found, kept)), ""]
+        lines += [*map(filled, _rests_on(blame, found, kept)), ""]
     return "\n".join([*lines, "Those outings:", *_outings_said(blame.outings)])
 
 

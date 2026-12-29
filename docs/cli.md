@@ -169,7 +169,8 @@ of them that places the access points, and so the one that takes `--path-loss`.
 
 `--check-map` needs a map with at least two passes in it, and holds out one outing at a time, or
 one pass down one stretch when the map holds a single outing, never a single scan, since a
-scan's neighbour was taken five seconds later and sees almost the same networks. Its table has
+scan's neighbour was taken five seconds later and sees almost the same networks. A walk that the map
+has by two notebooks, one for each half of it, is one outing. Its table has
 six columns: each scan alone by networks, by signal as well, by signal with the card calibrated
 on the run, with the scans before it settling a tie or choosing the path, the two ways
 `--sequence` names, and at a walking pace, the way `--locate --watch` runs. `--card-offset DB`
@@ -208,6 +209,7 @@ enodia --locate --match signal                                 # experimental: s
 enodia --locate --weigh alike                                  # legacy: count every network the same
 enodia --locate --along matches                                # legacy: the middle of what matched, not the levels
 enodia --map other.jsonl --locate                               # a map somewhere else
+enodia --map-merge maria.jsonl                                  # the walks of another map go into yours
 enodia --map-upgrade                                           # have an older map say where it came from
 enodia --locate --map-blame                                    # and which walks is that answer from?
 ```
@@ -225,11 +227,12 @@ did about as well.
 
 An outing already in the map is not added twice, and that is asked of its scans and not of its
 name, so it stays true after the notebook's first crossing is put right. `--replace` is for that
-notebook: what the map has of the outing is taken out, and this goes in where it was refused. As one
-goes in its corners are set against the rest of the map, and any that look
-[noted late, or early](#a-corner-noted-late-or-early) are said. What goes in says where it
-came from: the log, the notebook, the streets and the GPS it was placed by, each with its SHA-256,
-and the pace. [What the map file is](methodology.md#what-the-map-file-is) has all of it, `--map-blame`
+notebook: what the map has of the outing is taken out, and this goes in where it was refused. The
+map says that it was put right, so that [a copy of it from before](#putting-maps-together) does not
+undo it. As one goes in its corners are set against the rest of the map, and any that look
+[noted late, or early](#a-corner-noted-late-or-early) are said. What goes in says where it came
+from: the log, the notebook, the streets and the GPS it was placed by, each with its SHA-256, and
+the pace. [What the map file is](methodology.md#what-the-map-file-is) has all of it, `--map-blame`
 [goes from an answer back to it](#following-an-answer-back-to-its-walks), and a map from before that
 is brought up to it [further down](#a-map-from-before-its-walks-had-sources).
 
@@ -648,7 +651,9 @@ says which that is, and it is looked for by its SHA-256 where the walks are logg
 the map and in the one you are in, or where `--dir` says. A walk whose notebook has been changed
 since is not asked, and is named with what to do about it, and so is one whose files are not there.
 A walk of a map from Enodia 0.16.0 or earlier says nothing of its notebook, until
-[`--map-upgrade`](#a-map-from-before-its-walks-had-sources) finds it out.
+[`--map-upgrade`](#a-map-from-before-its-walks-had-sources) finds it out. One that the map has part
+by one notebook and part by another, which [putting maps together](#putting-maps-together) can
+leave, is asked of each of the two, and only of the corners that the map goes by.
 
 [The design notes](design.md#a-corner-noted-late-is-told-by-its-two-blocks) have what was tried and
 how it decides.
@@ -715,6 +720,97 @@ every version published, each way it had, and what 0.7.0 or a later one made was
 all of it. What 0.1.4 or an earlier one placed along streets may come out as the second of those,
 since a street was followed otherwise at the time, and so may what 0.6.1 or an earlier one placed by
 movement out of a log that a later one wrote.
+
+## Putting maps together
+
+```bash
+enodia --map-merge maria.jsonl                              # the walks of that map go into yours
+enodia --map-merge maria.jsonl --from María                 # and yours says who they are from
+enodia --map-merge maria.jsonl --replace                    # one that both have, as that one has it
+enodia --map all.jsonl --map-merge mine.jsonl maria.jsonl   # both into another, which it makes
+```
+
+Two maps of one town are worth more as one. Scans of the third outing of Dolores were located 17.5 m
+off at the median by the map of the first outing, and 14.1 m with the second in it as well.
+
+A map is lines, and `cat` puts two of them together too, which is right for as long as no walk is in
+both. One that is goes in twice, and as a rule in two ways, since it is in both because somebody put
+a corner of its notebook right in the meantime. With the second outing of Dolores twice in a map,
+once with a corner forty seconds late, the answers in doubt on those streets went from 31 to 68 of
+122. `--map-merge` has each scan of each walk in the map once.
+
+Here somebody has the first two outings of Dolores, and had put a corner of the second one right.
+María has that second one from before that, and the third. It takes some four seconds:
+
+```text
+maria.jsonl put in mine.jsonl:
+  1 walk added, 1783 fingerprints, from María. It went down 41 stretches, 31 of which the
+  map had, and heard 639 access points on those, 569 of which had been heard there before.
+  outing-b09716b3fb44 of 2026-12-03 was there already, and the two have 128 of its 2507
+  scans in two places, 25 m apart at the median. They stay where the map has them: those
+  were put in the place of the ones of maria.jsonl.
+  The map has 3 walks and 4808 fingerprints now.
+```
+
+**Where both have a walk, and not the same way**, each scan of it goes where the better of the two
+has it. A walk is known by the name that it gave itself when it was recorded, whatever its files are
+called and whoever has them. The better one is, in this order:
+
+1. the one that was put in the place of another with `--replace`, or that was more times;
+2. the one that says how it was placed, which a map from Enodia 0.16.0 or earlier does not;
+3. the one placed by a GPS, then by the clock, then along the streets, then by a later Enodia.
+
+Where none of that tells them apart, nothing says which is right, and the report says so and what
+to do about it. One of the two goes in until somebody does, and it is the same one for everybody.
+`--reconcile LOG NOTEBOOK --check-corners` says of each notebook whether
+[a corner of it looks off](#a-corner-noted-late-or-early).
+
+**It does not matter which goes first**, how many go at a time, or who does it: with the same walks
+it is the same file, to the last byte. A map that is put in again changes nothing. So two people can
+each go on with a map of their own, and send it to the other whenever they like. Nothing in the map
+says which was put into which. It says what its walks are, and where each of them came from.
+
+**A walk can end up by two notebooks**, where the better of them begins at a later corner than the
+other, or ends at an earlier one: each scan is by the better one that has a place for it. It is one
+walk all the same, to `--check-map` as to the rest, and `--map-blame` names the two.
+
+**What was put right stays so.** The map says of a walk what it was put in the place of, how many
+times that was done, and which scans had a place before and have none now. A copy from before
+that, however old, puts none of them back. `--map-blame` says of a walk that it was put right.
+
+**`--replace`** has each walk that both have as the map that is put in has it, whatever the list
+above says of the two, and that counts as putting it right.
+
+**`--from`** says who the walks that go in are from, and `--map-add` takes it too. The map keeps it,
+`--map-blame` says it, and whoever is given the map from there on has it as well. It is said of what
+goes in, and not of a walk that was there already or that says who it is from. To say it of one that
+is there, put it in again: `--map-add LOG NOTEBOOK --from NAME --replace`. A name is taken out by
+hand, from the line of the source, and out of every copy of the map: one that still has it brings it
+back.
+
+**What the two do not agree on** is told, since each of these makes the map worse than it looks:
+
+- A block that is on the map under another name, by where its ends are. The map takes the one for
+  two, and is in doubt between them. With five streets of one of the outings of Dolores written in
+  other words, 146 of 255 answers were in doubt, against 84.
+- A stretch with the name of one that is somewhere else, as two towns may each have. The map takes
+  the two for one.
+- That no access point heard on the streets that both have is in both.
+
+**Some maps stay two.** The access points of a walk made with [`--export-public`](#sharing-a-walk)
+go by names that its key gives them, so two walks exported with two keys have none in common, and
+neither has one of them with a walk as it was recorded. No scan of the one could be found by the
+other: with the second outing under another key, those scans of the third were 21.7 m off instead of
+14.1, and further than with the first alone. So `--map-merge` puts neither into the other, and
+`--map-add` does not either. An export says which key it was, by a name that does not give it away.
+One by Enodia 0.16.0 or earlier does not, and then the last of the three above is all there is to
+tell by.
+
+A log is no map, and `--map-add` is what puts one in. A map with something in it from a later Enodia
+is left for that one. And a walk exported twice, with `--keep-time` and without it, is two walks for
+all that a map can tell.
+
+[The design notes](design.md#two-maps-are-one-whoever-puts-them-together) say why it goes by these.
 
 ## Checking a run against a GPS
 
@@ -1345,8 +1441,8 @@ comparing the two ways is what they are for. `--check-pace` compares the two pac
 a minute to three:
 
 ```bash
-cat samples/dolores/dolores-map.jsonl samples/dolores_busy/dolores-busy-map.jsonl > two.jsonl
-cat two.jsonl samples/dolores_gps/dolores-gps-map.jsonl > three.jsonl
+enodia --map two.jsonl --map-merge samples/dolores/dolores-map.jsonl samples/dolores_busy/dolores-busy-map.jsonl
+enodia --map three.jsonl --map-merge two.jsonl samples/dolores_gps/dolores-gps-map.jsonl
 enodia --check-map --map two.jsonl
 enodia --check-map --map two.jsonl --along matches
 enodia --check-map --map three.jsonl
@@ -1562,7 +1658,7 @@ or the crossings. The report counts them by reason:
 - the crossings have no coordinates, or are both one place.
 
 The map is written as it always was, so outings with a GPS and without one go into the same map. An
-outing already in it is not added again: to place it by the GPS, build the map anew in another file.
+outing already in it is not added again, and goes in by the GPS with `--replace`.
 
 It is worth most when you stopped. On [the outing it was tried on](../samples/dolores_gps/README.md),
 covered at an even pace, it placed later scans no better than the clock did.
@@ -1716,9 +1812,9 @@ enodia --assistant --gps gps.jsonl --streets streets.jsonl  # and it uses these 
 `--reconcile`, `--map-add`, `--locate`, `--check-map`, `--geocode`, `--geotag`,
 `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and `--button list` are
 each a command of their own, and the assistant is the menu that runs them. `--compare`,
-`--map-upgrade`, `--map-blame` and `--check-corners` over a whole map are commands of their own as
-well, and are on no screen of the menu yet. Whether a corner of one notebook was noted late is asked
-from RECONCILE.
+`--map-merge`, `--map-upgrade`, `--map-blame` and `--check-corners` over a whole map are commands of
+their own as well, and are on no screen of the menu yet. Whether a corner of one notebook was noted
+late is asked from RECONCILE.
 Asking for both at once exits with status 2, the way any other contradiction on the command
 line does.
 
@@ -1807,7 +1903,7 @@ says which flag is the odd one.
 | `--as-recorded` | `--locate LOG` with `--gps`, `--tui` or `--at`, and none of `--travel`, `--max-speed`, `--no-walking-pace`, `--along`, `--match`, `--weigh` and `--sequence`, which are the run's |
 | `--map-blame` | nothing. With words it takes no `--locate`, and with `--locate` it takes no `--watch` and no `--tui`, and a `--gps` only with `--at` |
 | `--check-corners` | nothing, and it is then of every walk in the map. With `--reconcile` it is of that notebook, and takes no `--pace` or `--gps` |
-| `--replace` | `--map-add` |
+| `--replace`, `--from` | `--map-add` or `--map-merge` |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--fix` | `--preflight` |
@@ -1819,7 +1915,7 @@ says which flag is the odd one.
 | `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |
 | `--pace` | `--dataset-create --dataset-build`, `--reconcile` or `--map-add`, and not with `--check-corners` |
 | `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch`, `--compare` with `--map` or `--assistant`, and not with `--check-pace` or `--check-corners` |
-| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map`. `--map` alone goes with `--check-corners` too |
+| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-merge`, `--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map`. `--map` alone goes with `--check-corners` too |
 | `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--equipment` | the walk, `--locate --watch` with `--log`, or `--preflight` for the walk it checks, and for a walk not with `--no-log-every-scan`, which leaves out of the log the scan that would say it. `--tui` alone and `--assistant` take it for the runs they start, and it is written by the ones that keep a log |
@@ -1828,14 +1924,14 @@ says which flag is the odd one.
 Each of those exits with status 2, the way a bad command line does.
 
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
-`--map-upgrade`, `--map-blame`, `--check-corners`, `--locate`, `--check-map`, `--compare`,
-`--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and
-`--button list` are each a whole run, so two of them on one line are refused the same way, instead
-of one of them running and the other being dropped without a word. Only `--locate --map-blame` is one
-run, which gives an answer and takes it apart, and `--reconcile --check-corners`, which asks it of
-one notebook. And a number that cannot be used is refused there too,
-before anything is read: `--path-loss` has to be above zero, `--interval` and `--card-offset` have
-to be finite, and `--max-speed` both.
+`--map-merge`, `--map-upgrade`, `--map-blame`, `--check-corners`, `--locate`, `--check-map`,
+`--compare`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`, `--open-networks`,
+`--export-public` and `--button list` are each a whole run, so two of them on one line are refused
+the same way, instead of one of them running and the other being dropped without a word. Only
+`--locate --map-blame` is one run, which gives an answer and takes it apart, and
+`--reconcile --check-corners`, which asks it of one notebook. And a number that cannot be used is
+refused there too, before anything is read: `--path-loss` has to be above zero, `--interval` and
+`--card-offset` have to be finite, and `--max-speed` both.
 
 ## Where things are written
 

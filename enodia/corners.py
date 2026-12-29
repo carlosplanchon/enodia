@@ -47,6 +47,8 @@ from enodia.fingerprint import (
     fingerprints_from,
     key_weights,
     outing_name,
+    under_one_name,
+    walk_of,
 )
 from enodia.geocode import left_alone, read_crossings
 from enodia.netlog import counted, outing_shown, shown
@@ -401,7 +403,7 @@ class _Walk:
         )
         there = _last_passes(others, [leg.key for leg in self.legs])
         heard = [one for passes in there.values() for each in passes for one in each]
-        self.outings = tuple(sorted({one.outing for one in heard}))
+        self.outings = tuple(sorted({one.outing for one in under_one_name(heard)}))
         # As rare as each network is in the whole of the map, and not in what is asked of it.
         self.levels = Levels.of(heard, key_weights(others))
         self.ways = {key: _way_of(passes) for key, passes in there.items()}
@@ -997,21 +999,29 @@ def check_map_corners(
     """`check_corners` of each walk of a map, one at a time and in the order it has them.
 
     By the notebook that each was placed by, where that is among `files` and still says what it
-    said then, since what is asked is whether the map is right.
+    said then, since what is asked is whether the map is right. One that is part by one notebook
+    and part by another, as where two maps that had it were put together, is asked of each, and
+    of the corners that this map has something by.
     """
-    outings: dict[str, list[Fingerprint]] = {}
+    walks: dict[str, dict[tuple[str, str], list[Fingerprint]]] = {}
     for one in known:
-        outings.setdefault(one.outing, []).append(one)
-    for outing, own in outings.items():
-        source = sources.get(own[0].source)
-        if source is None or source.placed is None:
-            why = "The map does not say which notebook it was placed by. --map-upgrade finds out."
-            yield WalkChecked(outing, why_not=why)
-        elif source.placed.gps is not None:
-            why = "A GPS says where each of its scans was, and not when a corner was noted."
-            yield WalkChecked(outing, why_not=why)
-        else:
-            yield _by_its_notebook(outing, own, source, source.placed.notebook, known, files)
+        parts = walks.setdefault(walk_of(one.outing), {})
+        parts.setdefault((one.outing, one.source), []).append(one)
+    for walk, parts in walks.items():
+        others = [one for one in known if walk_of(one.outing) != walk]
+        for (outing, name), own in parts.items():
+            source = sources.get(name)
+            if source is None or source.placed is None:
+                why = (
+                    "The map does not say which notebook it was placed by. --map-upgrade finds out."
+                )
+                yield WalkChecked(outing, why_not=why)
+            elif source.placed.gps is not None:
+                why = "A GPS says where each of its scans was, and not when a corner was noted."
+                yield WalkChecked(outing, why_not=why)
+            else:
+                wanted, whole = source.placed.notebook, len(parts) == 1
+                yield _by_its_notebook(outing, own, source, wanted, others, files, whole)
 
 
 def _by_its_notebook(
@@ -1019,9 +1029,12 @@ def _by_its_notebook(
     own: Sequence[Fingerprint],
     source: Source,
     wanted: FileRead,
-    known: Sequence[Fingerprint],
+    others: Sequence[Fingerprint],
     files: Files,
+    whole: bool,
 ) -> WalkChecked:
+    """What there is to say of the corners of a walk by the notebook that these fingerprints of it
+    were placed by, which is of the `whole` of it or of some of its blocks."""
     log, notebook = files.log_of(source), files.notebook_of(source)
     if log is None or notebook is None:
         lost = [file_called(source.log)] if log is None else []
@@ -1042,7 +1055,18 @@ def _by_its_notebook(
     except NotebookError as exc:  # a mark of it was on a line that the log has lost since
         return WalkChecked(outing, where, why_not=f"{exc}.")
     lines = tuple(one.line for one in read_crossings(path))
-    return WalkChecked(outing, where, lines, check_points(points, own, known))
+    legs = [_segment(one) for one in own]
+    begins, ends = min(legs), max(legs) + 2
+    if not whole and ends - begins < len(points):
+        # The rest of the walk is by another notebook, and a corner that this one has late there
+        # puts nothing in the wrong place.
+        points, lines = points[begins:ends], lines[begins:ends]
+        own = [
+            replace(one, walk=f"{outing}#{leg - begins}")
+            for one, leg in zip(own, legs, strict=True)
+        ]
+        where = f"{where}, lines {lines[0]} to {lines[-1]},"
+    return WalkChecked(outing, where, lines, check_points(points, own, others))
 
 
 # --- What is said of them ------------------------------------------------------

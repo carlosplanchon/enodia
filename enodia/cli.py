@@ -59,6 +59,7 @@ from enodia.fingerprint import (
     Location,
     Lookups,
     OnTheMap,
+    OtherNamesError,
     Pace,
     RadioBlocked,
     Travel,
@@ -101,6 +102,7 @@ from enodia.geotag import (
     geotagged_path,
     write_geotagged,
 )
+from enodia.merge import MergeError, format_merge, merge_maps
 from enodia.monitor import WifiMonitor
 from enodia.netlog import (
     SCAN_EVENT,
@@ -122,6 +124,7 @@ from enodia.netlog import (
     records_for_outing,
     scan_fields,
     shown,
+    writable,
 )
 from enodia.preflight import (
     OK,
@@ -791,10 +794,28 @@ def build_parser() -> argparse.ArgumentParser:
         "places they were taken from; an outing already in the map is not added twice",
     )
     parser.add_argument(
+        "--map-merge",
+        nargs="+",
+        metavar="FILE",
+        help="put the walks of other maps into the map, which is made if it is not there, and "
+        "leave those as they are. A walk that is in several of them goes in once: each scan of "
+        "it as the map that was put right last has it (--replace), and where none was, as it is "
+        "known to be nearer to where it was. In whatever order they go in, it is the same map",
+    )
+    parser.add_argument(
         "--replace",
         action="store_true",
         help="with --map-add: where the outing is in the map already, take out what the map has "
-        "of it and put this in its place, as after a corner of its notebook was put right",
+        "of it and put this in its place, as after a corner of its notebook was put right. With "
+        "--map-merge: have each walk that both have where the other map has it",
+    )
+    parser.add_argument(
+        "--from",
+        dest="given_by",
+        metavar="NAME",
+        help="with --map-add or --map-merge: who the walks that go in are from, for the map to "
+        "say it, as --map-blame then does. One that was there already, or that says who it is "
+        "from, stays as it is",
     )
     parser.add_argument(
         "--map-upgrade",
@@ -1035,6 +1056,11 @@ def sweep_of(args: argparse.Namespace) -> str:
 def equipment_of(args: argparse.Namespace) -> str | None:
     """What `--equipment` said, on one line, or None where it said nothing."""
     return " ".join((args.equipment or "").split()) or None
+
+
+def given_by(args: argparse.Namespace) -> str | None:
+    """Who `--from` said that the walks are from, on one line."""
+    return writable(" ".join((args.given_by or "").split())) or None
 
 
 def recording_log(path: Path, args: argparse.Namespace) -> NetworkLog:
@@ -2149,9 +2175,9 @@ def run_map(
                 gps=gps_track(args),
             )
             before = len(read_map(map_file)) if args.replace else 0
-            added, outing = add_outing(map_file, result, instead=args.replace)
+            added, outing = add_outing(map_file, result, args.replace, given_by(args))
             known = read_map(map_file) if added else []
-        except (GeotagError, NotebookError, OSError) as exc:
+        except (GeotagError, NotebookError, OtherNamesError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         if added and result.gps is not None:
@@ -2178,6 +2204,8 @@ def run_map(
             print("Nothing added: no scan of that log fell between two crossings.")
         else:
             print(f"The outing of {name} is already in {map_file}: nothing added.")
+            if given_by(args) and not args.replace:
+                print("With --replace as well, the map says of that one who it is from.")
             if not says_how(map_file, outing):
                 print("The map does not say how it was placed, which --map-upgrade finds out.")
             elif result.source is not None and result.source.name not in read_sources(map_file):
@@ -2428,6 +2456,17 @@ def run_blame(args: argparse.Namespace, map_file: Path) -> int:
         return 1
     print(format_stretches(blame, args.scans))
     tell_what_is_missing(blame.outings, folders)
+    return 0
+
+
+def run_merge(args: argparse.Namespace, map_file: Path) -> int:
+    """Put the walks of some maps into another, and print what came of each of them."""
+    try:
+        merged = merge_maps(map_file, args.map_merge, args.replace, given_by(args))
+    except (MergeError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(format_merge(map_file, merged))
     return 0
 
 
@@ -2937,8 +2976,13 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             "--out: only meaningful together with --geocode, --geotag, --notebook-from-gps, "
             "--reconcile --check-corners or --export-public"
         )
-    if args.replace and not args.map_add:
-        parser.error("--replace: only meaningful together with --map-add")
+    merging = args.map_merge is not None
+    if args.replace and not (args.map_add or merging):
+        parser.error("--replace: only meaningful together with --map-add or --map-merge")
+    if args.given_by is not None and not (args.map_add or merging):
+        parser.error("--from: only meaningful together with --map-add or --map-merge")
+    if args.given_by is not None and given_by(args) is None:
+        parser.error("--from: it takes the name of whoever the walks are from")
     if args.trust_clock and not (args.geotag or from_gps or args.gps is not None or args.assistant):
         parser.error(
             "--trust-clock: only meaningful together with --geotag, --notebook-from-gps, --gps "
@@ -3090,6 +3134,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     upgrading = args.map_upgrade is not None
     chooses_a_map = (
         mapping
+        or merging
         or upgrading
         or blaming
         or args.check_corners
@@ -3141,8 +3186,8 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if map_only and not chooses_a_map:
         parser.error(
             f"{', '.join(map_only)}: only meaningful together with "
-            "--map-add, --map-upgrade, --map-blame, --locate, --check-map, --check-corners or "
-            "--compare"
+            "--map-add, --map-merge, --map-upgrade, --map-blame, --locate, --check-map, "
+            "--check-corners or --compare"
         )
     ways_of_finding = [flag for flag in map_only if flag != "--map"]
     if ways_of_finding and args.check_corners:
@@ -3190,6 +3235,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             ("--shape", args.shape is not None),
             ("--reconcile", args.reconcile is not None),
             ("--map-add", args.map_add is not None),
+            ("--map-merge", merging),
             ("--map-upgrade", upgrading),
             ("--map-blame", blaming and args.locate is None),
             ("--locate", args.locate is not None),
@@ -3317,6 +3363,8 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return run_compare(args)
 
     map_file = Path(args.map) if args.map else map_path()
+    if merging:
+        return run_merge(args, map_file)
     if upgrading:
         return run_upgrade(args, map_file)
     if blaming and not mapping:
