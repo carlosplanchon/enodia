@@ -48,6 +48,7 @@ socks = ["PySocks>=1.7.1"]
 
 [project.scripts]
 enodia = "enodia.cli:main"
+enodia-map = "enodia.usecases.map_exchange:main"
 
 [dependency-groups]
 dev = [
@@ -57,8 +58,8 @@ dev = [
     "ty>=0.0.81",
 ]
 
-[tool.setuptools]
-packages = ["enodia"]
+[tool.setuptools.packages.find]
+include = ["enodia", "enodia.*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

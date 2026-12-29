@@ -16,12 +16,13 @@ alike. The legend says which is which.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import groupby, pairwise
 from math import atan2, cos, degrees, log10, radians
-from typing import Self
+from typing import Literal, Self
 
 from enodia.fingerprint import Band, Fingerprint, Location
 from enodia.reconcile import Reconciliation
@@ -712,6 +713,7 @@ ZOOM_SCRIPT = """
   var box = svg.viewBox.baseVal;
   var W = box.width, H = box.height, least = W / 30;
   var here = (svg.getAttribute("data-here") || "").split(",").map(Number);
+  var marker = svg.querySelectorAll("[data-screen-radius]");
   var early = window.enodia;
   var saved = new URLSearchParams(early.state);
   var asked = (saved.get("view") || "").split(",").map(Number);
@@ -725,6 +727,17 @@ ZOOM_SCRIPT = """
     : root.classList.contains("light") ? "light" : "";
   function dark() { return theme ? theme === "dark" : system.matches; }
   function tall() { return view.w * H / W; }
+  function sizeMarker() {
+    if (!marker.length) { return; }
+    var matrix = svg.getScreenCTM();
+    var scale = matrix && Math.hypot(matrix.a, matrix.b);
+    if (scale) {
+      marker.forEach(function (ring) {
+        ring.setAttribute("r", Number(ring.dataset.screenRadius) / scale);
+      });
+    }
+  }
+  window.addEventListener("resize", sizeMarker);
   function show() {
     view.w = Math.min(Math.max(view.w, least), W);
     if (view.follow && here.length === 2 && view.w < W) {
@@ -734,14 +747,17 @@ ZOOM_SCRIPT = """
     view.x = Math.min(Math.max(view.x, 0), W - view.w);
     view.y = Math.min(Math.max(view.y, 0), H - tall());
     svg.setAttribute("viewBox", [view.x, view.y, view.w, tall()].join(" "));
+    sizeMarker();
     var whole = view.w >= W, kept = [];
     if (!whole) {
       kept.push("view=" + [view.x.toFixed(1), view.y.toFixed(1), view.w.toFixed(1)].join(","));
       if (view.follow) { kept.push("follow"); }
     }
     if (theme) { kept.push("theme=" + theme); }
-    history.replaceState(null, "", kept.length ? "#" + kept.join("&")
-      : location.pathname + location.search);
+    try {
+      history.replaceState(null, "", kept.length ? "#" + kept.join("&")
+        : location.pathname + location.search);
+    } catch (e) {}
     try { sessionStorage.setItem(early.key, kept.join("&")); } catch (e) {}
     document.getElementById("follow").classList.toggle("on", view.follow && !whole);
     root.classList.toggle("dark", theme === "dark");
@@ -793,12 +809,23 @@ ZOOM_SCRIPT = """
   };
   // Whichever the page shows now, the system's or one chosen before, the other.
   button.onclick = function () { theme = dark() ? "light" : "dark"; show(); };
+  early.updatePosition = function (update) {
+    document.getElementById("position-layer").innerHTML = update.layer;
+    var status = document.querySelector("body > p");
+    status.className = update.state;
+    status.textContent = update.said;
+    here = update.here || [];
+    if (here.length === 2) { svg.setAttribute("data-here", here.join(",")); }
+    else { svg.removeAttribute("data-here"); }
+    marker = svg.querySelectorAll("[data-screen-radius]");
+    show();
+  };
   show();
   // What was pressed while the map was read, now that there is a map to zoom.
   early.ready = true;
   early.pressed.forEach(function (id) { document.getElementById(id).click(); });
   // Not while the map is being dragged: a reload then would drop it mid-move.
-  (function again() {
+  if (%RELOAD% > 0) (function again() {
     setTimeout(function () { if (held) { again(); } else { location.reload(); } }, %RELOAD%);
   })();
 })();
@@ -877,7 +904,7 @@ def live_map(
     trail: Sequence[Place],
     said: str,
     streets: StreetMap | None = None,
-    interval: float = 5.0,
+    interval: float | None = 5.0,
     width: float = WIDTH,
     *,
     notes: Sequence[str] = (),
@@ -885,6 +912,10 @@ def live_map(
     band: Band | None = None,
     gps: tuple[Place, float | None] | None = None,
     held: bool = False,
+    routes: Sequence[Line] = (),
+    position_state: Literal["here", "unsure", "lost"] | None = None,
+    fixed_frame: Frame | None = None,
+    position_only: bool = False,
 ) -> str:
     """One moment of `--locate --watch`, as a page that reloads itself every interval.
 
@@ -921,42 +952,54 @@ def live_map(
 
     `held` says that `found` is the answer before scans that have matched nothing. It
     has the colour of one that could not be settled: it is off more often than those.
+
+    `interval=None` leaves updates to a host. `routes` draws source walks,
+    `fixed_frame` keeps coordinates stable during in-place updates, and
+    `position_only` returns a JSON update for the position layer and status.
     """
-    places = mapped_places(known)
-    frame = Frame.around(places or [(0.0, 0.0)], width)
+    places = [] if position_only and fixed_frame is not None else mapped_places(known)
+    position = found.place.coordinates if position_state is not None and found is not None else None
+    extent = [*places, position] if position is not None else places
+    frame = fixed_frame or Frame.around(extent or [(0.0, 0.0)], width)
     shown = [place for place in trail if frame.holds(place)]
-    here = ""
-    if shown:
-        here = f' data-here="{frame.x(shown[-1][1]):.1f},{frame.y(shown[-1][0]):.1f}"'
+    if position_state is None and shown:
+        position = shown[-1]
+    here = None if position is None else (frame.x(position[1]), frame.y(position[0]))
+    here_attr = "" if here is None else f' data-here="{here[0]:.1f},{here[1]:.1f}"'
     out = [
         (
             f'<svg id="map" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {frame.width:.0f} '
-            f'{frame.height:.0f}"{here}>'
+            f'{frame.height:.0f}"{here_attr}>'
         ),
         f'<rect class="paper" width="100%" height="100%" fill="{LAND}"/>',
     ]
     if streets is not None:
         out += _background(frame, streets)
-    state = "lost" if found is None else "unsure" if held or found.uncertain else "here"
+    out += [
+        f'<path d="{_path(frame, route)}" fill="none" stroke="{ROUTE}" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.75"/>'
+        for route in routes
+        if len(route) > 1
+    ]
+    state = position_state or (
+        "lost" if found is None else "unsure" if held or found.uncertain else "here"
+    )
     colour = STATES[state][0]
+    layer = []
+    band_layer = []
     if band is not None and band.pieces:
         # One path for all of it, so that where two pieces meet at a corner the
         # shade is not laid on twice.
         pieces = " ".join(_path(frame, piece) for piece in band.pieces)
-        out.append(
+        band_layer.append(
             f'<path class="band {state}" d="{pieces}" fill="none" stroke="{colour}" '
             f'stroke-width="{BAND_WIDTH:g}" stroke-opacity="{BAND_OPACITY:g}" '
             'stroke-linecap="round" stroke-linejoin="round"/>'
         )
-    out += [
-        f'<circle class="fingerprint" cx="{frame.x(lon):.1f}" cy="{frame.y(lat):.1f}" r="1.6" '
-        f'fill="{FINGERPRINT}"/>'
-        for lat, lon in places
-    ]
     for index in range(len(shown) - 1):
         (lat1, lon1), (lat2, lon2) = shown[index], shown[index + 1]
         fade = (index + 1) / len(shown)
-        out.append(
+        layer.append(
             f'<line class="trail" x1="{frame.x(lon1):.1f}" y1="{frame.y(lat1):.1f}" '
             f'x2="{frame.x(lon2):.1f}" y2="{frame.y(lat2):.1f}" stroke="{HERE}" stroke-width="3" '
             f'stroke-linecap="round" opacity="{fade:.2f}"/>'
@@ -965,29 +1008,42 @@ def live_map(
     if found is not None and found.uncertain and found.alternative is not None:
         elsewhere = found.alternative.coordinates
     if elsewhere is not None and frame.holds(elsewhere):
-        out.append(
+        layer.append(
             f'<circle class="alternative" cx="{frame.x(elsewhere[1]):.1f}" '
             f'cy="{frame.y(elsewhere[0]):.1f}" r="6" fill="none" stroke="{UNSURE}" '
             'stroke-width="2.5"/>'
         )
-    if shown:
-        lat, lon = shown[-1]
+    if position is not None:
+        lat, lon = position
         x, y = frame.x(lon), frame.y(lat)
         if found is not None and found.scattered_m:
             radius = max(frame.pixels(found.scattered_m), 9.0)
-            out.append(
+            layer.append(
                 f'<circle class="ring {state}" cx="{x:.1f}" cy="{y:.1f}" r="{radius:.1f}" '
                 f'fill="{colour}" fill-opacity="0.12" stroke="{colour}" stroke-width="1"/>'
             )
-        out.append(
-            f'<circle class="you {state}" cx="{x:.1f}" cy="{y:.1f}" r="7" fill="{colour}" '
-            f'stroke="{PAPER}" stroke-width="2.5"/>'
-        )
+        if position_state is None:
+            layer.append(
+                f'<circle class="you {state}" cx="{x:.1f}" cy="{y:.1f}" r="7" fill="{colour}" '
+                f'stroke="{PAPER}" stroke-width="2.5"/>'
+            )
+        else:
+            layer += [
+                (
+                    f'<circle class="ring {state}" cx="{x:.1f}" cy="{y:.1f}" r="22" '
+                    f'data-screen-radius="19" fill="{colour}" fill-opacity="0.23"/>'
+                ),
+                (
+                    f'<circle class="you {state}" cx="{x:.1f}" cy="{y:.1f}" r="13" '
+                    f'data-screen-radius="11" fill="{colour}" stroke="{PAPER}" stroke-width="3" '
+                    f'vector-effect="non-scaling-stroke"><title>{_escape(said)}</title></circle>'
+                ),
+            ]
     if gps is not None and frame.holds(gps[0]):
         (lat, lon), error_m = gps
         x, y = frame.x(lon), frame.y(lat)
         if error_m is not None:
-            out.append(
+            layer.append(
                 f'<circle class="gps-error" cx="{x:.1f}" cy="{y:.1f}" '
                 f'r="{frame.pixels(error_m):.1f}" fill="{GPS}" fill-opacity="0.08" '
                 f'stroke="{GPS}" stroke-width="1"/>'
@@ -995,10 +1051,22 @@ def live_map(
         corners = " L ".join(
             f"{x + east:.1f},{y + south:.1f}" for east, south in ((0, -6), (6, 0), (0, 6), (-6, 0))
         )
-        out.append(
+        layer.append(
             f'<path class="gps" d="M {corners} Z" fill="{GPS}" stroke="{PAPER}" '
             'stroke-width="1.5"/>'
         )
+    if position_only:
+        return json.dumps(
+            {"here": here, "state": state, "said": said, "layer": "\n".join([*band_layer, *layer])}
+        )
+
+    out += band_layer
+    out += [
+        f'<circle class="fingerprint" cx="{frame.x(lon):.1f}" cy="{frame.y(lat):.1f}" r="1.6" '
+        f'fill="{FINGERPRINT}"/>'
+        for lat, lon in places
+    ]
+    out += ['<g id="position-layer">', *layer, "</g>"]
     out += _scale_bar(frame)
     out.append("</svg>")
     # The credit on the page and not in the picture, where zooming in would
@@ -1014,7 +1082,8 @@ def live_map(
             "font-family: sans-serif; overflow: hidden;",
             "display: flex; flex-direction: column; height: 100vh; }",
             "p { margin: 0; padding: 10px 16px; font-size: 18px;",
-            f"border-left: 6px solid {colour}; }}",
+            "border-left: 6px solid; }",
+            *(f"p.{key} {{ border-left-color: {values[0]}; }}" for key, values in STATES.items()),
             # The map below the line on top, however many lines a narrow window
             # makes of it, and what floats over the map placed on the map: put
             # on the window at a guess of that line's height, the buttons
@@ -1048,13 +1117,17 @@ def live_map(
             _dark("html.dark"),
         ]
     )
-    reload_s = max(round(interval), 1)
+    reload_s = max(round(interval), 1) if interval is not None else 0
     panel = _panel(notes, written, reload_s)
     return "\n".join(
         [
             "<!DOCTYPE html>",
             '<html><head><meta charset="utf-8">',
-            f'<noscript><meta http-equiv="refresh" content="{reload_s}"></noscript>',
+            *(
+                [f'<noscript><meta http-equiv="refresh" content="{reload_s}"></noscript>']
+                if reload_s
+                else []
+            ),
             f"<title>Enodia: {_escape(said)}</title>",
             f"<style>{style}</style>",
             f"<script>{EARLY_SCRIPT}</script></head><body>",

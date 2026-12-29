@@ -48,6 +48,8 @@ uv tool install enodia
 
 `uv tool upgrade enodia` follows new releases. The proxy support of `--geocode` needs the `socks` extra: `uv tool install "enodia[socks]"`. Before the first walk, [set up the machine](https://github.com/carlosplanchon/enodia/blob/main/docs/setup.md) so that it may scan and hears the headset button. `enodia --preflight` says what is missing, and with `--fix` it puts most of that right, asking before each thing. The lid needs nothing, since Enodia keeps the laptop awake while a walk goes on.
 
+Map packages use the same interchange path on Linux and Android. On Linux, `enodia-map list` shows saved maps, `enodia-map export MAP_ID shared.enodia.zip` writes one for sharing, and `enodia-map import shared.enodia.zip` adds one to the local library. Android has **Exportar y compartir** and **Importar mapa** in its map library. Packages carry the current map and its source walk files; optional files are carried without needing to define a telemetry schema.
+
 To work on Enodia itself, run `uv sync` in a clone and `uv run enodia` instead. The `main` branch only takes signed commits: [how to sign yours](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).
 
 ## Try it now

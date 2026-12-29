@@ -41,11 +41,17 @@ from itertools import accumulate, pairwise, repeat
 from math import cos, exp, log, radians, sqrt
 from pathlib import Path
 from statistics import fmean, mean, median
-from typing import Any, Self, overload
+from typing import TYPE_CHECKING, Any, Self, overload
 
-import ifpeek
+try:
+    import ifpeek
+except ModuleNotFoundError as error:
+    if error.name != "ifpeek":
+        raise
+    ifpeek = None
 
-from enodia.channels import ChannelPlanner, scan_with
+if TYPE_CHECKING:
+    from enodia.channels import ChannelPlanner
 from enodia.geocode import MAX_WALKING_SPEED_MS
 from enodia.netlog import (
     LogRecord,
@@ -66,7 +72,6 @@ from enodia.netlog import (
     seen_network,
     text,
 )
-from enodia.provenance import software
 from enodia.reconcile import (
     NotebookError,
     Reconciliation,
@@ -753,7 +758,11 @@ def add_to_map(
 
 
 def add_outing(
-    map_path: str | Path, result: Reconciliation, instead: bool = False
+    map_path: str | Path,
+    result: Reconciliation,
+    instead: bool = False,
+    *,
+    software_info: Mapping[str, Any] | None = None,
 ) -> tuple[int, str]:
     """Add a reconciled outing's scans to the map. Returns (added, outing).
 
@@ -790,17 +799,29 @@ def add_outing(
     held = _held_as(read_map(map_path), name, times)
     if held is not None and not instead:
         return 0, held
-    sources = [] if result.source is None else [as_added(result.source, prints)]
+    sources = (
+        []
+        if result.source is None
+        else [as_added(result.source, prints, software_info=software_info)]
+    )
     return write_map(map_path, prints, name, sources, instead), name
 
 
-def as_added(source: Source, fingerprints: Iterable[Fingerprint]) -> Source:
+def as_added(
+    source: Source,
+    fingerprints: Iterable[Fingerprint],
+    *,
+    software_info: Mapping[str, Any] | None = None,
+) -> Source:
     """A source as a map says it: with what its fingerprints listened on, and with which
     Enodia placed them, which is this one."""
-    ran = software()
+    if software_info is None:
+        from enodia.provenance import software
+
+        software_info = software()
     placed = source.placed
     if placed is not None:
-        placed = replace(placed, software={key: ran[key] for key in PLACED_BY})
+        placed = replace(placed, software={key: software_info.get(key) for key in PLACED_BY})
     return replace(source, placed=placed, swept=usual_sweep(fingerprints))
 
 
@@ -2750,6 +2771,10 @@ def scan_now(
     planner plans, as the planner had it, by its clock. A scan of every channel is timed
     by `timer`, which is no clock that anything is planned by or kept to a pace by.
     """
+    if ifpeek is None:
+        raise RadioBlocked("Linux Wi-Fi scans require ifpeek")
+    from enodia.channels import scan_with
+
     if isinstance(interfaces, str):
         interfaces = [interfaces]
     cards = list(interfaces) if interfaces else ifpeek.get_wifi_interfaces()
@@ -2826,6 +2851,8 @@ def scan_now(
 
 def _fresh_scan(card: str, frequencies: frozenset[int] | None) -> ifpeek.WifiScan:
     """A fresh scan of `card`, of those frequencies only, or of every one for None."""
+    from enodia.channels import scan_with
+
     return scan_with(card, fresh=True, frequencies=frequencies)
 
 
