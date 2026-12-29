@@ -8,6 +8,7 @@ from itertools import count, permutations
 
 import pytest
 from test_geotag import at, gps, jsonl, route
+from test_same import ANOTHER_TOWN, MINE, THEIRS, days, names_in
 from test_sources import (
     BENT,
     EAST,
@@ -37,7 +38,7 @@ from enodia.fingerprint import (
     walk_of,
     write_map,
 )
-from enodia.merge import MergeError, format_merge, merge_maps
+from enodia.merge import MergeError, format_added, format_merge, merge_maps
 from enodia.netlog import SeenNetwork, one_line
 from enodia.sources import (
     FileRead,
@@ -644,7 +645,9 @@ def test_what_nothing_says_the_walk_of_has_no_scan_that_is_nowhere(walk, togethe
     ]
     assert [(one.times, one.dropped) for one in replaced] == [(1, ()), (2, ())]
     both = in_every_order(together, once, twice, old)
-    assert Counter(one.place.name_to for one in read_map(both)) == {"A y E": 21, "A y D": 12}
+    # Each of them is the same corner of the ground, and what is asked is by which the file has it.
+    said = [one.as_written.place.name_to for one in read_map(both)]
+    assert Counter(said) == {"A y E": 21, "A y D": 12}
     # And one that says it all the same, which no Enodia writes, is not gone by.
     rows = lines(once)
     (source,) = (row for row in rows if "replaced" in row)
@@ -982,28 +985,32 @@ def test_a_street_where_nothing_is_what_it_was_is_told(walk, together):
     assert "None of the access points" not in format_merge("mapa.jsonl", [merged])
 
 
-def test_a_block_that_has_another_name_in_the_other_map_is_told(walk, together):
+def test_a_corner_that_has_another_name_in_the_other_map_is_told(walk, together):
     mapa = together(walk("lunes"))
     text = NOTEBOOK.replace("A y", "Avenida A y")
     theirs = walk("martes", text, outing=OTHERS[0], day=1)
     (merged,) = merge_maps(mapa, [theirs])
-    assert [(one.stretch, other.stretch) for one, other in merged.streets.renamed] == [
-        (("Avenida A y B", "Avenida A y C"), ("A y B", "A y C")),
-        (("Avenida A y C", "Avenida A y D"), ("A y C", "A y D")),
-    ]
+    assert merged.streets.renamed == (
+        ("Avenida A y B", "A y B"),
+        ("Avenida A y C", "A y C"),
+        ("Avenida A y D", "A y D"),
+    )
+    # They are the blocks that the map had, and not as many again beside them.
+    assert (merged.streets.stretches, merged.streets.known) == (2, 2)
+    assert len({one.place.key for one in read_map(mapa)}) == 2
     said = format_merge("mapa.jsonl", [replace(merged, path="martes.jsonl")])
     assert said.endswith(
         """
-  2 blocks of martes.jsonl are on the map under another name, by where their ends are, and
-  the map takes each for two, with the answers there in doubt between them:
-    Avenida A, B to C,
-      which it has as A, B to C
-    Avenida A, C to D,
-      which it has as A, C to D
-  To have each as one, write the corners in one notebook as they are in the other, and put
-  that walk in again with --map-add --replace."""
+  3 corners of martes.jsonl are on the map under another name. By where they are, each is
+  one corner, and goes by one of the two:
+    Avenida A y B,
+      which goes by A y B
+    Avenida A y C,
+      which goes by A y C
+    Avenida A y D,
+      which goes by A y D"""
     )
-    # Walked the other way it is the same block, and the next one over is not.
+    # Walked the other way they are the same corners, and the next one over is not.
     back = (
         "17:00:10 Avenida A y D @ -34.900000, -56.198000\n"
         "17:01:50 Avenida A y C @ -34.900000, -56.199000\n"
@@ -1011,31 +1018,101 @@ def test_a_block_that_has_another_name_in_the_other_map_is_told(walk, together):
     )
     mapa = together(walk("libreta"))
     (merged,) = merge_maps(mapa, [walk("vuelta", back, outing=OTHERS[1], day=2)])
-    ((one, other),) = merged.streets.renamed
-    assert set(one.stretch) == {"Avenida A y D", "Avenida A y C"}
-    assert other.stretch == ("A y C", "A y D")
+    assert merged.streets.renamed == (("Avenida A y C", "A y C"), ("Avenida A y D", "A y D"))
+    # What the map called one is told as well, where it goes by another name from then on.
+    names = "Avenida B y A", "Calle B y A"  # by letter, and both of them as many times
+    two = [
+        walk(f"de {at}", NOTEBOOK.replace("A y B", name), OTHERS[at], at + 3)
+        for at, name in enumerate(names)
+    ]
+    (merged,) = merge_maps(together(walk("otra")), [together(*two)])
+    assert merged.streets.renamed == tuple(sorted({(name, "A y B") for name in names}))
 
 
-def test_a_block_that_is_somewhere_else_under_the_same_name_is_told(walk, together):
+def test_whose_the_other_name_is_goes_by_whose_walks_they_are(tmp_path):
+    # The older of the two is somebody else's, so the map goes on by its own names, and what is
+    # told is what theirs are here.
+    mapa, theirs = tmp_path / "mapa.jsonl", tmp_path / "ana.jsonl"
+    write_map(mapa, days(MINE, 5))
+    write_map(theirs, days([(name.replace("Rubio", "Avenida Rubio"), at) for name, at in MINE], 1))
+    (merged,) = merge_maps(mapa, [theirs], given_by="Ana")
+    assert merged.streets.renamed == tuple(
+        (f"Avenida Rubio y {other}", f"Rubio y {other}") for other in ("Alfa", "Bravo", "Charlie")
+    )
+    # With hers in it, one more that calls them as mine does is told nothing.
+    another = tmp_path / "otro.jsonl"
+    write_map(another, days(MINE, 9))
+    (merged,) = merge_maps(mapa, [another])
+    assert merged.streets.renamed == merged.streets.far == ()
+    # Nor is one that has them in capitals, or with the two streets the other way round, which are
+    # no other names to whoever reads them.
+    shouted = [(name.upper(), where) for name, where in MINE]
+    for day, corners in enumerate((shouted, THEIRS), start=12):
+        write_map(tmp_path / f"{day}.jsonl", days(corners, day))
+        (merged,) = merge_maps(mapa, [tmp_path / f"{day}.jsonl"])
+        assert merged.streets.renamed == ()
+
+
+def test_only_the_corners_that_the_new_walks_have_are_told(tmp_path):
+    # Theirs has a street in the name of the shop, and with that one the corner before it goes by
+    # the other of the two names that the map had for it.
+    mapa, theirs = tmp_path / "mapa.jsonl", tmp_path / "martes.jsonl"
+    first = days([("Rubio y 1", (100, 0)), ("El almacén", (200, 0))], 0)
+    write_map(mapa, [*first, *days([("Avenida Rubio y 1", (100, 0)), ("Sosa y 1", (100, 90))], 1)])
+    assert names_in(read_map(mapa)) == {"Rubio y 1", "El almacén", "Sosa y 1"}
+    write_map(theirs, days([("Avenida Rubio y 2", (200, 0)), ("Avenida Rubio y 3", (300, 0))], 2))
+    (merged,) = merge_maps(mapa, [theirs])
+    assert names_in(read_map(mapa)) == {f"Avenida Rubio y {n}" for n in (1, 2, 3)} | {"Sosa y 1"}
+    assert merged.streets.renamed == (("El almacén", "Avenida Rubio y 2"),)
+
+
+def test_how_far_a_corner_is_from_one_that_is_nowhere_is_not_told(tmp_path):
+    # The map says nothing of where its own is, so it is that of one of the two towns.
+    mapa, theirs = tmp_path / "mapa.jsonl", tmp_path / "martes.jsonl"
+    write_map(mapa, days(MINE, 0, placed=False))
+    write_map(theirs, [*days(MINE, 1, 2), *days(MINE, 3, **ANOTHER_TOWN)])
+    (merged,) = merge_maps(mapa, [theirs])
+    assert merged.streets.far == merged.streets.renamed == ()
+    assert len({one.place.key for one in read_map(mapa)}) == 6
+
+
+def test_a_corner_that_is_somewhere_else_under_the_same_name_is_told(walk, together):
     # Two towns with a street of one name, whose crossings the notebooks call the same.
     mapa = together(walk("lunes"))
     theirs = walk("martes", NOTEBOOK.replace("-34.9", "-33.9"), outing=OTHERS[0], day=1)
     (merged,) = merge_maps(mapa, [theirs])
-    assert [round(away / 1000) for _, away in merged.streets.far] == [111, 111]
+    assert [round(away / 1000) for *_, away in merged.streets.far] == [111, 111, 111]
+    assert (merged.streets.stretches, merged.streets.known) == (2, 0)
     said = format_merge("mapa.jsonl", [replace(merged, path="martes.jsonl")])
     assert (
         """
-  2 stretches of martes.jsonl have the name of one that is somewhere else, and the map
-  takes the two for one:
-    A, B to C, 111.2 km from there
-    A, C to D, 111.2 km from there
+  3 corners of martes.jsonl have the name of one that the map has somewhere else, and each
+  is a corner of its own:
+    A y B, 111.2 km from there,
+      which goes by A y B @ -33.90, -56.20
+    A y C, 111.2 km from there,
+      which goes by A y C @ -33.90, -56.20
+    A y D, 111.2 km from there,
+      which goes by A y D @ -33.90, -56.20
 """
-        in said
+        in f"{said}\n"
     )
+    assert len({one.place.key for one in read_map(mapa)}) == 4
     # A corner that the two have twenty metres apart is the one corner.
     near = walk("jueves", NOTEBOOK.replace("-34.900000", "-34.900200"), outing=OTHERS[1], day=2)
     (merged,) = merge_maps(together(walk("lunes-otra-vez")), [near])
-    assert merged.streets.known == 2 and merged.streets.far == ()
+    assert merged.streets.known == 2 and merged.streets.far == merged.streets.renamed == ()
+
+
+def test_the_next_walk_in_the_other_town_is_told_nothing_of_its_corners(tmp_path):
+    # They were there already, and what is after their names is only where they are.
+    mapa, theirs = tmp_path / "mapa.jsonl", tmp_path / "martes.jsonl"
+    corners = [("El almacén", (0, 0)), ("Rubio y 1", (100, 0))]
+    write_map(mapa, [*days(corners, 0), *days(corners, 1, **ANOTHER_TOWN)])
+    assert names_in(read_map(mapa)) > {"El almacén", "Rubio y 1"}
+    write_map(theirs, days(corners, 2, **ANOTHER_TOWN))
+    (merged,) = merge_maps(mapa, [theirs])
+    assert merged.streets.known == 1 and merged.streets.far == merged.streets.renamed == ()
 
 
 def test_nothing_is_said_of_where_the_streets_of_a_walk_made_to_share_are(walk, together):
@@ -1050,7 +1127,7 @@ def test_nothing_is_said_of_where_the_streets_of_a_walk_made_to_share_are(walk, 
     assert merged.streets.renamed == merged.streets.far == ()
 
 
-def test_a_few_blocks_are_told_one_by_one_and_the_rest_counted(walk, together):
+def test_a_few_corners_are_told_one_by_one_and_the_rest_counted(walk, together):
     # Two scans on each, without which nothing says where it begins and ends.
     corners = [
         f"17:0{n // 4}:{15 * (n % 4):02d} A y {n} @ -34.9, {-56.2 + n / 1000:.3f}" for n in range(9)
@@ -1059,9 +1136,9 @@ def test_a_few_blocks_are_told_one_by_one_and_the_rest_counted(walk, together):
     mapa = together(walk("lunes", text))
     theirs = walk("martes", text.replace("A y", "Z y"), outing=OTHERS[0], day=1)
     (merged,) = merge_maps(mapa, [theirs])
-    assert len(merged.streets.renamed) == 8
-    said = format_merge("mapa.jsonl", [merged])
-    assert said.count("which it has as") == merge.NAMED == 5 and "\n    and 3 more\n" in said
+    assert len(merged.streets.renamed) == 9
+    said = f"{format_merge('mapa.jsonl', [merged])}\n"
+    assert said.count("which goes by") == merge.NAMED == 5 and "\n    and 4 more\n" in said
 
 
 # --- the command ---------------------------------------------------------------
@@ -1440,3 +1517,67 @@ def all_sources(path):
     """Every source that a map says, and not only the last of each name."""
     said = (source_from_json(one) for one in lines(path) if "fraction" not in one)
     return [one for one in said if one is not None]
+
+
+# --- a walk of two laptops ------------------------------------------------------
+
+
+def test_a_walk_that_another_laptop_recorded_is_told_to_be_the_one_walk(walk, together):
+    # Its own notebook calls the corners otherwise, and it was out with the one that the map has.
+    mapa = together(walk("lunes"))
+    text = NOTEBOOK.replace("A y", "Avenida A y")
+    (merged,) = merge_maps(mapa, [walk("laptop", text, outing=OTHERS[0])])
+    mine, theirs = NAME[:8], OTHERS[0][:8]
+    assert merged.beside == ((theirs, mine),)
+    said = format_merge("mapa.jsonl", [merged])
+    assert f"{theirs} and {mine} are two logs of one walk, made at once: it counts as one." in said
+    assert "The map has 1 walk and 66 fingerprints now." in said
+    # Of one that the map had already nothing is said again.
+    assert merge_maps(mapa, [mapa])[0].beside == ()
+
+
+def test_a_walk_that_goes_in_is_told_what_the_map_makes_of_it(walk, tmp_path):
+    mapa = walk("lunes")
+
+    def told(token, notebook="martes.txt"):
+        known = read_map(mapa)
+        names = {one.as_written.outing for one in known if token in one.as_written.outing}
+        return format_added(known, read_sources(mapa), max(names), notebook)
+
+    assert told(NAME) == ""
+    walk("martes", NOTEBOOK.replace("A y", "Avenida A y"), OTHERS[0], 1, into=mapa)
+    said = told(OTHERS[0])
+    assert said.startswith("  3 corners of martes.txt are on the map under another name.")
+    assert said.count("which goes by A y ") == 3 and "two logs" not in said
+    # What there is in another town is told of the walk that goes there.
+    walk("jueves", NOTEBOOK.replace("-34.9", "-33.9"), OTHERS[1], 2, into=mapa)
+    said = told(OTHERS[1])
+    assert said.startswith("  3 corners of martes.txt have the name of one that the map has somew")
+    assert "A y B, 111.2 km from there" in said and "under another name" not in said
+    # A second laptop is told to be one, and the second half of a walk that has a notebook of its
+    # own is of the log that the first is.
+    laptop = "0" * 31 + "3"
+    walk("laptop", outing=laptop, into=mapa)
+    assert told(laptop) == (
+        f"{laptop[:8]} and {NAME[:8]} are two logs of one walk, made at once: it counts as one."
+    )
+    mapa = walk("mitad", FIRST_HALF)
+    walk("la otra", SECOND_HALF, into=mapa)
+    assert len({one.as_written.outing for one in read_map(mapa)}) == 2 and told(NAME) == ""
+    # And of a walk that is not there, nothing.
+    assert format_added(read_map(mapa), read_sources(mapa), "nadie/0", "nada.txt") == ""
+
+
+def test_the_command_that_adds_a_walk_says_what_the_map_makes_of_it(walk, tmp_path, capsys):
+    # There and then, since what the log says is that it is a walk of its own.
+    mapa, laptop = walk("lunes"), "0" * 31 + "3"
+    walk("laptop", outing=laptop)
+    add = ("--map-add", tmp_path / "paseo-1.jsonl", tmp_path / "laptop.txt")
+    added, told = said_by(capsys, "--map", mapa, *add).split("\n\n")
+    assert added.startswith("33 fingerprints from the outing of ")
+    assert told == (
+        f"{laptop[:8]} and {NAME[:8]} are two logs of one walk, made at once: it counts as one.\n"
+    )
+    # Of the first walk of a map there is nothing else to say.
+    alone = said_by(capsys, "--map", tmp_path / "sola.jsonl", *add)
+    assert alone.startswith("33 fingerprints") and alone.count("\n") == 1

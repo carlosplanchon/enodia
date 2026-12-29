@@ -56,6 +56,7 @@ from enodia.replay import (
     ways_to_json,
 )
 from enodia.replay import scan_at as which_scan
+from enodia.same import as_one
 from enodia.streets import distance_metres
 from enodia.track import GpsTrack
 
@@ -1403,7 +1404,8 @@ def test_the_map_as_it_was_has_no_outing_that_was_not_over_by_then():
     then = [
         replace(one, outing="vuelta/3f9a2b10", time=one.time + timedelta(hours=1)) for one in first
     ]
-    rest, since = as_of([*before, *first, *then], then[10].time)
+    known = as_one([*before, *first, *then])
+    rest, since = as_of(known, then[10].time)
     assert list(rest) == before and since == ("ida/3f9a2b10",)
 
 

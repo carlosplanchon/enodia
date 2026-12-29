@@ -10,6 +10,7 @@ from datetime import timedelta, timezone
 from pathlib import Path
 
 import pytest
+import test_same
 from conftest import as_root
 from test_crossings import ALONG, EAST, NORTH, TOWN, WEST
 from test_geotag import at, gps, jsonl, route, walk_records
@@ -26,7 +27,9 @@ from enodia.assistant import (
     run_assistant,
     with_flags,
 )
+from enodia.fingerprint import read_map, write_map
 from enodia.preflight import NO_GPS, Check, Step
+from enodia.sources import FileRead, Source, source_to_json
 from enodia.streets import Street, StreetMap, write_streets
 
 TZ = timezone(timedelta(hours=-3))
@@ -329,6 +332,15 @@ def test_a_pipe_near_a_log_is_not_opened_to_see_what_it_is(tmp_path, no_pipe_is_
 
 
 @as_root
+def test_both_of_the_logs_of_a_walk_are_on_the_map(tmp_path):
+    # Two laptops went along, and the map has them for one walk. Neither is to be offered again.
+    mapa = tmp_path / "mapa.jsonl"
+    corners = test_same.ALONG
+    write_map(mapa, [*test_same.walk(corners), *test_same.walk(corners, **test_same.LAPTOP)])
+    assert len({one.outing for one in read_map(mapa)}) == 1
+    assert map_tokens(mapa) == {"aaaa", "zzzz"}
+
+
 def test_a_directory_that_cannot_be_read_holds_no_notebooks(tmp_path):
     logs = walked(tmp_path)
     shut = tmp_path / "cerrado"
@@ -1031,10 +1043,15 @@ def crossed(notebook):
     return [line.split(" @ ")[0] for line in notebook.read_text().splitlines()[1:]]
 
 
-def on_the_map(tmp_path, outing="o1", corners=("Agraciada y Freire", "Agraciada y Solari"), **row):
-    """A map with one outing on it, between two corners."""
+def on_the_map(
+    tmp_path, outing="o1", corners=("Agraciada y Freire", "Agraciada y Solari"), more=False, **row
+):
+    """A map with one outing on it, between two corners, or one `more` fingerprint of it."""
     row = {"from": corners[0], "to": corners[1], "fraction": 0.5, "networks": [], **row}
-    jsonl(tmp_path / "mapa.jsonl", [{**row, "outing": f"2026-09-05T17:00:00-03:00/{outing}"}])
+    mapa = tmp_path / "mapa.jsonl"
+    before = mapa.read_text() if more else ""
+    jsonl(mapa, [{**row, "outing": f"2026-09-05T17:00:00-03:00/{outing}"}])
+    mapa.write_text(before + mapa.read_text())
 
 
 def test_a_walk_with_a_gps_beside_it_is_suggested_for_its_notebook_and_gets_it(
@@ -1338,12 +1355,12 @@ def test_a_notebook_that_cannot_be_written_asks_for_the_streets_again(
 
 
 def test_the_corners_are_called_what_the_map_calls_them(capsys, tmp_path, monkeypatch):
-    # A walk is on a block of the map only when both call its ends the same, and
-    # a map made from a notebook written by hand has them in whatever order they
-    # were written.
+    # A walk is on a block of the map only when its ends are the same two, and with no
+    # coordinates for them that is by their names, which a notebook written by hand has in
+    # whatever order they were written.
     logs = tracked(tmp_path)
     corners = ("Freire y Agraciada", "Agraciada y Solari")
-    on_the_map(tmp_path, "otra", corners, lat=NORTH, lon=WEST + 0.0005)
+    on_the_map(tmp_path, "otra", corners)
     mine = "10:00 Freire y Agraciada @ -34.9, -56.2\n10:01 Agraciada y Solari @ -34.9, -56.199\n"
     (logs / "septiembre.txt").write_text(mine)
     taken(monkeypatch, "run_reconcile")
@@ -1356,13 +1373,53 @@ def test_the_corners_are_called_what_the_map_calls_them(capsys, tmp_path, monkey
 
     first, out = called("")
     assert first == "17:00:10 Freire y Agraciada"
-    assert "The map calls 1 of its 2 corners here by other names than the streets file" in out
+    said = " ".join(out.split())
+    assert (
+        "The map has 2 corners here with no coordinates, where two walks meet only if both call it "
+        "the same, and the streets file has 1 of the 2 by another name or not at all."
+    ) in said
     assert f"  Enter  As {logs / 'septiembre.txt'} does, which has 2 of the map's" in out
     assert called("s")[0] == "17:00:10 Agraciada y Freire"
     typed = ("p", "", "p", str(logs / "septiembre.txt"))
     assert called(*typed)[0] == "17:00:10 Freire y Agraciada"
     # Back out of it, to the menu the suggestion was taken from, and in again.
     assert called("b", "", "s")[0] == "17:00:10 Agraciada y Freire"
+    # With coordinates it is where they are that says it, whatever they are called.
+    (tmp_path / "mapa.jsonl").write_text("")
+    for share in (0.0, 1.0):
+        spot = {"lat": NORTH, "lon": WEST + 0.001 * share, "fraction": share}
+        on_the_map(tmp_path, "otra", corners, more=True, **spot)
+    first, out = called()
+    assert first == "17:00:10 Agraciada y Freire" and "WHAT TO CALL" not in out
+
+
+def test_the_corners_of_a_block_with_one_scan_are_called_what_the_map_calls_them(
+    capsys, tmp_path, monkeypatch
+):
+    # It says where neither of them is. Nor does the map, which has two of the name when another
+    # town has a corner called so, and calls the ones here by where they are.
+    logs = tracked(tmp_path)
+    corners = ("Freire y Agraciada", "Agraciada y Solari")
+    for share in (0.0, 1.0):
+        spot = {"lat": -31.0, "lon": -55.0 + 0.001 * share, "fraction": share}
+        on_the_map(tmp_path, "antes", corners, more=share > 0, **spot)
+    on_the_map(tmp_path, "otra", corners, more=True, lat=NORTH, lon=WEST + 0.0005, fraction=0.5)
+    taken(monkeypatch, "run_reconcile")
+    mine = "10:00 Freire y Agraciada @ -34.9, -56.2\n10:01 Agraciada y Solari @ -34.9, -56.199\n"
+    (logs / "septiembre.txt").write_text(mine)
+    started(tmp_path, "", "", "", "m", "q", monkeypatch=monkeypatch)
+    out = capsys.readouterr().out
+    assert "the streets file has\n  1 of the 2 by another name or not at all." in out
+    assert f"  Enter  As {logs / 'septiembre.txt'} does, which has 2 of the map's" in out
+    assert crossed(logs / "paseo.notebook.txt")[0] == "17:00:10 Freire y Agraciada"
+    # And where somebody gave the walk of the other town, which has the ones here go by the name.
+    mapa = tmp_path / "mapa.jsonl"
+    given = source_to_json(Source("0a", "", FileRead(), given_by=("Ana",)))
+    rows = [json.loads(line) for line in mapa.read_text().splitlines()]
+    jsonl(mapa, [given, *({**row, "source": "0a"} for row in rows[:2]), *rows[2:]])
+    (logs / "paseo.notebook.txt").unlink()
+    started(tmp_path, "", "", "", "m", "q", monkeypatch=monkeypatch)
+    assert crossed(logs / "paseo.notebook.txt")[0] == "17:00:10 Freire y Agraciada"
 
 
 def test_the_corners_of_another_neighbourhood_are_not_misnamed_here(capsys, tmp_path, monkeypatch):

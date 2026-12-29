@@ -16,7 +16,7 @@ each scan as it comes                    16.7 m                16.8 m           
 How far off, on average
                            December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
 each scan as it comes              16.5 m            14.3 m              21.3 m               16.4 m          24.4 m           18.3 m
---travel foot                      16.3 m            13.4 m              24.6 m               16.4 m          31.4 m           22.2 m
+--travel foot                      16.3 m            13.4 m              24.6 m               16.4 m          31.3 m           22.2 m
 --travel bicycle                   16.2 m            13.9 m              21.5 m               15.6 m          26.2 m           19.1 m
 --travel car                       16.3 m            14.1 m              21.2 m               15.8 m          24.7 m           18.6 m
 --travel auto                      16.3 m            13.5 m              21.7 m               15.6 m          25.2 m           18.7 m
@@ -33,13 +33,13 @@ How far behind them, half the time, going at over 4, 14, 27 km/h
 each scan as it comes                11 m               1 m                17 m                  6 m            23 m             12 m
 --travel foot                        12 m               2 m                23 m                 12 m            37 m             26 m
 --travel bicycle                     11 m               1 m                18 m                  8 m            28 m             18 m
---travel car                         11 m               1 m                17 m                  7 m            26 m             15 m
+--travel car                         11 m               1 m                17 m                  7 m            25 m             15 m
 --travel auto                        12 m               2 m                18 m                  8 m            27 m             16 m
 
 How much more or less than them the answer moved, from one scan to the next
                            December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
-each scan as it comes               6.3 m             4.5 m               8.4 m                8.0 m           9.6 m            8.8 m
---travel foot                       3.2 m             2.7 m               4.6 m                4.2 m           6.3 m            6.1 m
+each scan as it comes               6.3 m             4.5 m               8.4 m                8.0 m           9.7 m            8.8 m
+--travel foot                       3.2 m             2.7 m               4.6 m                4.2 m           6.4 m            6.1 m
 --travel bicycle                    4.0 m             3.2 m               5.5 m                4.9 m           6.3 m            5.7 m
 --travel car                        4.4 m             3.5 m               6.0 m                5.4 m           6.7 m            6.1 m
 --travel auto                       3.2 m             2.7 m               5.5 m                5.0 m           6.6 m            6.1 m
@@ -55,26 +55,26 @@ taken to be by car                          0%                     0%           
 
 On foot, as they were, how far off two in three of the answers that a scan gave were
                            December, answers   within   the third, answers   within
-all of them                             2269     17 m                 1359     15 m
-under 30% alike                          189     26 m                   97     19 m
-30% to 40%                               648     20 m                  403     16 m
-40% to 50%                               753     16 m                  420     15 m
-50% to 60%                               420     14 m                  256     14 m
-60% and up                               259     11 m                  183     13 m
-the pace's surest third                  756     14 m                  453     15 m
-its middle third                         757     15 m                  453     15 m
-the third it doubts most                 756     21 m                  453     15 m
+all of them                             2270     17 m                 1359     15 m
+under 30% alike                          186     26 m                   97     19 m
+30% to 40%                               645     20 m                  403     16 m
+40% to 50%                               758     16 m                  420     15 m
+50% to 60%                               421     14 m                  256     14 m
+60% and up                               260     11 m                  183     13 m
+the pace's surest third                  757     14 m                  453     15 m
+its middle third                         756     15 m                  453     15 m
+the third it doubts most                 757     21 m                  453     15 m
 
 How many answers the band holds, which promises two in three
                              December, foot     the third, foot   December, bicycle   the third, bicycle      December, car     the third, car
 up to 0.14.0               98% (95% to 99%)   99% (99% to 100%)    97% (94% to 99%)    99% (99% to 100%)   94% (92% to 97%)   98% (96% to 99%)
-from 5 m                   51% (45% to 57%)    58% (50% to 65%)    34% (29% to 38%)     49% (42% to 57%)   30% (24% to 36%)   44% (36% to 51%)
+from 5 m                   51% (45% to 57%)    58% (50% to 65%)    34% (29% to 38%)     49% (42% to 57%)   30% (25% to 36%)   44% (36% to 51%)
 from 10 m                  69% (63% to 75%)    76% (70% to 82%)    53% (47% to 58%)     67% (60% to 74%)   44% (38% to 50%)   58% (49% to 66%)
-from 15 m                  79% (73% to 84%)    87% (82% to 91%)    67% (61% to 73%)     79% (73% to 85%)   56% (50% to 62%)   70% (61% to 78%)
+from 15 m                  79% (73% to 84%)    87% (82% to 91%)    67% (61% to 72%)     79% (73% to 85%)   56% (50% to 62%)   70% (61% to 78%)
 from 20 m                  86% (81% to 91%)    92% (88% to 96%)    77% (71% to 83%)     88% (84% to 92%)   68% (63% to 73%)   81% (74% to 87%)
 from 25 m                  91% (85% to 95%)    96% (93% to 98%)    85% (79% to 89%)     94% (92% to 97%)   79% (74% to 82%)   89% (85% to 93%)
-as it is                   69% (63% to 75%)    76% (70% to 82%)    67% (61% to 73%)     79% (73% to 85%)   68% (63% to 73%)   81% (74% to 87%)
-with --no-walking-pace     70% (64% to 74%)    73% (67% to 79%)    68% (63% to 73%)     76% (70% to 82%)   70% (65% to 74%)   82% (76% to 87%)
+as it is                   69% (63% to 75%)    76% (70% to 82%)    67% (61% to 72%)     79% (73% to 85%)   68% (63% to 73%)   81% (74% to 87%)
+with --no-walking-pace     70% (64% to 74%)    73% (67% to 79%)    68% (63% to 73%)     76% (70% to 82%)   69% (65% to 74%)   82% (76% to 87%)
 with --travel auto         69% (63% to 75%)    77% (71% to 83%)    66% (60% to 72%)     81% (75% to 86%)   65% (59% to 70%)   80% (73% to 86%)
 
 How far off it says they may be, on average
@@ -84,9 +84,9 @@ as it is                             19 m              18 m                24 m 
 
 The answers held over scans that match nothing
                            December, foot   the third, foot   December, bicycle   the third, bicycle   December, car   the third, car
-answers                               128                67                 134                   72             122               74
-in the band                            65                48                  76                   48              70               50
-if it did not grow                     51                41                  43                   36              39               29
+answers                               127                67                 134                   72             121               74
+in the band                            64                48                  76                   48              69               50
+if it did not grow                     50                41                  43                   36              38               29
 
 Each pass held out of the map of its own outing, as --check-map does, at a walking pace
                            December, blocks it still has   December, blocks walked once   the third, blocks it still has   the third, blocks walked once

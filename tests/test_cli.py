@@ -3134,6 +3134,13 @@ def test_saying_a_location_names_the_crossing_when_you_are_on_top_of_it():
     said.clear()
     cli.say_location(Voice(), Location(Place("Alfa", "Bravo", 0.0), 1.0, 1, 0.0), "en-US", "es-ES")
     assert said == [("Alfa", "es-ES")]
+    # Which of two towns with that corner it is, is for whoever reads it and not for who is there.
+    said.clear()
+    here = Place("Alfa @ -33.50, -58.20", "Bravo @ -33.50, -58.20", 0.5)
+    for fraction in (0.0, 0.5):
+        found = Location(replace(here, fraction=fraction), 1.0, 1, 0.0)
+        cli.say_location(Voice(), found, "en-US", "es-ES")
+    assert said == [("Alfa", "es-ES"), ("Alfa to Bravo", "es-ES"), ("50 percent", "en-US")]
 
 
 def test_saying_a_location_warns_when_two_streets_matched_alike():

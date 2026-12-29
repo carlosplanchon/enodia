@@ -49,6 +49,7 @@ from enodia.preflight import (
     scanning_daemon,
 )
 from enodia.reconcile import button_marks, folded, merged_scans
+from enodia.same import Corners, notebook_of
 from enodia.streets import distance_metres, read_streets
 from enodia.system import (
     asterpipe_log,
@@ -271,7 +272,8 @@ def map_tokens(map_file: Path) -> set[str] | None:
     known = read_map_quietly(map_file)
     if known is None:
         return None
-    return {outing_token(one.outing) or one.outing for one in known if one.outing}
+    names = {one.as_written.outing for one in known}  # each of the logs of one walk by its own
+    return {outing_token(name) or name for name in names if name}
 
 
 def outing_summaries(logs: Sequence[Path], on_map: set[str] | None) -> list[Outing]:
@@ -960,10 +962,13 @@ def pick_streets(after: Screen, back: Screen, needed: bool = False) -> Screen:
 
 
 def _called_by_the_map(session: Session) -> tuple[set[str], set[str]]:
-    """What the map calls the corners of these streets, and which of those they call otherwise.
+    """What the notebooks of the map call the corners that it has no coordinates for, and which of
+    those are none of the corners of the streets file by name.
 
-    Only the corners of the part of the map these streets are of. A map can hold
-    two neighbourhoods, and the other one's are not misnamed here for not being
+    One that the map has somewhere is the same corner whatever a notebook calls it
+    (`enodia.same`), and those of the file all have coordinates. Of the rest there is
+    the name and nothing else. Only the ones that may be of these streets: a map can
+    hold two neighbourhoods, and the other one's are not misnamed here for not being
     in this file.
     """
     if session.streets is None:  # pragma: no cover - only asked once there is one
@@ -976,23 +981,34 @@ def _called_by_the_map(session: Session) -> tuple[set[str], set[str]]:
         return set(), set()  # the command itself says what is wrong with the file
     lats, lons = [one.place[0] for one in corners], [one.place[1] for one in corners]
 
-    def here(place: tuple[float, float] | None) -> bool:
+    def here(one: Fingerprint) -> bool:
+        place = one.place.coordinates
         if place is None:
             return True
         return min(lats) <= place[0] <= max(lats) and min(lons) <= place[1] <= max(lons)
 
     known = read_map_quietly(session.map_file) or []
-    called = {name for one in known if here(one.place.coordinates) for name in one.place.key}
+    of_the_map = Corners(known)
+    nowhere = {
+        folded(one.name): named for one, named in of_the_map.noted().items() if one.where is None
+    }
+    called = {
+        folded(nowhere[name][notebook_of(one)])
+        for one in known
+        for name in of_the_map.placed(one).place.key
+        if name in nowhere and here(one)
+    }
     return called, called - {folded(one.name) for one in corners}
 
 
 def pick_names(after: Screen, back: Screen) -> Screen:
-    """Choose what to call the corners, where the map calls some of them something else.
+    """Choose what to call the corners, where the map knows some of them by name alone.
 
-    Two walks are on one block of the map only when their notebooks call its ends
-    the same, and somebody writes "Rivera y Soca" where the streets file has it
-    the other way round. So a walk added under the wrong names is a second copy
-    of every block, side by side with the first, and nothing says so afterwards.
+    Two walks are on one block of the map where its ends are the same two corners,
+    and with no coordinates for those only the names say it. Somebody writes
+    "Rivera y Soca" where the streets file has it the other way round, and then a
+    walk added by the names of the file is a second copy of every block, side by
+    side with the first, and nothing says so afterwards.
     """
 
     def screen(session: Session) -> Screen | None:
@@ -1009,11 +1025,12 @@ def pick_names(after: Screen, back: Screen) -> Screen:
             if theirs:
                 found.append((path, theirs))
         found.sort(key=lambda each: -each[1])
-        some = f"{len(otherwise)} of its {count(len(called), 'corner')}"
+        some = f"{len(otherwise)} of the {len(called)}" if len(called) > 1 else "it"
         lines = [
             "",
-            f"  The map calls {some} here by other names than the streets file,",
-            "  and joins two walks on a block only when both call its ends the same.",
+            f"  The map has {count(len(called), 'corner')} here with no coordinates, where two",
+            "  walks meet only if both call it the same, and the streets file has",
+            f"  {some} by another name or not at all.",
         ]
         keys = [
             (str(index + 1), f"As {path} does, which has {theirs} of the map's")

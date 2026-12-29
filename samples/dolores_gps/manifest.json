@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
   "dataset_id": "dolores-20261223-01",
-  "dataset_version": "1.0.6",
-  "parent_sha256": "68bec3652bacfa49cfa018d0e0f956cf8602d4069a33bd0c5167b870e3a76f81",
+  "dataset_version": "1.0.7",
+  "parent_sha256": "db4c3ea34a7237a70269b3c04f378a092774a508e4239e2112e0c63e21f004d7",
   "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
   "captures": [
     {
@@ -64,6 +64,11 @@
       "bytes": 13280,
       "sha256": "1a37be4d6b02918e7bb811712e598e318a9f92198634e8e0e7567cc3e359a115"
     },
+    "check_cards.py": {
+      "role": "script",
+      "bytes": 3949,
+      "sha256": "2a6e45a20ab5566e7389fdff98f62f5f26bf6df02015625e5884c315da8870c4"
+    },
     "check_corners.py": {
       "role": "script",
       "bytes": 22495,
@@ -94,6 +99,11 @@
       "bytes": 5817,
       "sha256": "012955f95597deb4fcbdf36690f301e2a2f084b1c5d5af98732968322396d25b"
     },
+    "check_names.py": {
+      "role": "script",
+      "bytes": 6895,
+      "sha256": "2104f41e976da591e0078ac5166d4d96b5f93fd544d5b031df0f93f72d05deba"
+    },
     "check_off_the_map.py": {
       "role": "script",
       "bytes": 12470,
@@ -114,6 +124,11 @@
       "bytes": 14708,
       "sha256": "5a5cf646d41ebff1c3e11c9bd52c8ab932f0bd981911c366cfe0df29f48d0718"
     },
+    "check_together.py": {
+      "role": "script",
+      "bytes": 5262,
+      "sha256": "dc86fdc75b68728d0fcf9dcfdff770b3a8fcaf278f26bbd2dbf01caed0c6895e"
+    },
     "check_travel.py": {
       "role": "script",
       "bytes": 28674,
@@ -127,12 +142,17 @@
     "dolores-gps-auto.txt": {
       "role": "result",
       "bytes": 5879,
-      "sha256": "813aa19c964bf4837bfbb34e8b931a98839524e964ef43c37f916db2886441ba"
+      "sha256": "2bfb28d0ad2acf0e7b7be85178c627f7198e4a0c96c768eaf4376940eeceb0d2"
     },
     "dolores-gps-blame.txt": {
       "role": "result",
       "bytes": 1531,
       "sha256": "a989902c696d777b59fbf59e4cbd392f8d21ec2869c30b4d2e6a82326403bd8a"
+    },
+    "dolores-gps-cards.txt": {
+      "role": "result",
+      "bytes": 1448,
+      "sha256": "9f812c70ad62f6919ee7099d4629e242dbaf87edf2eef53c79f9c59dcd03b956"
     },
     "dolores-gps-check.txt": {
       "role": "result",
@@ -142,7 +162,7 @@
     "dolores-gps-compare.txt": {
       "role": "result",
       "bytes": 3796,
-      "sha256": "c8fd89268c1851c1ce4d6217b65d9cfebd974051395202126999cbdba840af9a"
+      "sha256": "c8c7b324d2f9410bc9158f54eadecb559fa2706249304e412e423ce7d8d68b4d"
     },
     "dolores-gps-corners.txt": {
       "role": "result",
@@ -152,7 +172,7 @@
     "dolores-gps-equipment.txt": {
       "role": "result",
       "bytes": 5059,
-      "sha256": "dc813c1cfa1295cc925b32fe6766a1d36d00638fbaccb484c18413c0b07be0d6"
+      "sha256": "49d62bed370dcd4de749572b1caabbf4c7f668b79e499b27a061096fc3d63ca5"
     },
     "dolores-gps-handed.txt": {
       "role": "result",
@@ -183,6 +203,11 @@
       "role": "result",
       "bytes": 1322,
       "sha256": "89b8b55e6af7219ad05a80b117e4aed261cebb625a30b7b4813022b93d904954"
+    },
+    "dolores-gps-names.txt": {
+      "role": "result",
+      "bytes": 2546,
+      "sha256": "413156b147e4faf309291eb18cd4e5c6cd6ff19e13c61fad194fa6a1d6767ea7"
     },
     "dolores-gps-networks.csv": {
       "role": "result",
@@ -249,6 +274,11 @@
       "bytes": 3131,
       "sha256": "4f443d8f920849554527597d4a286e2926dfebdcc9a1c94207824466e4234388"
     },
+    "dolores-gps-together.txt": {
+      "role": "result",
+      "bytes": 1276,
+      "sha256": "e8ec134abb87638cb2d0a9511f9a32cb6cfcde25d50136f9fc4f31c73fa6faf8"
+    },
     "dolores-gps-track.jsonl": {
       "role": "gps",
       "bytes": 637948,
@@ -257,7 +287,7 @@
     "dolores-gps-travel.txt": {
       "role": "result",
       "bytes": 10791,
-      "sha256": "1f24398039e72e842ee5b13ded19e15a77f9a822eaa93bffb0624841db1aea1b"
+      "sha256": "020f364c2a0688a16d106e832dfeb257a7de4fcf693b6921720e51a48cd29c94"
     },
     "dolores-gps-walk.geojson": {
       "role": "result",
@@ -267,7 +297,7 @@
     "dolores-gps-walking-pace.txt": {
       "role": "result",
       "bytes": 4106,
-      "sha256": "ecb56816b7263021b8bfbad34f6294b34a539ce51e8a729908f3c88ec793d937"
+      "sha256": "06e4619a78f74a81d8eb5116d0872737b146269ed45925c08216cc64968193e8"
     },
     "draw_shape.py": {
       "role": "script",
@@ -276,9 +306,9 @@
     },
     "README.md": {
       "role": "readme",
-      "bytes": 16386,
-      "sha256": "744df82e6275b2a67828d595a172d2bb2bc42d7dcc4c90c8ec8b69e7f544dbc8"
+      "bytes": 17999,
+      "sha256": "3cd096e54f68e091876a49524941e1dacb0ed2f428d4b9eabbc1bc829f2fcd88"
     }
   },
-  "manifest_sha256": "db4c3ea34a7237a70269b3c04f378a092774a508e4239e2112e0c63e21f004d7"
+  "manifest_sha256": "2944d8dd2396981cbb932d0e1edccf375fb6297ce44f32cdd1770325556a02d7"
 }

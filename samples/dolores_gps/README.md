@@ -1,6 +1,6 @@
 # Dolores with a GPS, a third real outing
 
-## Dataset `dolores-20261223-01` · 1.0.6
+## Dataset `dolores-20261223-01` · 1.0.7
 
 [Manifest](manifest.json) · Schema 2 · Capture Enodia unknown · Processing Enodia unknown
 
@@ -195,6 +195,36 @@ was every second of it. The walker chose that.
 
   ```bash
   uv run python samples/dolores_gps/check_handed.py > samples/dolores_gps/dolores-gps-handed.txt
+  ```
+
+- `dolores-gps-cards.txt`: what a map answers when the card that made it and the one that asks do
+  not hear the same bands. This outing located on December's map as it is, with the map made into
+  one of 2.4 GHz alone, whole, in one block of every two and in one pass of every two, and with this
+  outing made into that instead. All of it with the two saying what they listened on, and without.
+  Half a minute.
+
+  ```bash
+  uv run python samples/dolores_gps/check_cards.py > samples/dolores_gps/dolores-gps-cards.txt
+  ```
+
+- `dolores-gps-together.txt`: whether two laptops that went along are found to be on one walk, and
+  what the check of a map says of itself where they are not. The scans of this outing given in turn
+  to one laptop and to the other, the second with the same card, with one that hears 10 dB less or
+  with one of 2.4 GHz alone, and from no time to ten minutes behind the first. Half a minute.
+
+  ```bash
+  uv run python samples/dolores_gps/check_together.py \
+    > samples/dolores_gps/dolores-gps-together.txt
+  ```
+
+- `dolores-gps-names.txt`: what a map makes of a walk of somebody else, who calls the corners
+  otherwise. The second outing by a notebook that has the two streets of each corner the other way
+  round, each corner up to 20 m from where it was, and one of every two left out. Which corners are
+  found to be the ones that the map has, and this outing located on the first two so, with the names
+  as they are, and with one notebook for both. Under a minute.
+
+  ```bash
+  uv run python samples/dolores_gps/check_names.py > samples/dolores_gps/dolores-gps-names.txt
   ```
 
 - `dolores-gps-equipment.txt`: what `--compare` finds between two logs of one walk when one card

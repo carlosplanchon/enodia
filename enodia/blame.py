@@ -7,8 +7,12 @@ but to walk everything again. This goes from the answer back to those lines (`bl
 and from a street to every time somebody went down it (`blame_stretches`), and says of the
 whole map which of its streets rest on one outing alone, or on an old one (`blame_map`).
 
-Two words are kept apart in here. An outing is a walk with its log and its notebook. A pass is
-one time that it went down a stretch, which is what the matching has speak once (`Look`).
+Two words are kept apart in here. An outing is a walk with its log and its notebook, or with
+one of each for every laptop that went along. A pass is one time that it went down a stretch,
+which is what the matching has speak once (`Look`), however many of them recorded it.
+
+The corners go by the names that the whole map has for them (`enodia.same`), and where a
+notebook has a stretch as another, or as part of a longer one, that is told beside its lines.
 
 Nothing is guessed. A map says of each fingerprint which source it is of and which cycle of it,
 the source says what its log and its notebook were, to the last bit, and a file is one of those
@@ -27,7 +31,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import cached_property
-from math import inf
+from math import inf, isclose
 from pathlib import Path
 from statistics import fmean
 
@@ -46,7 +50,6 @@ from enodia.fingerprint import (
     located,
     looks_at,
     outing_token,
-    under_one_name,
 )
 from enodia.geocode import Crossing, read_crossings
 from enodia.netlog import LogRecord, SeenNetwork, counted, outing_shown, shown
@@ -145,6 +148,7 @@ class Written:
     def between(self, one: Fingerprint) -> tuple[Crossing, Crossing] | None:
         """The two crossings of the notebook that a fingerprint was placed between, in the order
         they were walked, or None where the notebook is not at hand or has others there now."""
+        one = one.as_written
         _, _, segment = one.walk.rpartition("#")
         at = int(segment) if segment.isascii() and segment.isdecimal() else len(self.crossings)
         if at + 1 >= len(self.crossings):
@@ -164,6 +168,21 @@ class MapPass:
     @property
     def outing(self) -> str:
         return self.fingerprints[0].outing
+
+    @property
+    def recorded_as(self) -> str:
+        """The outing as the log that this is out of has it, of the ones that recorded it."""
+        return self.fingerprints[0].as_written.outing
+
+    @property
+    def walk(self) -> object:
+        """Which time down the stretch it is: the same for each of the laptops that recorded it."""
+        return self.fingerprints[0].walk or id(self.fingerprints[0])
+
+    @property
+    def called(self) -> Place:
+        """Where the first of it is as its own notebook has it."""
+        return self.fingerprints[0].as_written.place
 
     @property
     def place(self) -> Place:
@@ -201,7 +220,7 @@ class MapPass:
         if is_stop(*place.stretch):
             return None
         ends = self.written.between(self.fingerprints[0])
-        if ends is not None:
+        if ends is not None and self.called.key == place.key:
             return ends[0].name
         first, last = place.fraction, self.fingerprints[-1].place.fraction
         if first == last:
@@ -227,6 +246,11 @@ class MapStretch:
     @property
     def fingerprints(self) -> int:
         return sum(len(one.fingerprints) for one in self.passes)
+
+    @property
+    def times(self) -> int:
+        """How many times somebody went down it, by however many laptops each was recorded."""
+        return len({one.walk for one in self.passes})
 
     @property
     def last(self) -> datetime | None:
@@ -257,9 +281,23 @@ class MapOuting:
     alone: int  # how many of those no other outing has been down
     began: datetime | None
     ended: datetime | None
-    # One for each way it was placed, which is one, or none where the map does not say.
+    # One for each way it was placed, which is one for each laptop that recorded it, or none
+    # where the map does not say.
     sources: tuple[Source, ...] = ()
     written: Mapping[str, Written] = field(default_factory=dict, compare=False, repr=False)
+    # What it is called by each of the logs that recorded it.
+    recorded_as: tuple[str, ...] = ()
+
+    @property
+    def logs(self) -> tuple[str, ...]:
+        """The names its logs gave themselves (`called_short`): one, but for a walk that two
+        laptops went along on. One that went in by a notebook for each half has one log."""
+        return tuple(dict.fromkeys(map(called_short, self.recorded_as or (self.name,))))
+
+    @property
+    def called(self) -> str:
+        """It by the names of its logs, for a person to read."""
+        return listed(self.logs)
 
 
 @dataclass(frozen=True)
@@ -282,11 +320,13 @@ def _passes(fingerprints: Iterable[Fingerprint]) -> list[MapPass]:
 
     What was one time down a stretch is one walk to the map (`Fingerprint.walk`). The same
     one placed twice, as in two maps put together where both have it, is two of these: each
-    of the two is a source of its own.
+    of the two is a source of its own. So is one that two laptops recorded, each with lines
+    of a log of its own (`MapStretch.times` has it once).
     """
     found: dict[object, list[Fingerprint]] = {}
     for one in fingerprints:
-        found.setdefault((one.walk or id(one), one.source, one.place.key), []).append(one)
+        recording = one.walk or id(one), one.as_written.walk, one.source, one.place.key
+        found.setdefault(recording, []).append(one)
     passes = [MapPass(tuple(sorted(each, key=_when))) for each in found.values()]
     return sorted(passes, key=lambda each: _when(each.fingerprints[0]))
 
@@ -320,13 +360,14 @@ def _outings(
             MapOuting(
                 name,
                 sum(len(one.fingerprints) for one in own),
-                len(walked),
+                len({one.walk for one in walked}),
                 len(stretches),
                 sum(been[key] == {name} for key in stretches),
                 min(times, default=None),
                 max(times, default=None),
                 tuple(sources[each] for each in of_it if each in sources),
                 {each: written[each] for each in of_it if each in written} if written else {},
+                tuple(sorted({one.recorded_as for one in own})),
             )
         )
     return tuple(sorted(found, key=lambda one: inf if one.began is None else one.began.timestamp()))
@@ -339,7 +380,7 @@ def _by_need(one: MapStretch) -> tuple[object, ...]:
     stretches of a map of one outing apart."""
     last = one.last
     when = ("", 0.0) if last is None else (last.date().isoformat(), last.timestamp())
-    return len(one.outings), when[0], len(one.passes), when[1]
+    return len(one.outings), when[0], one.times, when[1]
 
 
 def blame_map(fingerprints: Sequence[Fingerprint], sources: Mapping[str, Source]) -> MapBlame:
@@ -348,7 +389,7 @@ def blame_map(fingerprints: Sequence[Fingerprint], sources: Mapping[str, Source]
 
     A stop (`is_stop`) is no stretch that anybody can walk again, and is not among them.
     """
-    passes = _passes(under_one_name(fingerprints))
+    passes = _passes(fingerprints)
     stretches = [one for one in _stretches(passes) if not is_stop(*one.place.key)]
     return MapBlame(_outings(passes, sources), tuple(sorted(stretches, key=_by_need)))
 
@@ -383,7 +424,7 @@ def blame_stretches(
     A street, with all of its blocks, or where no street is called that, the stretches with
     those words between their two marks. None, where there is nothing of the kind in the map.
     """
-    passes = _passes(under_one_name(fingerprints))
+    passes = _passes(fingerprints)
     asked = {one.place.key: called(one.place, words) for one in passes}
     by_street = any(street for street, _ in asked.values())
     wanted = [one for one in passes if asked[one.place.key][0 if by_street else 1]]
@@ -493,7 +534,6 @@ def blame_answer(
     asked of the map with it taken out, since how much it counts for and how much it changes
     are two things: where two outings say the same, either can go.
     """
-    fingerprints = under_one_name(fingerprints)
     *_, scan = scans
 
     def answer(known: Sequence[Fingerprint]) -> Location | None:
@@ -719,7 +759,7 @@ def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str
     each where it is the `whole` map that is asked about."""
     lines = []
     for one in outings:
-        lines.append(f"  {called_short(one.name)}, {_during(one.began, one.ended)}")
+        lines.append(f"  {one.called}, {_during(one.began, one.ended)}")
         if whole:
             has = (
                 f"{counted(one.fingerprints, 'fingerprint')}, "
@@ -729,6 +769,9 @@ def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str
             if one.alone:
                 has += f", {one.alone} of which no other outing has been down"
             lines.append(filled(has, "    "))
+        if len(one.logs) > 1:
+            many = f"{len(one.logs)} logs of the same walk, made at once: it counts as one"
+            lines.append(filled(many, "    "))
         given = sorted({shown(who) for source in one.sources for who in source.given_by})
         if given:
             lines.append(filled(f"given by {listed(given)}", "    "))
@@ -745,7 +788,7 @@ def format_map_blame(name: str, blame: MapBlame) -> str:
     prints = sum(one.fingerprints for one in blame.outings)
     if not prints:
         return f"There is nothing in {name}."
-    passes = sum(len(one.passes) for one in blame.stretches)
+    passes = sum(one.times for one in blame.stretches)
     alone = len(blame.outings) == 1  # and then it has what the map has
     lines = [
         filled(
@@ -760,7 +803,7 @@ def format_map_blame(name: str, blame: MapBlame) -> str:
         rows += [
             (
                 "" if alone else str(len(one.outings)),
-                str(len(one.passes)),
+                str(one.times),
                 str(one.fingerprints),
                 "" if one.last is None else f"{one.last:%Y-%m-%d}",
                 stretch_called(one.place),
@@ -790,13 +833,42 @@ ALIKE = (
 
 def _pass_row(one: MapPass) -> tuple[str, ...]:
     return (
-        called_short(one.outing),
+        called_short(one.recorded_as),
         _during(one.began, one.ended),
         _corner_left(one),
         str(len(one.fingerprints)),
         _span(one.lines),
         _span(one.between),
     )
+
+
+def _in_its_words(passes: Iterable[MapPass]) -> list[str]:
+    """What each stretch that some passes were down is called in the notebook of each of them,
+    where that is another name than the map has for it, for whoever goes to the lines of it to
+    know what to look for.
+
+    From the end that the map has it from. Which of its two ends is the first goes by their
+    names (`canonical`), and with others it can be the other one.
+    """
+
+    def along(each: Fingerprint) -> float:
+        return each.place.fraction
+
+    said = []
+    for one in passes:
+        here, there = one.place, one.called
+        back = replace(there, name_from=there.name_to, name_to=there.name_from)
+        if stretch_called(here) in (stretch_called(there), stretch_called(back)):
+            continue
+        part = here.length_m and there.length_m and not isclose(here.length_m, there.length_m)
+        first, last = min(one.fingerprints, key=along), max(one.fingerprints, key=along)
+        turned = first.as_written.place.fraction > last.as_written.place.fraction
+        said.append(
+            f"{stretch_called(here)} is {'part of ' if part else ''}"
+            f"{stretch_called(back if turned else there)} in the notebook of "
+            f"{called_short(one.recorded_as)}."
+        )
+    return [filled(one, "  ") for one in dict.fromkeys(said)]
 
 
 def format_stretches(blame: MapBlame, scans: bool = False) -> str:
@@ -814,7 +886,7 @@ def format_stretches(blame: MapBlame, scans: bool = False) -> str:
             lines.append(next(said))
             if scans:
                 lines += _scans_said(each)
-        lines.append("")
+        lines += [*_in_its_words(one.passes), ""]
     if scans and any(one.written.filled_from(each) for one in passes for each in one.fingerprints):
         lines += [filled(EARLIER), ""]
     return "\n".join([*lines, "Those outings:", *_outings_said(blame.outings)])
@@ -942,7 +1014,7 @@ def format_answer(blame: AnswerBlame, scans: bool = False, kept: Location | None
             if scans:
                 lines += _scans_said(one.part, one.each)
         if some:
-            lines.append("")
+            lines += [*_in_its_words(one.part for one in some), ""]
     lines += [filled(ALIKE), ""]
     if found is not None:
         lines += [*map(filled, _rests_on(blame, found, kept)), ""]
@@ -952,7 +1024,12 @@ def format_answer(blame: AnswerBlame, scans: bool = False, kept: Location | None
 def _rests_on(blame: AnswerBlame, found: Location, kept: Location | None) -> list[str]:
     """How much of an answer is of each outing, and what it would be without each."""
     by_name = _worth_a_name(blame.shares)
-    shares = [(called_short(who), share) for who, share in by_name]
+    names = {one.name: one.called for one in blame.outings}
+
+    def name_of(outing: str) -> str:
+        return names.get(outing) or called_short(outing)
+
+    shares = [(name_of(who), share) for who, share in by_name]
     others = [share for _, share in blame.shares[len(by_name) :]]
     if sum(others) >= LEAST_SHARE:
         shares.append((counted(len(others), "other"), sum(others)))
@@ -967,12 +1044,12 @@ def _rests_on(blame: AnswerBlame, found: Location, kept: Location | None) -> lis
         if one.found is None:
             there = "nothing on the map would be like the scan"
         elif one.away_m is not None and one.away_m < SAME_PLACE_M:
-            same.append(called_short(one.outing))
+            same.append(name_of(one.outing))
             continue
         else:
             there = f"it would be {one.found.describe()}"
             there += "" if one.away_m is None else f", {one.away_m:.0f} m away"
-        said.append(f"Without {called_short(one.outing)} {there}.")
+        said.append(f"Without {name_of(one.outing)} {there}.")
     # Any of these can go, which on a street that is walked a lot is most of them.
     if same:
         said.append(f"Without {', or without '.join(same)} it would be the same.")

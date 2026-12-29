@@ -170,7 +170,8 @@ of them that places the access points, and so the one that takes `--path-loss`.
 `--check-map` needs a map with at least two passes in it, and holds out one outing at a time, or
 one pass down one stretch when the map holds a single outing, never a single scan, since a
 scan's neighbour was taken five seconds later and sees almost the same networks. A walk that the map
-has by two notebooks, one for each half of it, is one outing. Its table has
+has by two notebooks, one for each half of it, is one outing, and so is one that [two laptops
+recorded](#two-people-one-map), each with a log of its own. Its table has
 six columns: each scan alone by networks, by signal as well, by signal with the card calibrated
 on the run, with the scans before it settling a tie or choosing the path, the two ways
 `--sequence` names, and at a walking pace, the way `--locate --watch` runs. `--card-offset DB`
@@ -221,6 +222,15 @@ radios, since two cards report different numbers for the same room. Between two 
 "not on the map" for 77% of the scans, where `--match networks` did for 9%, and where both
 answered it was no more exact.
 
+Neither counts what one of the two could not have heard. With a card of 2.4 GHz alone on a map made
+with both bands, or the other way round, a network on a channel that one of the two did not listen
+to says nothing of the place, and is left out. The map says of each of its walks what it listened
+to, but for those that Enodia 0.16.0 or earlier added, until
+[`--map-upgrade`](#a-map-from-before-its-walks-had-sources) finds their logs. With the third outing
+of Dolores on December's map, made into one of 2.4 GHz alone, it gave a place to 99 scans of a
+hundred, where counting the other band as new gave it to 78 ([the
+measurement](design.md#a-channel-nobody-swept-is-not-an-absence)).
+
 `--weigh rarity` is that weighing, and the default. `--weigh alike` is legacy: it counts every
 network the same, which is what the matching did up to Enodia 0.1.9, and on three real outings it
 did about as well.
@@ -244,8 +254,9 @@ the two the scan sounds more like, and the answer still names the other and says
 It compares proportions, not what the levels read, so another card lands in the same place, and it
 needs no `--match signal`. As in the matching, a network the map heard on a frequency the scan did
 not listen on is left out, so a card of one band is not pulled towards wherever the other band
-sounds faintest. It needs fingerprints along the block to choose from: a map whose crossings are a
-few metres apart leaves it nothing to do.
+sounds faintest, and what a network sounds like along the block is told by the walks that listened
+for it, and by no others. It needs fingerprints along the block to choose from: a map whose
+crossings are a few metres apart leaves it nothing to do.
 
 `--along matches` is legacy, the way up to Enodia 0.11.1: the answer is at the middle of the
 fingerprints that matched. Between two days it was 24 m off on average, where the levels were 13 m
@@ -312,7 +323,7 @@ That is `--travel foot`, the default, and on foot there is nothing to say. On a 
 there is: `--travel bicycle` or `--travel car`. The pace of a walk does not keep up with them. Rides
 were made out of the scans of two real outings, and each located from the map of the other. In a car
 going at over 27 km/h, a walk's pace left half of the answers more than 37 m behind on one and 26 m
-on the other, and a car's left them 26 m and 15 m behind. On average they were 31.4 and 22.2 m off,
+on the other, and a car's left them 25 m and 15 m behind. On average they were 31.3 and 22.2 m off,
 and 24.7 and 18.6 m with `--travel car`. On a bicycle they were 24.6 and 16.4 m off, and 21.5 and
 15.6 m with `--travel bicycle`.
 
@@ -489,6 +500,22 @@ with its own line, how far along the block it was put, and how many networks it 
 sweeps some channels at a time is filled in with what the scans before it heard on the others, and
 those are counted apart, with the lines that they were heard on.
 
+A block goes by the names that the map has for its corners, and [another notebook can have
+others](#two-people-one-map). Then it says so under the passes, since those are what is on its
+lines. Here one of two notebooks has the street as Solari:
+
+```text
+Carlos P. Puig, Carlos María Solari to Río Negro, 107 m:
+  outing               when                             from                       scans  log        notebook
+  outing-ae6c33f3ab5f  2026-09-22 19:42:12 to 19:43:12  Carlos María Solari           13  754-772    35-36
+  outing-b09716b3fb44  2026-12-03 21:31:25 to 21:32:31  Carlos María Solari           67  2772-2850  35-36
+  Carlos P. Puig, Carlos María Solari to Río Negro is Carlos P. Puig, Solari to Río Negro
+  in the notebook of outing-b09716b3fb44.
+```
+
+A walk that two laptops recorded is one outing. Each of its logs has a row of its own, with its own
+lines, and the block was walked once.
+
 With `--locate` it is about the answer, which is given as it is without it and then taken apart.
 Some of what it says is left out here:
 
@@ -524,9 +551,10 @@ with, it says what came nearest.
 `--locate LOG` is about the last scan of the log. `--at` is about any other: it gives the answer that
 the run had after that one, by its number, which is the one that `--tui` shows, or by the time,
 `HH:MM` or `HH:MM:SS`, which is the last scan that had been taken by then. The log is gone through up
-to there as `--locate --watch` does it, so the answer is kept to a pace, by `--travel`, and held over
-scans that match nothing, and if the walk is in the map it is left out of it. Without `--at` it is
-not, and `--map-blame` says so, since a walk that is in the map finds itself. `--at` works without
+to there as `--locate --watch` does it, so the answer is kept to a pace, by `--travel`, and held
+over scans that match nothing, and if the walk is in the map it is left out of it, with whatever
+another laptop recorded beside it. Without `--at` it is not, and `--map-blame` says so, since a walk
+that is in the map finds itself. `--at` works without
 `--map-blame` too. With `--gps` it says how far from the answer the GPS was, and with `--tui` the run
 opens at that scan. An answer that was being held is taken apart as the scan that gave it left it,
 and that scan is named. That answer is worked out again, by the options given here. The one that the
@@ -788,14 +816,23 @@ is there, put it in again: `--map-add LOG NOTEBOOK --from NAME --replace`. A nam
 hand, from the line of the source, and out of every copy of the map: one that still has it brings it
 back.
 
-**What the two do not agree on** is told, since each of these makes the map worse than it looks:
+**What the two do not agree on** is told. A corner that they call otherwise is one all the same, by
+where it is, and goes by one name on the map ([the next section](#two-people-one-map) has which).
+Here María has two of the streets in other words:
 
-- A block that is on the map under another name, by where its ends are. The map takes the one for
-  two, and is in doubt between them. With five streets of one of the outings of Dolores written in
-  other words, 146 of 255 answers were in doubt, against 84.
-- A stretch with the name of one that is somewhere else, as two towns may each have. The map takes
-  the two for one.
-- That no access point heard on the streets that both have is in both.
+```text
+  10 corners of maria.jsonl are on the map under another name. By where they are, each is
+  one corner, and goes by one of the two:
+    33 Orientales, Carlos P. Puig,
+      which goes by Treinta y Tres Orientales, Carlos P. Puig
+...
+    and 5 more
+```
+
+A corner with the name of one that the map has somewhere else is told as well, with how far that is,
+and is a corner of its own. It is that of another town, or one of the two notebooks has it in the
+wrong place. And it says when none of the access points heard on the streets that both have is in
+both, which makes the map worse than it looks.
 
 **Some maps stay two.** The access points of a walk made with [`--export-public`](#sharing-a-walk)
 go by names that its key gives them, so two walks exported with two keys have none in common, and
@@ -803,14 +840,66 @@ neither has one of them with a walk as it was recorded. No scan of the one could
 other: with the second outing under another key, those scans of the third were 21.7 m off instead of
 14.1, and further than with the first alone. So `--map-merge` puts neither into the other, and
 `--map-add` does not either. An export says which key it was, by a name that does not give it away.
-One by Enodia 0.16.0 or earlier does not, and then the last of the three above is all there is to
-tell by.
+One by Enodia 0.16.0 or earlier does not, and then what is said when no access point is in both is
+all there is to tell by.
 
 A log is no map, and `--map-add` is what puts one in. A map with something in it from a later Enodia
 is left for that one. And a walk exported twice, with `--keep-time` and without it, is two walks for
 all that a map can tell.
 
 [The design notes](design.md#two-maps-are-one-whoever-puts-them-together) say why it goes by these.
+
+## Two people, one map
+
+A map can be of several people, each with a notebook of their own, and of walks that more than one
+laptop recorded. There is nothing to agree on beforehand, as long as the notebooks have coordinates.
+The three outings of Dolores are by one person, so this was tried on them with one of the notebooks
+written again as somebody else might have, and with one of the logs shared out between two laptops.
+
+**A corner is where it is, and not what it is called.** Two that are within 25 m of each other are
+one, whatever each notebook calls them, and two of one name that are more than 200 m apart are two,
+as those of two towns with the same streets are. Two that one same notebook has are two, unless they
+are within 5 m. Whoever does not note every corner has one long block where others have several, and
+that one is cut at the corners that the others have along it.
+
+The map goes by one name for each: the one that the oldest notebook that has it has for it, so it
+goes on calling its corners what it did as more walks go into it. What a walk of somebody else's
+([`--from`](#putting-maps-together)) calls it counts only where there is no other name. It goes by
+another of the names that it has where that is what puts its blocks down one street, as where half
+of the corners of a street are from a notebook that calls it Rubio and the rest from one that calls
+it Avenida Rubio. Where two corners have one name, the one that was noted later has where it is
+after it, `Rubio y Alfa @ -33.50, -58.20`, which is not read aloud. What each notebook called them
+is kept, and [`--map-blame`](#following-an-answer-back-to-its-walks) says it.
+
+A corner with no coordinates has only its name, and is the one of the map that is called the same.
+Of two that are, it is the one with more of its notebook around. For it the names do have to agree,
+letter case and accents aside. [`--geotag`](#putting-the-notebook-on-the-map-from-a-gps) and
+[`--geocode`](#putting-the-notebook-on-the-map) are what gives a notebook its coordinates.
+
+**A walk is one, however many laptops recorded it.** Two that went along are two logs, and there can
+be a notebook for each. Put both in, since each card heard something that the other did not. The map
+finds that they are of one walk, by what the two heard at once, and `--map-add` says so:
+
+```text
+8c41d7e2 and 3f9a2b10 are two logs of one walk, made at once: it counts as one.
+```
+
+It is one outing, and one time down each of its blocks. `--check-map` holds the two out together,
+and `--at` and a log set against a GPS leave out of the map what was recorded beside that log. Taken
+for two walks each is found by the other, and the map looks better than it is: of the scans of the
+third outing 99 in a hundred were given a place, where 81 are by what the map has from another day.
+
+It takes two clocks within some seconds of each other, as those that the network sets are, and that
+the two were recording at once for at least half of one of the two logs. Whoever goes a few steps
+behind you all the way is on the same walk, as far as this can tell. Whoever you meet, and go down a
+block or two with, is not: that block was walked once, and the rest of each walk is its own.
+[`--compare`](#two-sets-of-equipment-on-one-walk) sets two logs like those against each other.
+
+None of this is written in the map, which has each walk as its own notebook has it. It is worked out
+each time that the map is read, so there is nothing to bring up to date in one from before, and
+nothing that anybody noted is changed. [Which corner is
+which](design.md#a-corner-is-where-it-is-whatever-it-is-called) and [which walks are
+one](design.md#a-walk-is-one-however-many-recorded-it) have how it is told, and how well.
 
 ## Checking a run against a GPS
 
@@ -979,17 +1068,17 @@ Where a run had you with each
   Each log gone through as --locate --watch goes through its scans.
 
   Second by second through the time both scanned, each by its last answer unless that was
-  over 10 s old: both had you somewhere in 1,343 of the 1,696 seconds, A alone in 58, B
-  alone in 37 and neither in 258. Where both did, they had you on the same block in 1,039
-  (77%), and 6 m apart at the median, within 23 m nine times in ten.
+  over 10 s old: both had you somewhere in 1,356 of the 1,696 seconds, A alone in 55, B
+  alone in 32 and neither in 253. Where both did, they had you on the same block in 1,050
+  (77%), and 6 m apart at the median, within 22 m nine times in ten.
 
   Against the GPS, the scans taken on the map:
                                                      A                 B
   scans                                            725               723
-  given a place                              702 (97%)         687 (95%)
-  on the right block                         646 (92%)         642 (93%)
+  given a place                              707 (98%)         691 (96%)
+  on the right block                         652 (92%)         646 (93%)
   mean error                                      14 m              14 m
-  median error                                    12 m              12 m
+  median error                                    11 m              12 m
   nine in ten within                              26 m              27 m
   given a place off the map                   6 of 120          7 of 121
 
@@ -1037,14 +1126,14 @@ Where a run had you with each
   one, and the table has the scans taken on the map. When the walk is in the map already, by
   either log, it is left out of it first.
 
-What two logs of one card differ by is the measure of all of it, and only what is beyond that is
-the equipment's. The same outing with nothing done to its odd scans, on the maps of the two older
-outings: the two read the same at the median, with half of the pairs within 4 dB either way, and
-the two runs had you on the same block in 78% of the seconds both had a place in, 5.8 m apart at
-the median and within 21.9 m nine times in ten. Two readings of one network a second apart are not
-the same, and neither are two runs fed alternate scans. With the card that reads 6 dB lower in the
-place of the odd scans it was 77%, 5.9 m and 22.6 m, and each was as far from the GPS as before,
-13 m at the median. That card heard 622 networks of the 748, and a run was no worse for it
+What two logs of one card differ by is the measure of all of it, and only what is beyond that is the
+equipment's. The same outing with nothing done to its odd scans, on the maps of the two older
+outings: the two read the same at the median, with half of the pairs within 4 dB either way, and the
+two runs had you on the same block in 78% of the seconds both had a place in, 5.9 m apart at the
+median and within 21.8 m nine times in ten. Two readings of one network a second apart are not the
+same, and neither are two runs fed alternate scans. With the card that reads 6 dB lower in the place
+of the odd scans it was 77%, 6.0 m and 22.1 m, and each was as far from the GPS as before, 13 m at
+the median. That card heard 622 networks of the 748, and a run was no worse for it
 (`samples/dolores_gps/dolores-gps-equipment.txt`, whose script writes those logs with `--logs`, for
 the command to be tried on without a second card).
 
@@ -1588,7 +1677,9 @@ You need not mark every corner, and one you did not mark is no less a crossing.
 
 A corner is called by its two streets in alphabetical order, so two walks written this way agree.
 `--names-from` takes a notebook with coordinates, and a corner within 8 m of one in it keeps the
-name it has there, so that a map joins these blocks to those of an older walk.
+name it has there. A map joins these blocks to those of an older walk by [where they
+are](#two-people-one-map), whatever each calls them, so that is for your notebooks to read alike,
+and for a map with corners of which it has the name and no coordinates.
 
 The streets have to be there first. For a neighbourhood you have no file of, write a notebook with
 two corners at opposite ends of it, one line each, and ask once: `--geocode corners.txt --area
@@ -1849,8 +1940,9 @@ and not by its name.
   asterpipe has stopped.
 - **THE STREETS** is `--streets`. It is asked once, since the streets are a neighbourhood's and
   not a walk's.
-- **WHAT TO CALL THE CORNERS** is `--names-from`, and comes up only when the map calls some of
-  the corners otherwise than the streets file does.
+- **WHAT TO CALL THE CORNERS** is `--names-from`, and comes up only when the map has corners with no
+  coordinates, which it knows by their names alone, and the streets file calls some of those
+  otherwise.
 - **FOLLOW ALONG** is `--locate --watch`. Enter draws the live map, opens it in the browser where
   there is a desktop to open it on, and keeps a log of the scans. Both go in `watch`, a directory
   beside the outings, and `--live-map FILE` puts the page anywhere else. `4` keeps the log too, and

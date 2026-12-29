@@ -1,6 +1,7 @@
 """Which corners of a notebook were noted at another time than they were passed."""
 
 import json
+import re
 from dataclasses import replace
 from datetime import timedelta
 from itertools import accumulate, pairwise
@@ -40,6 +41,7 @@ from enodia.corners import (
 from enodia.fingerprint import (
     add_to_map,
     fingerprints_from,
+    map_summary,
     outing_name,
     read_map,
     read_sources,
@@ -1450,3 +1452,37 @@ def test_what_does_not_go_with_it_is_refused(command, why, capsys):
     with pytest.raises(SystemExit):
         cli.main(command)
     assert why in unwrapped(capsys.readouterr().err)
+
+
+# --- By a notebook that calls the corners otherwise, and with two laptops ------------------
+
+
+def in_other_words(note):
+    text = note.read_text("utf-8")
+    note.write_text(re.sub(r"Real y (\d\d)", r"\1 y Real", text), encoding="utf-8")
+
+
+def test_what_others_heard_has_a_say_whatever_they_call_the_corners(tmp_path, mapa):
+    log, note = walked(tmp_path / "paseos", late={5: 30})
+    known = read_map(mapa)
+    same_words = checked((log, note), known)
+    in_other_words(note)
+    found = checked((log, note), known)
+    assert found.heard == same_words.heard > 0 and found.outings == same_words.outings
+    assert off(found) == off(same_words) == {5: pytest.approx(30, abs=1)}
+    assert found.points[5].name == "05 y Real"  # as its own notebook has it
+
+
+def test_each_of_two_laptops_is_asked_by_its_own_notebook(tmp_path, mapa):
+    # And neither of the two is an outing that has been down the same blocks on another day.
+    folder = tmp_path / "paseos"
+    add_to_map(mapa, *walked(folder))
+    log, note = walked(folder, "dddd4444" * 4, late={5: 30}, note="otra")
+    in_other_words(note)
+    add_to_map(mapa, log, note)
+    assert len(map_summary(read_map(mapa)).outings) == 3
+    walks = of(mapa, folder, tmp_path / "otros")
+    assert list(walks) == [SECOND, THIRD, FIRST, "dddd4444" * 4]
+    first, other = walks[FIRST].checked, walks["dddd4444" * 4].checked
+    assert off(first) == {} and off(other) == {5: pytest.approx(30, abs=3)}
+    assert len(first.outings) == len(other.outings) == 2

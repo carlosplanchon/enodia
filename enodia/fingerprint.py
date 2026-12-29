@@ -73,6 +73,7 @@ from enodia.reconcile import (
     NotebookError,
     Reconciliation,
     Whereabouts,
+    canonical,
     confusable_crossings,
     corner_streets,
     describe_fraction,
@@ -82,10 +83,12 @@ from enodia.reconcile import (
     format_confusable,
     is_stop,
     merged_scans,
+    plain_name,
     reconcile,
     signal_weight,
     swept_by_any,
 )
+from enodia.same import as_one, made_beside, on_the_ground
 from enodia.sources import (
     PLACED_BY,
     FileRead,
@@ -93,13 +96,15 @@ from enodia.sources import (
     all_said,
     has_no_place,
     in_place_of,
+    outing_token,
     precedence,
     source_from_json,
     source_name,
     source_to_json,
+    walk_of,
     without_place,
 )
-from enodia.streets import EARTH_RADIUS_M, StreetMap
+from enodia.streets import BLOCK_M, EARTH_RADIUS_M, StreetMap
 
 # --- A place, in a frame that does not depend on which walk saw it -----------
 
@@ -109,30 +114,8 @@ from enodia.streets import EARTH_RADIUS_M, StreetMap
 # answers said at a corner on the sample had the scan within 25 m of it, and at
 # 30 m only 37 of 57. The real outing was flat either side, 63% at 15 m and 65%
 # at 20 m. Placed by the levels and at the pace it has now, as `--watch` runs,
-# 15 m is right two times in three on both. And a stretch whose length nobody
-# wrote down is taken to be a block of a hundred metres, which is what a block
-# is in Montevideo and in Dolores.
+# 15 m is right two times in three on both.
 AT_CORNER_M = 15.0
-BLOCK_M = 100.0
-
-
-def canonical(name_from: str, name_to: str, fraction: float) -> tuple[str, str, float]:
-    """One stretch of street, named the same way whichever direction walked it.
-
-    A reconciliation places a scan relative to the crossings in the order the
-    notebook listed them, which is the order they were walked. Walk the block
-    back, or walk it again another day from the other end, and the same doorway
-    comes out as `(B, A, 0.3)` where it was once `(A, B, 0.7)`. Stored like that
-    a map is quietly inconsistent with itself, and neighbours that should agree
-    land a whole block apart.
-
-    So the two names are sorted, and the fraction is read from whichever end
-    comes first. Alphabetical is arbitrary and that is the point: it depends on
-    nothing but the names themselves, so every outing agrees on it.
-    """
-    if folded(name_from) <= folded(name_to):
-        return name_from, name_to, fraction
-    return name_to, name_from, 1.0 - fraction
 
 
 @dataclass(frozen=True)
@@ -214,6 +197,14 @@ class Fingerprint:
     source: str = ""
     cycle: int | None = None
     swept: frozenset[int] | None = None
+    # As its own notebook has it, where a map that was read calls its corners or its walk
+    # otherwise (`enodia.same`), or None. What it is called is no part of what it is.
+    written: Fingerprint | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def as_written(self) -> Fingerprint:
+        """This one in the words of its own walk, as the map file has it."""
+        return self.written or self
 
     # Both worked out once and kept, as `StreetMap.runs` is. A fingerprint never
     # changes, and each of these is asked for again every time a scan is set
@@ -240,6 +231,14 @@ class Fingerprint:
                 found.setdefault(network.frequency, set()).add(network.key)
         return {frequency: frozenset(keys) for frequency, keys in found.items()}
 
+    @cached_property
+    def listened_on(self) -> frozenset[int] | None:
+        """The frequencies it listened on, as of a scan that is set against it (`listened`): what
+        was swept, and wherever it heard something. None where it does not say."""
+        if self.swept is None:
+            return None
+        return _with_heard(self.swept, self.networks)
+
     def keys_on(self, frequencies: AbstractSet[int]) -> frozenset[str]:
         """The networks a scan that listened on `frequencies` could have heard here: the
         ones on those frequencies, and every one this fingerprint kept no frequency for,
@@ -250,6 +249,14 @@ class Fingerprint:
             if frequency is not None and frequency not in frequencies
         ]
         return self.keys.difference(*off) if off else self.keys
+
+
+def _with_heard(swept: frozenset[int], networks: Iterable[SeenNetwork]) -> frozenset[int]:
+    """What was swept, and every frequency that something was heard on: the very set it was
+    given where that has them all, which is nearly always, and is then the same one for every
+    fingerprint of a walk."""
+    heard = {network.frequency for network in networks if network.frequency is not None}
+    return swept if heard <= swept else swept | heard
 
 
 # --- Building the map --------------------------------------------------------
@@ -278,49 +285,6 @@ def outing_name(result: Reconciliation) -> str:
     if when is None:  # pragma: no cover - reconcile places no scan without a time
         return ""
     return f"{when.isoformat()}/{scan.outing}" if scan.outing else when.isoformat()
-
-
-def walk_of(outing: str, source: Source | None = None) -> str:
-    """Which walk an outing of a map is, by what it is called there and by its source, for the
-    same one to be known whatever its notebook said and whichever map it is in.
-
-    By the name it gave itself. One from before walks had a name is known by its log, whose
-    digest is of its lines and no others. The rest of what a map calls it is when its first
-    scan with a place was, and that is a matter of the notebook: with the first corner put
-    right it was another walk, and all of its scans went in twice. It is all there is to go by
-    where the map does not say which log it was, and `--map-upgrade` finds that out.
-    """
-    token = outing_token(outing)
-    if source is not None:
-        token = token or source.outing or source.log.sha256 or ""
-    return token or outing
-
-
-def outing_token(name: str) -> str:
-    """The token of the walk an outing of the map came from, or "" when its name has none.
-
-    The part of an outing's name the walk itself wrote. The date in front of it
-    is for the person reading the map, and it is the notebook's doing as much
-    as the walk's: it is when the first scan the notebook placed was taken.
-    """
-    return name.partition("/")[2]
-
-
-def under_one_name(fingerprints: Sequence[Fingerprint]) -> Sequence[Fingerprint]:
-    """A map with each of its outings under one name, the first of those that it has it under.
-
-    A walk goes by two where each half of it had a notebook of its own, or where two maps were
-    put together and the better of its two notebooks began at a later corner (`enodia.merge`).
-    It is one outing all the same, and to count it for two is to have more days on a street
-    than anybody went down it.
-    """
-    names = sorted({one.outing for one in fingerprints})
-    first: dict[str, str] = {}
-    for name in names:
-        first.setdefault(walk_of(name), name)
-    if len(first) == len(names):
-        return fingerprints
-    return [replace(one, outing=first[walk_of(one.outing)]) for one in fingerprints]
 
 
 def _held_as(
@@ -426,7 +390,11 @@ def fingerprint_to_json(
     fingerprint: Fingerprint, usual: frozenset[int] | None = None
 ) -> dict[str, Any]:
     """A fingerprint as the line of a map that it is, one of a source whose fingerprints
-    listened on the `usual` frequencies where they do not say otherwise."""
+    listened on the `usual` frequencies where they do not say otherwise.
+
+    In the words of its own notebook, whatever the map that it was read out of calls its corners
+    (`enodia.same`): those are worked out again out of whatever map it goes into."""
+    fingerprint = fingerprint.as_written
     place = fingerprint.place.kept
     record: dict[str, Any] = {}
     if fingerprint.time is not None:
@@ -854,6 +822,10 @@ def _network_from_json(fields: dict[str, Any]) -> SeenNetwork:
 def read_map(path: str | Path) -> list[Fingerprint]:
     """The fingerprints in a map file. A map that does not exist yet is empty.
 
+    With each corner and each walk that the map has under several names under one of them
+    (`enodia.same`). What each notebook had is what the ones that go by another name say they
+    are `as_written`.
+
     Only a missing file is empty. A map that exists and cannot be read, because
     of its permissions or because it is a directory, raises instead: otherwise
     each of those comes back as "not on the map", which is a sentence about the
@@ -880,7 +852,7 @@ def map_as_read(path: str | Path) -> tuple[list[Fingerprint], str | None]:
         raw = Path(path).read_bytes()
     except FileNotFoundError:
         return [], None
-    return map_in(raw)[0], hashlib.sha256(raw).hexdigest()
+    return as_one(*map_in(raw)), hashlib.sha256(raw).hexdigest()
 
 
 def read_sources(path: str | Path) -> dict[str, Source]:
@@ -898,7 +870,8 @@ def read_sources(path: str | Path) -> dict[str, Source]:
 
 
 def map_in(written: bytes) -> tuple[list[Fingerprint], dict[str, Source]]:
-    """What a map says: its fingerprints, and the sources they came from.
+    """What a map says, in the words of each notebook: its fingerprints, and the sources they
+    came from.
 
     A source is written before the first of its fingerprints and is of the ones after it, until
     it is said again. So two maps that both have a walk, one made by a later Enodia than the
@@ -1097,6 +1070,44 @@ def key_weights(fingerprints: Sequence[Fingerprint]) -> Rarity:
     return Rarity({key: log(1 + total / seen) for key, seen in counted.items()}, log(1 + total))
 
 
+class Asked(dict[str, float | None]):
+    """A scan as the matching takes one: each network it heard, by its key, and at what level,
+    or None for one with no level.
+
+    With it goes the frequency each was `on`, None for one that did not say, and what the scan
+    `listened` on. A scan and a fingerprint are compared on what the two of them could have
+    heard, and it takes both to know that.
+    """
+
+    def __init__(self, networks: Iterable[SeenNetwork]) -> None:
+        heard = [network for network in networks if network.identified]
+        super().__init__((n.key, n.strength if n.has_signal else None) for n in heard)
+        self.on = {network.key: network.frequency for network in heard}
+        self.listened = listened(networks)
+        self._within: dict[frozenset[int], Collection[str]] = {}
+
+    def within(self, listened_on: frozenset[int] | None) -> Collection[str]:
+        """The networks of it that whoever listened on these frequencies could have heard: the
+        ones on one of them, and every one with no frequency. All of them for None, of
+        somebody who does not say."""
+        if listened_on is None:
+            return self
+        # A map has a few of these sets and thousands of fingerprints.
+        if listened_on not in self._within:
+            could = {key for key, on in self.on.items() if on is None or on in listened_on}
+            self._within[listened_on] = self if len(could) == len(self) else could
+        return self._within[listened_on]
+
+    def without(self, key: str) -> Asked:
+        """The same scan with one of its networks left out, which is not to have listened on
+        any less."""
+        fewer = Asked(())
+        fewer.update((other, level) for other, level in self.items() if other != key)
+        fewer.on = {other: on for other, on in self.on.items() if other != key}
+        fewer.listened = self.listened
+        return fewer
+
+
 def similarity(
     query: Mapping[str, float | None],
     fingerprint: Fingerprint,
@@ -1129,6 +1140,13 @@ def similarity(
     lost every network of the other band from every match, and most from the
     places with most of them. None, a scan that does not say, compares with
     everything, as every scan did before scans said.
+
+    And the other way round, where the query says what each of its networks was
+    on (`Asked`): one that the fingerprint never listened for
+    (`Fingerprint.listened_on`) is left out too. Counted, it said "new" of a
+    network that may have been there all along, and a map made with a card of
+    one band had no place for half of the scans of a card with two. One that
+    both heard is in both, whatever channel it was on each day.
     """
     # Nothing in common is nought, and that is known before a set is built or
     # a network weighed. Leaving out the channels the scan did not sweep only
@@ -1138,10 +1156,10 @@ def similarity(
     # network with a scan of it, and nine in ten of the second.
     if fingerprint.keys.isdisjoint(query):
         return 0.0
-    keys = set(query)
     here = fingerprint.keys if heard_on is None else fingerprint.keys_on(heard_on)
-    union = keys | here
-    both = keys & here
+    mine = query.within(fingerprint.listened_on) if isinstance(query, Asked) else query
+    both = fingerprint.keys.intersection(query)
+    union = here.union(mine, both)
     if weights is None:
         # Each network counts one, and the counts are what adding up ones came to.
         alike = len(both) / len(union)
@@ -1295,6 +1313,8 @@ class Look:
     best: float  # the best single scan among them
     when: datetime | None
     outing: str
+    # Which walk it is of (`Fingerprint.walk`), or "" for a fingerprint that names none.
+    walk: str = field(default="", compare=False)
     # The scans in it, each with how alike it and the one asked about are, for whoever wants to
     # know what an answer came from (`enodia.blame`). No part of what makes two looks the same.
     scans: tuple[tuple[float, Fingerprint], ...] = field(default=(), compare=False, repr=False)
@@ -1377,6 +1397,7 @@ def _look(scored: Sequence[tuple[float, Fingerprint]], floor: float) -> Look | N
         max(score for score, _ in beside),
         max((one.time for _, one in beside if one.time is not None), default=None),
         beside[0][1].outing,
+        beside[0][1].walk,
         tuple(beside),
     )
 
@@ -1393,14 +1414,6 @@ class Candidate:
     when: datetime | None
     outings: tuple[str, ...]
     apart: float | None
-
-
-def _asked(
-    networks: Iterable[SeenNetwork],
-) -> tuple[dict[str, float | None], frozenset[int] | None]:
-    """A scan as `similarity` takes one: the level of each network, and what it listened on."""
-    query = {n.key: (n.strength if n.has_signal else None) for n in networks if n.identified}
-    return query, listened(networks)
 
 
 def _candidates(
@@ -1431,7 +1444,7 @@ def _candidates(
     Asked of the rest of a map that `check_map` holds a part of out (`Lookups`),
     a question asked before is answered as it was the first time.
     """
-    query, heard_on = _asked(networks)
+    query = Asked(networks)
     if not query:
         return []
     if isinstance(by_rarity, Rarity):
@@ -1439,12 +1452,13 @@ def _candidates(
     else:
         weights = key_weights(fingerprints) if by_rarity else None
     if not isinstance(fingerprints, _Rest):
-        return _ranked(fingerprints, query, by_signal, neighbours, floor, weights, heard_on)
+        return _ranked(fingerprints, query, by_signal, neighbours, floor, weights)
     # The weights are kept beside the answer, so that the id the question names
     # is never that of other weights made after these were let go.
-    asked = (tuple(query.items()), by_signal, neighbours, floor, id(weights), heard_on)
+    heard = tuple(query.items()), tuple(query.on.values()), query.listened
+    asked = (heard, by_signal, neighbours, floor, id(weights))
     if asked not in fingerprints.answers:
-        ranked = _ranked(fingerprints, query, by_signal, neighbours, floor, weights, heard_on)
+        ranked = _ranked(fingerprints, query, by_signal, neighbours, floor, weights)
         fingerprints.answers[asked] = (weights, ranked)
     return list(fingerprints.answers[asked][1])
 
@@ -1453,21 +1467,33 @@ def _walks(fingerprints: Iterable[Fingerprint]) -> list[list[Fingerprint]]:
     """A map's fingerprints walk by walk, each walk where it first comes in the map.
 
     Each walk speaks once (`Look`), and a fingerprint that names no walk is a
-    walk by itself.
+    walk by itself. One that two laptops recorded is a list for each of them
+    (`_recorded_as`), and it speaks once all the same (`_one_each`).
     """
     walks: dict[object, list[Fingerprint]] = {}
     for one in fingerprints:
-        walks.setdefault(one.walk or id(one), []).append(one)
+        walks.setdefault(_recorded_as(one) or id(one), []).append(one)
     return list(walks.values())
+
+
+def _recorded_as(one: Fingerprint) -> object:
+    """Which recording of its walk a fingerprint is of, or "" where it names no walk.
+
+    What two laptops heard going down one block is one pass of it and two recordings, and a look
+    is at one of them: the scans of one card beside those of another are not what the walk heard
+    there, and a scan like the one and not like the other is as like the walk as it is that one.
+    """
+    if one.written is None or not one.walk:
+        return one.walk
+    return one.walk, one.written.walk
 
 
 def _looks(
     fingerprints: Sequence[Fingerprint],
-    query: Mapping[str, float | None],
+    query: Asked,
     by_signal: bool,
     floor: float,
     weights: Rarity | None,
-    heard_on: AbstractSet[int] | None = None,
 ) -> list[Look]:
     """The look of each walk of the map at the scan, where it has one that is evidence, the best
     first: every fingerprint of the map scored against the scan.
@@ -1479,11 +1505,23 @@ def _looks(
     walks = fingerprints.near(query) if isinstance(fingerprints, _Rest) else _walks(fingerprints)
     looks = []
     for walk in walks:
-        scored = [(similarity(query, one, by_signal, weights, heard_on), one) for one in walk]
+        scored = [(similarity(query, one, by_signal, weights, query.listened), one) for one in walk]
         if (look := _look(scored, floor)) is not None:
             looks.append(look)
     looks.sort(key=lambda look: look.score, reverse=True)
-    return looks
+    return _one_each(looks)
+
+
+def _one_each(looks: Iterable[Look]) -> list[Look]:
+    """One look for each walk out of what a map's walks looked like, the best first: the first of
+    the looks of its recordings (`_walks`)."""
+    told: set[str] = set()
+    found = []
+    for look in looks:
+        if not look.walk or look.walk not in told:
+            found.append(look)
+            told.add(look.walk)
+    return found
 
 
 def looks_at(
@@ -1500,28 +1538,27 @@ def looks_at(
     With no `floor`, also the ones that were too unlike the scan to be evidence of anything,
     for whoever wants to know how far a scan that is on no map is from the nearest of it.
     """
-    query, heard_on = _asked(networks)
+    query = Asked(networks)
     if not query:
         return []
     if isinstance(by_rarity, Rarity):
         weights: Rarity | None = by_rarity
     else:
         weights = key_weights(fingerprints) if by_rarity else None
-    return _looks(fingerprints, query, by_signal, floor, weights, heard_on)[:neighbours]
+    return _looks(fingerprints, query, by_signal, floor, weights)[:neighbours]
 
 
 def _ranked(
     fingerprints: Sequence[Fingerprint],
-    query: Mapping[str, float | None],
+    query: Asked,
     by_signal: bool,
     neighbours: int,
     floor: float,
     weights: Rarity | None,
-    heard_on: AbstractSet[int] | None = None,
 ) -> list[Candidate]:
     """`_candidates` worked out, from the best looks at the scan (`_looks`)."""
     groups: dict[tuple[str, str], list[Look]] = {}
-    for look in _looks(fingerprints, query, by_signal, floor, weights, heard_on)[:neighbours]:
+    for look in _looks(fingerprints, query, by_signal, floor, weights)[:neighbours]:
         groups.setdefault(look.place.key, []).append(look)
     ranked = sorted(
         groups.values(), key=lambda group: max(one.score for one in group), reverse=True
@@ -1573,8 +1610,10 @@ def _apart(candidate: Candidate) -> bool:
 
     Two places in the map answer to the same pair of crossing names, and the
     weighted middle of them is a point in between that is neither. A stretch's
-    identity is its names, and names are only unique if somebody kept them so,
-    which the map cannot check when it is fed outing by outing.
+    identity is its names, and a map that is read has two corners of one name
+    told apart by where they are (`enodia.same`). This is for what gets past
+    that, as two walks do that were made to share with no word of where they
+    were, whose coordinates are made up.
     """
     far = candidate.place.metres(ONE_PLACE_BLOCKS) or ONE_PLACE_M
     return candidate.apart is not None and candidate.apart > far
@@ -2233,29 +2272,133 @@ def _directions(
     return heard
 
 
+# The fingerprints of a stretch with what each of them heard, as a direction (`_directions`).
+_Heard = Sequence[tuple[Fingerprint, Mapping[str, float]]]
+
+
 @dataclass(frozen=True)
 class _Profile:
     """What the map heard along one stretch, as a direction at every point of it with data."""
 
     grid: tuple[float, ...]  # fractions of the stretch with data enough around them
-    shares: dict[str, tuple[float, ...]]  # each network's part of the direction at each of them
+    # Each network's part of the direction at each of them, nought where nobody listened for it.
+    shares: dict[str, tuple[float, ...]]
     line: StretchLine | None  # coordinates against the fraction
+    on: dict[str, frozenset[int | None]]  # the frequencies that each network was heard on there
+    # How much there is around each point of the grid of the fingerprints that listened on each
+    # set of frequencies. Not worked out where all of them listened on the same one.
+    listened: dict[frozenset[int] | None, tuple[float, ...]]
 
-    def cosines(self, heard: Mapping[str, float]) -> list[float] | None:
+    def cosines(self, heard: Mapping[str, float], asked: Asked) -> list[float] | None:
         """How well what a scan hears (`_direction`) fits each point of the grid, or None where
-        it shares no network with the stretch."""
+        it shares no network with the stretch.
+
+        What it hears is taken at each of them without the networks that nobody there listened
+        for (`beyond`): what was mapped with a card of one band is no worse a fit for a scan of
+        two on their account.
+        """
         shared = sorted(heard.keys() & self.shares.keys())
         if not shared:
             return None
-        return [
+        cosines = [
             sum(heard[key] * self.shares[key][index] for key in shared)
             for index in range(len(self.grid))
         ]
+        beyond = self.beyond(heard, asked)
+        if beyond is None:
+            return cosines
+        return [
+            cosine / sqrt(1.0 - lost) if lost < 1.0 - 1e-9 else 0.0
+            for cosine, lost in zip(cosines, beyond, strict=True)
+        ]
+
+    def beyond(self, heard: Mapping[str, float], asked: Asked) -> list[float] | None:
+        """How much of what a scan hears is of networks that nobody around each point of the
+        grid listened for, of the square of its length, which is one. None for a scan with no
+        such network, as any is by the card that made the map."""
+        lost = None
+        for key, part in heard.items():
+            on = self.on.get(key) or (asked.on[key],)
+            could = [near for there, near in self.listened.items() if _hears(there, on)]
+            if len(could) == len(self.listened):
+                continue
+            lost = lost or [0.0] * len(self.grid)
+            for index in range(len(lost)):
+                if sum(near[index] for near in could) < LEVELS_SUPPORT:
+                    lost[index] += part * part
+        return lost
+
+
+def _hears(listened_on: AbstractSet[int] | None, on: Iterable[int | None]) -> bool:
+    """Whether whoever listened on these frequencies could have heard a network that is on one
+    of those. Where either does not say, it could."""
+    return listened_on is None or any(one is None or one in listened_on for one in on)
 
 
 def _length_of(on_stretch: Iterable[Fingerprint]) -> float:
     """How long a stretch is, in metres, or a block where nothing in the map says."""
     return next((one.place.length_m for one in on_stretch if one.place.length_m), BLOCK_M)
+
+
+def _around(parts: _Heard, point: float, length: float) -> tuple[list[float], list[float]]:
+    """How far from a point of a stretch each of its fingerprints is, in metres, and how much
+    it counts there for that."""
+    offsets = [(one.place.fraction - point) * length for one, _ in parts]
+    return offsets, [exp(-(x * x) / (2 * LEVELS_WIDTH_M**2)) for x in offsets]
+
+
+class _Along:
+    """What the fingerprints of a stretch heard along it, and the lines through that.
+
+    A line fitted to some points and read at one place is a sum with a term for each of the
+    points, so what is said of a place is so much of what each fingerprint heard. Each network
+    has its line through the ones that listened for it, and no others.
+    """
+
+    def __init__(self, parts: _Heard, length: float) -> None:
+        self.parts, self.length = parts, length
+        # Where the fingerprints come among them, by what they listened on.
+        self.alike: dict[frozenset[int] | None, list[int]] = {}
+        on: dict[str, set[int | None]] = {}
+        for at, (one, seen) in enumerate(parts):
+            self.alike.setdefault(one.listened_on, []).append(at)
+            for network in one.networks:
+                if network.key in seen:
+                    on.setdefault(network.key, set()).add(network.frequency)
+        self.on = {key: frozenset(on[key]) for key in sorted(on)}
+        lines: dict[tuple[frozenset[int] | None, ...], set[str]] = {}
+        for key, heard_on in self.on.items():
+            could = tuple(there for there in self.alike if _hears(there, heard_on))
+            lines.setdefault(could, set()).add(key)
+        # Which of the fingerprints each line is through, in order, and which networks it is of,
+        # or None where there is one line and it is of them all.
+        self.lines = [
+            (
+                sorted(at for there in could for at in self.alike[there]),
+                keys if len(lines) > 1 else None,
+            )
+            for could, keys in lines.items()
+        ]
+
+    def counts(self, point: float) -> list[tuple[int, float, AbstractSet[str] | None]]:
+        """How much of what each fingerprint heard goes in what is said of a point, and of which
+        networks, None for all of them. Nothing where too little was heard around it to say
+        anything of any network."""
+        offsets, weights = _around(self.parts, point, self.length)
+        found: list[tuple[int, float, AbstractSet[str] | None]] = []
+        for who, keys in self.lines:
+            s0 = sum(weights[at] for at in who)
+            if s0 < LEVELS_SUPPORT:
+                continue
+            s1 = sum(weights[at] * offsets[at] for at in who)
+            s2 = sum(weights[at] * offsets[at] * offsets[at] for at in who)
+            spread = s0 * s2 - s1 * s1
+            # Every point at one fraction has no slope to fit: the plain mean.
+            if spread <= 1e-9 * s0 * s2:
+                found += [(at, weights[at] / s0, keys) for at in who]
+                continue
+            found += [(at, weights[at] * (s2 - s1 * offsets[at]) / spread, keys) for at in who]
+        return found
 
 
 def _profile(
@@ -2277,46 +2420,45 @@ def _profile(
 
     `heard_on` is the frequencies a scan listened on, for what it could have
     heard and no more (`_directions`).
+
+    And a network is fitted by the fingerprints that listened for it
+    (`_Along`). One made with a card of one band says nothing of the networks
+    of the other, and taken for one that did not find them there it brought
+    each of those down along the whole of the stretch.
     """
-    heard = [(one.place.fraction, seen) for one, seen in _directions(on_stretch, weigh, heard_on)]
-    if len(heard) < 2:
+    parts = _directions(on_stretch, weigh, heard_on)
+    if len(parts) < 2:
         return None
-    length = _length_of(on_stretch)
-    steps = max(round(length / LEVELS_STEP_M), 10)
-    keys = sorted({key for _, seen in heard for key in seen})
+    along = _Along(parts, _length_of(on_stretch))
+    steps = max(round(along.length / LEVELS_STEP_M), 10)
     grid: list[float] = []
-    shares: dict[str, list[float]] = {key: [] for key in keys}
+    shares: dict[str, list[float]] = {key: [] for key in along.on}
     for index in range(steps + 1):
-        point = index / steps
-        offsets = [(fraction - point) * length for fraction, _ in heard]
-        weights = [exp(-(x * x) / (2 * LEVELS_WIDTH_M**2)) for x in offsets]
-        s0 = sum(weights)
-        if s0 < LEVELS_SUPPORT:
-            continue  # too little heard around it to say anything
-        s1 = sum(w * x for w, x in zip(weights, offsets, strict=True))
-        s2 = sum(w * x * x for w, x in zip(weights, offsets, strict=True))
-        spread = s0 * s2 - s1 * s1
-        t0 = dict.fromkeys(keys, 0.0)
-        t1 = dict.fromkeys(keys, 0.0)
-        for w, x, (_, seen) in zip(weights, offsets, heard, strict=True):
-            for key, part in seen.items():
-                t0[key] += w * part
-                t1[key] += w * x * part
-        # Every point at one fraction has no slope to fit: the plain mean.
-        if spread > 1e-9 * s0 * s2:
-            fitted = [max((s2 * t0[key] - s1 * t1[key]) / spread, 0.0) for key in keys]
-        else:
-            fitted = [t0[key] / s0 for key in keys]
+        counts = along.counts(index / steps)
+        if not counts:
+            continue
+        fitted = dict.fromkeys(shares, 0.0)
+        for at, count, keys in counts:
+            for key, part in parts[at][1].items():
+                if keys is None or key in keys:
+                    fitted[key] += count * part
+        there = [max(part, 0.0) for part in fitted.values()]
         # A point where every part came out below nothing has no direction, and
         # fits no scan.
-        size = sqrt(sum(part * part for part in fitted)) or 1.0
-        grid.append(point)
-        for key, part in zip(keys, fitted, strict=True):
+        size = sqrt(sum(part * part for part in there)) or 1.0
+        grid.append(index / steps)
+        for key, part in zip(shares, there, strict=True):
             shares[key].append(part / size)
+    near = [_around(parts, point, along.length)[1] for point in grid if len(along.alike) > 1]
     return _Profile(
         tuple(grid),
-        {key: tuple(parts) for key, parts in shares.items()},
+        {key: tuple(each) for key, each in shares.items()},
         _line([one.place for one in on_stretch]),
+        along.on,
+        {
+            there: tuple(sum(weights[at] for at in who) for weights in near)
+            for there, who in along.alike.items()
+        },
     )
 
 
@@ -2342,7 +2484,10 @@ class Levels:
     Counted, it was a silence nobody listened for. With the scans of the second
     Dolores outing cut down to their 2.4 GHz networks, as a card of that band
     alone hears them, and held out a pass at a time, leaving it out took the
-    mean error from 30.0 m to 29.5 m.
+    mean error from 30.0 m to 29.5 m. A network that some of the fingerprints of
+    the stretch never listened for is fitted by the ones that did (`_profile`),
+    and one that none of them around a point did is no part of how well the
+    scan fits there (`_Profile.beyond`).
 
     The stretch is this one's to choose only in a tie that nothing else settled
     (`Location.rival`): of the two stretches that matched about alike, the one
@@ -2410,7 +2555,7 @@ class Levels:
         return self.fitted[key, unheard]
 
     def fit(
-        self, place: Place, heard: Mapping[str, float], heard_on: AbstractSet[int] | None
+        self, place: Place, heard: Mapping[str, float], asked: Asked
     ) -> tuple[float, float, _Profile] | None:
         """How well what the scan hears (`_direction`) fits the stretch of an answer, and where.
 
@@ -2418,8 +2563,8 @@ class Levels:
         the profile it was read from. None for a stretch with no profile, or one
         that shares no network with the scan.
         """
-        profile = self.profile(place.key, heard_on)
-        cosines = None if profile is None else profile.cosines(heard)
+        profile = self.profile(place.key, asked.listened)
+        cosines = None if profile is None else profile.cosines(heard, asked)
         if profile is None or cosines is None:
             return None
         # Rounded, and then the nearest to where the matching put it: a
@@ -2441,10 +2586,11 @@ class Levels:
         All of them nought for a scan that hears nothing that was heard down it, and None for a
         stretch that the map has nothing to say of.
         """
-        profile = self.profile(key, listened(networks))
+        asked = Asked(networks)
+        profile = self.profile(key, asked.listened)
         if profile is None:
             return None
-        cosines = profile.cosines(_direction(networks, self.weigh))
+        cosines = profile.cosines(_direction(networks, self.weigh), asked)
         return list(zip(profile.grid, cosines or [0.0] * len(profile.grid), strict=True))
 
     def place(self, found: Location | None, networks: Iterable[SeenNetwork]) -> Location | None:
@@ -2456,13 +2602,12 @@ class Levels:
         """
         if found is None:
             return None
-        heard = _direction(networks, self.weigh)
-        heard_on = listened(networks)
-        fit = self.fit(found.place, heard, heard_on)
+        heard, asked = _direction(networks, self.weigh), Asked(networks)
+        fit = self.fit(found.place, heard, asked)
         if fit is None:
             return found
         if found.rival is not None:
-            other = self.fit(found.rival.place, heard, heard_on)
+            other = self.fit(found.rival.place, heard, asked)
             if other is not None and other[0] > fit[0]:
                 found, fit = found.rival, other
         _, fraction, profile = fit
@@ -2489,37 +2634,34 @@ class Levels:
 
         For a place where this put an answer. Nothing, for a stretch that has no fit.
         """
-        heard, heard_on = _direction(networks, self.weigh), listened(networks)
+        heard, asked = _direction(networks, self.weigh), Asked(networks)
         on_stretch = self.by_stretch.get(place.key, [])
-        parts = _directions(on_stretch, self.weigh, heard_on)
-        if len(parts) < 2:
+        profile = self.profile(place.key, asked.listened)
+        if profile is None:
             return []
-        length = _length_of(on_stretch)
-        offsets = [(one.place.fraction - place.fraction) * length for one, _ in parts]
-        near = [exp(-(x * x) / (2 * LEVELS_WIDTH_M**2)) for x in offsets]
-        s0 = sum(near)
-        s1 = sum(w * x for w, x in zip(near, offsets, strict=True))
-        s2 = sum(w * x * x for w, x in zip(near, offsets, strict=True))
-        spread = s0 * s2 - s1 * s1
-        # What each of them counts for in the line of `_profile`, read where the place is.
-        if spread > 1e-9 * s0 * s2:
-            counts = [w * (s2 - s1 * x) / spread for w, x in zip(near, offsets, strict=True)]
-        else:
-            counts = [w / s0 for w in near]
+        parts = _directions(on_stretch, self.weigh, asked.listened)
+        put: list[dict[str, float]] = [{} for _ in parts]
         fitted: dict[str, float] = {}
-        for count, (_, seen) in zip(counts, parts, strict=True):
-            for key, part in seen.items():
-                fitted[key] = fitted.get(key, 0.0) + count * part
+        for at, count, keys in _Along(parts, _length_of(on_stretch)).counts(place.fraction):
+            for key, part in parts[at][1].items():
+                if keys is None or key in keys:
+                    put[at][key] = count * part
+                    fitted[key] = fitted.get(key, 0.0) + count * part
         there = {key: part for key, part in fitted.items() if part > 0.0}
         size = sqrt(sum(part * part for part in there.values())) or 1.0
+        beyond = profile.beyond(heard, asked)
+        if beyond is not None:
+            at = min(range(len(beyond)), key=lambda i: abs(profile.grid[i] - place.fraction))
+            size *= sqrt(1.0 - beyond[at])
         return [
             (
-                count
-                * sum(heard[key] * seen[key] for key in heard if key in seen and key in there)
+                sum(
+                    heard[key] * part for key, part in each.items() if key in heard and key in there
+                )
                 / size,
                 one,
             )
-            for count, (one, seen) in zip(counts, parts, strict=True)
+            for each, (one, _) in zip(put, parts, strict=True)
         ]
 
 
@@ -2756,17 +2898,15 @@ class Calibration:
             for one in fingerprints
             if one.place.key == place.key and abs(one.place.fraction - place.fraction) <= near
         ]
-        mine = {n.key: n.strength for n in heard if n.identified and n.has_signal}
-        if not beside or not mine:
+        mine = Asked(heard)
+        if not beside:
             return
-        heard_on = listened(heard)
-        closest = max(
-            beside, key=lambda one: similarity(dict.fromkeys(mine), one, heard_on=heard_on)
-        )
-        theirs = closest.signals
+        closest = max(beside, key=lambda one: similarity(mine, one, heard_on=mine.listened))
         for key, level in mine.items():
-            other = theirs.get(key)
-            if other is not None and (level + other) / 2 >= CALIBRATION_STRONG:
+            other = closest.signals.get(key)
+            if level is None or other is None:
+                continue
+            if (level + other) / 2 >= CALIBRATION_STRONG:
                 self.pairs.append(level - other)
 
     @overload
@@ -2942,8 +3082,7 @@ def listened(networks: Iterable[SeenNetwork]) -> frozenset[int] | None:
     """
     if not isinstance(networks, InView) or networks.swept is None:
         return None
-    heard = {network.frequency for network in networks.networks if network.frequency is not None}
-    return networks.swept | heard
+    return _with_heard(networks.swept, networks.networks)
 
 
 def scan_now(
@@ -3217,7 +3356,7 @@ class LiveRun:
         walks: dict[object, list[tuple[float, int]]] = {}
         for at, one in enumerate(self.fingerprints):
             if one.walk and one.time is not None:
-                walks.setdefault(one.walk, []).append((one.time.timestamp(), at))
+                walks.setdefault(_recorded_as(one), []).append((one.time.timestamp(), at))
             else:
                 walks[at] = [(0.0, at)]  # a look by itself
         return [
@@ -3234,10 +3373,11 @@ class LiveRun:
         the stretch that has the highest of these is the one it puts first. What the levels
         and the scans before settle comes after that, and is no part of this.
         """
-        query, heard_on = _asked(look)
+        query = Asked(look)
         weights = self.weigh if isinstance(self.weigh, Rarity) else None
         alone = [
-            similarity(query, one, self.by_signal, weights, heard_on) for one in self.fingerprints
+            similarity(query, one, self.by_signal, weights, query.listened)
+            for one in self.fingerprints
         ]
         around = [0.0] * len(alone)
         for walk, reach in self._around:
@@ -3276,11 +3416,11 @@ class LiveRun:
             for at, ends in enumerate(looks)
             if walk[at] in (best[one], best[second])
         }
-        query, heard_on = _asked(look)
+        query, heard_on = Asked(look), listened(look)
         weights = self.weigh if isinstance(self.weigh, Rarity) else None
 
         def mean_without(key: str, near: Sequence[Fingerprint]) -> float:
-            rest = {name: level for name, level in query.items() if name != key}
+            rest = query.without(key)
             fewer = [
                 replace(each, networks=tuple(n for n in each.networks if n.key != key))
                 for each in near
@@ -3473,7 +3613,7 @@ def map_summary(fingerprints: Sequence[Fingerprint]) -> MapSummary:
         len(fingerprints),
         len({one.walk for one in fingerprints}),
         len({one.place.key for one in fingerprints}),
-        tuple(sorted({one.outing for one in under_one_name(fingerprints) if one.outing})),
+        tuple(sorted({one.outing for one in fingerprints if one.outing})),
     )
 
 
@@ -3489,7 +3629,7 @@ def doubled_walks(fingerprints: Sequence[Fingerprint]) -> list[tuple[str, ...]]:
     """
     held: dict[str, dict[datetime, Counter[tuple[str, str]]]] = {}
     scans: Counter[tuple[object, ...]] = Counter()
-    for one in fingerprints:
+    for one in (each.as_written for each in fingerprints):
         if not one.outing or one.time is None:
             continue
         scans[one.outing, one.source, one.time, one.cycle] += 1
@@ -3510,6 +3650,19 @@ def doubled_walks(fingerprints: Sequence[Fingerprint]) -> list[tuple[str, ...]]:
 def _by_outing(fingerprints: Sequence[Fingerprint]) -> bool:
     """Whether the map holds enough outings to hold one out whole."""
     return len({walk_of(one.outing) for one in fingerprints}) > 1
+
+
+def _recordings_in(held: Iterable[Fingerprint]) -> list[list[Fingerprint]]:
+    """Some fingerprints of a map by which log they came out of, each in the order they are in.
+
+    Two that were made at once are two runs, each with a card of its own: gone through as one,
+    each answer was kept to a walking pace from where the other card had been a second before,
+    and one offset was learned for both.
+    """
+    found: dict[str, list[Fingerprint]] = {}
+    for one in held:
+        found.setdefault(walk_of(one.as_written.outing), []).append(one)
+    return list(found.values())
 
 
 class _Rest(list[Fingerprint]):
@@ -3597,10 +3750,16 @@ class Lookups:
         self._rest: dict[str, _Rest] = {}
 
     def rest(self, key: str, by_outing: bool) -> _Rest:
-        """The map with the outing, or the walk, `key` held out."""
+        """The map with the outing, or the walk, `key` held out, and with every pass of somebody
+        else that was made together with one of its own (`enodia.same`)."""
         if key not in self._rest:
+            held = {one.walk for one in self.fingerprints if _held_with(one, by_outing) == key} - {
+                ""
+            }
             self._rest[key] = _Rest(
-                one for one in self.fingerprints if _held_with(one, by_outing) != key
+                one
+                for one in self.fingerprints
+                if _held_with(one, by_outing) != key and one.walk not in held
             )
         return self._rest[key]
 
@@ -3614,16 +3773,40 @@ def without_walk(
     itself and be a few metres off. It is the same walk by the token it wrote
     (`outing_token`), whatever the notebook had it called and however many times it went
     in. A log from before there was one is known by when its scans were taken.
+
+    The same goes for one that another laptop recorded beside it, whether or not its own is in
+    the map: a scan of it finds what that one heard the very same second. And where somebody
+    was met on the way, for what the two went down together, which goes out with no name since
+    the rest of that outing stays.
     """
     records = list(records)
     tokens = {one.outing for one in records if one.outing}
     times = set() if tokens else {one.time for one in records if one.time is not None}
 
     def its_own(one: Fingerprint) -> bool:
-        return outing_token(one.outing) in tokens or one.time in times
+        return outing_token(one.as_written.outing) in tokens or one.time in times
 
-    itself = sorted({one.outing for one in fingerprints if its_own(one)})
-    return _Rest(one for one in fingerprints if not its_own(one)), tuple(itself)
+    own = [one for one in fingerprints if its_own(one)]
+    # In a map from before outings had names a pass is no more than its number, and that is of
+    # any of them: only its own scans go out of one.
+    named = [one for one in own if one.outing]
+    outings, walks = {one.outing for one in named}, {one.walk for one in named}
+    beside = [one for one in fingerprints if not its_own(one)]
+    scans = filled_in(
+        merged_scans([one for one in records if one.is_scan and one.time is not None])
+    )
+    those, passes = made_beside(
+        beside,
+        (
+            Fingerprint(Place("", "", 0.0), tuple(one.networks), time=one.time, swept=one.swept)
+            for one in scans
+        ),
+    )
+    outings, walks = (outings | those) - {""}, (walks | passes) - {""}
+    rest = _Rest(one for one in beside if one.outing not in outings and one.walk not in walks)
+    called = {one.as_written.outing for one in own}
+    called |= {one.as_written.outing for one in beside if one.outing in outings}
+    return rest, tuple(sorted(called))
 
 
 def as_of(
@@ -3639,7 +3822,7 @@ def as_of(
     def later(one: Fingerprint) -> bool:
         return one.time is not None and one.time >= when
 
-    known = under_one_name(list(fingerprints))
+    known = list(fingerprints)
     since = {one.outing for one in known if one.outing and later(one)}
     # One that names no outing goes by itself, as it does wherever a map is taken apart.
     rest = _Rest(one for one in known if one.outing not in since and not later(one))
@@ -3667,11 +3850,12 @@ def check_map(
     the question that holding out a walk rather than a single scan was meant to
     keep out, arriving at the end of every stretch instead.
 
-    An outing is a walk, by whatever names a map has it (`walk_of`). With the
+    An outing is a walk, by whatever names a map has it (`enodia.same`). With the
     third outing of Dolores by two notebooks, one of them from the fifth corner
     on, each of its two parts was located by the other: 1085 of its 1783 scans
     on their block and 11.1 m off at the median, where they are 986 and 12.5 m
-    by the other outing in that map.
+    by the other outing in that map. Of one that two laptops recorded, each is a run of its
+    own, and both are held out together with whatever somebody else went down beside them.
 
     A map of a single outing still holds out a walk, since that is all there
     is: an outing that doubled back is tested on the pass it did not train on,
@@ -3695,9 +3879,8 @@ def check_map(
     higher would, in every way of matching, which is what another card costs
     each of them. A finite number, or this raises ValueError. `calibrate` then
     learns the offset back on the run, the way `--locate --watch --match
-    signal` does: one `Calibration` for each outing held out, which is one run,
-    or one for the whole map when what is held out is the passes of a single
-    outing, since those are one run too.
+    signal` does: one `Calibration` for each recording, which is one run, whether what
+    is held out is the outing that it is of or one pass of it after another.
 
     `along="levels"`, the default here as on the command line, places each
     answer along its stretch by `Levels`, fitted from the rest of the map with
@@ -3727,37 +3910,41 @@ def check_map(
     if len(groups) < 2:
         return []
     results = []
-    calibration = Calibration() if calibrate else None
+    learned: dict[str, Calibration] = {}
     for key, held in groups.items():
         rest = lookups.rest(key, by_outing)
         # What the rest of the map's networks weigh, once for the whole group
         # held out and not once for every scan of it.
         weigh = rest.weights if by_rarity else False
-        pace = Pace.of(rest) if keep_pace else None
         levels = rest.levels(by_rarity) if along == "levels" else None
-        if calibrate and by_outing:
-            calibration = Calibration()
-        heard: list[list[SeenNetwork]] = []
-        for index, one in enumerate(held):
-            scan = shifted(one.networks, card_offset) if card_offset else list(one.networks)
-            corrected = None
-            if calibration is not None:
-                calibration.learn(rest, scan, weigh)
-                corrected = calibration.offset
-                scan = calibration.correct(scan)
-            heard.append(scan)
-            if sequence is None and pace is None:
-                found = locate_scan(rest, scan, by_signal, by_rarity=weigh)
-            else:
-                run = heard[max(0, index - LOOK_BACK) : index + 1]
-                how = sequence or "tie"
-                found = locate_sequence(rest, run, how, by_signal, by_rarity=weigh)
-            if levels is not None:
-                found = levels.place(found, scan)
-            if pace is not None:
-                # A scan without a time is taken to be one cycle after the last.
-                found = pace.keep(found, one.time.timestamp() if one.time else index * 5.0)
-            results.append(replace(_measure(one, found, key), corrected_db=corrected))
+        for run in _recordings_in(held):
+            card = walk_of(run[0].as_written.outing)
+            pace = Pace.of(rest) if keep_pace else None
+            calibration = learned.setdefault(card, Calibration()) if calibrate else None
+            heard: list[InView] = []
+            for index, one in enumerate(run):
+                read = shifted(one.networks, card_offset) if card_offset else list(one.networks)
+                # With what it listened on, as whoever scans there is looked up.
+                scan = InView(read, one.swept)
+                corrected = None
+                if calibration is not None:
+                    calibration.learn(rest, scan, weigh)
+                    corrected = calibration.offset
+                    scan = calibration.correct(scan)
+                heard.append(scan)
+                if sequence is None and pace is None:
+                    found = locate_scan(rest, scan, by_signal, by_rarity=weigh)
+                else:
+                    last = heard[max(0, index - LOOK_BACK) : index + 1]
+                    how = sequence or "tie"
+                    found = locate_sequence(rest, last, how, by_signal, by_rarity=weigh)
+                if levels is not None:
+                    found = levels.place(found, scan)
+                if pace is not None:
+                    # A scan without a time is taken to be one cycle after the last.
+                    found = pace.keep(found, one.time.timestamp() if one.time else index * 5.0)
+                measured = _measure(one, found, f"{key} {card}")
+                results.append(replace(measured, corrected_db=corrected))
     return results
 
 
@@ -3898,6 +4085,23 @@ def _learned(calibrated: Sequence[HeldOutScan]) -> str:
     return f": here it corrected {corrected}."
 
 
+def _written_both_ways(fingerprints: Iterable[Fingerprint]) -> list[tuple[str, ...]]:
+    """The corners of a map that it has twice for being written both ways round
+    (`confusable_crossings`).
+
+    Only where it does not know where one of the two is. Where it knows and has them for two
+    they are two, as those of two towns with the same streets are, and there is nothing to put
+    right (`enodia.same`).
+    """
+    names, somewhere = set(), set()
+    for one in fingerprints:
+        ends = set(map(plain_name, one.place.stretch))
+        names |= ends
+        if on_the_ground(one.place) is not None:
+            somewhere |= ends
+    return [pair for pair in confusable_crossings(names) if not somewhere.issuperset(pair)]
+
+
 def format_map_check(
     fingerprints: Sequence[Fingerprint],
     by_networks: Sequence[HeldOutScan],
@@ -3999,8 +4203,7 @@ def format_map_check(
         "alike."
     )
     lines.append(textwrap.fill(explained, 90, initial_indent="  ", subsequent_indent="  "))
-    names = [name for one in fingerprints for name in one.place.stretch]
-    confusable = format_confusable(confusable_crossings(names))
+    confusable = format_confusable(_written_both_ways(fingerprints))
     if confusable:
         lines.append("")
         lines.append("\n".join("  " + line for line in confusable.splitlines()))

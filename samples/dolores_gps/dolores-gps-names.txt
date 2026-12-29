@@ -1,0 +1,31 @@
+
+The corners of somebody else's notebook
+                           found to be the map's   taken for another
+where they were                         20 of 20                   0
+off by up to 5 m                        20 of 20                   0
+off by up to 10 m                       20 of 20                   0
+off by up to 15 m                       20 of 20                   0
+off by up to 20 m                       20 of 20                   0
+10 m, one in two out                    18 of 18                   0
+
+The third outing on the first two
+                           blocks   given a place   on the right block   mean error   median error   nine in ten within
+one notebook for both          31      1429 (99%)           1321 (92%)         13 m           12 m                 24 m
+
+With each corner once, by where it is
+                           blocks   given a place   on the right block   mean error   median error   nine in ten within
+where they were                31      1429 (99%)           1321 (92%)         13 m           12 m                 24 m
+off by up to 5 m               31      1429 (99%)           1315 (92%)         13 m           12 m                 25 m
+off by up to 10 m              31      1427 (99%)           1314 (92%)         13 m           12 m                 25 m
+off by up to 15 m              31      1432 (98%)           1264 (88%)         16 m           14 m                 28 m
+off by up to 20 m              31      1416 (99%)           1226 (87%)         16 m           15 m                 28 m
+10 m, one in two out           31      1430 (99%)           1311 (92%)         13 m           11 m                 25 m
+
+With the names as they are
+                           blocks   given a place   on the right block   mean error   median error   nine in ten within
+where they were                62      1420 (98%)           1275 (90%)         14 m           12 m                 27 m
+off by up to 5 m               62      1423 (98%)           1269 (89%)         14 m           12 m                 27 m
+off by up to 10 m              62      1422 (98%)           1256 (88%)         15 m           12 m                 27 m
+off by up to 15 m              62      1424 (97%)           1222 (86%)         17 m           15 m                 29 m
+off by up to 20 m              62      1425 (98%)           1203 (84%)         17 m           15 m                 30 m
+10 m, one in two out           55      1429 (98%)           1285 (90%)         18 m           13 m                 34 m

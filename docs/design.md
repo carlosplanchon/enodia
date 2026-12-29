@@ -18,7 +18,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | why an answer is missing rather than approximate | *Not knowing is an answer* |
 | why five scans of one pass are one witness, and a router heard everywhere counts for little | *One walk, one look* |
 | why a scan after a hole in the log is not placed too early | *A hole in the scans is not a step* |
-| why a network on a channel the scan did not sweep is not counted as gone | *A channel nobody swept is not an absence* |
+| why a network on a channel that the scan did not sweep, or the map, is not counted as gone or as new | *A channel nobody swept is not an absence* |
 | how a network heard partway through a sweep is placed | *When each network was heard* |
 | how a scan that could be at either of two corners is placed | *A tie is settled by the walk, not by the scan* |
 | why the live answer moves at a walk and not scan by scan | *A walk has a pace* |
@@ -49,6 +49,12 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | why a button press is timed by the kernel and not by Enodia | *The button, and which clock a press happened on* |
 | why the assistant suggests what it suggests | *Suggesting a next step without pretending to know one* |
 | why a write to the map can fail without losing anything | the three sections from *The map is added to whole or not at all* |
+| what a map says of where its walks came from, and why it is lines among the others | *A map says where each walk in it came from* |
+| how an answer is followed back to a log and a notebook | *An answer can be followed back to its lines* |
+| how a corner noted late is told from a wait | *A corner noted late is told by its two blocks* |
+| why two maps put together are the same file whoever does it | *Two maps are one, whoever puts them together* |
+| why a corner is the same one whatever each notebook calls it | *A corner is where it is, whatever it is called* |
+| why two laptops on one walk do not count for two days | *A walk is one, however many recorded it* |
 | what an export promises and what it cannot | [Publishing a walk](export.md) |
 | why a missing button press is written down | *The kernel saying it lost your input* |
 | how the laptop stays awake with its lid shut, and why that goes with the walk | *Awake for as long as the walk* |
@@ -79,12 +85,15 @@ before anything is stored, and compared with case, accents and spacing folded aw
 `Yaguarón` one week and `Yaguaron` the next do not quietly become two streets that never match.
 
 And **a crossing name means one place**: matching is done on the networks in view, which know
-nothing about geography, so a map holding two towns that both have an "Artigas y Rivera" can win
-with fingerprints 200 km apart, and the weighted middle of them is a field between two cities.
-When the fingerprints behind the winner are further apart than three of that stretch's own
-lengths (five kilometres, for a stretch whose length nobody knows), the stretch is still named
-and the coordinates are withheld, with a line saying so. Crossing names have to be unique across
-a map, and no map fed one outing at a time can enforce that for you.
+nothing about geography, so a map holding two towns that both have an "Artigas y Rivera" could win
+with fingerprints 200 km apart, and the weighted middle of them is a field between two cities. Where
+the notebooks have coordinates the two are told apart by them, and each has a name of its own in the
+map: [a corner is where it is](#a-corner-is-where-it-is-whatever-it-is-called). Where they do not,
+crossing names have to be unique across a map, and no map fed one outing at a time can enforce that
+for you. For whatever gets past both, as two walks do that were exported without where they were,
+when the fingerprints behind the winner are further apart than three of that stretch's own lengths
+(five kilometres, for a stretch whose length nobody knows), the stretch is still named and the
+coordinates are withheld, with a line saying so.
 
 ## One walk, one look
 
@@ -193,22 +202,40 @@ channels a cycle by choice is another matter, which [the busy
 channels](#the-busy-channels-more-often) takes up. And the export cuts each list down, for a
 reason of its own that [Publishing a walk](export.md) gives.
 
-The other half is not done, and on purpose. The map does not keep what its own scans swept, so a
-network a scan heard on a channel the map's card never swept still counts against the place.
-Leaving such networks out was tried on the same simulated streets, with a card of two bands
-located against maps made partly with a card of 2.4 GHz alone, and it does not pay. Where each
-place was mapped by one card only, half the street by each, it brought the run 0.3 m closer on
-the crowded street and 0.6 m on the thin one, which ten streets cannot tell from noise. Mixing the
-cards had cost 2.3 m and half a metre on the half mapped with one band, and had never put an
-answer in the other half nor left the run with none. Where both cards mapped the same places, a
-walk each, it took the run half a metre further on both streets, and after a corner on the
-crowded one it showed the new block at 6.1 seconds instead of 4.0. Left out of one fingerprint
-and not of the next, those networks let a fingerprint of one band compare on less and score as
-high as the fingerprint of two bands beside it, which knows more and places better: the scores no
-longer stand on the same ground. The half that is done does not have that problem, since what it
-leaves out depends on the scan alone and is the same for every fingerprint it is set against.
-Doing the other half properly would mean choosing a common ground first, such as what every
-candidate listened on, and on that model nothing pays for it.
+The other half was left undone for long, and on purpose. A map did not keep what its own scans
+swept, so a network that a scan heard on a channel the map's card never swept counted against the
+place, as if it were new there. Leaving those out was tried on the same simulated streets, with a
+card of two bands located against maps made partly with a card of 2.4 GHz alone, and it did not pay.
+Left out of one fingerprint and not of the next, they let a fingerprint of one band compare on less
+and score as high as the fingerprint of two bands beside it, which knows more and places better: the
+scores no longer stand on the same ground. With a walk of each card down the same streets the run
+was half a metre further off, and on the crowded one the new block after a corner was shown two
+seconds later.
+
+Then a map came to say where each of its scans listened ([a
+source](#a-map-says-where-each-walk-in-it-came-from)), and it was asked of real walks
+(`dolores-gps-cards.txt`). Nobody has been down these streets with a card of one band, so December's
+was made into one, by taking out of its map what it had heard on 5 GHz. The third outing had found
+itself on that map in 97 scans of a hundred. With 2.4 GHz alone in the map it was 78. Under a
+quarter of what those scans heard was on the other band, and counted as new it left one in five of
+them under the floor, on streets that the map had whole. Left out, it is 99, on the right block in
+90 of a hundred of those instead of 87, and 15 m off on average instead of 17. With one of every two
+blocks made by each card it is 97 instead of 93, and with a pass by each down most of them there is
+nothing to choose between the two ways.
+
+The levels had the same to be put right. Where along the block a scan is comes from a line for each
+network through what the fingerprints heard of it ([where along the
+block](#where-along-the-block-from-the-levels)), and one that had not listened for it was taken for
+one that had heard nothing: wherever the card of one band had been, every network of 5 GHz went
+quiet. So each network has its line through the fingerprints that listened for it, and what a scan
+hears that nobody around some point listened for says nothing of how like it that point is. On the
+simulated streets as they are now, with a walk by each card, that leaves the run as far off as it
+was, 5.1 m on the crowded one and 10.2 m on the thin one, and shows the new block after a corner at
+2.0 seconds instead of 3.1 on the first, and at 2.8 instead of 2.6 on the second.
+
+There is no option for it. A map says it by itself, for whatever each of its walks was made with,
+and one from before its walks had sources says nothing of the kind: it is compared with everything,
+as it always was, until `--map-upgrade` finds its logs.
 
 ## When each network was heard
 
@@ -456,8 +483,8 @@ off the answers were, on average:
 | | September, each 5 s | December, each 1 s | the third, 10 km/h | a bicycle, 18 km/h | a car, 11 to 43 km/h |
 |---|---|---|---|---|---|
 | each scan as it comes | 19.2 m | 13.9 m | 15.1 m | 15.4 m | 15.7 m |
-| 0.1 m/s², up to 0.12.0 | 20.6 m | 15.2 m | 17.1 m | 23.9 m | 28.6 m |
-| 0.3 m/s² | 19.7 m | 13.7 m | 14.6 m | 18.4 m | 23.4 m |
+| 0.1 m/s², up to 0.12.0 | 20.6 m | 15.2 m | 17.1 m | 23.9 m | 29.0 m |
+| 0.3 m/s² | 19.7 m | 13.7 m | 14.6 m | 18.4 m | 23.3 m |
 | 1 m/s², the default | 19.4 m | 13.4 m | 13.9 m | 15.1 m | 18.4 m |
 | 3 m/s² | 19.3 m | 13.4 m | 13.9 m | 14.4 m | 16.3 m |
 
@@ -481,7 +508,7 @@ a real street most of it is a bias that the scans beside it share, which no filt
 and what is left of a slower one is that it is late.
 
 The most the speed is taken for, 2.5 m/s, hardly matters to where the answer is. The bicycle's were
-15.1 m off with it and 15.2 m with `--max-speed 7`, and the car's 18.4 m and 18.6 m. It does cap the
+15.1 m off with it and 15.2 m with `--max-speed 7`, and the car's 18.4 m and 18.2 m. It does cap the
 speed the live map gives. Nearest in the car was no filter at all, and a stronger step after it,
 which it [has now](#a-bicycle-and-a-car-have-a-pace-of-their-own). These rides leave out the ground
 a scan covers while it sweeps, some ten metres at the car's fastest. The script and its numbers are
@@ -519,7 +546,7 @@ How far off the answers were, on average, on one walk and seven rides out of eac
 | | December, foot | the third, foot | December, bicycle | the third, bicycle | December, car | the third, car |
 |---|---|---|---|---|---|---|
 | each scan as it comes | 16.5 m | 14.3 m | 21.3 m | 16.4 m | 24.4 m | 18.3 m |
-| `--travel foot` | 16.3 m | 13.4 m | 24.6 m | 16.4 m | 31.4 m | 22.2 m |
+| `--travel foot` | 16.3 m | 13.4 m | 24.6 m | 16.4 m | 31.3 m | 22.2 m |
 | `--travel bicycle` | 16.2 m | 13.9 m | 21.5 m | 15.6 m | 26.2 m | 19.1 m |
 | `--travel car` | 16.3 m | 14.1 m | 21.2 m | 15.8 m | 24.7 m | 18.6 m |
 | `--travel auto` | 16.3 m | 13.5 m | 21.7 m | 15.6 m | 25.2 m | 18.7 m |
@@ -527,8 +554,8 @@ How far off the answers were, on average, on one walk and seven rides out of eac
 In a car, its own pace takes 6.6 and 3.6 m off what a walk's was wrong by, and on a bicycle 3.1 and
 0.9 m, the last of which may be nothing: 0.0 to 1.6 m in 95 of 100 resamplings by the block. What it
 takes off is lateness. At over 27 km/h a walk's pace had half of the answers over 37 and 26 m behind
-the car, and a car's 26 and 15 m. No filter at all is as near as that, and less steady: from one
-scan to the next the answer moved 9.6 and 8.8 m more or less than the car did, and 6.7 and 6.1 m
+the car, and a car's 25 and 15 m. No filter at all is as near as that, and less steady: from one
+scan to the next the answer moved 9.7 and 8.8 m more or less than the car did, and 6.7 and 6.1 m
 with it.
 
 **It is on foot unless it is told.** To be wrong about it is no great matter in the way that is
@@ -554,7 +581,7 @@ queues, for one to three minutes at a third of its corners:
 
 | | December, by car | the third, by car | December, in queues | the third, in queues |
 |---|---|---|---|---|
-| `--travel foot` | 36.6 m | 29.5 m | 36.7 m | 27.1 m |
+| `--travel foot` | 36.6 m | 29.5 m | 36.8 m | 27.1 m |
 | said at each change | 27.3 m | 23.8 m | 28.1 m | 21.2 m |
 | `--travel auto` | 28.4 m | 24.4 m | 28.8 m | 22.4 m |
 
@@ -694,10 +721,10 @@ three. A pass placed on the block next door is placed there consistently, scan a
 consistency is what the filter measures. It knows that it agrees with itself, not that it is right.
 
 **An answer gets worse while it is held**, since whoever it is of goes on meanwhile. So the band
-grows by each second of it: 2.5 m on foot, 5 m on a bicycle and 10 m in a car. On foot it held 65 of
-128 such answers in December and 48 of 67 on the third, and would have held 51 and 41 if it did not
+grows by each second of it: 2.5 m on foot, 5 m on a bicycle and 10 m in a car. On foot it held 64 of
+127 such answers in December and 48 of 67 on the third, and would have held 50 and 41 if it did not
 grow. The first is short of two in three, and so are the rides made out of December's, with 76 of
-134 and 70 of 122. They are few, and they are drawn in amber.
+134 and 69 of 121. They are few, and they are drawn in amber.
 
 **It is for a block the map has.** Off the map it is wrong. Of the third outing's scans taken 15 to
 50 m from the nearest block that December's map had, 61 were given a place on it, 53 m off on
@@ -866,8 +893,8 @@ Only what the scan could have heard is set against it, as in the matching ([a ch
 swept is not an absence](#a-channel-nobody-swept-is-not-an-absence)): a network the map heard on
 a frequency the scan did not listen on is left out of what the map heard along the stretch, which
 is fitted again without it. Counted, it was a silence nobody listened for, and it took a card of
-one band towards wherever the other band sounded faintest. `--check-map` cannot show this, since
-the scans it holds out are the map's own and do not say what they swept, so it was measured with
+one band towards wherever the other band sounded faintest. A map did not say yet what its own scans
+had swept, and those are the ones that `--check-map` holds out, so it was measured with
 the held-out scans cut down to their 2.4 GHz networks, as a card of that band alone would have
 heard them. On the December outing, where over a third of what the map heard was on 5 GHz, a
 pass at a time, the mean error went from 30.0 m to 29.5 m: of the 1268 answers that moved, 710
@@ -1028,9 +1055,8 @@ else, so it is found whatever its notebook had it called.
 
 **The block is judged by where it is.** By the names, the block the run gave was the one nearest the
 GPS for three answers in four, and nearly all the rest were the next one, past a corner: where two
-blocks meet, which is nearer is a matter of a metre or two, and the GPS is off by more. And one
-block can have two names in a map, from two notebooks. So the right block is any that the GPS was
-within 15 m of.
+blocks meet, which is nearer is a matter of a metre or two, and the GPS is off by more. So the right
+block is any that the GPS was within 15 m of.
 
 **How far behind it runs is measured along the way.** The distance between an answer and the GPS is
 mostly the matching landing here or there. What is left of it on average, along the way
@@ -2285,8 +2311,8 @@ its odd ones, which are two logs of one walk made with one card, a scan every tw
 
 **One card twice is the measure.** Those two read the same at the median, and half of their pairs
 are within 4 dB of each other. Gone through on the maps of the two older outings, the two runs had
-the walker on the same block in 78% of the seconds both had a place in, 5.8 m apart at the median
-and within 21.9 m nine times in ten, each of them 13 m from the GPS at the median. Two readings of
+the walker on the same block in 78% of the seconds both had a place in, 5.9 m apart at the median
+and within 21.8 m nine times in ten, each of them 13 m from the GPS at the median. Two readings of
 one network a second apart are not the same, and two runs fed alternate scans are not on the same
 block every second. That is what any two logs of one walk differ by, and only what is beyond it
 is the equipment's: two cards that came out on the same block four seconds in five would have
@@ -2852,7 +2878,8 @@ which had been down the next block a few seconds away: 1,085 of the 1,783 scans 
 11.1 m off at the median. With the walk held out whole they are 986 and 12.5 m. It is the name that
 a walk gave itself that says which one it is, there as here. And what is asked of a notebook, which
 corner of it is late or whether it gives the places that the map has, is asked of each for the part
-that is by it.
+that is by it. Two logs of one walk have a name each, and [that is told by what they
+heard](#a-walk-is-one-however-many-recorded-it).
 
 A map that holds a walk twice, made with `cat`, is taken for what it would be with each scan once.
 With `--replace` the copy that the notebook is of went out and the other stayed, with the scans that
@@ -2893,6 +2920,143 @@ first corner was put right, and that a map made with `cat` could say of one sour
 put right and that it had not, and was taken at the last of its words. What is said above of maps
 from Enodia 0.16.0 or earlier it had not shown in 40,000 cases, since few of the maps that it made
 were like those. Nearly two of every three of the 26,356 are from runs with many of them.
+
+## A corner is where it is, whatever it is called
+
+A stretch was known by the names of its two ends, and a name is what somebody called a place. "Rubio
+y Argentina" one week and "Argentina y Rubio" the next were two corners, with two blocks on each
+side of them where there is one, and what had been heard down either was no help down the other. It
+was told and never put right, since by the name alone nothing says that "Treinta y Tres" is a
+street. The other way round, the corner of 18 de Julio and Artigas was the same one in every town
+that has those two streets, and most of them do. Somebody can be careful and call each corner as
+they did the last time. Two people who put their maps together had never agreed on one.
+
+What tells one corner from another is where it is, and a notebook with coordinates says so. Two that
+are within 25 m of each other are one corner, whatever each is called, and two of one name that are
+further apart than 200 m are two.
+
+**A notebook that has two corners knew them for two.** Where a street goes on some metres further
+along the one that it crosses there are two corners, twenty metres apart, and whoever wrote down
+both meant both. So two of one notebook are never taken for one, unless they are within 5 m, which
+is one spot, called one way going and another coming back. Those of two notebooks go together from
+the nearest pair on, so that each of the two goes with its own.
+
+**A block of three is three to whoever noted every corner.** Somebody who writes down one corner in
+three has one long block where another has three, and set against each other as they are neither
+says anything of the other. So the long one is cut where the map has a corner on the way, and each
+of its scans stays where it was on the ground. On the way means less than 15 m from the straight
+line, and that somebody went from that corner, or to it, along that line. Near it alone is not
+enough: the corner can be of another street, and a train that was noted at its two stations goes
+past some in every town between them.
+
+**A map has where each scan was, and not where each corner is.** A scan is at some share of the way
+from one corner to the other, so any two of them say where the two are, and the ones nearest to an
+end say it best where the street bends. The 206 ends of blocks that there are in the three maps of
+Dolores come out within half a metre of where the notebooks have them.
+
+A block with one scan says it of neither end. What it does say is that neither is further from there
+than the block is long, and that is enough to tell which of two corners of one name it means. It
+went by its names alone at first, which put it in whichever town more notebooks had been to: of
+1,440 maps made up at random, of walks in three towns that call their streets the same, some of them
+with one scan a block, 542 had a corner of one town for that of another. There is none now in 2,880.
+Two corners that are called otherwise are not found to be one by such a block, since that takes
+knowing where they are.
+
+**It has one name, which is for people to read.** The report of a check, the log of a run and the
+street that somebody asks `--map-blame` about all go by it. It is what the oldest notebook that has
+the corner calls it, so a map goes on calling its corners what it did when a walk is added to it. By
+how many call it so, which was the first rule, one more walk could have a whole map told in other
+words than the day before. But a corner is two streets, and a block is down the one that its two
+ends share: with one end from a notebook that has "Rubio y 1" and the other from one that has
+"Avenida Rubio y 2" it is down none, though it is down one to either of the two. So a corner goes by
+another of the names it has where that leaves more of its blocks on a street. What somebody whose
+walk was given (`--from`) calls it counts where nobody else has been. And where two corners have one
+name the oldest keeps it, and any other has where it is after it, `Rubio y Alfa @ -33.50, -58.20`,
+as it would be written in a notebook, and by the first to have been there, so that it is called the
+same after the next walk. The voice leaves that out.
+
+**None of it is in the map.** The file has each walk in the words of its own notebook, and which
+corners are one is worked out from all of them each time that it is read, in a tenth of a second for
+the three outings of Dolores. To write it down would have been to choose for good. Which corner is
+which depends on what else is in the map, so with it in the lines of the file two people who put the
+same walks together in another order would have ended with two maps ([two maps are
+one](#two-maps-are-one-whoever-puts-them-together)), and what a notebook had said would be gone the
+day an Enodia knew better. `--map-blame` says it wherever the two differ, for whoever goes from
+there to the lines of that notebook.
+
+It was tried with the second outing of Dolores by a notebook that somebody else could have written,
+with the names the other way round and every corner moved by some metres at random
+(`dolores-gps-names.txt`). Each of its 20 corners was found to be the one that the map had, by up to
+20 m off, which was as far as they were moved, and none was taken for another. By their names the 31
+blocks of the two outings are 62. Located on those the third outing was on the right block in 90 of
+a hundred of its answers, where it is 92 with one notebook for both, and with the corners put
+together it is 92 again. With them 10 m off it is 92 against 88, and 20 m off 87 against 84. With
+one corner in two left out as well, the answers are 13 m off on average instead of 18. That notebook
+was made out of the real one. There has been no map of anybody else to try it on, and what two
+people write down may differ in ways that nobody has thought of here.
+
+**Where there are no coordinates there is the name**, as there always was, and that the corners of a
+notebook are near one another. Where the map has two towns with a corner of that name, it is taken
+to be the one with the most of the others of its notebook within five kilometres: of the ones that
+have coordinates, as for one that `--geocode` did not find among others that it did, or in a
+notebook that has none, of the ones that only one of the two towns has. Where both have all of them
+it is the one that more of the walks of the map went to. By each name on its own, one walk of
+somebody who sent no coordinates could be in two towns. `--geotag` and `--geocode` are what gives a
+notebook its own.
+
+## A walk is one, however many recorded it
+
+Two laptops that went along are two logs, each with the name that it drew for itself, and by those
+they are two walks. They agree as no two days do, and all that counts walks took them for that. A
+street that somebody had been down once was one that two outings knew, and an answer was backed by
+both. The worst of it was `--check-map`, which takes a walk out of the map to ask the rest about it,
+and left its double in. With the third outing of Dolores shared out scan by scan between two
+laptops, and the second outing in the map, it gave a place to 99 scans in a hundred, 87 of a hundred
+of those on their block and 9 m off on average. Of the same scans in one log it gives a place to 81,
+68 of a hundred of those on their block and 16 m off (`dolores-gps-together.txt`). That is what the
+map knows from another day, and the rest was the walk recognising itself.
+
+Nothing in the two logs says that they are of one walk, and their notebooks may be two as well. What
+says it is what they heard. Taken at one moment and a metre apart, two scans have most of it in
+common, and with a block between them next to nothing. So two recordings that were going on at once
+are gone through by the clock, each scan of the one with the fewest against the nearest in time of
+the other, if there is one within ten seconds. They are of one walk where they were side by side for
+most of the time that both were recording, and that was at least half of one of the two, since a
+laptop is turned on late or runs out of battery.
+
+**Side by side is by the one that heard less.** No two cards hear the same, and one can have a third
+of what the other does, or one band. How alike two scans are, as a place is found by, counts that
+against them. So what is asked is how much of what the poorer of the two heard the other has too,
+leaving out what it could not have heard ([a channel nobody
+swept](#a-channel-nobody-swept-is-not-an-absence)), and half of it is enough. One laptop is found
+beside the other in 97 scans of a hundred with the same card or with one that hears 10 dB less, and
+in 94 with one of 2.4 GHz alone. With the second going down the same streets ten seconds after the
+first it is about half of them, some thirty metres at the pace of that outing, at twenty seconds 13
+to 24 of a hundred, and at a minute two or none.
+
+**It is one outing, and one time down each of its blocks.** The two recordings stay in the map,
+since each card heard something the other did not. But a walk speaks once ([one walk, one
+look](#one-walk-one-look)), with the better of what the two of them have to say, and with either of
+them whole: the scans of one card between those of the other are not what anybody heard there. The
+check holds out both, each as the run that it was. And `--at`, and a log gone through with `--gps`,
+leave out of the map what was recorded beside that log, as they do the log itself, and also where
+the log is not in the map and the other is.
+
+**Two people who meet are two walks.** Somebody comes to a corner, goes down a block with whoever is
+mapping it and leaves by the next street. That block was gone down once, whoever says so, and counts
+once. When either of the two walks is held out, that block of the other goes with it, and the rest
+of the other stays.
+
+**The clocks have to agree.** Two that are more than some seconds apart set each scan against one
+from somewhere else, and the two logs are two walks, as they were before. A laptop that sets its
+clock by the network is well within that. `--compare` finds how far apart two clocks are from what
+both heard ([two sets of equipment](#two-sets-of-equipment-on-one-walk)), for two logs that somebody
+says are of one walk. A map has nobody to say so, and to look for it between any two of its walks
+would be to find it now and then where it is not. And whoever goes a few steps behind somebody else,
+all the way, is on the same walk as far as this can tell.
+
+Like the corners, this is worked out when the map is read, and the file has each log as the walk
+that it says it is. Which of its walks are one is another thing that a later Enodia may know better.
 
 ## A temporary file is a name somebody else can get to first
 

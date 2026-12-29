@@ -13,7 +13,7 @@ said at each change                           18.5 m                       14.4 
 
 And while they went at over 14 km/h
                            December, foot, car, foot   the third, foot, car, foot   December, foot, bicycle, foot   the third, foot, bicycle, foot   December, a car in queues   the third, a car in queues
---travel foot                                 36.6 m                       29.5 m                          26.7 m                           16.9 m                      36.7 m                       27.1 m
+--travel foot                                 36.6 m                       29.5 m                          26.7 m                           16.9 m                      36.8 m                       27.1 m
 said at each change                           27.3 m                       23.8 m                          23.2 m                           15.8 m                      28.1 m                       21.2 m
 --travel auto                                 28.4 m                       24.4 m                          23.5 m                           15.7 m                      28.8 m                       22.4 m
 
@@ -33,7 +33,7 @@ How far off while they went at over 14 km/h, by other numbers than its own
                            December, foot, car, foot   the third, foot, car, foot   December, foot, bicycle, foot   the third, foot, bicycle, foot   December, a car in queues   the third, a car in queues
 as it is                                      28.4 m                       24.4 m                          23.5 m                           15.7 m                      28.8 m                       22.4 m
 averages of 30 s                              27.9 m                       24.3 m                          23.4 m                           15.7 m                      28.7 m                       21.8 m
-averages of 60 s                              28.5 m                       24.9 m                          23.6 m                           15.6 m                      29.5 m                       24.6 m
+averages of 60 s                              28.5 m                       24.9 m                          23.6 m                           15.6 m                      29.6 m                       24.6 m
 kept for 1 minute                             28.6 m                       25.1 m                          23.7 m                           15.9 m                      32.0 m                       25.1 m
 kept for 5 minutes                            28.4 m                       24.4 m                          23.5 m                           15.7 m                      28.8 m                       22.1 m
 from 11 and 18 km/h                           28.3 m                       24.4 m                          23.5 m                           15.7 m                      28.8 m                       22.3 m

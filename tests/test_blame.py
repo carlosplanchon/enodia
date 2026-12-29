@@ -20,6 +20,7 @@ from test_replay import (
     run_log,
     spot,
 )
+from test_same import days
 from test_upgrade import said_by
 
 from enodia import cli
@@ -56,7 +57,9 @@ from enodia.fingerprint import (
     write_map,
 )
 from enodia.netlog import network_from_json, read_log, records_for_outing
+from enodia.reconcile import folded
 from enodia.replay import Rerun, RunCheckError, Ways
+from enodia.same import as_one
 from enodia.sources import Replaced
 from enodia.upgrade import Files
 
@@ -422,6 +425,8 @@ def test_a_walk_that_a_map_has_by_two_notebooks_is_one_outing(three):
         for one in known
     ]
     assert len({one.outing for one in halves}) == 4
+    halves = as_one(halves)
+    assert len({one.outing for one in halves}) == 3
     one_way, other_way = (
         [
             format_map_blame("mapa.jsonl", blame_map(some, sources)),
@@ -1297,3 +1302,179 @@ def test_what_does_not_go_with_the_command_is_refused(flags, said, capsys):
     with pytest.raises(SystemExit) as stopped:
         cli.main(["--map-blame", *flags])
     assert stopped.value.code == 2 and said in capsys.readouterr().err
+
+
+# --- a walk of two laptops, and corners by two names -------------------------------------
+
+LAPTOP = "dddd4444" * 4
+
+
+def renamed(note):
+    """The notebook with the two streets of each corner the other way round."""
+    text = note.read_text("utf-8")
+    note.write_text(re.sub(r"Real y (\d\d)", r"\1 y Real", text), encoding="utf-8")
+    return note
+
+
+def test_a_walk_that_two_laptops_recorded_is_one_and_is_told_with_the_lines_of_each(tmp_path):
+    folder, mapa = tmp_path / "paseos", tmp_path / "mapa.jsonl"
+    add_to_map(mapa, *walked(folder, FIRST, 0, [0, 1, 2]))
+    add_to_map(mapa, *walked(folder, SECOND, 30, [2, 1, 0]))
+    before = blame_map(*of(mapa)[:2])
+    log, note = walked(folder, LAPTOP, 0, [0, 1, 2], cards=2)
+    add_to_map(mapa, log, renamed(note))
+    known, sources, files = of(mapa, folder)
+    blame = blame_map(known, sources)
+    # As many outings, and as many times down each block, as there were with one of the two.
+    for one, was in zip(blame.outings, before.outings, strict=True):
+        assert (one.passes, one.stretches, one.alone) == (was.passes, was.stretches, was.alone)
+    assert [one.times for one in blame.stretches] == [2, 2]
+    assert [len(one.passes) for one in blame.stretches] == [3, 3]
+    # In a map from before its walks had sources each of the two is still one of them, and what
+    # names no pass is as many as there are scans of it.
+    old = blame_map([replace(one, source="") for one in known], {})
+    assert [(one.times, len(one.passes)) for one in old.stretches] == [(2, 3), (2, 3)]
+    passless = blame_map([replace(one, walk="") for one in known], {})
+    assert [one.times for one in passless.stretches] == [
+        one.fingerprints for one in passless.stretches
+    ]
+    said = format_map_blame("mapa.jsonl", blame)
+    assert "mapa.jsonl: 63 fingerprints, 4 passes over 2 stretches, 2 outings." in said
+    assert (
+        f"  {called_short(f'x/{FIRST}')} and {called_short(f'x/{LAPTOP}')}, 2026-09-05 17:00:00 to"
+    ) in said
+    assert "\n    2 logs of the same walk, made at once: it counts as one\n" in said
+    assert f"    log       {folder / 'aaaa.jsonl'}" not in said  # which are asked for by street
+    assert said.count("log of its own") == 0
+    # Each log with its lines, and which way it went, in the words of the map.
+    stretches = blame_stretches(known, sources, "real", files)
+    told = [each for one in stretches.stretches for each in one.passes]
+    by_log = {}
+    for one in told:
+        by_log.setdefault(called_short(one.recorded_as), []).append(one)
+        assert one.lines is not None and one.between is not None
+        assert folded(one.came_from) in one.place.key
+    assert {name: len(some) for name, some in by_log.items()} == {
+        called_short(f"x/{name}"): 2 for name in (FIRST, SECOND, LAPTOP)
+    }
+    text = format_stretches(stretches)
+    rows = Counter(row.split()[0] for row in text.splitlines() if re.search(r"\d+-\d+$", row))
+    assert rows == dict.fromkeys(by_log, 2)
+    assert " in the notebook of " not in text  # which has the same streets, turned round
+    ways = {
+        name: {folded(one.came_from) for one in some if one.place.key == told[0].place.key}
+        for name, some in by_log.items()
+    }
+    mine, back, laptop = (ways[called_short(f"x/{name}")] for name in (FIRST, SECOND, LAPTOP))
+    assert mine == laptop != back
+    # An answer that rests on it rests on it once, and without it there is neither of the two.
+    answer = blame_answer(known, sources, [view(120)], files)
+    assert len(answer.there) == 2 and len(answer.shares) == 2
+    said = unwrapped(format_answer(answer))
+    names = f"{called_short(f'x/{FIRST}')} and {called_short(f'x/{LAPTOP}')}"
+    assert re.search(rf"\d+% from {names}", said) and f"Without {names} it would be" in said
+
+
+def test_a_stretch_that_two_laptops_were_down_once_was_walked_once(tmp_path):
+    # So it is worth walking again before one that somebody has been down twice.
+    folder, mapa, later = tmp_path / "paseos", tmp_path / "mapa.jsonl", 1 / 24
+    add_to_map(mapa, *walked(folder, FIRST, 0, [0, 1, 0]))
+    add_to_map(mapa, *walked(folder, SECOND, later, [1, 2]))
+    add_to_map(mapa, *walked(folder, LAPTOP, later, [1, 2]))
+    blame = blame_map(*of(mapa)[:2])
+    assert [(one.times, len(one.passes)) for one in blame.stretches] == [(1, 2), (2, 2)]
+    said = format_map_blame("mapa.jsonl", blame)
+    assert "3 passes over 2 stretches, 2 outings." in said
+    rows = re.findall(r"^ +(\d) +(\d) +(\d+) +2026-09-05   Real, (.*)$", said, re.MULTILINE)
+    assert rows == [("1", "1", "22", "01 to 02"), ("1", "2", "21", "00 to 01")]
+
+
+def test_which_way_a_pass_went_is_told_by_the_names_that_the_map_has(tmp_path):
+    # Its notebook has the two streets of each corner the other way round, so its first corner
+    # is not the first of the block in the words of the map.
+    folder, mapa = tmp_path / "paseos", tmp_path / "mapa.jsonl"
+    add_to_map(mapa, *walked(folder, FIRST, 0, [0, 1, 2]))
+    add_to_map(mapa, *walked(folder, THIRD, 60, [0, 1, 2]))
+    log, note = walked(folder, SECOND, 30, [2, 1, 0])
+    add_to_map(mapa, log, renamed(note))
+    known, sources, files = of(mapa, folder)
+    told = [
+        each
+        for one in blame_stretches(known, sources, "real", files).stretches
+        for each in one.passes
+    ]
+    ways = {one.recorded_as.partition("/")[2]: [] for one in told}
+    for one in told:
+        ways[one.recorded_as.partition("/")[2]].append((one.place.stretch, one.came_from))
+    assert (
+        ways[FIRST]
+        == ways[THIRD]
+        == [
+            (("Real y 00", "Real y 01"), "Real y 00"),
+            (("Real y 01", "Real y 02"), "Real y 01"),
+        ]
+    )
+    assert ways[SECOND] == [
+        (("Real y 00", "Real y 01"), "Real y 01"),
+        (("Real y 01", "Real y 02"), "Real y 02"),
+    ]
+    # A single scan of it says nothing of the way it went, in words that are not its own.
+    own = next(one for one in told if SECOND in one.recorded_as)
+    alone = MapPass(own.fingerprints[:1], own.written)
+    assert alone.came_from is None and own.between is not None
+
+
+def test_a_stretch_is_told_in_other_words_from_the_end_that_the_map_has_it_from():
+    # By letter "Bravo y Rubio" goes before "Rubio y Alfa", so to the map this block goes from
+    # Bravo to Alfa. It goes from Alfa to Bravo by the names that the other two have.
+    def called(first, second, *when):
+        return days([(first, (0, 0)), (second, (100, 0))], *when)
+
+    known = as_one(
+        [
+            *called("Rubio y Alfa", "Bravo y Rubio", 0),
+            *called("Avenida Rubio y Alfa", "Avenida Rubio y Bravo", 1),
+            *called("Rubio y Alfa", "Rubio y Bravo", 2),
+        ]
+    )
+    said = format_stretches(blame_map(known, {}))
+    assert said.startswith("Rubio, Bravo to Alfa, 100 m:\n")
+    # And the third has the very name that the map has, so nothing is told of it.
+    assert [line.strip() for line in said.splitlines() if " is " in line] == [
+        "Rubio, Bravo to Alfa is Avenida Rubio, Bravo to Alfa in the notebook of 0001."
+    ]
+
+
+def test_what_a_notebook_calls_a_stretch_is_told_where_that_is_another_name(tmp_path):
+    # Whoever goes to its lines looks for "Real y 00" and finds the avenue, or one block of two
+    # hundred metres where the map has two.
+    folder, mapa = tmp_path / "paseos", tmp_path / "mapa.jsonl"
+    add_to_map(mapa, *walked(folder, FIRST, 0, [0, 1, 2]))
+    add_to_map(mapa, *walked(folder, THIRD, 60, [0, 1, 2]))
+    log, note = walked(folder, SECOND, 30, [2, 1, 0, 1, 2])
+    note.write_text(note.read_text("utf-8").replace("Real y", "Avenida Real y"), encoding="utf-8")
+    add_to_map(mapa, log, note)
+    log, note = walked(folder, LAPTOP, 90, [0, 1, 2])
+    rows = note.read_text("utf-8").splitlines(keepends=True)
+    note.write_text("".join(row for row in rows if "y 01" not in row), encoding="utf-8")
+    add_to_map(mapa, log, note)
+    known, sources, files = of(mapa, folder)
+    said = format_stretches(blame_stretches(known, sources, "real", files))
+    first, second, _ = said.split("\n\n", 2)
+    avenue, long = (called_short(f"x/{name}") for name in (SECOND, LAPTOP))
+    for told, here in ((first, "Real, 00 to 01"), (second, "Real, 01 to 02")):
+        assert told.startswith(f"{here}, 100 m:")
+        assert told.splitlines()[-2:] == [
+            f"  {here} is {here.replace('Real', 'Avenida Real')} in the notebook of {avenue}.",
+            f"  {here} is part of Real, 00 to 02 in the notebook of {long}.",
+        ]
+        assert len(told.splitlines()) == 2 + 5 + 2  # however many times it went down it
+    # And of what an answer rests on, whichever stretch each of it is on.
+    answer = blame_answer(known, sources, [view(98)], files)
+    there, elsewhere, _ = format_answer(answer).split("\n\n", 2)
+    for told, some in ((there, answer.there), (elsewhere, answer.elsewhere)):
+        others = {one.part.recorded_as for one in some if SECOND in one.part.recorded_as}
+        others |= {one.part.recorded_as for one in some if LAPTOP in one.part.recorded_as}
+        here = stretch_called(some[0].part.place)
+        assert told.count(f"{here} is ") == told.count(" in the notebook of ") == len(others)
+    assert " in the notebook of " in there + elsewhere

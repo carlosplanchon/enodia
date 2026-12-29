@@ -47,7 +47,6 @@ from enodia.fingerprint import (
     fingerprints_from,
     key_weights,
     outing_name,
-    under_one_name,
     walk_of,
 )
 from enodia.geocode import left_alone, read_crossings
@@ -63,6 +62,7 @@ from enodia.reconcile import (
     notebook_in,
     read_notebook,
 )
+from enodia.same import in_the_words_of
 from enodia.sources import FileRead, Source, file_called
 from enodia.system import made_whole
 from enodia.upgrade import Files, from_here
@@ -336,7 +336,7 @@ def _leg(start: Waypoint, end: Waypoint, length_m: float | None) -> _Leg:
 
 def _segment(one: Fingerprint) -> int:
     """Which leg of its notebook a fingerprint is on."""
-    return int(one.walk.rpartition("#")[2])
+    return int(one.as_written.walk.rpartition("#")[2])
 
 
 def _evenly(curve: Sequence[tuple[float, float]], steps: int) -> list[float]:
@@ -403,7 +403,7 @@ class _Walk:
         )
         there = _last_passes(others, [leg.key for leg in self.legs])
         heard = [one for passes in there.values() for each in passes for one in each]
-        self.outings = tuple(sorted({one.outing for one in under_one_name(heard)}))
+        self.outings = tuple(sorted({one.outing for one in heard}))
         # As rare as each network is in the whole of the map, and not in what is asked of it.
         self.levels = Levels.of(heard, key_weights(others))
         self.ways = {key: _way_of(passes) for key, passes in there.items()}
@@ -700,7 +700,7 @@ def check_points(
         return CornersChecked(tuple(points))
     first, last = min(during), max(during)
     others = [one for one in known if one.time is not None and not first <= one.time <= last]
-    return _checked(_Walk(points, own, others), points)
+    return _checked(_Walk(points, own, in_the_words_of(own, others)), points)
 
 
 def _checked(walk: _Walk, points: Sequence[Waypoint]) -> CornersChecked:
@@ -996,19 +996,21 @@ class WalkChecked:
 def check_map_corners(
     known: Sequence[Fingerprint], sources: Mapping[str, Source], files: Files
 ) -> Iterator[WalkChecked]:
-    """`check_corners` of each walk of a map, one at a time and in the order it has them.
+    """`check_corners` of each walk of a map, one at a time and in the order it has them. Of one
+    that two laptops recorded, each by the notebook of its own.
 
     By the notebook that each was placed by, where that is among `files` and still says what it
     said then, since what is asked is whether the map is right. One that is part by one notebook
     and part by another, as where two maps that had it were put together, is asked of each, and
     of the corners that this map has something by.
     """
-    walks: dict[str, dict[tuple[str, str], list[Fingerprint]]] = {}
+    walks: dict[tuple[str, str], dict[tuple[str, str], list[Fingerprint]]] = {}
     for one in known:
-        parts = walks.setdefault(walk_of(one.outing), {})
-        parts.setdefault((one.outing, one.source), []).append(one)
-    for walk, parts in walks.items():
-        others = [one for one in known if walk_of(one.outing) != walk]
+        said = one.as_written
+        parts = walks.setdefault((one.outing, walk_of(said.outing)), {})
+        parts.setdefault((said.outing, one.source), []).append(said)
+    for (same, _), parts in walks.items():
+        others = [one for one in known if one.outing != same]
         for (outing, name), own in parts.items():
             source = sources.get(name)
             if source is None or source.placed is None:

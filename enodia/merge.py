@@ -26,16 +26,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
-from itertools import chain
 from math import inf
 from pathlib import Path
 from statistics import median
 from typing import Any
 
-from enodia.blame import SAME_PLACE_M, away_m, called_short, filled, stretch_called
+from enodia.blame import SAME_PLACE_M, away_m, called_short, filled
 from enodia.compare import listed
 from enodia.fingerprint import (
-    ONE_PLACE_BLOCKS,
     Fingerprint,
     Place,
     fingerprint_from_json,
@@ -46,13 +44,12 @@ from enodia.fingerprint import (
     never_alike,
     outing_token,
     put_in_place,
-    stretch_lines,
     untold,
     walk_of,
 )
-from enodia.geotag import SAME_PLACE_M as SAME_CORNER_M
 from enodia.netlog import counted, one_line, said_in, shown
-from enodia.reconcile import distance_metres, folded, is_stop
+from enodia.reconcile import corner_streets, distance_metres, folded, is_stop, plain_name
+from enodia.same import Corners, as_one, notebook_of
 from enodia.sources import (
     MAP_SCHEMA,
     FileRead,
@@ -70,10 +67,6 @@ from enodia.sources import (
 from enodia.system import kind_of
 from enodia.upgrade import FOUND_OUT, completed
 
-# A walk made to share has its first crossing at nought and nought, and the rest from there
-# (`enodia.anonymize.Shift`): nothing is said of where two streets are by how far apart these put
-# them. In degrees, and there is no street this near to that point.
-MADE_UP = 1.0
 # Fewer access points than this, on the streets that two maps both have, are too few for it to
 # mean anything that none is in both. On every block that two of the outings of Dolores have both
 # been down there were 22 or more in the two.
@@ -414,11 +407,11 @@ class StreetsMerged:
     heard: int = 0  # access points that they heard on those that it had
     alike: int = 0  # and of those, how many were heard there before
     enough: bool = False  # whether so many were heard, then and now, that none alike is no chance
-    # The blocks that are on the map under another name, by where their ends are, each with the
-    # one that it has. And the ones that have the name of one that is somewhere else, with how
-    # far away in metres.
-    renamed: tuple[tuple[Place, Place], ...] = ()
-    far: tuple[tuple[Place, float], ...] = ()
+    # The corners that both have and that go by another name now than one of the two had for
+    # them, each with the two names. And the ones that are called as one that the map has
+    # somewhere else, each with what it goes by now, and how far apart the two are in metres.
+    renamed: tuple[tuple[str, str], ...] = ()
+    far: tuple[tuple[str, str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -433,6 +426,9 @@ class MapMerged:
     instead: bool = False
     # Fingerprints that went out of the other because it had some scan more than once.
     again: int = 0
+    # The walks added that are one with one that the map had, as two laptops recorded it, each
+    # by its name and by that of the other.
+    beside: tuple[tuple[str, str], ...] = ()
 
 
 def merge_maps(
@@ -472,15 +468,17 @@ def merge_maps(
                     for one in came
                 ]
             placed = _once_each([*had, *(_instead(had, came) if instead else came)])
+            outings, beside = _walks_now(had, placed)
             merged.append(
                 MapMerged(
                     path,
                     _walks_merged(had, came, placed),
                     _streets_merged(had, [one for one in came if one.walk not in known]),
-                    len({one.walk for one in placed if one.scans}),
+                    outings,
                     _how_many(placed),
                     instead,
                     again,
+                    beside,
                 )
             )
             again = 0  # which is of the map as it was, and said once
@@ -500,6 +498,33 @@ def merge_maps(
 
 def _how_many(placed: Iterable[_Placed]) -> int:
     return sum(len(scans) for one in placed for scans in one.scans.values())
+
+
+def _prints(placed: Iterable[_Placed]) -> list[Fingerprint]:
+    return [scan.one for one in placed for scans in one.scans.values() for scan in scans]
+
+
+def _sources(placed: Iterable[_Placed]) -> dict[str, Source]:
+    return {one.source.name: one.source for one in placed}
+
+
+def _walks_now(
+    had: Iterable[_Placed], placed: Sequence[_Placed]
+) -> tuple[int, tuple[tuple[str, str], ...]]:
+    """How many walks a map has, with each that two laptops recorded once (`enodia.same`), and
+    which of those that it did not have before are one with one that it had."""
+    called = {
+        one.as_written.outing: one.outing for one in as_one(_prints(placed), _sources(placed))
+    }
+    before = {one.walk for one in had}
+    walks: dict[str, tuple[set[str], set[str]]] = {}
+    for one in placed:
+        if one.scans:
+            name = next(iter(one.scans.values()))[0].one.outing
+            ours, came = walks.setdefault(called[name] or one.walk, (set(), set()))
+            (ours if one.walk in before else came).add(called_short(name))
+    beside = {(new, old) for ours, came in walks.values() for new in came for old in ours}
+    return len(walks), tuple(sorted(beside))
 
 
 def _a_map(path: str | Path, written: bytes) -> tuple[list[_Placed], list[str]]:
@@ -613,85 +638,81 @@ def _the_most(placed: Iterable[_Placed]) -> Source | None:
     return ways[max(times, key=lambda order: (times[order], order))] if times else None
 
 
-# From where to where a block goes, in degrees.
-_Ends = tuple[tuple[float, float], tuple[float, float]]
+def _streets_merged(had: Sequence[_Placed], came: Sequence[_Placed]) -> StreetsMerged:
+    """What some walks that came have to do with the ones that a map had, street by street and
+    corner by corner, or nothing where there is none of the one or of the other.
 
-
-def _down_each(placed: Iterable[_Placed]) -> dict[tuple[str, str], list[Fingerprint]]:
-    """The fingerprints of some walks by the stretch that each is on. A stop is on none."""
-    found: dict[tuple[str, str], list[Fingerprint]] = {}
-    for one in placed:
-        for scan in chain.from_iterable(one.scans.values()):
-            if not is_stop(*scan.one.place.key):
-                found.setdefault(scan.one.place.key, []).append(scan.one)
-    return found
-
-
-def _ends_of(prints: Iterable[Fingerprint]) -> dict[tuple[str, str], _Ends]:
-    """Where each stretch that some fingerprints are on begins and ends, for the ones that the
-    map has coordinates for, and not the made up ones of a walk that was made to share."""
-    found = {}
-    for key, (lat, by_lat, lon, by_lon) in stretch_lines(list(prints)).items():
-        ends = (lat, lon), (lat + by_lat, lon + by_lon)
-        if any(abs(one) > MADE_UP for one in chain.from_iterable(ends)):
-            found[key] = ends
-    return found
-
-
-def _streets_merged(had: Iterable[_Placed], came: Iterable[_Placed]) -> StreetsMerged:
-    """What some walks that came have to do with the ones that a map had, street by street, or
-    nothing where there is none of the one or of the other."""
-    ours, theirs = _down_each(had), _down_each(came)
-    if not ours or not theirs:
+    With the corners as whoever reads the map finds them (`enodia.same`), and not by what each
+    notebook calls them.
+    """
+    ours, theirs = _prints(had), _prints(came)
+    corners = Corners([*ours, *theirs], {**_sources(had), **_sources(came)})
+    down, went = (_down_each(map(corners.placed, prints)) for prints in (ours, theirs))
+    if not down or not went:
         return StreetsMerged()
-    both = sorted(ours.keys() & theirs.keys())
+    both = down.keys() & went.keys()
     before, now = (
         {key for stretch in both for one in some[stretch] for key in one.keys}
-        for some in (ours, theirs)
+        for some in (down, went)
     )
-    here, there = (_ends_of(chain.from_iterable(some.values())) for some in (ours, theirs))
-    renamed = []
-    for key, ends in there.items():
-        long = distance_metres(*ends[0], *ends[1])
-        near = [
-            (away, other)
-            for other, these in here.items()
-            if key not in ours
-            and abs(these[0][0] + these[1][0] - ends[0][0] - ends[1][0]) < 0.001  # degrees
-            and (away := _ends_apart(ends, these)) < min(SAME_CORNER_M, long / 3)
-        ]
-        if near:
-            renamed.append((theirs[key][0].place, ours[min(near)[1]][0].place))
-    far = []
-    for key in both:
-        if key in here and key in there:
-            (one, other), long = (_middle(here[key]), _middle(there[key])), here[key]
-            away = distance_metres(*one, *other)
-            if away > ONE_PLACE_BLOCKS * distance_metres(*long[0], *long[1]):
-                far.append((theirs[key][0].place, away))
+    renamed, far = _names_merged(corners, Corners(ours, _sources(had)), theirs)
     return StreetsMerged(
-        len(theirs),
+        len(went),
         len(both),
         len(now),
         len(now & before),
         min(len(now), len(before)) >= ENOUGH_HEARD,
-        tuple(renamed),
-        tuple(far),
+        renamed,
+        far,
     )
 
 
-def _middle(ends: _Ends) -> tuple[float, float]:
-    (lat, lon), (other_lat, other_lon) = ends
-    return (lat + other_lat) / 2, (lon + other_lon) / 2
+def _down_each(prints: Iterable[Fingerprint]) -> dict[tuple[str, str], list[Fingerprint]]:
+    """Some fingerprints by the stretch that each is on. A stop is on none."""
+    found: dict[tuple[str, str], list[Fingerprint]] = {}
+    for one in prints:
+        if not is_stop(*one.place.key):
+            found.setdefault(one.place.key, []).append(one)
+    return found
 
 
-def _ends_apart(one: _Ends, other: _Ends) -> float:
-    """How far the end of a block is from that of another, the farther of its two ends, and
-    whichever way round each of them is named."""
-    return min(
-        max(distance_metres(*one[0], *there), distance_metres(*one[1], *back))
-        for there, back in (other, other[::-1])
-    )
+def _names_merged(
+    now: Corners, before: Corners, came: Iterable[Fingerprint]
+) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str, float], ...]]:
+    """What has another name on a map of two than one of the two had for it, given its corners,
+    those of the map that there was, and what was put into that.
+
+    Its two streets the other way round are no other name to whoever reads it, and nor is where
+    it is after the one that it has.
+    """
+    theirs = set(map(notebook_of, came))
+    was = {
+        (notebook, folded(words)): corner
+        for corner, by_whom in before.noted().items()
+        for notebook, words in by_whom.items()
+    }
+    named = {name: corner for (_, name), corner in was.items()}
+    renamed, far = set(), set()
+    for corner, by_whom in now.noted().items():
+        said = {words for notebook, words in by_whom.items() if notebook in theirs}
+        had = {
+            was[notebook, folded(words)].name
+            for notebook, words in by_whom.items()
+            if (notebook, folded(words)) in was
+        }
+        if said and had:
+            other = {words for words in said | had if _read_as(words) != _read_as(corner.name)}
+            renamed |= {(words, corner.name) for words in other}
+        for words in () if had else said:
+            there = named.get(folded(words))
+            if there is not None and there.where is not None and corner.where is not None:
+                far.add((words, corner.name, distance_metres(*there.where, *corner.where)))
+    return tuple(sorted(renamed)), tuple(sorted(far))
+
+
+def _read_as(name: str) -> list[str]:
+    """What a person reads in the name of a corner: its two streets, or what it is called."""
+    return sorted(map(folded, corner_streets(name) or (plain_name(name),)))
 
 
 # --- For a person to read ------------------------------------------------------
@@ -736,6 +757,8 @@ def _walks_told(merged: MapMerged, path: str) -> list[str]:
         given = f", from {givers}" if all(one.given_by for one in added) else ""
         said = f"{counted(len(added), 'walk')} added, {prints}{given}."
         lines.append(f"{said}{_heard_there(merged.streets, 'It' if len(added) == 1 else 'They')}")
+    for new, old in merged.beside:
+        lines.append(f"{new} and {old} are two logs of one walk, made at once: it counts as one.")
     if same:
         were = "was" if len(same) == 1 else "were"
         lines.append(f"{counted(len(same), 'walk')} {were} there already, each scan where it is.")
@@ -848,50 +871,78 @@ def _streets_told(streets: StreetsMerged, path: str) -> list[list[str]]:
                 )
             ]
         )
-    if streets.renamed:
-        many = len(streets.renamed)
+    said += _names_told(streets.renamed, streets.far, path)
+    return said
+
+
+def _names_told(
+    renamed: Sequence[tuple[str, str]], far: Sequence[tuple[str, str, float]], whose: str
+) -> list[list[str]]:
+    """The corners that go by another name on a map than in what was put into it, or that are
+    called as one that is somewhere else, each of the two in its lines."""
+    said = []
+    if renamed:
+        one = len(renamed) == 1
         said.append(
             [
                 filled(
-                    f"{counted(many, 'block')} of {path} {'is' if many == 1 else 'are'} on the "
-                    f"map under another name, by where {'its' if many == 1 else 'their'} ends "
-                    "are, and the map takes each for two, with the answers there in doubt "
-                    "between them:",
+                    f"{counted(len(renamed), 'corner')} of {whose} {'is' if one else 'are'} on the "
+                    f"map under another name. By where {'it is, it' if one else 'they are, each'} "
+                    "is one corner, and goes by one of the two:",
                     "  ",
                 ),
                 *_some(
-                    f"{stretch_called(one)},\n      which it has as {stretch_called(other)}"
-                    for one, other in streets.renamed
-                ),
-                filled(
-                    "To have each as one, write the corners in one notebook as they are in the "
-                    "other, and put that walk in again with --map-add --replace.",
-                    "  ",
+                    f"{shown(words)},\n      which goes by {shown(name)}" for words, name in renamed
                 ),
             ]
         )
-    if streets.far:
-        many = len(streets.far)
+    if far:
+        one = len(far) == 1
         said.append(
             [
                 filled(
-                    f"{counted(many, 'stretch', 'stretches')} of {path} "
-                    f"{'has' if many == 1 else 'have'} the name of one that is somewhere else, "
-                    "and the map takes the two for one:",
+                    f"{counted(len(far), 'corner')} of {whose} {'has' if one else 'have'} the name "
+                    "of one that the map has somewhere else, and each is a corner of its own:",
                     "  ",
                 ),
                 *_some(
-                    f"{stretch_called(one)}, {away / 1000:.1f} km from there"
-                    for one, away in streets.far
-                ),
-                filled(
-                    "To have them as two, name the town as well in the corners of one of the "
-                    "notebooks, and put that walk in again with --map-add --replace.",
-                    "  ",
+                    f"{shown(words)}, {away / 1000:.1f} km from there,\n      which goes by "
+                    f"{shown(name)}"
+                    for words, name, away in far
                 ),
             ]
         )
     return said
+
+
+def format_added(
+    known: Sequence[Fingerprint], sources: Mapping[str, Source], outing: str, notebook: str
+) -> str:
+    """What a map makes of a walk that was just put into it that the walk does not say, or
+    nothing: which walk it is one with, and the corners that go by another name than its own.
+
+    :param known: the map as it is with the walk in it (`read_map`).
+    :param outing: what the walk is called there (`add_to_map`).
+    """
+    own = [one for one in known if one.as_written.outing == outing]
+    if not own:
+        return ""
+    others = {one.as_written.outing for one in known if one.outing == own[0].outing}
+    said = [
+        [
+            filled(
+                f"{called_short(outing)} and {called_short(other)} are two logs of one walk, made "
+                "at once: it counts as one."
+            )
+        ]
+        for other in sorted(others)
+        if walk_of(other) != walk_of(outing)
+    ]
+    books = set(map(notebook_of, own))
+    rest = [one for one in known if notebook_of(one) not in books]
+    renamed, far = _names_merged(Corners(known, sources), Corners(rest, sources), own)
+    said += _names_told(renamed, far, shown(notebook))
+    return "\n\n".join("\n".join(lines) for lines in said)
 
 
 def _some(lines: Iterable[str]) -> list[str]:

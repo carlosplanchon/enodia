@@ -120,7 +120,7 @@ enodia --reconcile walk.jsonl notebook.geo.txt --streets streets.jsonl --svg pla
 enodia --map-add walk.jsonl notebook.geo.txt --streets streets.jsonl
 ```
 
-`--geocode` looks the corners up on OpenStreetMap and writes `notebook.geo.txt` beside the notebook, with the streets and the neighbourhood into `streets.jsonl`. It is optional: without coordinates, every place is a fraction of the way between two corners.
+`--geocode` looks the corners up on OpenStreetMap and writes `notebook.geo.txt` beside the notebook, with the streets and the neighbourhood into `streets.jsonl`. It is optional: without coordinates, every place is a fraction of the way between two corners, and two walks meet on the map only where both notebooks call a corner the same.
 
 With a GPS logging beside the walk, `enodia --geotag walk.jsonl notebook.txt gps.jsonl` writes `notebook.gps.txt` instead, each corner where the GPS was as you passed it, and nothing goes online. [How it reads the GPS](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#putting-the-notebook-on-the-map-from-a-gps). And if you noted no corners at all, `enodia --notebook-from-gps walk.jsonl gps.jsonl --streets streets.jsonl` writes the whole notebook, a line for each corner the GPS went past, with the button's marks for those it missed. [How it finds them](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#writing-the-notebook-from-a-gps). Either way, add `--gps gps.jsonl` to `--reconcile` or `--map-add` and the scans between the corners go where the GPS was, stops included. [How it places them](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#placing-the-scans-by-a-gps).
 
@@ -128,7 +128,7 @@ The map says of each walk which log and which notebook it came from, and how its
 
 A corner noted late, or early, puts the scans beside it on the wrong block, and nothing in the notebook shows it. `--map-add` says so when one looks it, by your pace and by what your other walks heard there. `enodia --reconcile walk.jsonl notebook.geo.txt --check-corners --out right.txt` writes the notebook with that put right, and `enodia --map-add walk.jsonl right.txt --replace` puts the walk in the map by it. [What it can tell](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#a-corner-noted-late-or-early).
 
-Somebody else's map of the same town goes into yours with `enodia --map-merge theirs.jsonl`. A walk that both have goes in once, as the one that was put right has it, and it is the same map whichever of you does it. [What it goes by](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#putting-maps-together).
+Somebody else's map of the same town goes into yours with `enodia --map-merge theirs.jsonl`. A walk that both have goes in once, as the one that was put right has it, and it is the same map whichever of you does it. [What it goes by](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#putting-maps-together). A corner is told by where it is, so each of you can call it something else, and a walk that you both recorded counts as one. [How that is told](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#two-people-one-map).
 
 With neither corners nor a GPS, `enodia --shape walk.jsonl --svg shape.svg` can still draw the way you went, if the walk was long enough and crossed itself often enough, and says so if it was not. [What it takes](https://github.com/carlosplanchon/enodia/blob/main/docs/cli.md#drawing-a-walk-from-its-scans-alone).
 

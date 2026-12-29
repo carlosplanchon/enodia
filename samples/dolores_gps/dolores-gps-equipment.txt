@@ -41,25 +41,25 @@ set against each other second by second, each by its last answer.
 Located by networks, as by default
                                                the even scans    the odd scans       6 dB lower
 scans taken on the map                                    725              723              723
-given a place                                      723 (100%)        716 (99%)        697 (96%)
-on the right block                                  653 (90%)        644 (90%)        650 (93%)
-mean error                                               15 m             15 m             14 m
+given a place                                      723 (100%)        716 (99%)        698 (97%)
+on the right block                                  654 (90%)        644 (90%)        651 (93%)
+mean error                                               14 m             15 m             14 m
 median error                                             13 m             13 m             13 m
-nine in ten within                                       27 m             29 m             27 m
-seconds both had a place in                                     1,448 of 1,696   1,408 of 1,696
+nine in ten within                                       26 m             29 m             27 m
+seconds both had a place in                                     1,448 of 1,696   1,410 of 1,696
 on the same block as the even scans                                        78%              77%
-apart from them, at the median                                           5.8 m            5.9 m
-and nine times in ten within                                            21.9 m           22.6 m
+apart from them, at the median                                           5.9 m            6.0 m
+and nine times in ten within                                            21.8 m           22.1 m
 
 Located with --match signal
                                                the even scans    the odd scans       6 dB lower
 scans taken on the map                                    725              723              723
-given a place                                       543 (75%)        523 (72%)        468 (65%)
-on the right block                                  478 (88%)        458 (88%)        443 (95%)
+given a place                                       548 (76%)        526 (73%)        483 (67%)
+on the right block                                  486 (89%)        462 (88%)        458 (95%)
 mean error                                               16 m             17 m             15 m
 median error                                             14 m             14 m             13 m
 nine in ten within                                       29 m             32 m             29 m
-seconds both had a place in                                       850 of 1,696     793 of 1,696
-on the same block as the even scans                                        75%              78%
-apart from them, at the median                                           7.7 m            7.4 m
-and nine times in ten within                                            28.7 m           24.0 m
+seconds both had a place in                                       860 of 1,696     809 of 1,696
+on the same block as the even scans                                        76%              79%
+apart from them, at the median                                           7.7 m            7.3 m
+and nine times in ten within                                            28.3 m           23.4 m

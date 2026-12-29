@@ -102,7 +102,7 @@ from enodia.geotag import (
     geotagged_path,
     write_geotagged,
 )
-from enodia.merge import MergeError, format_merge, merge_maps
+from enodia.merge import MergeError, format_added, format_merge, merge_maps
 from enodia.monitor import WifiMonitor
 from enodia.netlog import (
     SCAN_EVENT,
@@ -149,6 +149,7 @@ from enodia.reconcile import (
     format_pace_check,
     format_pass_check,
     format_report,
+    plain_name,
     read_notebook,
     reconcile,
 )
@@ -1098,7 +1099,8 @@ def say_location(voice: BackgroundVoice, found: Location | None, lang: str, name
     """Say where you are, the crossing names in the language network names are read in.
 
     The same split the monitor makes: a crossing in Montevideo is no more English
-    than a network called "Casa Rivas" is.
+    than a network called "Casa Rivas" is. Whoever is there to hear it knows which of two
+    towns they are in, and that is not read out to them.
     """
     if found is None:
         voice.say("Not on the map", lang=lang)
@@ -1106,10 +1108,11 @@ def say_location(voice: BackgroundVoice, found: Location | None, lang: str, name
     place = found.place
     mark = found.corner
     if mark is None:
-        voice.say(f"{place.name_from} to {place.name_to}", lang=names)
+        start, end = map(plain_name, place.stretch)
+        voice.say(f"{start} to {end}", lang=names)
         voice.say(f"{round(place.fraction * 100)} percent", lang=lang)
     else:
-        voice.say(mark, lang=names)
+        voice.say(plain_name(mark), lang=names)
     if found.uncertain:
         voice.say("Uncertain", lang=lang)
 
@@ -2190,6 +2193,9 @@ def run_map(
                 print(f"{what} put in {map_file}, in place of the {gone} it had of it")
             else:
                 print(f"{what} added to {map_file}{', which had none' if args.replace else ''}")
+            told = format_added(known, read_sources(map_file), outing, notebook)
+            if told:
+                print(f"\n{told}")
             if result.gps is None:  # which knew where it was without the times of the corners
                 checked = check_corners(result, known)
                 if checked.off or checked.all_off:

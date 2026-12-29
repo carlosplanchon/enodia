@@ -194,6 +194,32 @@ def source_name(outing: str, log: FileRead, placed: Placing | None, places: obje
     return hashlib.sha256(spelled.encode("ascii")).hexdigest()[:16]
 
 
+def walk_of(outing: str, source: Source | None = None) -> str:
+    """Which walk an outing of a map is, by what it is called there and by its source, for the
+    same one to be known whatever its notebook said and whichever map it is in.
+
+    By the name it gave itself. One from before walks had a name is known by its log, whose
+    digest is of its lines and no others. The rest of what a map calls it is when its first
+    scan with a place was, and that is a matter of the notebook: with the first corner put
+    right it was another walk, and all of its scans went in twice. It is all there is to go by
+    where the map does not say which log it was, and `--map-upgrade` finds that out.
+    """
+    token = outing_token(outing)
+    if source is not None:
+        token = token or source.outing or source.log.sha256 or ""
+    return token or outing
+
+
+def outing_token(name: str) -> str:
+    """The token of the walk an outing of the map came from, or "" when its name has none.
+
+    The part of an outing's name the walk itself wrote. The date in front of it
+    is for the person reading the map, and it is the notebook's doing as much
+    as the walk's: it is when the first scan the notebook placed was taken.
+    """
+    return name.partition("/")[2]
+
+
 def captures_in(records: Iterable[LogRecord]) -> tuple[dict[str, Any], ...]:
     """What each run of a walk was made with, as its log says it, with the cycle it began at."""
     return tuple(

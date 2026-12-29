@@ -439,6 +439,28 @@ def test_what_else_a_scan_is_like_is_what_its_script_reports(monkeypatch):
     assert out.getvalue() == beside.read_text(encoding="utf-8")
 
 
+def shown_in_the_manual(section):
+    """What the manual says that the commands of one of its sections print, in order."""
+    manual = (SAMPLES.parent / "docs" / "cli.md").read_text(encoding="utf-8")
+    text = manual.partition(f"\n## {section}\n")[2].partition("\n## ")[0]
+    return re.findall(r"```text\n(.*?)```\n", text, flags=re.S)
+
+
+def assert_shows(printed, report):
+    """That a report is what was printed, but for what a line of three dots in it leaves out."""
+    for piece in filter(None, re.split(r"^\.\.\.\n", report, flags=re.M)):
+        _, there, printed = printed.partition(piece)
+        assert there == piece, piece
+
+
+def in_other_words(*said):
+    """The notebook of the second outing with some streets by other names, each after its own."""
+    notebook = (DOLORES_BUSY / "dolores-busy-notebook.txt").read_text(encoding="utf-8")
+    for street, other in zip(said[::2], said[1::2], strict=True):
+        notebook = notebook.replace(street, other)
+    Path("otherwise.txt").write_text(notebook, encoding="utf-8")
+
+
 @slow
 def test_the_manual_follows_an_answer_back_as_the_command_does(tmp_path, monkeypatch, capsys):
     # On the maps of the three outings put one after another, which is a map. What the manual
@@ -450,20 +472,37 @@ def test_the_manual_follows_an_answer_back_as_the_command_does(tmp_path, monkeyp
             for one in (f"{name}-outing.jsonl", f"{name}-notebook.txt"):
                 (tmp_path / one).symlink_to(folder / one)
     monkeypatch.chdir(tmp_path)
-    manual = (SAMPLES.parent / "docs" / "cli.md").read_text(encoding="utf-8")
-    section = manual.partition("\n## Following an answer back to its walks\n")[2]
-    shown = re.findall(r"```text\n(.*?)```\n", section.partition("\n## ")[0], flags=re.S)
+    # And one with the second outing by a notebook that has a street by another name.
+    Path("two.jsonl").write_bytes((DOLORES / "dolores-map.jsonl").read_bytes())
+    in_other_words("Carlos María Solari", "Solari")
+    second = ["--map-add", "dolores-busy-outing.jsonl", "otherwise.txt"]
+    assert cli.main([*second, "--map", "two.jsonl"]) == 0
+    capsys.readouterr()
     asked = (
-        ["--map-blame"],
-        ["--map-blame", "puig", "solari"],
-        ["--locate", "dolores-gps-outing.jsonl", "--at", "384", "--map-blame"],
+        ("map.jsonl", ["--map-blame"]),
+        ("map.jsonl", ["--map-blame", "puig", "solari"]),
+        ("two.jsonl", ["--map-blame", "puig", "solari"]),
+        ("map.jsonl", ["--locate", "dolores-gps-outing.jsonl", "--at", "384", "--map-blame"]),
     )
-    for flags, report in zip(asked, shown, strict=True):
-        assert cli.main(["--map", "map.jsonl", "--voice", "none", *flags]) == 0
-        rest = capsys.readouterr().out
-        for piece in filter(None, re.split(r"^\.\.\.\n", report, flags=re.M)):
-            _, there, rest = rest.partition(piece)
-            assert there == piece, piece
+    shown = shown_in_the_manual("Following an answer back to its walks")
+    for (mapa, flags), report in zip(asked, shown, strict=True):
+        assert cli.main(["--map", mapa, "--voice", "none", *flags]) == 0
+        assert_shows(capsys.readouterr().out, report)
+
+
+@slow
+def test_the_manual_says_what_two_maps_call_otherwise_as_the_command_does(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    Path("mine.jsonl").write_bytes((DOLORES / "dolores-map.jsonl").read_bytes())
+    in_other_words("Carlos María Solari", "Solari", "Treinta y Tres Orientales", "33 Orientales")
+    second = ["--map-add", str(DOLORES_BUSY / "dolores-busy-outing.jsonl"), "otherwise.txt"]
+    assert cli.main([*second, "--map", "maria.jsonl"]) == 0
+    capsys.readouterr()
+    assert cli.main(["--map-merge", "maria.jsonl", "--map", "mine.jsonl"]) == 0
+    _, report = shown_in_the_manual("Putting maps together")
+    assert_shows(capsys.readouterr().out, report)
 
 
 @slow
@@ -496,6 +535,35 @@ def test_where_a_run_is_that_was_had_to_go_otherwise_is_what_its_script_reports(
     importlib.import_module("check_handed").report(out)
     beside = DOLORES_GPS / "dolores-gps-handed.txt"
     assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
+@slow
+def test_what_two_cards_of_other_bands_make_of_one_map_is_what_its_script_reports(monkeypatch):
+    # The numbers the design notes give for a map that says what each of its scans listened on.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_cards").report(out)
+    assert out.getvalue() == (DOLORES_GPS / "dolores-gps-cards.txt").read_text(encoding="utf-8")
+
+
+@slow
+def test_whether_two_logs_are_found_to_be_of_one_walk_is_what_its_script_reports(monkeypatch):
+    # The numbers the design notes give for a walk that two laptops recorded, and for what the
+    # check of a map makes of it where nobody notices.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_together").report(out)
+    beside = DOLORES_GPS / "dolores-gps-together.txt"
+    assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
+@slow
+def test_what_somebody_elses_notebook_makes_of_a_map_is_what_its_script_reports(monkeypatch):
+    # The numbers the design notes give for a corner being where it is, whatever it is called.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_names").report(out)
+    assert out.getvalue() == (DOLORES_GPS / "dolores-gps-names.txt").read_text(encoding="utf-8")
 
 
 @slow

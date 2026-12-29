@@ -1,0 +1,817 @@
+"""What a map has by more than one name: a corner that two notebooks call otherwise, and a walk
+that two laptops recorded.
+
+A map keeps every walk as its own notebook had it, and what two of them have in common is
+nowhere in it. It is worked out here, out of the whole map, each time that one is read. So
+nothing that anybody noted is lost or put in the words of somebody else, two maps put together
+are the same file in whatever order (`enodia.merge`), and what is taken for one thing today can
+be told apart by a later Enodia with no map to bring up to date.
+
+A corner is a point on the ground, and its name is what somebody called it. The name was all
+there was of it, so a corner noted as "Rubio y Argentina" and as "Argentina y Rubio" was two,
+with two blocks to each side of it where there is one, and that of 18 de Julio and Artigas was
+the same in every town that has those two streets, which is most of them. Where it is known
+where they are, that is what tells one from another (`Corners`).
+
+A walk is somebody going down some streets once. Two laptops that went along are two logs, each
+with a name of its own, and what they heard is one thing that happened. Taken for two walks
+they agree as no two days do, and the map looks better than it is (`one_walk_each`).
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_left, bisect_right
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from itertools import pairwise
+from math import cos, inf, radians
+from statistics import fmean
+from typing import TYPE_CHECKING, NamedTuple
+
+from enodia.reconcile import canonical, folded, is_stop, named
+from enodia.sources import Source, walk_of
+from enodia.streets import BLOCK_M, EARTH_RADIUS_M, distance_metres
+
+if TYPE_CHECKING:
+    from enodia.fingerprint import Fingerprint, Place
+
+# Two corners no further apart than this are one, whatever each is called, unless a notebook has
+# the two of them.
+SAME_CORNER_M = 25.0
+# And no further apart than this they are one even so, since that is one spot to anybody: a
+# notebook that has a corner as "Rubio y Argentina" one time and as "Argentina y Rubio" another
+# has it at the coordinates of the one crossing.
+SAME_SPOT_M = 5.0
+# And two that are called the same are two where they are further apart than this.
+ANOTHER_PLACE_M = 200.0
+# How far from the line of a block a corner is that is still on that block.
+ON_THE_LINE_M = 15.0
+# How far from a corner another is that is around there, for a notebook that has the two of them
+# to say by the one which of two towns the other is of.
+AROUND_M = 5_000.0
+# A walk made to share has its first crossing at nought and nought, and the rest from there
+# (`enodia.anonymize.Shift`): nothing is said of where two corners are by how far apart these put
+# them. In degrees, and there is no street this near to that point.
+MADE_UP = 1.0
+
+# Two scans of two recordings were made at once where there is no more than this between them.
+AT_ONCE = timedelta(seconds=10)
+# And side by side where the one that heard less has at least this much of it in the other.
+HEARD_BY_BOTH = 0.5
+# How many of those it takes to say that two recordings were.
+LEAST_AT_ONCE = 5
+
+METRES_A_DEGREE = radians(EARTH_RADIUS_M)  # of latitude, and of longitude on the equator
+
+_Where = tuple[float, float]
+# One time down a block, as one notebook has it: which notebook that is, which pass, and the two
+# names, folded and in order.
+_Block = tuple[str, str, tuple[str, str]]
+
+
+class _End(NamedTuple):
+    """What a block says of where one of its ends is."""
+
+    # How far that is carried from its nearest scan, in how far apart the two scans are that it
+    # goes by. The less, the surer.
+    far: float
+    where: _Where
+    # And of a block with all of its scans in one spot, where that is, and how far from there the
+    # end can be, in metres.
+    within: float = 0.0
+
+
+# What a notebook says of where a corner is: how far from there it can be, in metres, which is
+# nothing where it says it, the place, and which notebook that is.
+_Said = tuple[float, _Where, str]
+# And which corner it was found to mean by that, of the ones noted. There is no place where it
+# says nothing of that.
+_Meant = tuple[float, _Where | None, int]
+# When a notebook has its say: whether the walk was given, when it was begun, and its name.
+_Turn = tuple[bool, float, str]
+
+
+def as_one(
+    prints: Sequence[Fingerprint], sources: Mapping[str, Source] | None = None
+) -> list[Fingerprint]:
+    """The fingerprints of a map with each corner and each walk in it under one name.
+
+    Every one that goes by another than its own for that says what it is `as_written`. The rest
+    are the very ones that were given. `sources` are those of the map, for a corner to go by
+    what its owner calls it and not by what somebody does whose walk they were given.
+    """
+    corners = Corners(prints, sources)
+    return one_walk_each([corners.placed(one) for one in prints])
+
+
+# --- Which corner is which -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Noted:
+    """A corner as the notebooks that have one name for it have it."""
+
+    where: _Where | None
+    about: _Where | None  # some place that is there, or no further than a block is long
+    notebooks: set[str]
+
+
+@dataclass(frozen=True)
+class Corner:
+    """A corner as the map has it: what it goes by there, and where it is."""
+
+    name: str
+    where: _Where | None
+
+
+@dataclass(frozen=True)
+class _Part:
+    """A block of a notebook, or as much of it as goes from one corner of the map to the next."""
+
+    start: str
+    end: str
+    first: float
+    last: float
+
+
+class Corners:
+    """The corners of a map, each of them once, by where they are.
+
+    Each notebook has some, by the names it calls them. Two of one name are one corner, unless
+    they are `ANOTHER_PLACE_M` apart, and then they are of two towns. Two of other names are one
+    where they are `SAME_CORNER_M` from one another or nearer, the nearest first, and not two
+    that one same notebook has, unless in one spot (`SAME_SPOT_M`): whoever noted both knew them
+    for two. All of it goes by what the map says and never by the order it says it in, so two
+    maps put together have the same corners whichever was put into which.
+
+    Whoever does not note every corner has a block of three where another has three, and those
+    are three for the two of them (`_on_the_way`).
+
+    It goes by the name that the oldest notebook that has it has for it, or by that of another
+    where more of the blocks that end there are down a street by their names with that one
+    (`_called`). Those of walks that somebody gave have a say only where there are no others. So
+    a map goes on calling its corners what it did when another walk goes into it, of a friend or
+    of one's own. Where two of one name are two corners, the oldest keeps it, and each of the
+    others has where it is after it, as a notebook writes that (`TOLD_APART`).
+
+    One that has no coordinates in any notebook, or made up ones (`MADE_UP`), is what it is
+    called, and nothing else is known of it. Of two of a name that have, it is the one that the
+    rest of the notebook that says nothing of that is around (`_by_name_alone`).
+    """
+
+    def __init__(
+        self,
+        prints: Iterable[Fingerprint],
+        sources: Mapping[str, Source] | None = None,
+        whole: bool = False,
+    ) -> None:
+        self._whole = whole  # with each block of a notebook left as long as it has it
+        self._given = {name for name, one in (sources or {}).items() if one.given_by}
+        blocks: dict[_Block, list[Place]] = {}
+        # In which order the notebooks have a say: one's own, and then by when each was begun.
+        self._turn: dict[str, _Turn] = {}
+        for one in prints:
+            said, notebook = one.as_written, notebook_of(one)
+            blocks.setdefault((notebook, said.walk, said.place.key), []).append(said.place)
+            when = inf if one.time is None else one.time.timestamp()
+            turn = notebook in self._given, when, notebook
+            self._turn[notebook] = min(turn, self._turn.get(notebook, turn))
+        ends = {block: _ends_of(places) for block, places in blocks.items()}
+        self._around: dict[str, set[_Where]] = {}  # where each notebook has any of its corners
+        for (notebook, *_), both in ends.items():
+            self._around.setdefault(notebook, set()).update(end.where for end in both if end)
+        # What each notebook has of each corner, by name: how it writes that, and what each of its
+        # blocks that end there says of where it is.
+        self._words: dict[tuple[str, str], str] = {}
+        told: dict[str, dict[str, list[_End]]] = {}
+        for (notebook, walk, key), places in blocks.items():
+            written = min(one.stretch for one in places)
+            for name, spelled, end in zip(key, written, ends[notebook, walk, key], strict=True):
+                words = self._words.setdefault((name, notebook), spelled)
+                self._words[name, notebook] = min(words, spelled)
+                there = told.setdefault(name, {}).setdefault(notebook, [])
+                there += [end] if end else []
+        self._noted: list[_Noted] = []  # each corner that some have by a name, name by name
+        # Which of those a notebook means by a name. It is one, but for whoever has been to two
+        # towns with a corner of that name in both.
+        self._meant: dict[tuple[str, str], list[_Meant]] = {}
+        named = {name: self._note(name, told[name]) for name in sorted(told)}
+        self._by_name_alone(told, named)
+        self._first = self._found_to_be_one()
+        # From which corner to which each block goes, and every two that somebody has been from
+        # the one to the other of.
+        goes = {block: self._ends_in_the_map(block, ends[block]) for block in blocks}
+        self._walked = {frozenset(both) for both in goes.values() if both[0] != both[1]}
+        self._corners = self._each_once()
+        self._north = sorted(
+            (one.where, at) for at, one in self._corners.items() if one.where is not None
+        )
+        self._ways: dict[tuple[int, int], tuple[tuple[float, int], ...]] = {}
+        self._parts = {block: self._as_the_map_has(block, *both) for block, both in goes.items()}
+
+    def _rank(self, notebooks: Collection[str]) -> tuple[int, int]:
+        """How much a thing has going for it that these notebooks say: how many of them are of
+        one's own walks, and then how many there are."""
+        return len(set(notebooks) - self._given), len(notebooks)
+
+    def _note(self, name: str, told: Mapping[str, Sequence[_End]]) -> range:
+        """Every corner that some notebooks have by one name, by where each says that it is, and
+        which of those noted they are."""
+        known: list[_Said] = []
+        for notebook, ends in told.items():
+            sure: list[_Where] = []
+            # The one that is to be believed the most, and any that is not where that one is. Not
+            # one that is carried further than the scans it is carried from reach, which on a
+            # road that bends can be anywhere.
+            for far, where, within in sorted(ends):
+                if within:
+                    known.append((within, where, notebook))
+                elif not sure or (
+                    far <= 1.0
+                    and all(distance_metres(*where, *other) > ANOTHER_PLACE_M for other in sure)
+                ):
+                    sure.append(where)
+            known += [(0.0, where, notebook) for where in sure]
+        first = len(self._noted)
+        for at, some in enumerate(_by_place(known) or [[]], first):
+            for within, where, notebook in some:
+                self._meant.setdefault((name, notebook), []).append((within, where, at))
+            here = _middle([where for within, where, _ in some if not within])
+            about = some[0][1] if some else None
+            self._noted.append(_Noted(here, about, {notebook for *_, notebook in some}))
+        return range(first, len(self._noted))
+
+    def _by_name_alone(
+        self, told: Mapping[str, Mapping[str, Sequence[_End]]], named: Mapping[str, Sequence[int]]
+    ) -> None:
+        """Which corner a notebook means by a name, where it says nothing of where that is.
+
+        There is the name, and that the corners of a notebook are near one another. So where two
+        have it, it is the one that has the most of the others of that notebook around: of those
+        that it has the place of, or if it has that of none, of those that are the only ones of
+        their name. With neither, the first of them is the one that the map has the most of, which
+        is the likely one, and the rest are by where that is. Each name by itself went to the town
+        with more walks by it, and one walk of somebody with no coordinates was in two towns.
+        """
+        rank = [self._rank(one.notebooks) for one in self._noted]
+        best = {name: max(rank[at] for at in ones) for name, ones in named.items()}
+        silent: dict[str, list[str]] = {}
+        for name in sorted(named, key=lambda name: best[name], reverse=True):
+            for notebook, ends in told[name].items():
+                if not ends:
+                    silent.setdefault(notebook, []).append(name)
+        for notebook, names in sorted(silent.items()):
+            alone = [self._noted[named[name][0]] for name in names if len(named[name]) == 1]
+            around = self._around[notebook] or {one.about for one in alone if one.about}
+            for name in names:
+                at = max(named[name], key=lambda at: (self._among(at, around), rank[at]))
+                self._meant[name, notebook] = [(inf, None, at)]
+                self._noted[at].notebooks.add(notebook)
+                about = self._noted[at].about
+                if about and not around:
+                    around = {about}
+
+    def _among(self, at: int, around: Collection[_Where]) -> tuple[int, float]:
+        """How many of some places one of the corners noted has around, and how near the nearest
+        of them is, which is more the nearer it is."""
+        about = self._noted[at].about
+        if about is None or not around:
+            return 0, 0.0
+        away = [distance_metres(*about, *one) for one in around]
+        return sum(metres <= AROUND_M for metres in away), -min(away)
+
+    def _found_to_be_one(self) -> list[int]:
+        """The first of the ones that each of the corners noted is one with."""
+        first = list(range(len(self._noted)))
+        notebooks = [set(one.notebooks) for one in self._noted]
+
+        def the_first(at: int) -> int:
+            while first[at] != at:
+                at = first[at]
+            return at
+
+        north = sorted(
+            (one.where, at) for at, one in enumerate(self._noted) if one.where is not None
+        )
+        near = []
+        for at, (here, one) in enumerate(north):
+            for beside in range(at + 1, len(north)):
+                there, other = north[beside]
+                if (there[0] - here[0]) * METRES_A_DEGREE > SAME_CORNER_M:
+                    break  # and no more of them is as near, since they go north
+                away = distance_metres(*here, *there)
+                if away <= SAME_CORNER_M:
+                    near.append((away, min(one, other), max(one, other)))
+        for away, one, other in sorted(near):
+            one, other = the_first(one), the_first(other)
+            if one != other and (away <= SAME_SPOT_M or not notebooks[one] & notebooks[other]):
+                first[other] = one
+                notebooks[one] |= notebooks[other]
+        return [the_first(at) for at in first]
+
+    def _each_once(self) -> dict[int, Corner]:
+        """Each corner of the map, by the first of the ones noted that are it."""
+        said: dict[int, set[tuple[_Turn, str]]] = {}
+        where: dict[int, list[tuple[bool, _Turn, _Where]]] = {}
+        for (name, notebook), there in self._meant.items():
+            turn = self._turn[notebook]
+            for within, place, at in there:
+                said.setdefault(self._first[at], set()).add((turn, self._words[name, notebook]))
+                if place is not None:
+                    where.setdefault(self._first[at], []).append((within > 0, turn, place))
+        names = self._called(said)
+        namesakes: dict[str, list[int]] = {}
+        for _, at in sorted((min(those), at) for at, those in said.items()):
+            namesakes.setdefault(folded(names[at]), []).append(at)
+        corners: dict[int, Corner] = {}
+        taken = set(namesakes)  # what the first of each goes by, for no other to be called so
+        for those in namesakes.values():
+            for nth, at in enumerate(those):
+                name, places = names[at], sorted(where.get(at, ()))
+                if nth:
+                    # There are two of a name only where each has a place. By that of the first to
+                    # have it, for it to be called the same after one more walk, which moves the
+                    # middle of all of them.
+                    name = _told_apart(name, places[0][2], taken)
+                    taken.add(folded(name))
+                corners[at] = Corner(name, _middle([one for vague, _, one in places if not vague]))
+        return corners
+
+    def _called(self, said: Mapping[int, Collection[tuple[_Turn, str]]]) -> dict[int, str]:
+        """What each corner goes by, of what the notebooks that have it call it, each with whose
+        turn it is before whose.
+
+        By the first of them. But a corner is two streets, and a block is down the one that the
+        names of its two ends have in common (`named`). With one end by a notebook that has
+        "Rubio y Alfa" and the other by one that has "Avenida Rubio y Bravo" it is down none,
+        though it is down one for either of the two. So a corner goes by another of its names
+        where that puts more of the blocks that end there down a street. Each time that one does
+        there are more of them that are, so there is an end to it.
+        """
+        beside: dict[int, set[int]] = {}
+        for one, other in self._walked:
+            beside.setdefault(one, set()).add(other)
+            beside.setdefault(other, set()).add(one)
+        # Of whoever was given a walk, only where there is nobody else.
+        able = {
+            at: [words for turn, words in sorted(those) if turn[0] == min(those)[0][0]]
+            for at, those in said.items()
+        }
+        names = {at: words[0] for at, words in able.items()}
+
+        def down_a_street(at: int, name: str) -> int:
+            ways = (named(name, names[other]) for other in beside.get(at, ()))
+            return sum(bool(street and start) for street, start, _ in ways)
+
+        settled = False
+        while not settled:
+            settled = True
+            for at in sorted(able):
+                best = max(able[at], key=lambda name: down_a_street(at, name))
+                if down_a_street(at, best) > down_a_street(at, names[at]):
+                    names[at], settled = best, False
+        return names
+
+    def _ends_in_the_map(
+        self, block: _Block, ends: tuple[_End | None, _End | None]
+    ) -> tuple[int, int]:
+        """Which corners of the map a block of a notebook goes from and to."""
+        notebook, _, key = block
+
+        def corner(name: str, end: _End | None) -> int:
+            def away(meant: _Meant) -> float:
+                _, where, _ = meant
+                return 0.0 if where is None or end is None else distance_metres(*where, *end.where)
+
+            return self._first[min(self._meant[name, notebook], key=away)[2]]
+
+        return corner(key[0], ends[0]), corner(key[1], ends[1])
+
+    def _as_the_map_has(self, block: _Block, here: int, there: int) -> tuple[_Part, ...]:
+        """A block of a notebook in the words of the map, from its first end to its second, or
+        nothing where those are its own."""
+        *_, key = block
+        passed = () if self._whole else self._on_the_way(here, there)
+        names = [self._corners[at].name for at in (here, *(at for _, at in passed), there)]
+        if not passed and tuple(map(folded, names)) == key:
+            return ()
+        shares = [0.0, *(share for share, _ in passed), 1.0]
+        return tuple(
+            _Part(one, other, first, last)
+            for (one, other), (first, last) in zip(pairwise(names), pairwise(shares), strict=True)
+        )
+
+    def _on_the_way(self, here: int, there: int) -> tuple[tuple[float, int], ...]:
+        """The corners of the map that somebody passes going from one to another in a straight
+        line, in order, each with how much of the way there it is.
+
+        Only the ones that somebody has gone from, or to, along that same line, which is what
+        makes a street of it. A corner that is only near the line is of another street, or of
+        none of them where somebody noted the station they left from and the one they got off
+        at, thirty kilometres on.
+        """
+        start, end = self._corners[here].where, self._corners[there].where
+        if start is None or end is None:
+            return ()
+        if (here, there) in self._ways:
+            return self._ways[here, there]
+        near = self._beside(start, end)
+        along = {here, there, *(at for _, at in near)}
+        self._ways[here, there] = tuple(
+            (share, at)
+            for share, at in near
+            if any(frozenset((at, other)) in self._walked for other in along)
+        )
+        return self._ways[here, there]
+
+    def _beside(self, start: _Where, end: _Where) -> list[tuple[float, int]]:
+        """The corners that are near the straight line from one place to another, in order, and
+        not near either of the two, where one that is a little to a side can be of any street."""
+        wide = METRES_A_DEGREE * cos(radians(start[0]))
+        east, north = (end[1] - start[1]) * wide, (end[0] - start[0]) * METRES_A_DEGREE
+        square = east * east + north * north
+        long = square**0.5
+        slack = ON_THE_LINE_M / METRES_A_DEGREE
+        low = bisect_left(self._north, min(start[0], end[0]) - slack, key=lambda one: one[0][0])
+        high = bisect_right(self._north, max(start[0], end[0]) + slack, key=lambda one: one[0][0])
+        found = []
+        for (lat, lon), at in self._north[low:high]:
+            x, y = (lon - start[1]) * wide, (lat - start[0]) * METRES_A_DEGREE
+            along, beside = x * east + y * north, abs(x * north - y * east)
+            if (
+                beside <= ON_THE_LINE_M * long
+                and SAME_CORNER_M * long < along < square - SAME_CORNER_M * long
+            ):
+                found.append((along / square, at))
+        return sorted(found)
+
+    def placed(self, one: Fingerprint) -> Fingerprint:
+        """A fingerprint where it is, by the corners of the map, or as it was written where that
+        is by those."""
+        said = one.as_written
+        place = said.place
+        parts = self._parts[notebook_of(said), said.walk, place.key]
+        if not parts:
+            return said
+        at = sum(place.fraction > part.first for part in parts[1:])
+        part = parts[at]
+        long = part.last - part.first
+        start, end, fraction = canonical(part.start, part.end, (place.fraction - part.first) / long)
+        length = None if place.length_m is None else place.length_m * long
+        there = replace(place, name_from=start, name_to=end, fraction=fraction, length_m=length)
+        # A pass is of one block, and what was one down a block of three is three.
+        walk = said.walk if len(parts) == 1 or not said.walk else f"{said.walk}/{at + 1}"
+        return replace(said, place=there, walk=walk, written=said)
+
+    def noted(self) -> dict[Corner, dict[str, str]]:
+        """What each notebook that has a corner calls it, for each of those of the map."""
+        found: dict[Corner, dict[str, str]] = {}
+        for (name, notebook), there in self._meant.items():
+            for *_, at in there:
+                corner = self._corners[self._first[at]]
+                found.setdefault(corner, {})[notebook] = self._words[name, notebook]
+        return found
+
+
+def _by_place(said: Iterable[_Said]) -> list[list[_Said]]:
+    """What some notebooks say of where they have a corner of one name, for each that there is.
+
+    The ones that say where it is go first, and are of one where they are no further apart than
+    `ANOTHER_PLACE_M`. One that says no more than how far from some place it can be means the
+    nearest of those that are no further, and where there is none it is another. By the name
+    alone, a block with one scan on it went to the town next door that has a corner called so.
+    """
+    places: list[list[_Said]] = []
+    for one in sorted(said):
+        within, where, _ = one
+        near = [
+            (away, nth)
+            for nth, (first, *_) in enumerate(places)
+            if (away := distance_metres(*first[1], *where)) <= ANOTHER_PLACE_M + within + first[0]
+        ]
+        if near:
+            places[min(near)[1]].append(one)
+        else:
+            places.append([one])
+    return places
+
+
+def _told_apart(name: str, where: _Where, taken: Collection[str]) -> str:
+    """The name of a corner that another one has, with where this one is after it: to a kilometre,
+    which tells two towns apart, or as near as it takes for no other to be called so."""
+    said = name
+    for digits in range(2, 7):
+        said = f"{name} @ {where[0]:.{digits}f}, {where[1]:.{digits}f}"
+        if folded(said) not in taken:
+            break
+    return said
+
+
+def notebook_of(one: Fingerprint) -> str:
+    """What says which notebook a fingerprint was placed by, the same for all that were."""
+    return one.source or one.as_written.outing
+
+
+def on_the_ground(place: Place) -> _Where | None:
+    """The coordinates of a place, where it has any and they are not made up ones."""
+    where = place.coordinates
+    return None if where is None or max(map(abs, where)) <= MADE_UP else where
+
+
+def _middle(places: Sequence[_Where]) -> _Where | None:
+    """Halfway between some places, or None where there are none."""
+    if not places:
+        return None
+    return fmean(sorted(lat for lat, _ in places)), fmean(sorted(lon for _, lon in places))
+
+
+def _ends_of(places: Iterable[Place]) -> tuple[_End | None, _End | None]:
+    """Where the two corners of a block of a notebook are, by where the scans on it are.
+
+    A map has where each scan was and not where each corner is. A scan is on the line from the
+    one to the other, at the share of the way that it says, so two of them say where both ends
+    are. The nearest to an end does, carried the rest of the way as it goes from there to the
+    next one that is as far from it as that is, since a block that was drawn as it bends goes on
+    as it goes there and not as it does on the whole.
+
+    One scan alone, or all of them in one spot, says of an end that it is no further from there
+    than that much of the length of the block.
+    """
+    places = list(places)
+    known = sorted((one.fraction, where) for one in places if (where := on_the_ground(one)))
+    if not known:
+        return None, None
+    if is_stop(*places[0].stretch):  # all of it at the corner, whatever share of it each says
+        return _End(0.0, known[0][1]), _End(0.0, known[0][1])
+    long = max(BLOCK_M if one.length_m is None else one.length_m for one in places)
+
+    def carried(along: Sequence[tuple[float, _Where]], to: float) -> _End:
+        (share, where), last = along[0], along[-1]
+        short = abs(to - share)
+        if not short:
+            return _End(0.0, where)
+        beyond, there = next((one for one in along if abs(one[0] - share) >= short), last)
+        if beyond == share:
+            return _End(inf, where, short * long)
+        far = (to - share) / (beyond - share)
+        carried_to = where[0] + far * (there[0] - where[0]), where[1] + far * (there[1] - where[1])
+        return _End(abs(far), carried_to)
+
+    return carried(known, 0.0), carried(known[::-1], 1.0)
+
+
+def in_the_words_of(own: Sequence[Fingerprint], others: Sequence[Fingerprint]) -> list[Fingerprint]:
+    """Some fingerprints of a map with each corner called what the notebook that `own` were placed
+    by calls it, for a walk to be set against them block by block as its notebook has it.
+
+    A block that it has in one piece and they have in two is not one that they went down.
+    """
+    corners = Corners([*own, *others], whole=True)
+    notebook = notebook_of(own[0]) if own else ""
+    names = {
+        folded(corner.name): words[notebook]
+        for corner, words in corners.noted().items()
+        if notebook in words
+    }
+    its_own = set(map(folded, names.values()))
+
+    def called(name: str) -> str:
+        said = names.get(folded(name))
+        if said is None:  # and one of a name of its own that is somewhere else is not that one
+            said = f"{name} (another)" if folded(name) in its_own else name
+        return said
+
+    found = []
+    for one in one_walk_each([corners.placed(each) for each in others]):
+        place = one.place
+        first, second = map(called, place.stretch)
+        start, end, fraction = canonical(first, second, place.fraction)
+        if (start, end) != place.stretch:
+            there = replace(place, name_from=start, name_to=end, fraction=fraction)
+            one = replace(one, place=there, written=one.as_written)
+        found.append(one)
+    return found
+
+
+# --- Which walk is which -------------------------------------------------------
+
+
+class _Names:
+    """Names, some of which are of one thing, which goes by the first of them in order."""
+
+    def __init__(self) -> None:
+        self._other: dict[str, str] = {}
+
+    def of(self, name: str) -> str:
+        while name in self._other:
+            name = self._other[name]
+        return name
+
+    def join(self, one: str, other: str) -> None:
+        first, second = sorted((self.of(one), self.of(other)))
+        if first != second:
+            self._other[second] = first
+
+
+def one_walk_each(prints: Sequence[Fingerprint]) -> list[Fingerprint]:
+    """The fingerprints of a map with each walk in it once, by whatever names it has.
+
+    A walk goes by two where each half of it had a notebook of its own, or where two maps were
+    put together and the better of its two notebooks began at a later corner (`enodia.merge`).
+    Those are of one log, and say so. And it goes by two where two laptops went along, which are
+    two logs. Those are of one walk where, of the time that both were recording, they were
+    side by side for the most of it (`side_by_side`), by what the two heard and not by what the
+    notebooks say, since each may have its own. It is one outing all the same, and to count it
+    for two is to have more days on a street than anybody went down it.
+
+    Two people who set out together and part are two walks. What they went down together is one
+    pass, all the same, and each of the others is one for each.
+    """
+    recordings: dict[str, list[Fingerprint]] = {}
+    outings, walks = _Names(), _Names()
+    for one in prints:
+        name = one.as_written.outing
+        if name:
+            recording = recordings.setdefault(walk_of(name), [])
+            if recording:
+                outings.join(recording[0].as_written.outing, name)
+            recording.append(one)
+    for one, other in _during_each_other(recordings.values()):
+        both = side_by_side(one, other)
+        if both.all_along:
+            outings.join(one[0][1].as_written.outing, other[0][1].as_written.outing)
+        for walk, beside in both.passes:
+            walks.join(walk, beside)
+    found = []
+    for one in prints:
+        outing, walk = outings.of(one.as_written.outing), walks.of(one.walk)
+        if (outing, walk) != (one.outing, one.walk):
+            one = replace(one, outing=outing, walk=walk, written=one.as_written)
+        found.append(one)
+    return found
+
+
+# The scans of one recording that say when they were taken, in order.
+_Timed = Sequence[tuple[datetime, "Fingerprint"]]
+
+
+def made_beside(
+    prints: Iterable[Fingerprint], log: Iterable[Fingerprint]
+) -> tuple[frozenset[str], frozenset[str]]:
+    """What of a map was recorded beside a log that has no place in it: which outings are of its
+    very walk, and which passes were made with whoever made it. With "" among either, for what
+    of the map says no name of its own.
+
+    `log` is its scans as fingerprints of nowhere. Two laptops went along and one of the two logs
+    is in the map: a scan of the other finds what the first heard that very second, a metre away.
+    """
+    scans = _in_order(log)
+    outings, walks = set(), set()
+    recordings: dict[str, list[Fingerprint]] = {}
+    for one in prints:
+        recordings.setdefault(walk_of(one.as_written.outing), []).append(one)
+    for some in recordings.values():
+        timed = _in_order(some)
+        if not timed or not scans:
+            continue
+        sides = _set_beside(timed, scans)
+        if sides.all_along:
+            outings.add(some[0].outing)
+        long = Counter(one.walk for one in some)
+        during = Counter(one.walk for _, one in sides.ours)
+        walks |= {
+            walk
+            for (walk, _), many in sides.beside.items()
+            if many >= LEAST_AT_ONCE
+            and 2 * many >= sides.met[walk, ""]
+            and 2 * during[walk] >= long[walk]
+        }
+    return frozenset(outings), frozenset(walks)
+
+
+def _in_order(some: Iterable[Fingerprint]) -> _Timed:
+    timed = ((one.time, one) for one in some if one.time is not None)
+    return sorted(timed, key=lambda each: each[0])
+
+
+def _during_each_other(
+    recordings: Iterable[Iterable[Fingerprint]],
+) -> Iterable[tuple[_Timed, _Timed]]:
+    """Every two recordings of a map that were going on at one time."""
+    going = []
+    for some in recordings:
+        timed = _in_order(some)
+        if timed:
+            going.append((timed[0][0], timed[-1][0], timed[0][1].outing, timed))
+    going.sort(key=lambda one: one[:3])
+    for at, (_, ended, _, one) in enumerate(going):
+        for began, _, _, other in going[at + 1 :]:
+            if began > ended:
+                break  # nor had any of the ones after it, which began later
+            yield one, other
+
+
+@dataclass(frozen=True)
+class _Sides:
+    """Two recordings set against one another: how many scans of each pass of the one were taken
+    at once with one of each pass of the other, and how many of those heard the same."""
+
+    met: Counter[tuple[str, str]]
+    beside: Counter[tuple[str, str]]
+    all_along: bool  # whether they are of one walk
+    ours: _Timed  # of the first, the scans that were taken while both were going on
+
+
+def _set_beside(one: _Timed, other: _Timed) -> _Sides:
+    """Whether two recordings were made by the same people, down the same streets at once.
+
+    Of the one with the fewest scans while both were going on, each is set against the one of
+    the other that is nearest to it in time. Of two that went side by side the one that heard
+    less has most of it in the other, whatever cards they had (`heard_by_both`). In the scans
+    of Dolores that is 0.8 of it at the median at a second of one another, and no less where
+    one of the two is made to hear a third of what it did, or one band and not the other. At
+    25 to 50 metres it is some 0.4, at more than 50 it is 0.2 at the most, and past a hundred
+    there is none.
+
+    Of one walk are two where that is so of most of the time that both were going on, and that
+    was the most of the time of one of them: one laptop is turned on after the other, or runs
+    out of battery before it. Whoever somebody meets on the way is not on their walk, and what
+    they went down together is what was.
+    """
+    began, ended = max(one[0][0], other[0][0]), min(one[-1][0], other[-1][0])
+    ours, theirs = ([each for each in some if began <= each[0] <= ended] for some in (one, other))
+    turned = len(theirs) < len(ours)
+    few, many = (theirs, ours) if turned else (ours, theirs)
+    times = [when for when, _ in many]
+    met: Counter[tuple[str, str]] = Counter()
+    beside: Counter[tuple[str, str]] = Counter()
+    for when, each in few:
+        at = bisect_left(times, when)
+        away, near = min(
+            (abs(times[nth] - when), nth) for nth in (at - 1, at) if 0 <= nth < len(times)
+        )
+        that = many[near][1]
+        share = heard_by_both(each, that)
+        if share is None or away > AT_ONCE:
+            continue
+        passes = (that.walk, each.walk) if turned else (each.walk, that.walk)
+        met[passes] += 1
+        if share >= HEARD_BY_BOTH:
+            beside[passes] += 1
+    most = max(len(ours) / len(one), len(theirs) / len(other))
+    both = met.total()
+    all_along = both >= LEAST_AT_ONCE and 2 * beside.total() >= both and most >= 0.5
+    return _Sides(met, beside, all_along, ours)
+
+
+@dataclass(frozen=True)
+class SideBySide:
+    """What two recordings have to do with one another: whether they are of one walk, and which
+    of the passes of each are one."""
+
+    all_along: bool = False
+    passes: tuple[tuple[str, str], ...] = ()
+
+
+def side_by_side(one: _Timed, other: _Timed) -> SideBySide:
+    """Whether two recordings are of one walk (`_set_beside`), and which passes of the two are
+    one: those that have more of one another than of any other, and at least half of what the
+    shorter of them is.
+
+    Two people noted the same corner some seconds apart, so the last scans of a block for one
+    are the first of the next for the other, and are no more than that. Of two that were not on
+    one walk it takes as many scans as it does of any two to say so (`LEAST_AT_ONCE`).
+    """
+    sides = _set_beside(one, other)
+    long = Counter(each.walk for _, each in one)
+    wide = Counter(each.walk for _, each in other)
+    first: dict[str, tuple[int, str]] = {}
+    second: dict[str, tuple[int, str]] = {}
+    for (ours, theirs), many in sides.beside.items():
+        if ours and theirs:
+            first[ours] = max(first.get(ours, (0, "")), (many, theirs))
+            second[theirs] = max(second.get(theirs, (0, "")), (many, ours))
+    passes = tuple(
+        (ours, theirs)
+        for ours, (many, theirs) in sorted(first.items())
+        if second[theirs] == (many, ours)
+        and 2 * many >= min(long[ours], wide[theirs])
+        and (sides.all_along or many >= LEAST_AT_ONCE)
+    )
+    return SideBySide(sides.all_along, passes)
+
+
+def heard_by_both(one: Fingerprint, other: Fingerprint) -> float | None:
+    """How much of what the one of two scans that heard less had in view the other had too.
+
+    Of what each could have heard: a network on a channel that the other one never listened on
+    is no more there than it is not (`Fingerprint.listened_on`). None where one of the two heard
+    nothing at all that the other could have.
+    """
+    mine = one.keys if other.listened_on is None else one.keys_on(other.listened_on)
+    theirs = other.keys if one.listened_on is None else other.keys_on(one.listened_on)
+    both = one.keys & other.keys
+    fewer = min(len(mine | both), len(theirs | both))
+    return len(both) / fewer if fewer else None

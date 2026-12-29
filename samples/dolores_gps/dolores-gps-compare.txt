@@ -45,17 +45,17 @@ Where a run had you with each
   Each log gone through as --locate --watch goes through its scans.
 
   Second by second through the time both scanned, each by its last answer unless that was
-  over 10 s old: both had you somewhere in 1,343 of the 1,696 seconds, A alone in 58, B
-  alone in 37 and neither in 258. Where both did, they had you on the same block in 1,039
-  (77%), and 6 m apart at the median, within 23 m nine times in ten.
+  over 10 s old: both had you somewhere in 1,356 of the 1,696 seconds, A alone in 55, B
+  alone in 32 and neither in 253. Where both did, they had you on the same block in 1,050
+  (77%), and 6 m apart at the median, within 22 m nine times in ten.
 
   Against the GPS, the scans taken on the map:
                                                      A                 B
   scans                                            725               723
-  given a place                              702 (97%)         687 (95%)
-  on the right block                         646 (92%)         642 (93%)
+  given a place                              707 (98%)         691 (96%)
+  on the right block                         652 (92%)         646 (93%)
   mean error                                      14 m              14 m
-  median error                                    12 m              12 m
+  median error                                    11 m              12 m
   nine in ten within                              26 m              27 m
   given a place off the map                   6 of 120          7 of 121
 

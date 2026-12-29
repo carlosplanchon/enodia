@@ -1,0 +1,17 @@
+The third outing on December's map: 1448 scans taken where it knows.
+
+Each saying what it listened on
+                           given a place   on the right block   mean error   median error   nine in ten within
+both with both bands          1411 (97%)           1316 (93%)         13 m           12 m                 24 m
+the map with 2.4 GHz          1429 (99%)           1281 (90%)         15 m           13 m                 28 m
+  a block with each           1411 (97%)           1292 (92%)         13 m           11 m                 24 m
+  a pass with each            1422 (98%)           1316 (93%)         13 m           12 m                 24 m
+the scans with 2.4 GHz        1429 (99%)           1281 (90%)         15 m           13 m                 28 m
+
+Without that
+                           given a place   on the right block   mean error   median error   nine in ten within
+both with both bands          1411 (97%)           1313 (93%)         13 m           12 m                 24 m
+the map with 2.4 GHz          1125 (78%)            978 (87%)         17 m           13 m                 32 m
+  a block with each           1342 (93%)           1191 (89%)         15 m           11 m                 28 m
+  a pass with each            1416 (98%)           1311 (93%)         13 m           12 m                 25 m
+the scans with 2.4 GHz        1265 (87%)           1158 (92%)         16 m           14 m                 29 m

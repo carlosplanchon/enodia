@@ -366,8 +366,10 @@ def test_the_other_half_of_a_walk_stays_when_one_is_put_right(tmp_path):
     mapa = tmp_path / "mapa.jsonl"
     for note in (first, second):
         add_to_map(mapa, log, note)
-    halves = {one.outing: one.source for one in read_map(mapa)}
+    known = read_map(mapa)
+    halves = {one.as_written.outing: one.source for one in known}
     mine, other = halves.values()
+    assert len({one.outing for one in known}) == 1  # it is one walk, by either of its names
     # Ten seconds more of the walk are now of the first half, and the map has them of the
     # other: two scans, that go where the notebook that was put right has them, since each of
     # them was heard once.
@@ -376,7 +378,7 @@ def test_the_other_half_of_a_walk_stays_when_one_is_put_right(tmp_path):
     assert many == 23
     now = read_map(mapa)
     assert len({one.time for one in now}) == len(now) == 33
-    assert {one.outing for one in now} == halves.keys() and name in halves
+    assert {one.as_written.outing for one in now} == halves.keys() and name in halves
     said = read_sources(mapa)
     assert other in said and mine not in said
     # It went over a part of the other as well, and that has no scan without a place for it.

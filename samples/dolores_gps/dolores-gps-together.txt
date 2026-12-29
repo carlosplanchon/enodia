@@ -1,0 +1,19 @@
+
+How much of the time one is found beside the other
+                           the same card   10 dB lower   2.4 GHz alone
+0 s behind                           97%           97%             94%
+5 s behind                           74%           78%             76%
+10 s behind                          47%           59%             56%
+15 s behind                          24%           40%             35%
+20 s behind                          13%           24%             22%
+30 s behind                           5%           10%             10%
+45 s behind                           1%            4%              2%
+60 s behind                           0%            2%              2%
+120 s behind                          1%            1%              1%
+600 s behind                          0%            2%              1%
+
+What the third outing's scans have in a map with the second, held out
+                           given a place   on the right block   mean   median   nine in ten
+one log                       1446 (81%)            990 (68%)   16 m     13 m          33 m
+two, found to be of one walk      1446 (81%)            990 (68%)   16 m     13 m          33 m
+two, taken for two walks      1770 (99%)           1544 (87%)    9 m      6 m          20 m

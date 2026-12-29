@@ -79,6 +79,10 @@ MARKED_LINE = re.compile(
 
 
 CORNER_SPLIT = re.compile(r"\s+(?:y|e|esq\.?|esquina|&)\s+|\s*/\s*", re.IGNORECASE)
+# What a map puts after the name of a corner that it has in two towns, for the one to be told from
+# the other (`enodia.same`): where it is, as a notebook says it. A name out of a notebook does not
+# end like this unless a line of it says so twice, since there it is no part of the name.
+TOLD_APART = re.compile(r"\s*@\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$")
 
 
 def folded(name: str) -> str:
@@ -104,6 +108,25 @@ def is_stop(name_from: str, name_to: str) -> bool:
     return folded(name_from) == folded(name_to)
 
 
+def canonical(name_from: str, name_to: str, fraction: float) -> tuple[str, str, float]:
+    """One stretch of street, named the same way whichever direction walked it.
+
+    A reconciliation places a scan relative to the crossings in the order the
+    notebook listed them, which is the order they were walked. Walk the block
+    back, or walk it again another day from the other end, and the same doorway
+    comes out as `(B, A, 0.3)` where it was once `(A, B, 0.7)`. Stored like that
+    a map is quietly inconsistent with itself, and neighbours that should agree
+    land a whole block apart.
+
+    So the two names are sorted, and the fraction is read from whichever end
+    comes first. Alphabetical is arbitrary and that is the point: it depends on
+    nothing but the names themselves, so every outing agrees on it.
+    """
+    if folded(name_from) <= folded(name_to):
+        return name_from, name_to, fraction
+    return name_to, name_from, 1.0 - fraction
+
+
 def corner_streets(name: str) -> tuple[str, str] | None:
     """The two streets a corner is named after, as written, or None if it is not one.
 
@@ -116,7 +139,10 @@ def corner_streets(name: str) -> tuple[str, str] | None:
     apart into one piece or three is a place, not a corner. The halves keep
     their accents and capitals, since `--geocode` asks OpenStreetMap for them
     as written, and folding is left to whoever compares them.
+
+    Where a map has to say which town it is of (`TOLD_APART`), that is of neither street.
     """
+    name = plain_name(name)
     if "," in name:
         halves = [half.strip() for half in name.split(",")]
     else:
@@ -139,8 +165,19 @@ def named(name_from: str, name_to: str) -> tuple[str, str, str]:
         for street, crossing in (start, start[::-1]):
             for other, last in (end, end[::-1]):
                 if folded(street) == folded(other):
-                    return street, crossing, last
+                    return street, crossing + _which(name_from), last + _which(name_to)
     return "", name_from, name_to
+
+
+def plain_name(name: str) -> str:
+    """What a corner is called, and no more of which one of that name it is (`TOLD_APART`)."""
+    return TOLD_APART.sub("", name)
+
+
+def _which(name: str) -> str:
+    """Which of two corners of one name this is, as the map has it after that, or nothing."""
+    found = TOLD_APART.search(name)
+    return "" if found is None else found.group()
 
 
 def _corner_halves(name: str) -> tuple[str, ...] | None:
@@ -155,16 +192,18 @@ def confusable_crossings(names: Iterable[str]) -> list[tuple[str, ...]]:
     """Crossings written both ways round, which Enodia is otherwise taking for two.
 
     "Rivera y Obligado" and "Obligado y Rivera" are one corner, and a notebook
-    written by hand weeks apart writes it both ways sooner or later. To Enodia
-    they are two corners, so the block between one of them and the next splits
-    into two stretches that never match each other, the map holds each half
+    written by hand weeks apart writes it both ways sooner or later. By their
+    names they are two corners, so the block between one of them and the next
+    splits into two stretches that never match each other, each half is held
     alone, and nothing in the output says any of this happened.
 
-    They are reported and deliberately not merged. "Treinta y Tres" is one
-    street, not the corner of Treinta and Tres, and no rule can tell those two
-    shapes apart from a name alone. What can be told, without guessing, is that
-    both orders of the same two halves are actually present, and that is what
-    this looks for. The fix belongs in the notebook, which is the ground truth.
+    A map has them for one where it knows where they are (`enodia.same`). Where
+    it does not, and in the report of a walk, they are reported and deliberately
+    not merged. "Treinta y Tres" is one street, not the corner of Treinta and
+    Tres, and no rule can tell those two shapes apart from a name alone. What
+    can be told, without guessing, is that both orders of the same two halves
+    are actually present, and that is what this looks for. The fix belongs in
+    the notebook, which is the ground truth.
     """
     corners: dict[tuple[str, ...], dict[str, str]] = {}
     for name in names:

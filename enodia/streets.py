@@ -31,6 +31,9 @@ from enodia.sources import FileRead
 from enodia.system import written_whole
 
 EARTH_RADIUS_M = 6_371_000
+# A stretch whose length nobody wrote down is taken to be a block of a hundred metres, which is
+# what a block is in Montevideo and in Dolores.
+BLOCK_M = 100.0
 NEAR_CROSSING_M = 25.0
 # A drawing that runs three times the straight distance between two crossings is
 # not the block between them: it is a way that loops, or the long way round a

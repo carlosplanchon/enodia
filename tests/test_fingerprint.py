@@ -65,6 +65,7 @@ from enodia.reconcile import (
     Waypoint,
     reconcile,
 )
+from enodia.same import as_one
 from enodia.streets import EARTH_RADIUS_M, distance_metres
 
 TZ = timezone(timedelta(hours=-3))
@@ -519,6 +520,14 @@ def test_a_live_run_and_its_calibration_keep_what_each_scan_swept():
     assert [n.signal_dbm for n in corrected] == [-63]
     calibration.learn(known, look)  # sure of the place, and set against it with what it swept
     assert len(calibration.pairs) == fingerprint.CALIBRATION_PAIRS + 1
+    # And with the fingerprint there that is the most like what it could have heard. By all that
+    # each had, it was set against one that had heard less, and further from the router.
+    strong = [tuned("A", 2412, -50), tuned("B", 2437, -50)]
+    near = mark(0.5, *strong, *(tuned(name, 5180, -50) for name in "CDEFG"))
+    far = mark(0.52, tuned("A", 2412, -64))
+    calibration = fingerprint.Calibration()
+    calibration.learn([far, near], InView(fingerprint.shifted(strong, -6), TWO_FOUR))
+    assert list(calibration.pairs) == [-6, -6]
 
 
 def test_a_map_held_out_answers_each_sweep_for_itself():
@@ -527,8 +536,112 @@ def test_a_map_held_out_answers_each_sweep_for_itself():
     _, known = one_band_street()
     rest = fingerprint._Rest(known)
     scan = [tuned("A", 2412)]
-    assert fingerprint._candidates(rest, scan) == []
-    assert fingerprint._candidates(rest, InView(scan, TWO_FOUR)) != []
+    assert fingerprint._candidates(rest, scan, by_rarity=rest.weights) == []
+    assert fingerprint._candidates(rest, InView(scan, TWO_FOUR), by_rarity=rest.weights) != []
+    # And so are the same ones on other channels, for a map that says where it listened.
+    rest = fingerprint._Rest([swept(mark(0.5, net), TWO_FOUR) for net in (*scan, tuned("Z", 2462))])
+    loud = [*scan, *(tuned(name, 5180) for name in "PQRSTU")]
+    low = [replace(one, frequency=2437) for one in loud]
+    for heard, found in ((low, False), (loud, True)):
+        scan = InView(heard, TWO_FOUR | {5180})
+        assert bool(fingerprint._candidates(rest, scan, by_rarity=rest.weights)) == found
+    assert len(rest.answers) == 2
+
+
+def swept(one, on):
+    """The same fingerprint, saying that its scan swept `on`."""
+    return replace(one, swept=frozenset(on))
+
+
+def test_a_network_the_fingerprint_never_listened_for_is_not_counted_new():
+    # The other way round: a scan of two bands at a place mapped with a card of one. What it
+    # hears on the other band may have been there all along, and counted it halved the match.
+    both = [tuned("A", 2412), tuned("B", 2437), tuned("C", 5180), tuned("D", 5200)]
+    scan = fingerprint.Asked(InView(both, TWO_FOUR | {5180, 5200}))
+    here = mark(0.5, *both[:2])
+    assert similarity(scan, swept(here, TWO_FOUR), heard_on=scan.listened) == 1.0
+    # A network on a channel that the map did listen on, and did not hear, is still new.
+    assert similarity(scan, swept(here, TWO_FOUR | {5180})) == pytest.approx(2 / 3)
+    # A fingerprint that does not say what it listened on is set against all of the scan, and
+    # so is one by a scan that does not say what its networks were on.
+    assert similarity(scan, here) == pytest.approx(0.5)
+    assert similarity(dict(scan), swept(here, TWO_FOUR)) == pytest.approx(0.5)
+    # And so is a network that the scan heard and nobody knows the frequency of.
+    unknown = fingerprint.Asked([*both[:2], replace(both[2], frequency=None), both[3]])
+    assert similarity(unknown, swept(here, TWO_FOUR)) == pytest.approx(2 / 3)
+
+
+@pytest.mark.parametrize("weights", [None, fingerprint.Rarity({}, 1.0)])
+def test_a_network_that_both_heard_is_in_both_whatever_channel_it_was_on(weights):
+    # A router picks another channel some nights. Heard on one that the other did not listen
+    # on, it was heard by both all the same.
+    before, after = mark(0.5, tuned("A", 2412)), mark(0.5, tuned("A", 2472))
+    for one, other in ((before, after), (after, before)):
+        scan = fingerprint.Asked(InView(list(one.networks), {one.networks[0].frequency}))
+        there = swept(other, {other.networks[0].frequency})
+        assert similarity(scan, there, weights=weights, heard_on=scan.listened) == 1.0
+
+
+def test_a_fingerprint_listened_on_what_it_swept_and_wherever_it_heard_something():
+    here = mark(0.5, tuned("A", 2412), tuned("B", 5180), replace(net("C"), frequency=None))
+    assert here.listened_on is None
+    assert swept(here, {2412, 2437}).listened_on == {2412, 2437, 5180}
+    # The very same set where it had them all, as a walk has one for all of its scans.
+    on = frozenset({2412, 5180, 5200})
+    assert replace(here, swept=on).listened_on is on
+
+
+def test_what_a_scan_heard_is_asked_as_the_matching_takes_it():
+    hidden = SeenNetwork("", None, "wpa2", 2412, -40, None)
+    mute = replace(tuned("B", 5180), signal_dbm=None)
+    scan = fingerprint.Asked(InView([tuned("A", 2412, -50), mute, hidden], TWO_FOUR))
+    a, b = net("A").key, net("B").key
+    assert scan == {a: -50, b: None}
+    assert scan.on == {a: 2412, b: 5180}
+    assert scan.listened == TWO_FOUR | {5180}
+    # Whoever listened on one band could have heard one of them, and one who does not say, both.
+    assert set(scan.within(TWO_FOUR)) == {a}
+    assert scan.within(None) is scan
+    assert scan.within(frozenset({2412, 5180})) is scan
+    # Without one of its networks it listened as much as it did.
+    alone = scan.without(b)
+    assert (alone, alone.on, alone.listened) == ({a: -50}, {a: 2412}, scan.listened)
+    assert set(alone.within(frozenset({5180}))) == set()
+    assert scan == {a: -50, b: None}
+
+
+def test_a_map_of_one_band_has_a_place_for_a_scan_of_two():
+    # One network in seven is under the floor, and a map made with a card of 2.4 GHz did not
+    # know the street that it was of for whoever heard more there than its card could.
+    here, _ = one_band_street()
+    place = replace(here, networks=here.networks[:1])
+    known = [place, mark(0.5, tuned("Z", 2462), street=("Charlie", "Delta"))]
+    scan = InView(list(here.networks), here.listened_on)
+    assert locate_scan(known, scan) is None
+    said = [swept(one, TWO_FOUR) for one in known]
+    found = locate_scan(said, scan)
+    assert found is not None and found.place == place.place
+    assert found.score == pytest.approx(1.0)
+    # What it is found by counts among what the scan heard, with the rest left out of it.
+    (look, *_) = fingerprint.looks_at(said, scan)
+    assert look.score == pytest.approx(1.0)
+    assert None not in list(follow(said, [scan, scan]))
+
+
+def test_what_a_fingerprint_did_not_listen_for_is_no_reason_to_be_elsewhere():
+    # Two streets with the same neighbour, one mapped with each card. A scan at the first, by a
+    # card of two bands, hears two more that the card of one could not have: they said that it
+    # was at the other, where the map had none of them.
+    vecino, otros = tuned("V", 2412), [tuned("B", 5180), tuned("C", 5200)]
+    here = mark(0.5, vecino, tuned("A", 2437))
+    there = mark(0.5, vecino, tuned("D", 5220), street=("Charlie", "Delta"))
+    scan = InView([vecino, *otros], TWO_FOUR | {5180, 5200, 5220})
+    weights = fingerprint.Rarity({}, 1.0)
+    before = [one.score for one in fingerprint.looks_at([here, there], scan, by_rarity=weights)]
+    assert before == [pytest.approx(1 / 4), pytest.approx(1 / 4)]
+    said = [swept(here, TWO_FOUR), swept(there, scan.swept)]
+    scores = [one.score for one in fingerprint.looks_at(said, scan, by_rarity=weights)]
+    assert scores == [pytest.approx(1 / 2), pytest.approx(1 / 4)]
 
 
 def test_the_scans_of_a_log_keep_what_they_swept(tmp_path, monkeypatch):
@@ -1412,6 +1525,7 @@ def test_a_walk_that_a_map_has_by_two_notebooks_is_held_out_whole():
         mark(0.02, net("A"), net("B"), walk=f"{then}#0", street=("Bravo", "Charlie")),
     ]
     other = mark(0.5, net("X"), walk="2026-09-12T17:00:00-03:00/c41d77e2#0")
+    both = as_one(both)
     results = check_map([*both, other])
     assert [held.abstained for held in results] == [True, True, True]
     assert not any(held.own_outing_only for held in results)  # where there is no answer
@@ -1798,7 +1912,7 @@ def test_the_looks_at_a_scan_are_the_ones_it_is_located_by(how):
         for alike, one in look.scans:
             assert alike == pytest.approx(
                 fingerprint.similarity(
-                    fingerprint._asked(scan)[0],
+                    fingerprint.Asked(scan),
                     one,
                     how.get("by_signal", False),
                     None if "by_rarity" in how else key_weights(known),
@@ -3488,6 +3602,133 @@ def test_the_levels_leave_out_what_the_scan_could_not_hear():
     assert fingerprint.Levels.of(old).place(answer_at(0.5), alone).place.fraction > 0.5
 
 
+def two_cards_along(level=-40, half=False):
+    """The block walked twice: by a card of two bands, which hears one more network on 5 GHz
+    from Alfa to half way, and by one of 2.4 GHz alone. With `half`, that one was the only one
+    past the middle."""
+    cinco = tuned("Cinco", 5180, level)
+    two = [
+        swept(
+            replace(one, networks=(*one.networks, cinco)) if one.place.fraction <= 0.5 else one,
+            TWO_FOUR | {5180},
+        )
+        for one in graded_block(outing="dos bandas")
+        if not half or one.place.fraction <= 0.5
+    ]
+    return two, [swept(one, TWO_FOUR) for one in graded_block(outing="una banda")]
+
+
+def as_if_unsaid(known):
+    return [replace(one, swept=None) for one in known]
+
+
+def shares_of(levels, key=("Alfa", "Bravo")):
+    profile = levels.profile(Place(*key, 0.0).key)
+    return profile.grid, profile.shares
+
+
+def test_each_scan_held_out_is_asked_with_what_it_listened_on():
+    # A day each with two cards, and the ones of 2.4 GHz found nothing of the other day where
+    # what they had not listened for counted as gone.
+    here, _ = one_band_street()
+    two = [swept(here, here.listened_on or {n.frequency for n in here.networks})]
+    one_band = [swept(mark(0.5, here.networks[0], walk="una banda#0"), TWO_FOUR)]
+    assert not any(one.abstained for one in check_map([*two, *one_band], along="matches"))
+    unsaid = check_map(as_if_unsaid([*two, *one_band]), along="matches")
+    assert all(one.abstained for one in unsaid)
+
+
+def test_a_network_is_fitted_by_the_fingerprints_that_listened_for_it():
+    # A card of one band went along as well, and its silence about the 5 GHz network halved that
+    # one all along the block, as if it had been there one time in two.
+    two, one_band = two_cards_along()
+    cinco = net("Cinco").key
+    grid, alone = shares_of(fingerprint.Levels.of(two))
+    same, said = shares_of(fingerprint.Levels.of([*two, *one_band]))
+    _, unsaid = shares_of(fingerprint.Levels.of(as_if_unsaid([*two, *one_band])))
+    assert same == grid
+    near = [index for index, where in enumerate(grid) if where <= 0.4]
+    assert near
+    for index in near:
+        assert unsaid[cinco][index] < said[cinco][index] <= alone[cinco][index]
+        # Most of what its silence took is given back. Not all: the card of one band heard the
+        # other two as if they were all there was, which is more of each than there is.
+        assert said[cinco][index] - unsaid[cinco][index] > 0.5 * (
+            alone[cinco][index] - unsaid[cinco][index]
+        )
+
+
+def test_a_stretch_mapped_with_one_card_is_fitted_as_it_was():
+    # To the last bit: with everybody listening on the same, there is nothing to leave out.
+    two, one_band = two_cards_along()
+    for known in (two, one_band):
+        assert shares_of(fingerprint.Levels.of(known)) == shares_of(
+            fingerprint.Levels.of(as_if_unsaid(known))
+        )
+        for fraction in (0.1, 0.5, 0.8):
+            scan = InView(list(slope(fraction)), TWO_FOUR)
+            assert fingerprint.Levels.of(known).place(answer_at(0.5), scan) == (
+                fingerprint.Levels.of(as_if_unsaid(known)).place(answer_at(0.5), scan)
+            )
+
+
+def test_what_nobody_there_listened_for_takes_nothing_from_how_well_a_scan_fits():
+    # Past the middle the map has a card of 2.4 GHz alone. A scan from there by a card of two
+    # bands hears a loud network on 5 GHz that nobody would have heard, and it is as like that
+    # end of the block as it would be without it.
+    two, one_band = two_cards_along(half=True)
+    levels = fingerprint.Levels.of([*two, *one_band])
+    key = Place("Alfa", "Bravo", 0.0).key
+    band = TWO_FOUR | {5180, 5200}
+    plain = dict(levels.likeness(key, InView(list(slope(0.9)), band)))
+    loud = dict(levels.likeness(key, InView([*slope(0.9), tuned("Dada", 5180, -35)], band)))
+    ends = [where for where in plain if where > 0.95]
+    assert ends
+    for where in ends:
+        assert loud[where] == pytest.approx(plain[where])
+        assert loud[where] > 0.99
+    # Where a card of two bands went, it listened for it and did not hear it.
+    near = [where for where in plain if where < 0.4]
+    assert near and all(loud[where] < 0.6 * plain[where] for where in near)
+    # And one on a channel that neither of the two listened on is no part of any of it.
+    other = dict(levels.likeness(key, InView([*slope(0.9), tuned("Dada", 5200, -35)], band)))
+    assert other == pytest.approx(plain)
+    # A scan with nothing but what nobody there listened for is like no point of it.
+    only = [tuned("Cinco", 5180, -40)]
+    lone = dict(levels.likeness(key, InView(only, band)))
+    assert {lone[where] for where in ends} == {0.0}
+    assert lone[0.0] > 0.5
+
+
+def test_a_network_that_changed_channel_is_where_it_was():
+    # A router on 5180 when the block was mapped is on 5200 today, which nobody listened on. It
+    # was listened for all the same, on the channel that it was on.
+    two, one_band = two_cards_along(half=True)
+    levels = fingerprint.Levels.of([*two, *one_band])
+    key = Place("Alfa", "Bravo", 0.0).key
+    band = TWO_FOUR | {5180, 5200}
+    stayed, moved = (
+        levels.likeness(key, InView([*slope(0.1), tuned("Cinco", on, -45)], band))
+        for on in (5180, 5200)
+    )
+    assert moved == stayed and max(alike for _, alike in moved) <= 1.0
+
+
+@pytest.mark.parametrize(
+    "listened_on, on, could",
+    [
+        (None, {2412}, True),
+        ({2412}, {2412}, True),
+        ({2412}, {5180}, False),
+        ({2412}, {None}, True),  # nobody knows what it was on
+        ({2412}, {2412, 5180}, True),  # on the one some days, and on the other the rest
+        ({2437}, {2412, 5180}, False),
+    ],
+)
+def test_who_could_have_heard_a_network_is_who_listened_where_it_was(listened_on, on, could):
+    assert fingerprint._hears(listened_on, frozenset(on)) == could
+
+
 def test_every_point_of_a_stretch_says_how_like_it_a_scan_is():
     levels = fingerprint.Levels.of(graded_block())
     key = Place("Alfa", "Bravo", 0.0).key
@@ -3530,6 +3771,52 @@ def test_the_shares_of_a_fit_add_up_to_it(by_rarity, heard_on):
         nearest = max(by_place, key=by_place.get)
         assert abs(nearest[1] - placed.place.fraction) <= 0.1
         assert [share for share, one in shares if one.walk == "tres#0"] == [0.0]
+
+
+@pytest.mark.parametrize("half", [False, True])
+def test_the_shares_of_a_fit_add_up_to_it_with_two_cards(half):
+    two, one_band = two_cards_along(half=half)
+    known = [*two, *one_band]
+    levels = fingerprint.Levels.of(known)
+    heard = tuned("Cinco", 5180, -45)
+    for fraction in (0.05, 0.4, 0.95):
+        scan = InView([*slope(fraction), heard], TWO_FOUR | {5180})
+        placed = levels.place(answer_at(0.5), scan)
+        shares = levels.shares(placed.place, scan)
+        assert [one for _, one in shares] == known
+        assert sum(share for share, _ in shares) == pytest.approx(placed.rssi_cosine, abs=1e-6)
+    # Nor has a network any where the line through it is under nothing, past where it was heard.
+    for fraction in (0.6, 0.66, 0.7, 0.76):
+        place = Place("Alfa", "Bravo", fraction, None, None, 100.0)
+        scan = InView([*slope(fraction), heard], TWO_FOUR | {5180})
+        (alike,) = [
+            alike
+            for where, alike in levels.likeness(place.key, scan)
+            if where == pytest.approx(fraction)
+        ]
+        shares = levels.shares(place, scan)
+        assert sum(share for share, _ in shares) == pytest.approx(alike, abs=1e-6)
+    # Far from everybody that listened for one of its networks, there are none of that.
+    assert levels.shares(Place("Alfa", "Bravo", 0.0), InView([heard], TWO_FOUR | {5180}))
+    apart = [mark(0.0, *slope(0.0), length=900.0), mark(0.05, *slope(0.0), length=900.0)]
+    lejos = fingerprint.Levels.of(apart)
+    shares = lejos.shares(Place("Alfa", "Bravo", 1.0, None, None, 900.0), slope(0.0))
+    assert [share for share, _ in shares] == [0.0, 0.0]
+
+
+def test_a_network_that_was_gone_by_there_has_no_share_of_the_fit():
+    # The line through what was heard of it is under nothing at the far corner, which is nothing.
+    known = [
+        replace(one, networks=(*one.networks, tuned("Dada", 2412, -35)))
+        if one.place.fraction < 0.85
+        else one
+        for one in graded_block()
+    ]
+    levels, scan = fingerprint.Levels.of(known), [*slope(1.0), tuned("Dada", 2412, -50)]
+    place = Place("Alfa", "Bravo", 1.0, None, None, 100.0)
+    alike = dict(levels.likeness(place.key, scan))[1.0]
+    shares = levels.shares(place, scan)
+    assert sum(share for share, _ in shares) == pytest.approx(alike)
 
 
 def test_there_are_no_shares_of_a_fit_that_there_is_not():
