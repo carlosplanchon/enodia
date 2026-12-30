@@ -2434,6 +2434,7 @@ def test_a_map_line_with_a_number_that_is_not_one_is_refused(tmp_path):
         '{"from": "A", "to": "B", "fraction": "medio", "networks": []}\n'
         '{"from": "A", "to": "B", "fraction": 7, "networks": []}\n'
         '{"from": "A", "to": "B", "fraction": NaN, "networks": []}\n'
+        '{"from": "A", "to": "B", "fraction": 0.5, "lat": NaN, "lon": -56.2, "networks": []}\n'
         '{"from": "A", "to": "B", "fraction": 0.5, "lat": 999, "lon": -56.2, "networks": []}\n'
         '{"from": "A", "to": "B", "fraction": 0.5, "length_m": "largo", "networks": []}\n'
     )

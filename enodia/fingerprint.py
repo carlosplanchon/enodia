@@ -42,7 +42,7 @@ from itertools import accumulate, pairwise, repeat
 from math import cos, exp, log, radians, sqrt
 from pathlib import Path
 from statistics import fmean, mean, median
-from typing import Any, Self, overload
+from typing import Any, NamedTuple, Self, overload
 
 import ifpeek
 
@@ -622,7 +622,8 @@ def write_map(
     # The read, the change and the write, with the map held for all three.
     with map_locked(path) as target:
         before = target.read_bytes() if target.exists() else b""
-        there, said = map_in(before)
+        rows = list(map_rows(before))
+        there, said = said_by(rows)
         apart = never_alike(namings(prints, named), namings(there, said))
         if apart is not None:
             raise OtherNamesError(
@@ -636,10 +637,11 @@ def write_map(
             source = named.get(prints[0].source)
             if not instead and _held_as(there, said, unless_outing, source, prints) is not None:
                 return 0
-            before, changed = _in_their_place(before, prints, unless_outing, named)
+            rows, changed = _in_their_place(rows, prints, unless_outing, named)
             if not changed:
                 return 0
-            there, said = map_in(before)
+            there, said = said_by(rows)
+            before = as_bytes(row.line for row in rows)
         # As it was to the last byte, one that is no text among them. The map used to be put
         # into words for this and back, and one such byte in it, which is no obstacle to
         # finding yourself on that map, was the end of adding to it.
@@ -654,44 +656,31 @@ def write_map(
     return len(prints)
 
 
-# A line of a map: as it is written, what it says, and the fingerprint that is, if any.
-_Row = tuple[str, Mapping[str, Any], Fingerprint | None]
-
-
 def _in_their_place(
-    written: bytes, prints: Sequence[Fingerprint], outing: str, sources: dict[str, Source]
-) -> tuple[bytes, bool]:
-    """A map as it is written, without what these fingerprints of a walk go in the place of
-    (`in_place_of`), and whether that leaves anything to be written. Every other line as it was,
-    to the last byte.
+    rows: Sequence[Row], prints: Sequence[Fingerprint], outing: str, sources: dict[str, Source]
+) -> tuple[list[Row], bool]:
+    """The lines of a map without what these fingerprints of a walk go in the place of
+    (`in_place_of`), and whether that leaves anything to be written.
 
     Their source, one of `sources`, comes to say what that was, and who the map has the walk
     from. Where the map has each of them as they are, and in no other way, all there may be to
     add is from whom.
     """
-    rows: list[_Row] = [
-        (line, says or {}, None if says is None else fingerprint_from_json(says))
-        for line, says in map_lines(written.decode("utf-8", errors="surrogateescape"))
-    ]
-    said, source = map_in(written)[1], sources.get(prints[0].source)
+    said, source = said_by(rows)[1], sources.get(prints[0].source)
     token, which = outing_token(outing), walk_of(outing, source)
     walk: dict[tuple[str, str], list[tuple[str, Fingerprint]]] = {}
-    for line, _, one in rows:
-        if one is not None and (
+    for line, one, _ in rows:
+        if isinstance(one, Fingerprint) and (
             one.outing == outing or walk_of(one.outing, said.get(one.source)) == which
         ):
             walk.setdefault((one.outing, one.source), []).append((line, one))
-    whole = all_said(
-        each
-        for _, says, one in rows
-        if one is None and (each := source_from_json(says)) is not None
-    )
+    whole = all_said(one for _, one, _ in rows if isinstance(one, Source))
     held = {
         key: whole.get(key[1]) or untold(token, [one for _, one in scans])
         for key, scans in walk.items()
     }
     # One that has no scan left, and says of some that they have no place (`Replaced.dropped`).
-    named = {one.source for _, _, one in rows if one is not None}
+    named = {one.source for _, one, _ in rows if isinstance(one, Fingerprint)}
     held |= {
         ("", name): one
         for name, one in whole.items()
@@ -744,35 +733,34 @@ def _in_their_place(
     return _without(rows, goes), True
 
 
-def _without(rows: Collection[_Row], goes: Collection[int]) -> bytes:
+def _without(rows: Collection[Row], goes: Collection[int]) -> list[Row]:
     """The lines of a map without the fingerprints of these `id`, nor a source that nothing is
     left of. One stays that says of some scans that they have no place, since they go on having
     none."""
-    there = {one.source for _, _, one in rows if one is not None and id(one) not in goes}
-    were = {one.source for _, _, one in rows if one is not None and id(one) in goes}
+    prints = [one for _, one, _ in rows if isinstance(one, Fingerprint)]
+    had = {one.source for one in prints}
+    there = {one.source for one in prints if id(one) not in goes}
 
-    def stays(says: Mapping[str, Any]) -> bool:
-        source = source_from_json(says)
-        if source is None or source.name in there or source.name not in were:
+    def stays(said: Fingerprint | Source | None) -> bool:
+        if isinstance(said, Fingerprint):
+            return id(said) not in goes
+        if said is None or said.name in there or said.name not in had:
             return True
-        return bool(without_place(source))
+        return bool(without_place(said))
 
-    return "".join(
-        f"{line}\n"
-        for line, says, one in rows
-        if (stays(says) if one is None else id(one) not in goes)
-    ).encode(errors="surrogateescape")
+    return [row for row in rows if stays(row.said)]
 
 
 def untold(outing: str, prints: Iterable[Fingerprint], log: FileRead | None = None) -> Source:
     """The source of fingerprints that nothing says how they were placed. Where they are is
     then all there is to tell this placing of their walk from another by."""
-    read = log or FileRead()
+    read, prints = log or FileRead(), list(prints)
     where = [
         [one.time.isoformat() if one.time else None, *one.place.stretch, one.place.fraction]
         for one in prints
     ]
-    return Source(source_name(outing, read, None, where), outing, read)
+    name = source_name(outing, read, None, where)
+    return Source(name, outing, read, coordinates=share_located(prints))
 
 
 def is_source_of(names: Collection[str], says: Mapping[str, Any]) -> bool:
@@ -947,19 +935,47 @@ def map_in(written: bytes) -> tuple[list[Fingerprint], dict[str, Source]]:
     it is said again. So two maps that both have a walk, one made by a later Enodia than the
     other, can be put together with `cat`, and each fingerprint goes by the source of its own.
     """
+    return said_by(map_rows(written))
+
+
+class Row(NamedTuple):
+    """A line of a map, as it is written, and what it is."""
+
+    line: str
+    said: Fingerprint | Source | None  # None for a line of something else
+    listened: bool  # whether a fingerprint says on what channels, and not its source for it
+
+
+def map_rows(written: bytes, read: dict[str, Row] | None = None) -> Iterator[Row]:
+    """Each line of a map that has something on it, and what it is, for whoever is to write some
+    of them again.
+
+    To read a map takes nearly all of the time of what is done with one. So whoever asks more
+    than one thing of it asks these, and whoever has more than one map keeps what was `read` of
+    each line so far, which says the same in every other map that has it.
+    """
+    for line in _lines_in(written):
+        row = None if read is None else read.get(line)
+        if row is None:
+            says = line_says(line) or {}
+            found = fingerprint_from_json(says) or source_from_json(says)
+            row = Row(line, found, "swept" in says)
+        if read is not None:
+            read[line] = row
+        yield row
+
+
+def said_by(rows: Iterable[Row]) -> tuple[list[Fingerprint], dict[str, Source]]:
+    """`map_in` of a map that was read already."""
     prints: list[Fingerprint] = []
     sources: dict[str, Source] = {}
     early = []  # with their source after them, as in a file that was sorted, or not at all
-    for _, fields in map_lines(written.decode("utf-8", errors="replace")):
-        if fields is None:
+    for _, found, listened in rows:
+        if isinstance(found, Source):
+            sources[found.name] = found
+        if not isinstance(found, Fingerprint):
             continue
-        found = fingerprint_from_json(fields)
-        if found is None:
-            source = source_from_json(fields)
-            if source is not None:
-                sources[source.name] = source
-            continue
-        if found.source and "swept" not in fields:  # it listened on what is usual for that one
+        if not listened:  # it listened on what is usual for its source, if it has one
             source = sources.get(found.source)
             if source is None:
                 early.append(len(prints))
@@ -973,17 +989,42 @@ def map_in(written: bytes) -> tuple[list[Fingerprint], dict[str, Source]]:
     return prints, sources
 
 
-def map_lines(written: str) -> Iterator[tuple[str, dict[str, Any] | None]]:
-    """Each line of a map that has something on it, as it was written, and what it says, or
-    None where that is nothing a map can use."""
-    for line in lines_of(written):
-        if not line.strip():
-            continue
-        try:
-            fields = said_in(line, parse_constant=_refuse_constant)
-        except ValueError:
-            fields = None
-        yield line, readable(fields, line) if isinstance(fields, dict) else None
+def map_lines(written: bytes) -> Iterator[tuple[str, dict[str, Any] | None]]:
+    """Each line of a map that has something on it, as it was written, and what it says
+    (`line_says`)."""
+    for line in _lines_in(written):
+        yield line, line_says(line)
+
+
+def _lines_in(written: bytes) -> Iterator[str]:
+    """Each line of a map that has something on it. A byte that is no text is in it as
+    `surrogateescape` has it, for whoever writes that line again to write it as it was
+    (`as_bytes`)."""
+    return filter(str.strip, lines_of(written.decode("utf-8", errors="surrogateescape")))
+
+
+def as_bytes(lines: Iterable[str]) -> bytes:
+    """Some lines of a map as they go into the file, to the last byte of each."""
+    return "".join(f"{line}\n" for line in lines).encode(errors="surrogateescape")
+
+
+def line_says(line: str) -> dict[str, Any] | None:
+    """What a line of a map says, or None where that is nothing a map can use.
+
+    A byte that is no text is the mark of a character that could not be read, as it is in every
+    other file. Whoever was to write a line again read the byte in it, and whoever read the map
+    afterwards the mark, so the one was never what the other said: with the name of one network
+    cut in the middle of a letter, a map from before maps said where their walks came from was
+    put together with no other, and was not brought up to date.
+    """
+    said = line
+    if not line.isascii():
+        said = line.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace")
+    try:
+        fields = said_in(said, parse_constant=_refuse_constant)
+    except ValueError:
+        return None
+    return readable(fields, said) if isinstance(fields, dict) else None
 
 
 def add_to_map(
@@ -1069,13 +1110,21 @@ def add_outing(
 
 
 def as_added(source: Source, fingerprints: Iterable[Fingerprint]) -> Source:
-    """A source as a map says it: with what its fingerprints listened on, and with which
-    Enodia placed them, which is this one."""
-    ran = software()
+    """A source as a map says it: with what its fingerprints listened on, how many of them have
+    coordinates, and with which Enodia placed them, which is this one."""
+    ran, prints = software(), list(fingerprints)
     placed = source.placed
     if placed is not None:
         placed = replace(placed, software={key: ran[key] for key in PLACED_BY})
-    return replace(source, placed=placed, swept=usual_sweep(fingerprints))
+    return replace(
+        source, placed=placed, swept=usual_sweep(prints), coordinates=share_located(prints)
+    )
+
+
+def share_located(prints: Sequence[Fingerprint]) -> float:
+    """What share of some fingerprints has coordinates, with the digits that a map keeps of it."""
+    has = [one.place.coordinates is not None for one in prints]
+    return round(fmean(has), 4) if has else 1.0
 
 
 # --- Finding yourself on it --------------------------------------------------

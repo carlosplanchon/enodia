@@ -8,7 +8,7 @@ from itertools import count, pairwise, permutations
 
 import pytest
 from test_geotag import at, gps, jsonl, route
-from test_same import ANOTHER_TOWN, MINE, THEIRS, days, names_in
+from test_same import ANOTHER_TOWN, MINE, THEIRS, days, names_in, where
 from test_sources import (
     BENT,
     EAST,
@@ -26,7 +26,7 @@ from test_sources import (
 )
 from test_upgrade import as_it_was, older, said_by
 
-from enodia import cli, merge
+from enodia import cli, merge, placings
 from enodia.fingerprint import (
     Fingerprint,
     OtherNamesError,
@@ -34,14 +34,17 @@ from enodia.fingerprint import (
     add_to_map,
     doubled_walks,
     map_in,
+    map_rows,
     outing_token,
     read_map,
     read_sources,
+    share_located,
     walk_of,
     write_map,
 )
-from enodia.merge import MergeError, format_added, format_merge, merge_maps
+from enodia.merge import StreetsMerged, format_added, format_merge, merge_maps
 from enodia.netlog import SeenNetwork, one_line
+from enodia.placings import MapError, how_many, in_lines, read_placed
 from enodia.sources import (
     FileRead,
     Placing,
@@ -66,6 +69,15 @@ OTHERS = ("0" * 31 + "1", "0" * 31 + "2")  # what two other walks are called
 
 @pytest.fixture
 def walk(tmp_path):
+    return walks_in(tmp_path)
+
+
+@pytest.fixture
+def together(tmp_path):
+    return maps_in(tmp_path)
+
+
+def walks_in(tmp_path):
     """What puts a walk in a map by a notebook that says so much, and gives that map."""
     logs = {}
 
@@ -83,8 +95,7 @@ def walk(tmp_path):
     return placed
 
 
-@pytest.fixture
-def together(tmp_path):
+def maps_in(tmp_path):
     """What puts some maps into one that was not there, one after another, and gives it."""
     numbers = count(1)
 
@@ -179,6 +190,34 @@ def test_two_walks_that_began_at_one_second_are_put_in_the_same_order_by_everybo
     assert len(read_map(in_every_order(together, *maps))) == 66
 
 
+def test_the_walks_of_a_map_go_by_when_they_began(walk, together):
+    # Which is before the other for the one that ended after it.
+    short = walk("corta", FIRST_HALF, outing=OTHERS[0], records=scans(OTHERS[0])[6:18])
+    both, _ = map_in(in_every_order(together, short, walk("larga")).read_bytes())
+    assert list(dict.fromkeys(outing_token(one.outing) for one in both)) == [NAME, OTHERS[0]]
+
+
+def test_the_ways_that_a_walk_was_placed_go_in_the_file_by_which_goes_first(walk):
+    # Two of them have no scan of it left, and each says of some that they have no place.
+    source = lines(walk("libreta"))[0]
+    left = [
+        one_line(
+            {
+                **source,
+                "source": name * 16,
+                "replaced": {"times": times, "sources": [], "dropped": [[at(s).isoformat()] * 2]},
+            }
+        )
+        for name, times, s in (("a", 2, 10), ("b", 1, 20))
+    ]
+    written = "".join(f"{line}\n" for line in left).encode()
+    placed, others = read_placed("mapa.jsonl", map_rows(written))
+    for given in (placed, placed[::-1]):
+        assert in_lines(given, others) == (left[::-1], [])
+    # And after them what some other program left there, each line once and by its letters.
+    assert in_lines([], "zorro murciélago") == (sorted(set("zorro murciélago")), [])
+
+
 def test_the_scans_of_a_map_go_by_when_they_were(walk, together, tmp_path):
     # Another program wrote it, or somebody put a line back where there was room for it.
     mapa = walk("libreta")
@@ -214,10 +253,7 @@ def test_a_walk_placed_in_two_ways_is_in_the_map_in_one_and_the_same_for_everybo
     assert one.known and one.elsewhere == one.fingerprints - 2 == 31  # the ends are where they were
     assert one.apart_m == pytest.approx(17.7, abs=0.1)  # and 27.4 at the corner
     assert one.as_it_came in (0, 31)
-    assert (one.had.placed.notebook.file, one.has.placed.notebook.file) == (
-        "tarde.txt",
-        "bien.txt",
-    )
+    assert [source.placed.notebook.file for source in one.elsewhere_by] == ["tarde.txt", "bien.txt"]
 
 
 def test_how_far_apart_the_two_places_are_is_told_of_the_scans_that_have_two(walk, together):
@@ -589,6 +625,11 @@ UNTOLD = Source("x", NAME, FileRead())
         (replace(made(pace="movement"), replaced=Replaced()), Source("x", NAME, LOG, PLACED)),
         (replace(UNTOLD, replaced=Replaced(2)), replace(made(), replaced=Replaced(1))),
         (made(pace="movement"), UNTOLD),
+        # With coordinates before all but that and a GPS, and the one with more of them.
+        (made(pace="movement"), replace(made(), coordinates=0.99)),
+        (UNTOLD, replace(made(), coordinates=0.99)),
+        (replace(made(), coordinates=0.61), replace(made(), coordinates=0.6)),
+        (replace(made(), placed=PLACED, coordinates=0.4), made()),
         (replace(made(pace="movement"), placed=replace(PLACED, streets=None)), made()),
         (made(), replace(made(), placed=replace(PLACED, gps=None, pace="movement"))),
         (replace(made(), placed=replace(PLACED, gps=None)), made()),
@@ -601,6 +642,10 @@ UNTOLD = Source("x", NAME, FileRead())
         "put right",
         "put right twice",
         "known",
+        "coordinates",
+        "coordinates of nobody knows what",
+        "more coordinates",
+        "gps with less of them",
         "gps",
         "clock",
         "streets",
@@ -611,6 +656,123 @@ UNTOLD = Source("x", NAME, FileRead())
 )
 def test_what_puts_one_placing_before_another(better, worse):
     assert precedence(better) > precedence(worse)
+
+
+def bare(text, *corners):
+    """A notebook with no coordinates at some of its corners, or at any where it is not said."""
+    rows = [
+        row.split(" @ ")[0] if not corners or row.split(" @ ")[0].endswith(corners) else row
+        for row in text.splitlines()
+    ]
+    return "".join(f"{row}\n" for row in rows)
+
+
+def located(mapa):
+    return sum(one.place.coordinates is not None for one in read_map(mapa))
+
+
+@pytest.mark.parametrize("before", [False, True], ids=["now", "from before sources"])
+@pytest.mark.parametrize("text", [NOTEBOOK, RIGHT], ids=["the same", "another"])
+def test_no_walk_loses_its_coordinates_to_a_notebook_with_none(text, before, walk, together):
+    # As the notebook that a walk was noted in and the one that `--geocode` made of it are. Which
+    # of the two it went by was a matter of their digests, and with that half of the maps of two
+    # had not one place left, and were said to have each scan where it was.
+    looked_up = walk("con")
+    for number in range(4):
+        note = walk(f"sin {number}", bare(text) + f"# {number}\n")
+        if before:
+            older(note)
+        maps = [older(together(looked_up)) if before else looked_up, note]
+        whole = in_every_order(together, *maps)
+        assert located(whole) == 33 and set(places(whole).values()) == set(
+            places(looked_up).values()
+        )
+
+
+def test_the_one_with_more_coordinates_has_the_whole_of_a_walk(walk, together):
+    # Those of the last corner were not found the first time, and none of the block to it had any.
+    first = walk("primera", bare(NOTEBOOK, "A y D"))
+    then, none = walk("segunda"), walk("ninguna", bare(NOTEBOOK))
+    assert [located(one) for one in (first, then, none)] == [20, 33, 0]
+    assert in_every_order(together, first, none).read_bytes() == first.read_bytes()
+    assert in_every_order(together, first, then, none).read_bytes() == then.read_bytes()
+
+
+def test_what_became_of_the_coordinates_is_told(walk, together):
+    has, none = walk("con"), walk("sin", bare(NOTEBOOK))
+    there = "3f9a2c1d of 2026-09-05 was there already."
+    now = "The map has 1 walk and 33 fingerprints now."
+    # Where nothing came of it there is nothing to tell.
+    same = "1 walk was there already, each scan where it is."
+    assert told(together(has), none) == f"{same} {now}"
+    assert told(together(none), none) == f"{same} {now}"
+    assert told(together(none), has) == (
+        f"{there} 33 of its 33 scans have coordinates now, which otro.jsonl has for them. {now}"
+    )
+    some = walk("algunas", bare(NOTEBOOK, "A y D"))
+    assert "13 of its 33 scans have coordinates now, which" in told(together(some), has)
+    # With `--replace` it is as somebody asked for it, and they may not know of these.
+    lost = together(has)
+    assert told(lost, none, instead=True) == (
+        f"{there} 33 of its 33 scans had coordinates and have none now, as otro.jsonl has them. "
+        f"{now}"
+    )
+    # And from then on that is what somebody said is right.
+    assert told(lost, has) == (
+        f"{there} 33 of its 33 scans have coordinates in otro.jsonl and none in the map: those "
+        "were put in the place of the ones of otro.jsonl. --replace has them as otro.jsonl does. "
+        f"{now}"
+    )
+    assert told(together(has), lost) == (
+        f"{there} 33 of its 33 scans had coordinates and have none now, as otro.jsonl has them: "
+        f"those were put in the place of the ones that the map had. {now}"
+    )
+    # Where they are in two places as well, why that is has been said by then.
+    late = walk("tarde", bare(RIGHT))
+    said = told(together(late), has)
+    assert "They are where otro.jsonl has them now: more of those have coordinates. 33 of" in said
+    walk("tarde bien", bare(RIGHT) + "# bien\n", into=late, instead=True)
+    said = told(together(late), has)
+    assert said.count("put right once") == 1 and said.endswith(
+        "none in the map. --replace has them as otro.jsonl does. " + now
+    )
+
+
+def test_the_reason_of_the_most_of_the_scans_is_the_one_that_is_told(walk, together):
+    # The longer half of the other was put right once, and the shorter one over that and again.
+    half = "".join(NOTEBOOK.splitlines(keepends=True)[1:])
+    parts = together(walk("ida", bare(FIRST_HALF)), walk("vuelta", bare(half)))
+    walk("ida bien", bare(FIRST_HALF) + "# bien\n", into=parts, instead=True)
+    for times in ("una", "otra"):
+        walk(f"vuelta {times}", bare(half) + f"# {times} vez\n", into=parts, instead=True)
+    assert sorted(one.replaced.times for one in read_sources(parts).values()) == [1, 3]
+    lost = (
+        "33 of its 33 scans had coordinates and have none now, as otro.jsonl has them: those were"
+    )
+    assert f"{lost} put right once, and the ones that the map had never." in told(
+        walk("mia"), parts
+    )
+
+
+def test_a_scan_at_a_corner_is_in_one_place_with_no_coordinates_either(walk, together):
+    # It is the last of a notebook that ends there, and the first of the next block in the other.
+    whole, half = walk("entera", bare(NOTEBOOK)), walk("media", bare(FIRST_HALF))
+    at_it = [places(one)[at(110)] for one in (whole, half)]
+    assert [(one.name_from, one.name_to, one.fraction) for one in at_it] == [
+        ("A y C", "A y D", 0.0),
+        ("A y B", "A y C", 1.0),
+    ]
+    assert told(together(whole), half).startswith("1 walk was there already, each scan where")
+    # By another name nothing says that it is one corner, and the first of all is at one that is.
+    renamed = walk("otra", bare(FIRST_HALF).replace("A y C", "Avenida C esquina A"))
+    assert "20 of its 33 scans in two places" in told(together(whole), renamed)
+    # Nor is it one that is somewhere else in each of the two, for all that it is called the same.
+    moved = walk("corrida", FIRST_HALF.replace("-34.900000, -56.199000", "-34.900800, -56.199000"))
+    assert "20 of its 33 scans in two places" in told(together(walk("medida")), moved)
+    assert places(moved)[at(110)].fraction == 1.0
+    # And down one block that nobody measured a scan is in two places by how far down it is.
+    late = told(together(whole), walk("bien", bare(RIGHT)))
+    assert "and the two have 31 of its 33 scans in two places. " in late
 
 
 def test_a_version_that_is_none_is_no_later_than_any(walk, together):
@@ -821,10 +983,18 @@ def test_what_does_not_say_which_scan_it_is_is_there_once(when, outing, walk, to
     if outing and when:
         pytest.skip("that says which scan it is")
     first, second = tmp_path / "una.jsonl", tmp_path / "dos.jsonl"
-    write_map(first, [*odd, odd[0]])
+    write_map(first, [odd[0], *odd, odd[0]])
     write_map(second, odd[1:])
     both = in_every_order(together, first, second)
     assert len(read_map(both)) == 2 and len(read_sources(both)) == 1
+    came = "1 scan that the map did not have came in. The map has 1 walk and 2 fingerprints now."
+    if outing:
+        assert told(together(second), first) == f"3f9a2c1d was there already. {came}"
+    # In the words of yet another one, and with what may be found out of a scan since.
+    again = tmp_path / "en otro orden.jsonl"
+    rows = [one | ({"swept": [2412]} if "fraction" in one else {}) for one in lines(both)]
+    again.write_text("".join(f"{json.dumps(one, sort_keys=True)}\n" for one in rows), "utf-8")
+    assert len(read_map(in_every_order(together, both, again))) == 2
     # And beside the walks of another, or among the scans of one.
     mapa = older(walk("libreta"))
     mixed = tmp_path / "mezcla.jsonl"
@@ -835,6 +1005,9 @@ def test_what_does_not_say_which_scan_it_is_is_there_once(when, outing, walk, to
     whole = in_every_order(together, mapa, first, mixed)
     assert len(read_map(whole)) == 35 and len(read_sources(whole)) == 2
     named = together(mixed, given_by="Ana")
+    # What is of no walk is from nobody, since nothing could say it of the same in another map.
+    for one in read_sources(named).values():
+        assert one.given_by == (("Ana",) if one.outing else ())
     assert len(read_map(in_every_order(together, named, mixed, mapa))) == 34
 
 
@@ -843,6 +1016,23 @@ def test_what_does_not_say_which_scan_it_is_is_there_once(when, outing, walk, to
 # A log says when to the second if it is from before Enodia 0.11.0 or was made to share, and the
 # second outing of Dolores has two scans in 199 of those. For a while a scan was known by its
 # walk and its second, and of two that were in one apart from each other a map had one.
+
+
+@pytest.mark.parametrize(
+    "what, lost",
+    [("", range(0)), ("cycle", range(0, 34, 2)), ("cycle", range(34)), ("outing", range(34))],
+    ids=["", "some with no cycle", "with no cycle", "with no outing"],
+)
+def test_a_walk_is_read_as_many_times_as_it_was_put_in_the_map(what, lost, walk):
+    # Two scans of one second are of one of those times, whether they say which of the two each
+    # is or not, and so are the ones of which only their source says what walk they are of.
+    source, *prints = lines(walk("rapida", records=two_a_second()))
+    for which in lost:
+        del prints[which][what]
+    written = "".join(f"{json.dumps(one)}\n" for one in (source, *prints)).encode()
+    for times in (1, 2):  # as it is, and after `cat`
+        placed, others = read_placed("mapa.jsonl", map_rows(times * written))
+        assert [how_many([one]) for one in placed] == times * [34] and others == []
 
 
 @pytest.mark.parametrize("instead", [False, True], ids=["", "replace"])
@@ -880,6 +1070,51 @@ def test_two_scans_of_one_second_with_no_cycle_are_told_apart_by_what_they_heard
             (one.time, n.key) for one in read_map(old) for n in one.networks
         }
         assert len(read_map(in_every_order(together, both, old))) in (len(read_map(both)), 34)
+
+
+@pytest.mark.parametrize("many", [4, 18, 30])
+def test_a_scan_with_no_cycle_is_in_one_place_where_two_copies_of_its_walk_meet(
+    many, walk, together
+):
+    # The one has what there was of the walk up to a second, and the other from it on, by another
+    # notebook. That is no going back in time, and the map had that scan where each of them did.
+    one, other = older(walk("una")), older(walk("otra", RIGHT))
+    rows = [mapa.read_bytes().splitlines(keepends=True) for mapa in (one, other)]
+    both = together()
+    both.write_bytes(b"".join([*rows[0][:many], *rows[1][many - 1 :]]))
+    there = [places(mapa) for mapa in (one, other, in_every_order(together, both))]
+    assert [len(each) for each in there] == [33] * 3
+    for nth, (mine, theirs, found) in enumerate(zip(*(e.values() for e in there), strict=True), 1):
+        assert found in ((mine, theirs) if nth == many else (mine,) if nth < many else (theirs,))
+
+
+def test_each_of_the_two_of_the_second_where_two_copies_meet_is_there_once(walk, together):
+    # Of the last two of the one it is the first that the other begins with. Not at either end of
+    # the walk, where both have it at the one corner, and once more is as good as another scan.
+    one = older(walk("una", records=two_a_second()))
+    rows = [
+        mapa.read_bytes().splitlines(keepends=True) for mapa in (one, older(walk("otra", RIGHT)))
+    ]
+    heard = Counter((scan.time, scan.heard) for scan in read_map(one))
+    for many in range(4, 34, 2):
+        both = together()
+        both.write_bytes(b"".join([*rows[0][:many], *rows[1][many - 2 :]]))
+        found = read_map(in_every_order(together, both))
+        assert Counter((scan.time, scan.heard) for scan in found) == heard
+
+
+def test_two_of_one_second_that_are_not_in_one_place_are_two_and_of_one_copy(walk, together):
+    # By the networks they are not, but for the pairs that heard the same. And of two that heard
+    # nothing no more is known.
+    old = older(walk("rapida", records=two_a_second(), by_movement=True))
+    there = [(one.time, one.place.fraction) for one in read_map(old)]
+    assert (len(there), len(set(there)), len(dict(there))) == (34, 28, 17)
+    alone = in_every_order(together, old)
+    assert len(read_map(alone)) == 34 and len(read_sources(alone)) == 1
+    rows = [{**one, "networks": []} for one in lines(old)]
+    old.write_text("".join(f"{one_line(one)}\n" for one in rows), encoding="utf-8")
+    alone = in_every_order(together, old)
+    assert len(read_map(alone)) == 34 and len(read_sources(alone)) == 1
 
 
 def test_the_lines_of_a_map_in_another_order_are_the_map(walk, together):
@@ -1078,6 +1313,23 @@ def test_what_other_programs_left_in_a_map_stays_in_it(walk, together):
     assert whole.count(b"nada\n") == 1 and len(map_in(whole)[0]) == 66
 
 
+@pytest.mark.parametrize("name", [b"Caf\xe9", b"Red \xf0\x9f\x98"], ids=["letter", "cut"])
+def test_a_name_with_a_byte_that_is_no_text_is_no_obstacle(name, walk, together):
+    # Thirty-two bytes are all that one takes, and the last letter may be left in the middle.
+    # What was going to be written was read with the byte in it, and it did not say the same.
+    old, other = older(walk("vieja")), walk("martes", outing=OTHERS[0], day=1)
+    for one in (old, other):
+        one.write_bytes(one.read_bytes().replace(b'"Red"', b'"' + name + b'"'))
+    heard = [as_it_was(one) for one in (old, other)]
+    called = {n.ssid for one in (old, other) for each in read_map(one) for n in each.networks}
+    whole = in_every_order(together, old, other)
+    assert as_it_was(whole) == heard[0] + heard[1]
+    assert {n.ssid for one in read_map(whole) for n in one.networks} == called
+    assert called == {name.decode("utf-8", "replace")} and next(iter(called)).count("\ufffd") == 1
+    # What did not have to be written again has it as it was.
+    assert whole.read_bytes().count(name) == other.read_bytes().count(name) > 33
+
+
 def test_a_field_that_nobody_here_knows_stays_with_its_scan(walk, together):
     # In a map that says nothing of its walks, whose lines are written again to name a source.
     old = older(walk("vieja"))
@@ -1100,9 +1352,9 @@ def test_a_map_that_a_later_enodia_made_is_for_that_one_to_put_together(walk, to
         theirs.read_text(encoding="utf-8").replace('"schema": 2', '"schema": 3'), encoding="utf-8"
     )
     before = mine.read_bytes()
-    with pytest.raises(MergeError, match="a later Enodia made it"):
+    with pytest.raises(MapError, match="a later Enodia made it"):
         merge_maps(mine, [theirs])
-    with pytest.raises(MergeError, match="a later Enodia made it"):
+    with pytest.raises(MapError, match="a later Enodia made it"):
         merge_maps(theirs, [mine])
     assert mine.read_bytes() == before
 
@@ -1111,8 +1363,8 @@ def test_a_map_that_would_not_say_the_same_is_not_written(walk, tmp_path, monkey
     # The last thing before the file is replaced, for whatever nobody thought of.
     mapa, old = walk("mia", outing=OTHERS[0], day=1), older(walk("vieja"))
     before = mapa.read_bytes()
-    monkeypatch.setattr(merge, "completed", lambda says, one, usual: {**says, "fraction": 0})
-    with pytest.raises(MergeError, match="left as it was"):
+    monkeypatch.setattr(placings, "completed", lambda says, one, usual: {**says, "fraction": 0})
+    with pytest.raises(MapError, match="left as it was"):
         merge_maps(mapa, [old], given_by="Ana")
     assert mapa.read_bytes() == before
     assert not [one for one in tmp_path.iterdir() if ".tmp" in one.name]
@@ -1162,7 +1414,7 @@ def test_maps_whose_access_points_can_never_be_the_same_stay_two(mine, theirs, s
     one = heard_as(tmp_path / "una.jsonl", *mine)
     other = heard_as(tmp_path / "otra.jsonl", *theirs, outing=OTHERS[1])
     before = one.read_bytes()
-    with pytest.raises(MergeError) as error:
+    with pytest.raises(MapError) as error:
         merge_maps(one, [other])
     assert f"the access points of {other} {said.format(one)}" in str(error.value)
     assert one.read_bytes() == before
@@ -1225,6 +1477,12 @@ def test_a_map_says_who_the_walks_that_were_put_in_it_are_from(walk, together):
     ana = together(theirs, given_by="Ana")
     both = in_every_order(together, mapa, ana)
     assert [one.given_by for one in read_sources(both).values()] == [(), ("Ana", "María")]
+    # In the order of the letters, and not in one that is another each time that Enodia runs.
+    names = ("Zoe", "Ana", "Hugo", "Inés", "Bruno", "Olga", "Elsa")
+    each = [together(theirs, given_by=one) for one in names]
+    both = together(*each)
+    assert lines(both)[0]["given_by"] == sorted(names)
+    assert both.read_bytes() == together(*each[::-1]).read_bytes()
 
 
 def test_who_a_walk_is_from_stays_when_it_is_put_right(walk, together):
@@ -1386,6 +1644,19 @@ def test_a_corner_that_has_another_name_in_the_other_map_is_told(walk, together)
     ]
     (merged,) = merge_maps(together(walk("otra")), [together(*two)])
     assert merged.streets.renamed == tuple(sorted({(name, "A y B") for name in names}))
+
+
+def test_a_corner_that_nobody_left_is_told_under_its_other_name(walk, together):
+    # It is on no street, and of a walk that was on none nothing was said of what it calls it.
+    here = "17:00:10 {0} @ -34.900000, -56.200000\n17:01:50 {0} @ -34.900000, -56.200000\n"
+    quiet = walk("quieta", here.format("Avenida B y A"), outing=OTHERS[0], day=1)
+    mine = walk("libreta")
+    for mapa in (mine, walk("otra", here.format("A y B"), outing=OTHERS[1])):
+        (merged,) = merge_maps(together(mapa), [quiet])
+        assert merged.streets == StreetsMerged(renamed=(("Avenida B y A", "A y B"),))
+    # And of one that went down some, that a map with nothing on any has none of them.
+    (merged,) = merge_maps(quiet, [mine])
+    assert (merged.streets.stretches, merged.streets.known) == (2, 0)
 
 
 def test_whose_the_other_name_is_goes_by_whose_walks_they_are(tmp_path):
@@ -1567,7 +1838,10 @@ def test_nothing_says_which_of_two_is_right_and_the_command_says_what_can_be_don
     ("command", "said"),
     [
         (("--replace",), "--replace: only meaningful together with --map-add or --map-merge"),
-        (("--from", "Ana"), "--from: only meaningful together with --map-add or --map-merge"),
+        (
+            ("--from", "Ana"),
+            "--from: only meaningful together with --map-add, --map-merge or --map-split",
+        ),
         (
             ("--map-merge", "x.jsonl", "--from", "  "),
             "--from: it takes the name of whoever the walks are from",
@@ -1707,6 +1981,18 @@ def test_why_one_of_the_two_goes_first_is_told(one, other, why, walk, together):
     assert f"They are where otro.jsonl has them now: {why}." in told(together(worst), best)
 
 
+def test_the_reason_is_what_the_two_do_not_have_alike_where_both_were_put_right(walk, together):
+    best, worst = walk("mejor", FIRST_HALF), walk("peor", FIRST_HALF)
+    walk("mejor bien", into=best, instead=True)
+    walk("peor bien", RIGHT, into=worst, instead=True, by_movement=True)
+    for mapa in (best, worst):
+        assert [one.replaced.times for one in read_sources(mapa).values()] == [1]
+    assert (
+        "They stay where the map has them: those were placed by the clock, and the others by the "
+        "networks."
+    ) in told(together(best), worst)
+
+
 def test_a_later_enodia_goes_first_and_that_is_told(walk, together):
     was, now = walk("tarde"), walk("bien", RIGHT)
     text = was.read_text(encoding="utf-8")
@@ -1719,8 +2005,8 @@ def test_a_later_enodia_goes_first_and_that_is_told(walk, together):
 
 def test_what_the_two_did_not_both_go_by_is_named_where_there_is_any(walk, together, tmp_path):
     # Two notebooks of one name, in the folders of two people.
-    for where in ("una", "otra"):
-        (tmp_path / where).mkdir()
+    for folder in ("una", "otra"):
+        (tmp_path / folder).mkdir()
     one, other = walk("una/libreta"), walk("otra/libreta", RIGHT)
     said = told(together(one), other)
     assert (
@@ -1769,9 +2055,11 @@ class AtRandom:
     def placed(self):
         """One of the walks, or a part of it, by some notebook."""
         token, seconds, day = self.any.choice(self.walks)
+        # The first two are one notebook with no coordinates and with them, the third has some.
         book = self.any.randint(0, 3)
         first, last = sorted(self.any.choices(sorted(set(seconds)), k=2))
-        where = {second: random.Random(f"{book} {second}").random() for second in seconds}
+        by = max(book, 1)
+        shares = {second: random.Random(f"{by} {second}").random() for second in seconds}
         placing = Placing(
             self.any.choice(["clock", "movement"]),
             FileRead("libreta.txt", f"{book:064x}"),
@@ -1782,9 +2070,19 @@ class AtRandom:
         source = replace(source, name=f"{book}{day}{first:07d}{last:07d}", outing=token)
         began = at(day * A_DAY + first).isoformat()
         name = f"{began}/{token}" if token else began
+
+        def place(share):
+            block = int(3 * share)
+            found = Place("A y B", f"A y {block}", round(share, 4))
+            if not book or (book == 2 and block == 1):
+                return found
+            north, east = ((0, 91), (89, 0), (0, -91))[block]  # to each of the three from B
+            lat, lon = where(share * east, share * north)
+            return replace(found, lat=lat, lon=lon, length_m=float(abs(north + east))).kept
+
         prints = [
             Fingerprint(
-                Place("A y B", f"A y {int(3 * where[second])}", round(where[second], 4)),
+                place(shares[second]),
                 tuple(
                     SeenNetwork("Red", f"02:00:00:00:00:{one:02x}", None, 2412, -60, None)
                     for one in ((cycle - 1, cycle) if (day, cycle) in self.heard_both else (cycle,))
@@ -1798,7 +2096,7 @@ class AtRandom:
             for cycle, second in enumerate(seconds, 1)
             if first <= second <= last
         ]
-        return prints, source, name
+        return prints, replace(source, coordinates=share_located(prints)), name
 
     def odd(self):
         """What another program left there, that does not say when it was or of what walk."""

@@ -324,11 +324,17 @@ def test_a_file_is_told_by_what_is_in_it_and_not_by_its_name(tmp_path, no_pipe_i
     # next one does.
     file.write_text('{"time": "2026-09-1\n[1, 2]\n{}\n' + json.dumps(ROWS["gps"]) + "\n")
     assert kind_of(file) == "gps"
-    for nothing in ("", "17:45 Rivera y Soca\n", '{"name": "otra cosa"}\n'):
+    for nothing in ("", "17:45 Rivera y Soca\n", '{"name": "otra cosa"}\n', "5\n", '"event"\n'):
         file.write_text(nothing)
         assert kind_of(file) is None
     file.write_bytes(b"\x1f\x8b\x08\x00\xff\xfe\n")
     assert kind_of(file) is None
+    # Nor does a byte that is no text say anything against the line that it is in, or a mark of
+    # the encoding before the first of all.
+    row = json.dumps(ROWS["log"] | {"ssid": "Caf?"}).encode()
+    for written in (row.replace(b"?", b"\xe9"), b"\xef\xbb\xbf" + row):
+        file.write_bytes(written + b"\n")
+        assert kind_of(file) == "log"
     assert kind_of(tmp_path) is None and kind_of(tmp_path / "no-esta.jsonl") is None
     # A pipe is not opened to find out, since that waits for somebody to write to it.
     os.mkfifo(tmp_path / "tubo.jsonl")

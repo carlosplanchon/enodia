@@ -721,29 +721,29 @@ def off_by(end, east, north):
 
 def test_where_a_corner_is_comes_from_the_scans_nearest_to_it():
     scans = [placed_at(0.2, 20, 0), placed_at(0.7, 70, 0), placed_at(0.5, 50, 0)]
-    start, end = same._ends_of(scans)
+    start, end = same.ends_of(scans)
     assert off_by(start, 0, 0) < 0.01 and off_by(end, 100, 0) < 0.01
     # The less it is carried, in how far apart the two that it goes by are, the surer it is.
     assert isclose(start[0], 0.2 / 0.3) and isclose(end[0], 0.3 / 0.5)
     # One that was drawn as it bends, forty metres to the north and then on to the east.
     bends = [placed_at(0.1, 0, 10), placed_at(0.4, 0, 40), placed_at(0.9, 50, 40)]
-    start, end = same._ends_of(bends)
+    start, end = same.ends_of(bends)
     assert off_by(start, 0, 0) < 0.01 and off_by(end, 60, 40) < 0.01
     # Of the scans that are at an end that one is right there, however they go on.
-    start, end = same._ends_of([placed_at(0.0, 3, 0), placed_at(1.0, 77, 0)])
+    start, end = same.ends_of([placed_at(0.0, 3, 0), placed_at(1.0, 77, 0)])
     assert (start[0], end[0]) == (0.0, 0.0) and off_by(start, 3, 0) < 0.01
     # One scan alone, or all of them where somebody stood, says of an end that it is no further
     # from there than that much of the block is long.
     for scans in ([placed_at(0.3, 30, 0)], [placed_at(0.3, 30, 0)] * 3):
-        start, end = same._ends_of(scans)
+        start, end = same.ends_of(scans)
         assert start.far == end.far == inf and off_by(start, 30, 0) == off_by(end, 30, 0) == 0
         assert (start.within, end.within) == (pytest.approx(30), pytest.approx(70))
     # Where the mark is that it is at. And a block that nobody says the length of is taken for one
     # of a hundred metres, as it is for everything else.
-    start, end = same._ends_of([replace(placed_at(1.0, 700, 0), length_m=None)])
+    start, end = same.ends_of([replace(placed_at(1.0, 700, 0), length_m=None)])
     assert (start.within, end.within) == (BLOCK_M, 0.0) and off_by(end, 700, 0) == 0
     # And none of them where the map does not say where they are.
-    assert same._ends_of([Place("Alfa", "Bravo", 0.5)]) == (None, None)
+    assert same.ends_of([Place("Alfa", "Bravo", 0.5)]) == (None, None)
 
 
 def test_a_road_that_bends_puts_no_corner_in_two_places():

@@ -56,9 +56,8 @@ def _allowed(parser: argparse.ArgumentParser, args: argparse.Namespace, command:
     # A second command must never be silently swallowed by a dataset command.
     allowed = {command}
     if command == "dataset_create":
-        allowed.update(
-            ("out", "dataset_id", "dataset_version", "dataset_build", "gps", "streets", "outing")
-        )
+        allowed.update(("out", "dataset_id", "dataset_version", "dataset_build", "gps", "streets"))
+        allowed.update(("outings", "outing"))  # what --outing was given, and the walk that is
         if args.dataset_build:
             allowed.add("pace")
         if len(args.dataset_create) > 2:

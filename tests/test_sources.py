@@ -3,7 +3,7 @@
 import hashlib
 import json
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from test_geotag import at, gps, jsonl, route
@@ -19,6 +19,7 @@ from enodia.fingerprint import (
     outing_name,
     read_map,
     read_sources,
+    untold,
     write_map,
 )
 from enodia.merge import merge_maps
@@ -259,9 +260,12 @@ def test_a_source_is_of_the_fingerprints_after_it_until_it_is_said_again(tmp_pat
     swept = [one.swept for one in read_map(mapa)]
     assert swept == [frozenset({2412, 5180})] * 33 + [frozenset({2412})] * 33
     assert read_sources(mapa)[source["source"]].placed.software["enodia_version"] == "9"
-    # One that comes before any of it, as in a file that was sorted, has the one there is.
+    # One that comes before any of it, as in a file that was sorted, has the one there is. And
+    # where there is none, as with its line taken out, it does not say what it listened on.
+    for given, swept in (([*rows, source], frozenset({2412, 5180})), (rows, None)):
+        jsonl(mapa, given)
+        assert [one.swept for one in read_map(mapa)] == [swept] * 33
     jsonl(mapa, [*rows, source])
-    assert {one.swept for one in read_map(mapa)} == {frozenset({2412, 5180})}
 
 
 def test_fingerprints_added_to_a_source_the_map_has_go_by_the_one_it_has(tmp_path):
@@ -381,6 +385,8 @@ def test_the_other_half_of_a_walk_stays_when_one_is_put_right(tmp_path):
     mapa = tmp_path / "mapa.jsonl"
     for note in (first, second):
         add_to_map(mapa, log, note)
+    # Neither has anything to put right as it is, though the map has the other as well.
+    assert [add_to_map(mapa, log, note, instead=True)[0] for note in (first, second)] == [0, 0]
     known = read_map(mapa)
     halves = {one.as_written.outing: one.source for one in known}
     mine, other = halves.values()
@@ -531,6 +537,7 @@ def test_what_does_not_say_where_it_is_from_is_put_in_the_place_of_all_there_was
         ]
         assert write_map(mapa, prints, "un paseo", instead=True) == len(seconds)
     assert [one.place.fraction for one in read_map(mapa)] == [*stay * [0.2], 0.7, 0.7]
+    assert len(lines(mapa)) == stay + 2  # with no source, since there is nothing for one to say
 
 
 @pytest.mark.parametrize("instead", [False, True], ids=["", "replace"])
@@ -565,8 +572,11 @@ def test_a_scan_that_a_log_lost_has_no_place_though_another_of_its_second_has(tm
     assert add_to_map(mapa, less, note, instead=True)[0] == 33
     (source,) = read_sources(mapa).values()
     assert source.replaced.dropped == ((at(110), at(110)),)
-    # A copy from before does not bring it back, nor put the other one out.
+    # The same once more has nothing to change, though it says that one of a second that it has
+    # a scan of is nowhere.
     now = mapa.read_bytes()
+    assert add_to_map(mapa, less, note, instead=True)[0] == 0
+    # A copy from before does not bring it back, nor put the other one out.
     merge_maps(mapa, [was])
     assert mapa.read_bytes() == now
     assert {one.cycle for one in read_map(mapa)} == {*range(3, 37)} - {24}
@@ -613,6 +623,45 @@ def test_a_walk_that_a_map_has_by_two_notebooks_is_by_the_one_put_in_again(which
     assert read_map(mapa) == read_map(alone[which])
     # And there is nothing left to put right.
     assert add_to_map(mapa, log, (note, late)[which], instead=True)[0] == 0
+
+
+def test_what_another_notebook_left_nowhere_is_where_the_one_put_in_again_has_it(tmp_path):
+    # Two maps made into one with `cat`. In one of them the walk was put right, and part of it was
+    # left with no place that the other has, by a notebook of its own. To put that one in again
+    # moves none of its scans, and is not for nothing: with the first still saying that some of
+    # them are nowhere, 6 of the 33 go as soon as the map is put together with another.
+    log, *_ = files(tmp_path)
+    corners = NOTEBOOK.splitlines(keepends=True)
+    first, second = tmp_path / "ida.txt", tmp_path / "vuelta.txt"
+    mapa, beside = tmp_path / "mapa.jsonl", tmp_path / "otro.jsonl"
+    for text in ("".join(corners).replace("17:02:50", "17:02:20"), "".join(corners[:2])):
+        first.write_text(text, encoding="utf-8")
+        add_to_map(mapa, log, first, instead=True)
+    second.write_text("17:01:51 A y C @ -34.9, -56.199\n" + corners[2], encoding="utf-8")
+    assert add_to_map(beside, log, second)[0] == 12
+    # The ones up to 140 it says are nowhere, and of the rest it never had any.
+    (says,), (other,) = (read_sources(one).values() for one in (mapa, beside))
+    assert says.replaced.dropped == ((at(115), at(140)),)
+    mapa.write_bytes(mapa.read_bytes() + beside.read_bytes())
+    assert add_to_map(mapa, log, second, instead=True)[0] == 12
+    now = {one.name: one for one in read_sources(mapa).values()}
+    assert now[says.name] == says and now[other.name].replaced.times == 2
+    merge_maps(mapa, [beside])
+    assert len({one.time for one in read_map(mapa)}) == len(read_map(mapa)) == 33
+
+
+def test_a_map_that_lost_the_line_of_a_source_has_it_again_when_its_walk_is_put_in(tmp_path):
+    # Each scan is where it is to go already, and nothing says what they were placed by.
+    log, note, *_ = files(tmp_path)
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note)
+    source, *prints = mapa.read_bytes().splitlines(keepends=True)
+    mapa.write_bytes(b"".join(prints))
+    assert add_to_map(mapa, log, note)[0] == 0 and mapa.read_bytes() == b"".join(prints)
+    assert add_to_map(mapa, log, note, instead=True)[0] == 33
+    (now, *rest) = mapa.read_bytes().splitlines(keepends=True)
+    assert rest == prints
+    assert {**json.loads(now), "replaced": None} == {**json.loads(source), "replaced": None}
 
 
 @pytest.mark.parametrize("right_first", [True, False])
@@ -706,6 +755,11 @@ def test_the_name_of_a_source_is_not_another_one_with_the_next_enodia():
         source_name(NAME, LOG, None, [["2026-09-05T17:00:10-03:00", "A", "B", 0.5]])
         == "a29b0abcafa654f6"
     )
+    # Nor that of one which nothing says how it was placed by. Whoever has a walk from before maps
+    # said so gives it that name, each by themselves, and has to give it the same.
+    when, there = datetime(2026, 9, 5, 17, 0, 10, tzinfo=UTC), Place("A", "B", 0.5, None, None)
+    for time, name in ((when, "9400ac2ae2b95bba"), (None, "0995207a9b0f74d1")):
+        assert untold("3f9a2c1d", [Fingerprint(there, (), NAME, NAME, time)]).name == name
 
 
 # --- a source as it is read ------------------------------------------------------
@@ -719,6 +773,7 @@ def test_a_source_is_the_same_once_written_and_read():
         Source("f" * 16, NAME, LOG, placed, frozenset({2412, 5180}), ({"first_cycle": 1},)),
         Source("f" * 16, "", LOG),
         Source("f" * 16, NAME, LOG, schema=3),  # of a later Enodia, and copied to another map
+        Source("f" * 16, NAME, LOG, placed, coordinates=0.6061),
     ):
         assert source_from_json(json.loads(json.dumps(source_to_json(one)))) == one
 
@@ -745,9 +800,11 @@ def test_what_is_not_what_it_should_be_in_a_source_is_not_known():
             "log": {"file": 3, "sha256": "a" * 64 + "\n"},
             "placed": {"pace": "clock", "gps": {"trust_clock": 1}, "git_dirty": "no"},
             "captures": [1, {"a": 1}],
+            "pseudonyms": "",
         }
     )
-    assert odd.log == FileRead() and odd.captures == ({"a": 1},)
+    assert odd.log == FileRead() and odd.captures == ({"a": 1},) and odd.pseudonyms is None
+    assert source_from_json({**whole, "captures": 5}).captures == ()
     assert odd.placed.notebook == odd.placed.gps == FileRead() and odd.placed.streets is None
     assert odd.placed.trust_clock is False and set(odd.placed.software.values()) == {None}
     # From when to when is two moments, and neither has to come first.
@@ -757,6 +814,26 @@ def test_what_is_not_what_it_should_be_in_a_source_is_not_known():
     assert said.replaced == Replaced(2, (), ((at(10), at(60)),))
     for junk in (7, "dos", {}, {"times": 0}, {"times": "2"}, {"times": True}):
         assert source_from_json({**whole, "replaced": junk}).replaced is None
+    for junk in (7, 1.5, -0.1, "0.5", None, True, [0.5]):
+        assert source_from_json({**whole, "coordinates": junk}).coordinates == 1.0
+
+
+def test_a_source_says_how_much_of_its_walk_has_coordinates_where_that_is_not_all(tmp_path):
+    log, note, *_ = files(tmp_path)
+    corners = NOTEBOOK.splitlines(keepends=True)
+    said = {}
+    for name, bare in (("todas", ()), ("dos", (2,)), ("ninguna", (0, 1, 2))):
+        rows = [f"{row.split(' @ ')[0]}\n" if n in bare else row for n, row in enumerate(corners)]
+        note.write_text("".join(rows), encoding="utf-8")
+        mapa = tmp_path / f"{name}.jsonl"
+        add_to_map(mapa, log, note)
+        (source,) = read_sources(mapa).values()
+        prints = read_map(mapa)
+        has = sum(one.place.coordinates is not None for one in prints)
+        assert source.coordinates == round(has / len(prints), 4)
+        said[name] = has, lines(mapa)[0].get("coordinates", "not said")
+    # And no map that was made with all of them has another line for it.
+    assert said == {"todas": (33, "not said"), "dos": (20, 0.6061), "ninguna": (0, 0.0)}
 
 
 def test_what_is_not_the_number_of_a_scan_in_a_fingerprint_is_none(tmp_path):

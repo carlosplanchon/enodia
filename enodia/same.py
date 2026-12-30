@@ -71,7 +71,7 @@ _Where = tuple[float, float]
 _Block = tuple[str, str, tuple[str, str]]
 
 
-class _End(NamedTuple):
+class End(NamedTuple):
     """What a block says of where one of its ends is."""
 
     # How far that is carried from its nearest scan, in how far apart the two scans are that it
@@ -178,14 +178,14 @@ class Corners:
             when = inf if one.time is None else one.time.timestamp()
             turn = notebook in self._given, when, notebook
             self._turn[notebook] = min(turn, self._turn.get(notebook, turn))
-        ends = {block: _ends_of(places) for block, places in blocks.items()}
+        ends = {block: ends_of(places) for block, places in blocks.items()}
         self._around: dict[str, set[_Where]] = {}  # where each notebook has any of its corners
         for (notebook, *_), both in ends.items():
             self._around.setdefault(notebook, set()).update(end.where for end in both if end)
         # What each notebook has of each corner, by name: how it writes that, and what each of its
         # blocks that end there says of where it is.
         self._words: dict[tuple[str, str], str] = {}
-        told: dict[str, dict[str, list[_End]]] = {}
+        told: dict[str, dict[str, list[End]]] = {}
         for (notebook, walk, key), places in blocks.items():
             written = min(one.stretch for one in places)
             for name, spelled, end in zip(key, written, ends[notebook, walk, key], strict=True):
@@ -216,7 +216,7 @@ class Corners:
         one's own walks, and then how many there are."""
         return len(set(notebooks) - self._given), len(notebooks)
 
-    def _note(self, name: str, told: Mapping[str, Sequence[_End]]) -> range:
+    def _note(self, name: str, told: Mapping[str, Sequence[End]]) -> range:
         """Every corner that some notebooks have by one name, by where each says that it is, and
         which of those noted they are."""
         known: list[_Said] = []
@@ -244,7 +244,7 @@ class Corners:
         return range(first, len(self._noted))
 
     def _by_name_alone(
-        self, told: Mapping[str, Mapping[str, Sequence[_End]]], named: Mapping[str, Sequence[int]]
+        self, told: Mapping[str, Mapping[str, Sequence[End]]], named: Mapping[str, Sequence[int]]
     ) -> None:
         """Which corner a notebook means by a name, where it says nothing of where that is.
 
@@ -375,12 +375,12 @@ class Corners:
         return names
 
     def _ends_in_the_map(
-        self, block: _Block, ends: tuple[_End | None, _End | None]
+        self, block: _Block, ends: tuple[End | None, End | None]
     ) -> tuple[int, int]:
         """Which corners of the map a block of a notebook goes from and to."""
         notebook, _, key = block
 
-        def corner(name: str, end: _End | None) -> int:
+        def corner(name: str, end: End | None) -> int:
             def away(meant: _Meant) -> float:
                 _, where, _ = meant
                 return 0.0 if where is None or end is None else distance_metres(*where, *end.where)
@@ -527,7 +527,7 @@ def _middle(places: Sequence[_Where]) -> _Where | None:
     return fmean(sorted(lat for lat, _ in places)), fmean(sorted(lon for _, lon in places))
 
 
-def _ends_of(places: Iterable[Place]) -> tuple[_End | None, _End | None]:
+def ends_of(places: Iterable[Place]) -> tuple[End | None, End | None]:
     """Where the two corners of a block of a notebook are, by where the scans on it are.
 
     A map has where each scan was and not where each corner is. A scan is on the line from the
@@ -544,20 +544,20 @@ def _ends_of(places: Iterable[Place]) -> tuple[_End | None, _End | None]:
     if not known:
         return None, None
     if is_stop(*places[0].stretch):  # all of it at the corner, whatever share of it each says
-        return _End(0.0, known[0][1]), _End(0.0, known[0][1])
+        return End(0.0, known[0][1]), End(0.0, known[0][1])
     long = max(BLOCK_M if one.length_m is None else one.length_m for one in places)
 
-    def carried(along: Sequence[tuple[float, _Where]], to: float) -> _End:
+    def carried(along: Sequence[tuple[float, _Where]], to: float) -> End:
         (share, where), last = along[0], along[-1]
         short = abs(to - share)
         if not short:
-            return _End(0.0, where)
+            return End(0.0, where)
         beyond, there = next((one for one in along if abs(one[0] - share) >= short), last)
         if beyond == share:
-            return _End(inf, where, short * long)
+            return End(inf, where, short * long)
         far = (to - share) / (beyond - share)
         carried_to = where[0] + far * (there[0] - where[0]), where[1] + far * (there[1] - where[1])
-        return _End(abs(far), carried_to)
+        return End(abs(far), carried_to)
 
     return carried(known, 0.0), carried(known[::-1], 1.0)
 

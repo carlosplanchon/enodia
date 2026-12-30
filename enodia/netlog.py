@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from itertools import pairwise
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -304,8 +305,12 @@ def number(value: Any, low: float | None = None, high: float | None = None) -> f
     reads without complaint and which then poisons every average it reaches.
     Refused at the door, where it is one line, rather than found later as a
     TypeError from inside an arithmetic that had no reason to doubt its input.
+
+    Each network of a map is asked for five of these. So nothing is made anew at
+    each call: a union of the two types and an infinity out of its name were a
+    quarter of the time that it took to read a map.
     """
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
         found = float(value)
@@ -313,7 +318,7 @@ def number(value: Any, low: float | None = None, high: float | None = None) -> f
         # A JSON integer of four hundred digits is an int in Python, and float()
         # refuses it rather than handing back an infinity to be caught below.
         return None
-    if found != found or found in (float("inf"), float("-inf")):  # NaN, and both infinities
+    if not isfinite(found):  # NaN, and both infinities
         return None
     if (low is not None and found < low) or (high is not None and found > high):
         return None

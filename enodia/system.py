@@ -132,6 +132,10 @@ def kind_of(path: Path) -> str | None:
     they are all called something.jsonl, and nobody has to call any of them
     anything in particular. A pipe is none of them, and is not opened to find
     out: that waits for somebody to write to it (`files_named`).
+
+    A byte that is no text says nothing against a line, as to those who read the
+    rest of the file: with one network that has such a name in view of each of its
+    first scans, a log was none, and no walk of a map was from it.
     """
     if not os.path.isfile(path):
         return None
@@ -139,7 +143,8 @@ def kind_of(path: Path) -> str | None:
         with path.open("rb") as lines:
             for _ in range(LINES_TO_TELL):
                 try:
-                    fields = said_in(lines.readline(LONGEST_LINE))
+                    line = lines.readline(LONGEST_LINE).decode("utf-8-sig", errors="replace")
+                    fields = said_in(line)
                 except ValueError:
                     continue
                 if isinstance(fields, dict):

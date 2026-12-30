@@ -211,6 +211,8 @@ enodia --locate --weigh alike                                  # legacy: count e
 enodia --locate --along matches                                # legacy: the middle of what matched, not the levels
 enodia --map other.jsonl --locate                               # a map somewhere else
 enodia --map-merge maria.jsonl                                  # the walks of another map go into yours
+enodia --map-split hers.jsonl --from María                      # and some out of it, into a map of their own
+enodia --map-diff maria.jsonl                                   # what your map and another do not have alike
 enodia --map-upgrade                                           # have an older map say where it came from
 enodia --locate --map-blame                                    # and which walks is that answer from?
 ```
@@ -779,14 +781,14 @@ once with a corner forty seconds late, the answers in doubt on those streets wen
 122. `--map-merge` has each scan of each walk in the map once.
 
 Here somebody has the first two outings of Dolores, and had put a corner of the second one right.
-María has that second one from before that, and the third. It takes some four seconds:
+María has that second one from before that, and the third. It takes little over a second:
 
 ```text
 maria.jsonl put in mine.jsonl:
   1 walk added, 1783 fingerprints, from María. It went down 41 stretches, 31 of which the
   map had, and heard 639 access points on those, 569 of which had been heard there before.
-  outing-b09716b3fb44 of 2026-12-03 was there already, and the two have 128 of its 2507
-  scans in two places, 25 m apart at the median. They stay where the map has them: those
+  outing-b09716b3fb44 of 2026-12-03 was there already, and the two have 140 of its 2507
+  scans in two places, 29 m apart at the median. They stay where the map has them: those
   were put in the place of the ones of maria.jsonl.
   The map has 3 walks and 4808 fingerprints now.
 ```
@@ -797,13 +799,16 @@ called and whoever has them, and a scan of it by when it was and by its number i
 of them can be of one second. The better one is, in this order:
 
 1. the one that was put in the place of another with `--replace`, or that was more times;
-2. the one that says how it was placed, which a map from Enodia 0.16.0 or earlier does not;
-3. the one placed by a GPS, then by the clock, then along the streets, then by a later Enodia.
+2. the one placed by a GPS;
+3. the one with coordinates for more of its scans, as when one was made before `--geocode` went
+   through its notebook and the other after;
+4. the one that says how it was placed, which a map from Enodia 0.16.0 or earlier does not;
+5. the one placed by the clock, then along the streets, then by a later Enodia.
 
 Where none of that tells them apart, nothing says which is right, and the report says so and what
 to do about it. One of the two goes in until somebody does, and it is the same one for everybody.
-`--reconcile LOG NOTEBOOK --check-corners` says of each notebook whether
-[a corner of it looks off](#a-corner-noted-late-or-early).
+[`--map-diff`](#comparing-two-maps) says beforehand which corners the two notebooks do not have
+alike, and as a rule which of the two is right.
 
 **It does not matter which goes first**, how many go at a time, or who does it: with the same walks
 it is the same file, to the last byte. A map that is put in again changes nothing. So two people can
@@ -821,7 +826,8 @@ of a walk that it was put right.
 
 **`--replace`** has each walk that both have as the map that is put in has it, whatever the list
 above says of the two, and that counts as putting it right. A scan that had no place in the map gets
-the one that it has there, and one that has no place there goes out.
+the one that it has there, and one that has no place there goes out. Coordinates that the walk had
+in the map and has not there are gone with it, which the report says.
 
 **`--from`** says who the walks that go in are from, and `--map-add` takes it too. The map keeps it,
 `--map-blame` says it, and whoever is given the map from there on has it as well. It is said of what
@@ -863,6 +869,151 @@ that a map can tell. And two scans of one second in a map from Enodia 0.16.0 or 
 not number them, are told apart by what they heard, so two that heard the same are one.
 
 [The design notes](design.md#two-maps-are-one-whoever-puts-them-together) say why it goes by these.
+
+## Taking a map apart
+
+```bash
+enodia --map-split hers.jsonl --from María                  # the walks that are from her, in a map of their own
+enodia --map-split old.jsonl --outing 2026-09 2026-10       # every walk of those two months
+enodia --map-split puig.jsonl --on puig                     # what was heard down one street, out of every walk
+enodia --map-split puig.jsonl --on puig --copy              # a copy of that, and the map stays as it was
+```
+
+`--map-split FILE` takes what you ask for out of the map and puts it in FILE, a map like any other.
+Nothing is thrown away, and it takes no log and no notebook. Out of the map that María's walk
+[went into](#putting-maps-together):
+
+```text
+Taken out of mine.jsonl and put in hers.jsonl:
+  outing-1a011ea7b86a, 2026-12-23 02:06:04 to 02:34:25
+    1783 fingerprints on 41 stretches, 10 of which the map has nothing on now
+    given by María
+  The map has 2 walks and 3025 fingerprints now. --map-merge hers.jsonl puts it back.
+```
+
+**`--map-merge` undoes it**, whichever of the two goes into the other, and makes of them the very
+file that it makes of the map that there was. Each line goes to one of the two as it is, so a map
+without the walk that was added to it last is, to the last byte, the file from before that. Only
+what a map from Enodia 0.16.0 or earlier has of a walk that goes in part is written again, for both
+parts to say that nothing is known of where it came from.
+
+**What goes** is asked for in three ways, and with more than one of them it is what is all of it at
+once:
+
+- `--outing` takes walks, as many as you name. Each goes by how its name begins, which is the one
+  that `--map-blame` says, or by how the moment that it began at does: `2026-09` is every walk of
+  that September, `2026-09-22` those of one day, and `2026-09-22T19` those that began between seven
+  and eight that evening. The beginning of a name has to be that of one walk alone.
+- `--from` takes the walks that the map says are from somebody, which is what `--from` had it say
+  when they went in.
+- `--on` takes what was heard down a street, out of every walk, or between two corners. It is what
+  [`--map-blame`](#following-an-answer-back-to-its-walks) shows for the same words.
+
+**A walk can go in part**, with `--on`, as when the routers of one street are not the ones that
+there were:
+
+```text
+Taken out of mine.jsonl and put in puig.jsonl:
+  outing-ae6c33f3ab5f, 2026-09-22 19:39:57 to 19:43:12
+    40 of its 518 fingerprints on 3 stretches, all of which the map has nothing on now
+  outing-b09716b3fb44, 2026-12-03 21:29:21 to 21:32:31
+    190 of its 2507 fingerprints on 3 stretches, all of which the map has nothing on now
+...
+  The map has 3 walks and 4467 fingerprints now. --map-merge puig.jsonl puts it back.
+```
+
+Both files say where each of those walks came from and what was put right in it, so each of the two
+is as good a map as the one that they were, and can go into another.
+
+**FILE is made for it.** One that is there is left alone, whatever is in it: `--map-merge` is what
+puts a map into another. Where it is all of the map that would go, none of it does, since that is to
+rename the file. With `--copy` the map stays as it is, and it can be one that you may only read.
+
+**The routers of a street stay when it goes.** What goes is what was heard down it, and they were
+heard from around the corner too. Three walks went down Carlos P. Puig and heard 200 access points
+there, and the map without that street still has 179 of them. So this is no way to give a map to
+somebody who is not to know where you live. [An export](#sharing-a-walk) is the one to look at for
+that.
+
+[The design notes](design.md#a-map-comes-apart-by-its-lines) say why it goes by lines.
+
+## Comparing two maps
+
+```bash
+enodia --map-diff maria.jsonl                          # what the map and that one do not have alike
+enodia --map mine.jsonl --map-diff backup.jsonl        # of any two
+```
+
+There are two maps as soon as somebody copies one: a backup, the one of the other laptop, the one
+that a friend went on adding to. `diff` is no use for those. With one time of a notebook put right,
+each of the two thousand lines of its walk is another line. `--map-diff` goes by walks, and scan by
+scan in the ones that both have, and writes nothing. These are the two maps that
+[were put together](#putting-maps-together) above, before they were. It takes some three seconds:
+
+```text
+maria.jsonl next to the map, mine.jsonl:
+  1 walk is in both and not the same, 1 is only in the map and 1 is only in maria.jsonl.
+
+Only in the map:
+  outing-ae6c33f3ab5f, 2026-09-22 19:04:34 to 19:47:47, 518 fingerprints
+  It went down 31 stretches, all of which maria.jsonl has, and heard 650 access points on
+  those, 560 of which it has there.
+
+Only in maria.jsonl:
+  outing-1a011ea7b86a, 2026-12-23 02:06:04 to 02:34:25, 1783 fingerprints
+  It went down 41 stretches, 31 of which the map has, and heard 639 access points on
+  those, 569 of which it has there.
+
+In both, and not the same:
+  outing-b09716b3fb44, 2026-12-03 20:54:38 to 21:36:45
+    140 of its 2507 scans are in two places, 29 m apart at the median and 64 m at the
+    most.
+                 the map                    maria.jsonl
+      notebook   dolores-busy-notebook.txt  otherwise.txt
+      put right  once                       never
+    1 of the 39 corners that both have was noted at two times:
+      the map   maria.jsonl  which is    corner
+      21:16:09  21:16:49     40 s later  Río Negro y Santiago Gadea
+    The one in the map fits the pace of the walk and what 2 other walks heard. The one in
+    maria.jsonl looks 37 s late, give or take 5.
+    --map-merge would have those scans where the map does: those were put in the place of
+    the ones of maria.jsonl. With --replace it would have them where maria.jsonl does.
+```
+
+**The notebooks are read out of the maps.** No map has the notebook that a walk was placed by, and
+neither of the two has to be at hand. But where each scan is was worked out from when the corners
+around it were noted, and that can be worked back. Out of maps of the three outings of Dolores came
+all of the 129 corners of their notebooks, each at the second that it was noted and within half a
+metre of where it was. So it says which corners were noted at another time in the other, which go by
+another name or are somewhere else, and which only one of the two has.
+
+**Which of two times is right** is asked of both notebooks, as
+[`--check-corners`](#a-corner-noted-late-or-early) asks it of one: by the pace of the walk, and by
+what the other walks of the two maps heard there. It says which one fits, or that neither does and
+when it would. Or it says that there is no telling, and how far off a corner has to be for it to
+show. Where several corners were noted at two times, the table says it of each. It is what takes the
+longest: some five seconds for each walk that has one, with thirty walks in each map.
+
+**`--map-merge` goes by none of that**, so the last thing that is said is which of the two it would
+take, and why, and how to have it take the other. That makes this what to run first when somebody
+gives you a map with a walk that you have too.
+
+It says as well what makes the two not the same where each scan is in one place: that a walk is not
+said to be from the same people, that one was placed by another version of Enodia, that a scan has
+something else heard in it. Two maps that say the same in another order, or with a walk more than
+once in one of them, are said to be the same.
+
+**Not every notebook can be read out of a map.** A walk placed by a GPS has nothing of its corners,
+and nor does what some other program put there with its blocks numbered otherwise. Of a wait at the
+very end of a walk nothing says when it was over. Of a corner with only a few scans beside it, or
+that the walk never got to, a map says less, and then it is said how near: `where (to 13 m), when
+(to 55 s)`. Where the notebooks have no coordinates two corners are one by their names alone, and
+where only one of the two has some it is said for how many scans, and whether `--map-merge` would
+keep those, or why it would not.
+
+It ends with status 0 whether the two are the same or not, and with 1 where one of them cannot be
+read. [The design notes](design.md#a-map-has-the-notebook-that-it-was-made-by) say how the notebook
+is read.
 
 ## Two people, one map
 
@@ -1918,9 +2069,9 @@ enodia --assistant --gps gps.jsonl --streets streets.jsonl  # and it uses these 
 `--reconcile`, `--map-add`, `--locate`, `--check-map`, `--geocode`, `--geotag`,
 `--notebook-from-gps`, `--shape`, `--open-networks`, `--export-public` and `--button list` are
 each a command of their own, and the assistant is the menu that runs them. `--compare`,
-`--map-merge`, `--map-upgrade`, `--map-blame` and `--check-corners` over a whole map are commands of
-their own as well, and are on no screen of the menu yet. Whether a corner of one notebook was noted
-late is asked from RECONCILE.
+`--map-merge`, `--map-split`, `--map-diff`, `--map-upgrade`, `--map-blame` and `--check-corners`
+over a whole map are commands of their own as well, and are on no screen of the menu yet. Whether a
+corner of one notebook was noted late is asked from RECONCILE.
 Asking for both at once exits with status 2, the way any other contradiction on the command
 line does.
 
@@ -2010,7 +2161,9 @@ says which flag is the odd one.
 | `--as-recorded` | `--locate LOG` with `--gps`, `--tui` or `--at`, and none of `--travel`, `--max-speed`, `--no-walking-pace`, `--along`, `--match`, `--weigh` and `--sequence`, which are the run's |
 | `--map-blame` | nothing. With words it takes no `--locate`, and with `--locate` it takes no `--watch` and no `--tui`, and a `--gps` only with `--at` |
 | `--check-corners` | nothing, and it is then of every walk in the map. With `--reconcile` it is of that notebook, and takes no `--pace` or `--gps` |
-| `--replace`, `--from` | `--map-add` or `--map-merge` |
+| `--replace` | `--map-add` or `--map-merge` |
+| `--from` | `--map-add`, `--map-merge` or `--map-split` |
+| `--on`, `--copy` | `--map-split`, which needs one or more of `--outing`, `--from` and `--on` itself |
 | `--card-offset` | `--check-map` |
 | `--aloud` | `--preflight`, or `--assistant` for its preflight screen |
 | `--fix` | `--preflight` |
@@ -2022,8 +2175,8 @@ says which flag is the odd one.
 | `--svg-names` | `--svg`, and not with `--shape`, which draws no networks |
 | `--pace` | `--dataset-create --dataset-build`, `--reconcile` or `--map-add`, and not with `--check-corners` |
 | `--gps` | `--dataset-create`, `--reconcile`, `--map-add`, `--locate LOG`, `--locate --watch`, `--compare` with `--map` or `--assistant`, and not with `--check-pace` or `--check-corners` |
-| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-merge`, `--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map`. `--map` alone goes with `--check-corners` too |
-| `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks` |
+| `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-merge`, `--map-split`, `--map-diff`, `--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map`. `--map` alone goes with `--check-corners` too |
+| `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--map-split`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks`, and only with `--map-split` can it name more than one walk |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
 | `--equipment` | the walk, `--locate --watch` with `--log`, or `--preflight` for the walk it checks, and for a walk not with `--no-log-every-scan`, which leaves out of the log the scan that would say it. `--tui` alone and `--assistant` take it for the runs they start, and it is written by the ones that keep a log |
 | `--sweep busy` | the walk, `--locate --watch` or `--preflight`, and not with `--no-fresh`, which asks for no sweep to choose channels for. A `--locate` of one scan is a first round, which sweeps every channel. Left out, `--sweep` is `busy` for those three and `all` with `--no-fresh`, and asks nothing of the other commands |
@@ -2031,11 +2184,11 @@ says which flag is the odd one.
 Each of those exits with status 2, the way a bad command line does.
 
 The commands themselves do not combine either. `--preflight`, `--reconcile`, `--map-add`,
-`--map-merge`, `--map-upgrade`, `--map-blame`, `--check-corners`, `--locate`, `--check-map`,
-`--compare`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`, `--open-networks`,
-`--export-public` and `--button list` are each a whole run, so two of them on one line are refused
-the same way, instead of one of them running and the other being dropped without a word. Only
-`--locate --map-blame` is one run, which gives an answer and takes it apart, and
+`--map-merge`, `--map-split`, `--map-diff`, `--map-upgrade`, `--map-blame`, `--check-corners`,
+`--locate`, `--check-map`, `--compare`, `--geocode`, `--geotag`, `--notebook-from-gps`, `--shape`,
+`--open-networks`, `--export-public` and `--button list` are each a whole run, so two of them on one
+line are refused the same way, instead of one of them running and the other being dropped without a
+word. Only `--locate --map-blame` is one run, which gives an answer and takes it apart, and
 `--reconcile --check-corners`, which asks it of one notebook. And a number that cannot be used is
 refused there too, before anything is read: `--path-loss` has to be above zero, `--interval` and
 `--card-offset` have to be finite, and `--max-speed` both.

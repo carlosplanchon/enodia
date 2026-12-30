@@ -36,7 +36,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Self
 
-from enodia.netlog import LogRecord, frequencies, integer, parse_timestamp, shown, text
+from enodia.netlog import (
+    LogRecord,
+    frequencies,
+    integer,
+    number,
+    parse_timestamp,
+    shown,
+    text,
+)
 
 # The layout of a source, and of the fingerprints that name one. The first had fingerprints
 # and no sources, and says its number nowhere. It is on each source and not at the top of the
@@ -144,6 +152,9 @@ class Source:
     # Who the walk is from, as whoever put it in the map said it. It is of the walk, and no
     # matter of how that was placed.
     given_by: tuple[str, ...] = ()
+    # What share of its scans has coordinates, which is all of them where each corner of the
+    # notebook has some. As the walk was placed, whatever is left of it in the map.
+    coordinates: float = 1.0
 
     @property
     def says_nothing(self) -> bool:
@@ -251,17 +262,21 @@ def precedence(source: Source) -> tuple[Any, ...]:
     another does: the one with the most of this.
 
     First, which of them was put in the place of another, and how many times over: that is
-    somebody saying which is right. Then what is known to have a scan nearer to where it was:
-    that it says how it was placed, a GPS, the clock before the networks (4 m from the corner
-    against 9 on the first real outing), the streets as they are drawn, and a later Enodia.
-    After that nothing does, and whoever puts two of them together is told so.
+    somebody saying which is right. Then a GPS, and the one that has coordinates for more of its
+    scans: with that left out, a notebook and the same one with its corners looked up were two
+    that nothing chose between, and the map of both had lost every one of them half of the times.
+    Then what is known to have a scan nearer to where it was: that it says how it was placed,
+    the clock before the networks (4 m from the corner against 9 on the first real outing), the
+    streets as they are drawn, and a later Enodia. After that nothing does, and whoever puts two
+    of them together is told so.
     """
     placed = source.placed
     version = None if placed is None else VERSION.match(placed.software.get("enodia_version") or "")
     return (
         source.replaced.times if source.replaced else 0,
-        placed is not None,
         placed is not None and placed.gps is not None,
+        source.coordinates,
+        placed is not None,
         placed is not None and placed.pace == "clock",
         placed is not None and placed.streets is not None,
         tuple(int(one or 0) for one in version.groups()) if version else (),
@@ -361,7 +376,7 @@ def in_place_of(
     stays = {when for when, _ in (others | (of.keys() - went)) - scans}
     gone = {when for when, _ in went - scans} - stays
     known = sorted({when for when, _ in of.keys() | scans | others})
-    dropped = set(_spans(gone, known))
+    dropped = set(spans(gone, known))
     if source.replaced is not None:
         dropped.update(source.replaced.dropped)
     before = [one.replaced for one in (source, *over) if one.replaced is not None]
@@ -379,7 +394,7 @@ def _nowhere(source: Source, scans: Iterable[Taken]) -> bool:
     return any(has_no_place(source, when) for when, _ in scans)
 
 
-def _spans(some: AbstractSet[datetime], known: Iterable[datetime]) -> list[Span]:
+def spans(some: AbstractSet[datetime], known: Iterable[datetime]) -> list[Span]:
     """From when to when are the moments that are `some` of those `known`, which are in order,
     in as few spans as have none of the others in them."""
     spans: list[Span] = []
@@ -431,7 +446,7 @@ def source_to_json(source: Source) -> dict[str, Any]:
     logs was one more of them to Enodia 0.16.0, and `--resume`, which goes on with the walk of
     the newest, would have gone on with it inside the map.
 
-    The last three are only in the ones that have them to say, which are few.
+    The last four are only in the ones that have them to say, which are few.
     """
     said: dict[str, Any] = {
         "source": source.name,
@@ -448,6 +463,8 @@ def source_to_json(source: Source) -> dict[str, Any]:
         said["replaced"] = replaced_to_json(source.replaced)
     if source.given_by:
         said["given_by"] = list(source.given_by)
+    if source.coordinates < 1:
+        said["coordinates"] = source.coordinates
     return said
 
 
@@ -487,7 +504,7 @@ def source_from_json(fields: Mapping[str, Any]) -> Source | None:
     name, schema = text(fields.get("source")), integer(fields.get("schema"), MAP_SCHEMA)
     if not name or schema is None:
         return None
-    captures = fields.get("captures")
+    captures, share = fields.get("captures"), number(fields.get("coordinates"), 0, 1)
     return Source(
         name,
         text(fields.get("outing")) or "",
@@ -501,6 +518,7 @@ def source_from_json(fields: Mapping[str, Any]) -> Source | None:
         text(fields.get("pseudonyms")) or None,
         _replaced_from_json(fields.get("replaced")),
         _words_from_json(fields.get("given_by")),
+        1.0 if share is None else share,
     )
 
 

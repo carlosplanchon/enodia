@@ -46,6 +46,7 @@ from enodia.corners import (
 )
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
 from enodia.dataset import Datasets
+from enodia.diff import diff_maps, format_diff
 from enodia.draw import LATE_S, live_map, mapped_places, svg_map, svg_shape
 from enodia.fingerprint import (
     AUTO,
@@ -103,7 +104,7 @@ from enodia.geotag import (
     geotagged_path,
     write_geotagged,
 )
-from enodia.merge import MergeError, format_added, format_merge, merge_maps
+from enodia.merge import format_added, format_merge, merge_maps
 from enodia.monitor import WifiMonitor
 from enodia.netlog import (
     SCAN_EVENT,
@@ -127,6 +128,7 @@ from enodia.netlog import (
     shown,
     writable,
 )
+from enodia.placings import MapError
 from enodia.preflight import (
     OK,
     Check,
@@ -172,6 +174,7 @@ from enodia.replay import (
     ways_to_json,
 )
 from enodia.shape import ShapeError, format_shape, placed, shape_of
+from enodia.split import format_split, split_map
 from enodia.streets import StreetMap, read_streets, write_streets
 from enodia.system import data_dir, kind_of, map_path, session_log_path, written_whole
 from enodia.track import GpsTrack
@@ -727,12 +730,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--outing",
+        nargs="+",
+        action="extend",
+        dest="outings",
         metavar="TOKEN",
         help="with --reconcile or --map-add: which walk of the log to read, when the file "
         "holds more than one. `--log walk.jsonl` reused every week appends to the same "
         "pages, and a notebook is one walk's. The last walk in the file by default, and "
-        "which one that was is printed whenever there is a choice",
+        "which one that was is printed whenever there is a choice. With --map-split: the walks "
+        "of the map to take, as many as there are, each by how its name begins or by how the "
+        "time it began at does, such as 2026-09 or 2026-09-05T17",
     )
+    # The one walk of a log, where that is what is asked for (`carry_out`).
+    parser.set_defaults(outing=None)
     parser.add_argument(
         "--streets",
         metavar="FILE",
@@ -817,7 +827,35 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="with --map-add or --map-merge: who the walks that go in are from, for the map to "
         "say it, as --map-blame then does. One that was there already, or that says who it is "
-        "from, stays as it is",
+        "from, stays as it is. With --map-split: take the walks that the map says are from them",
+    )
+    parser.add_argument(
+        "--map-diff",
+        metavar="FILE",
+        help="say what the map and FILE, another one, do not have alike: the walks that only one "
+        "of the two has, and of each that both have, how many of its scans are in two places, "
+        "which corners were noted at another time and which of the two times fits. Neither map is "
+        "touched, and neither has to have its logs or its notebooks at hand",
+    )
+    parser.add_argument(
+        "--map-split",
+        metavar="FILE",
+        help="take some of what is in the map out of it and put it in FILE, a map that is made "
+        "for it, which --map-merge puts back: the walks that --outing names, the ones --from "
+        "somebody, what was heard --on a street, or what is all of those at once",
+    )
+    parser.add_argument(
+        "--on",
+        nargs="+",
+        action="extend",
+        metavar="WORD",
+        help="with --map-split: take what was heard down the street with these words in its name, "
+        "or between two corners with them, which is what --map-blame says of the same words",
+    )
+    parser.add_argument(
+        "--copy",
+        action="store_true",
+        help="with --map-split: leave the map as it is, and have FILE as a copy of that part",
     )
     parser.add_argument(
         "--map-upgrade",
@@ -2497,10 +2535,45 @@ def run_merge(args: argparse.Namespace, map_file: Path) -> int:
     """Put the walks of some maps into another, and print what came of each of them."""
     try:
         merged = merge_maps(map_file, args.map_merge, args.replace, given_by(args))
-    except (MergeError, OSError) as exc:
+    except (MapError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(format_merge(map_file, merged))
+    return 0
+
+
+def run_diff(args: argparse.Namespace, map_file: Path) -> int:
+    """Print what the map and another one do not have alike."""
+    if not map_file.exists():
+        print(f"error: {map_file}: {NO_SUCH_MAP}", file=sys.stderr)
+        return 1
+    try:
+        diff = diff_maps(map_file, args.map_diff)
+    except (MapError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(format_diff(diff))
+    return 0
+
+
+def run_split(args: argparse.Namespace, map_file: Path) -> int:
+    """Take some of a map out of it and into another, and print what went."""
+    if not map_file.exists():
+        print(f"error: {map_file}: {NO_SUCH_MAP}", file=sys.stderr)
+        return 1
+    try:
+        split = split_map(
+            map_file,
+            args.map_split,
+            args.outings or (),
+            given_by(args),
+            " ".join(args.on or ()),
+            args.copy,
+        )
+    except (MapError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(format_split(split))
     return 0
 
 
@@ -2843,6 +2916,7 @@ def only_prints(args: argparse.Namespace) -> bool:
         or args.compare is not None
         or args.check_map
         or args.map_blame is not None
+        or args.map_diff is not None
         or (args.check_corners and args.out is None)
         or (args.locate is not None and not args.watch)
         or (args.reconcile and not (args.csv or args.geojson or args.svg or args.out))
@@ -2883,6 +2957,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     """Do what a command line that has been read says, or refuse it for what it says."""
+    splitting, comparing_maps = args.map_split is not None, args.map_diff is not None
+    if args.outings and not splitting:
+        args.outing, *others = args.outings
+        if others:
+            parser.error(
+                f"--outing: one walk at a time, and it was given {len(args.outings)}. Only "
+                "--map-split takes several"
+            )
     status = dataset_cli.run(parser, args)
     if status is not None:
         return status
@@ -3013,10 +3095,20 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     merging = args.map_merge is not None
     if args.replace and not (args.map_add or merging):
         parser.error("--replace: only meaningful together with --map-add or --map-merge")
-    if args.given_by is not None and not (args.map_add or merging):
-        parser.error("--from: only meaningful together with --map-add or --map-merge")
+    if args.given_by is not None and not (args.map_add or merging or splitting):
+        parser.error("--from: only meaningful together with --map-add, --map-merge or --map-split")
     if args.given_by is not None and given_by(args) is None:
         parser.error("--from: it takes the name of whoever the walks are from")
+    split_only = [
+        flag for flag, given in (("--on", args.on is not None), ("--copy", args.copy)) if given
+    ]
+    if split_only and not splitting:
+        parser.error(f"{', '.join(split_only)}: only meaningful together with --map-split")
+    if splitting and not (args.outings or args.given_by or args.on):
+        parser.error(
+            "--map-split: what to take out of the map is needed, as the walks of --outing, those "
+            "--from somebody, or what is --on a street"
+        )
     if args.trust_clock and not (args.geotag or from_gps or args.gps is not None or args.assistant):
         parser.error(
             "--trust-clock: only meaningful together with --geotag, --notebook-from-gps, --gps "
@@ -3136,7 +3228,7 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     ) or bool(args.locate)
     if args.outing is not None and not reads_a_log:
         parser.error(
-            "--outing: only meaningful together with --reconcile, --map-add, "
+            "--outing: only meaningful together with --reconcile, --map-add, --map-split, "
             "--export-public, --geotag, --notebook-from-gps, --shape, --locate LOG or "
             "--geocode --marks"
         )
@@ -3169,6 +3261,8 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     chooses_a_map = (
         mapping
         or merging
+        or splitting
+        or comparing_maps
         or upgrading
         or blaming
         or args.check_corners
@@ -3220,8 +3314,8 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if map_only and not chooses_a_map:
         parser.error(
             f"{', '.join(map_only)}: only meaningful together with "
-            "--map-add, --map-merge, --map-upgrade, --map-blame, --locate, --check-map, "
-            "--check-corners or --compare"
+            "--map-add, --map-merge, --map-split, --map-diff, --map-upgrade, --map-blame, "
+            "--locate, --check-map, --check-corners or --compare"
         )
     ways_of_finding = [flag for flag in map_only if flag != "--map"]
     if ways_of_finding and args.check_corners:
@@ -3270,6 +3364,8 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             ("--reconcile", args.reconcile is not None),
             ("--map-add", args.map_add is not None),
             ("--map-merge", merging),
+            ("--map-split", splitting),
+            ("--map-diff", comparing_maps),
             ("--map-upgrade", upgrading),
             ("--map-blame", blaming and args.locate is None),
             ("--locate", args.locate is not None),
@@ -3399,6 +3495,10 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     map_file = Path(args.map) if args.map else map_path()
     if merging:
         return run_merge(args, map_file)
+    if splitting:
+        return run_split(args, map_file)
+    if comparing_maps:
+        return run_diff(args, map_file)
     if upgrading:
         return run_upgrade(args, map_file)
     if blaming and not mapping:

@@ -39,6 +39,7 @@ from enodia.fingerprint import (
     Fingerprint,
     Place,
     as_added,
+    as_bytes,
     canonical,
     fingerprint_from_json,
     fingerprint_to_json,
@@ -178,7 +179,7 @@ def upgrade_map(map_path: str | Path, places: Iterable[str | Path]) -> list[Walk
         lines = [
             _Line(written, says or {}, next(in_turn) if fingerprint_from_json(says or {}) else None)
             # One byte that is no text is left where it is, as it is by whoever adds to a map.
-            for written, says in map_lines(before.decode("utf-8", errors="surrogateescape"))
+            for written, says in map_lines(before)
         ]
         walks, replaced = [], set()
         for (outing, _), rows in _unexplained(lines, sources).items():
@@ -205,11 +206,11 @@ def upgrade_map(map_path: str | Path, places: Iterable[str | Path]) -> list[Walk
             return walks
         # The source of a walk of which only the log had been found, now that it has another.
         replaced -= {line.one.source for line in lines if line.one is not None}
-        after = "".join(
-            f"{line.written}\n"
+        after = as_bytes(
+            line.written
             for line in lines
             if line.one is not None or not is_source_of(replaced, line.says)
-        ).encode(errors="surrogateescape")
+        )
         # Read back before it takes the place of the other. The logs of some of these walks
         # may be gone, and then nothing but this file knows where they were.
         if [_as_told(one) for one in map_in(after)[0]] != list(map(_as_told, held)):

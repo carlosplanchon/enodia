@@ -53,8 +53,10 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | how an answer is followed back to a log and a notebook | *An answer can be followed back to its lines* |
 | how a corner noted late is told from a wait | *A corner noted late is told by its two blocks* |
 | why two maps put together are the same file whoever does it | *Two maps are one, whoever puts them together* |
+| why what is taken out of a map goes into another, and what stays in it all the same | *A map comes apart by its lines* |
 | why a corner is the same one whatever each notebook calls it | *A corner is where it is, whatever it is called* |
 | why two laptops on one walk do not count for two days | *A walk is one, however many recorded it* |
+| how two maps say which corner was noted at two times with no notebook at hand | *A map has the notebook that it was made by* |
 | what an export promises and what it cannot | [Publishing a walk](export.md) |
 | why a missing button press is written down | *The kernel saying it lost your input* |
 | how the laptop stays awake with its lid shut, and why that goes with the walk | *Awake for as long as the walk* |
@@ -2882,10 +2884,11 @@ the map of the other with the first one's in it, and where a street is depends f
 of two files somebody named first. So for each scan of a walk that two maps have in two ways, which
 of them goes in is told by what the two placings say of themselves and by nothing else: not by the
 map each is in, how much else that has or when it was put in. The one that was put right goes before
-the one that was not, one that says how it was placed before one that does not, and then whatever
-is known to put a scan nearer to where it was. The last of the reasons is none, the name of the
-placing, which is a hash, and is there so that everybody ends with the same one. When it comes to
-that the report says that nothing says which is right.
+the one that was not, one by a GPS before one by a notebook, one with coordinates for more of its
+scans before one with less, one that says how it was placed before one that does not, and then
+whatever is known to put a scan nearer to where it was. The last of the reasons is none, the name of
+the placing, which is a hash, and is there so that everybody ends with the same one. When it comes
+to that the report says that nothing says which is right.
 
 With that the order stops mattering, and how many go at a time, and doing it again. The file is the
 same to the last byte, since its lines are in an order of their own too, and two people can see that
@@ -2893,10 +2896,25 @@ they have the same map by comparing two digests. Nor is there anything to keep o
 what. A map that remembered it would be another one for each way of getting to it, and nothing that
 it is used for would come out any different.
 
+**Where a walk was is not left to a hash.** Somebody notes the corners by their names, makes a map
+to see how it went, and has them looked up with `--geocode` that night. Those are two notebooks of
+one walk that have each of its scans in the same place, so nothing said which of the two went first,
+and it was left to the hash. In 89 of 200 pairs of such maps the one of the two put together had not
+one coordinate left, and the report said that each scan was where it had been. So how much of its
+walk has coordinates is another reason, and the first after who was put right and a GPS: a place
+that is some metres better is worth less than knowing which one it is. What becomes of them is told
+as well, for whoever asks with `--replace` for the ones that have none.
+
+It is in the source, as the walk was placed, and is not counted in the map at hand. What is left of
+a walk in a map changes with what was taken out of it, and by that two people with other parts of
+one walk would have each had their own for the better.
+
 It was tempting to have the map choose. `--check-corners` can often tell which of two notebooks has
 a corner late, and it tells by the other walks that are in the map. So the answer changes with which
 of them are in it yet, and of three maps it would come out one way or another by which two were put
-together first. It is left for a person to ask, and `--replace` for them to settle it.
+together first. It is left for a person to ask, which is what
+[`--map-diff`](#a-map-has-the-notebook-that-it-was-made-by) is for, and `--replace` for them to
+settle it.
 
 **What was put right has to say so.** `--replace` took the lines of a walk out and put others in,
 and left no trace of it. Between that map and a copy of it from a month before there was then
@@ -2932,7 +2950,9 @@ which had been down the next block a few seconds away: 1,085 of the 1,783 scans 
 11.1 m off at the median. With the walk held out whole they are 986 and 12.5 m. It is the name that
 a walk gave itself that says which one it is, there as here. And what is asked of a notebook, which
 corner of it is late or whether it gives the places that the map has, is asked of each for the part
-that is by it. Two logs of one walk have a name each, and [that is told by what they
+that is by it. So is why a scan is where it is. That was told of the longer part for a while, and
+coordinates that went out with a half that somebody had put right were said to have made way for
+others that had more of them. Two logs of one walk have a name each, and [that is told by what they
 heard](#a-walk-is-one-however-many-recorded-it).
 
 A map that holds a walk twice, made with `cat`, is taken for what it would be with each scan once.
@@ -2988,6 +3008,71 @@ could see no more than the code. Cutting the map of the second outing by hand be
 and 380 was enough. Now each scan of those walks heard an access point of its own and the check goes
 by that, and with the code from before it finds one lost within a few hundred cases. What is right
 has to be known by some other way than by the one that is being checked.
+
+Nor could it have said that coordinates were being lost, since no map made at random had any. Of
+what a line of a map can say and none of those does, such a check says nothing. Now some of the
+notebooks have them, some have none and one lacks those of a corner. Of 2,000 more sets of three
+maps each gave one file, with no scan left without them for a notebook that had fewer, and with that
+reason taken out of the list 9 of the first 152 do not.
+
+## A map comes apart by its lines
+
+A walk could be put in a map and not be taken out of it. Whoever wanted one out made the map again
+without it, with the log and the notebook of every other walk at hand, and a map is kept for longer
+than those are.
+
+**Nothing is thrown away.** It would have been shorter to take a walk out and leave it at that. But
+most of what somebody wants out of a map they want somewhere else, and whoever is wrong about the
+rest would have no way back. So what goes out goes into another map, which is made for it and is
+never a file that was there, and `--map-merge` is the way back.
+
+**Each line says by itself which walk it is of.** So to take a map apart is to say of each of its
+lines which of the two parts it goes to, and none is worked out again. A map without the walk that
+was added to it last is the very file from before, and two that were put together come apart as they
+were. It can be so because a map keeps nothing of its walks taken together: how rare a network is,
+which corners are one and which two logs are of one walk are worked out each time that it is read.
+
+**What is said of a walk is said in both parts of it.** With a street asked for, each walk goes in
+part. Where it came from is then said beside the scans that go and beside the ones that stay. So is
+which of its scans have no place, where it was put right. With that in one part alone, a map from
+before the walk was put right, put into the other, had it go down again a block that nobody had gone
+down.
+
+**A walk that says nothing of where it came from gets a line that says so.** All that Enodia 0.16.0
+or earlier put in a map is like that, and what tells one placing of such a walk from another is
+where all of its scans are. Some of them alone are one more placing. With the walk cut in two, each
+part was another one to whoever put them together, and a copy of the whole was a third. So before it
+is cut those scans get the source that they have as soon as their map is put together with any
+other, which says that nothing is known. They are the only lines of a map that are written again.
+
+For a while the whole map was, in the order that `--map-merge` writes one and with each scan in it
+once. Where somebody had put two maps together with `cat` and a walk was in there twice, once by
+each of two notebooks, one of the two places of each of its scans was then in neither part, and
+nothing was said of it.
+
+**Stopped halfway, nothing is lost.** The new map is on the disk before the other is touched. In
+between the walk is in both, and `--map-merge` makes one of the two. The other way round it would
+have been in neither.
+
+**It hides nothing.** The first thing that comes to mind is to take out the block one lives on,
+before the map goes to somebody. That takes out what was heard down it, and not what was heard of it
+from around the corner. Of the access points that three walks heard on a block of Dolores, 94 in a
+hundred were heard on another one too, at the median of its 41 blocks, and 72 in a hundred on the
+one with the fewest. What hides a walk, and how much of it, is what [an export](export.md) is about.
+
+It was tried on maps made at random, as putting them together was. In 2,725 cases the two parts, put
+together in either order, were the file that `--map-merge` makes of the map that there was, and each
+of its scans was in one of them, in the words and in the order that it had been. In 3,664 more, most
+of the maps were as Enodia 0.16.0 or earlier made them, and many had another one after them as `cat`
+leaves it. At first it was only asked where each scan was when no line seemed to have been written
+again, and what was in neither part turned up in 2 of 2,777 cases, by chance. Now it is asked every
+time, and with the code from before 46 of 120 sets of maps go wrong.
+
+The last that it found was in 2 of 2,153 cases, of a map with a walk in it twice where the second
+time began in the very second at which the first ended. No line of it goes back in time, so it was
+read as a walk that is there once, with one scan in two places. Now one that heard the very same as
+another of its second and is somewhere else begins the walk again. In the outings of Dolores two
+scans of a second heard the same three times, and each time a map has the two in one place.
 
 ## A corner is where it is, whatever it is called
 
@@ -3125,6 +3210,77 @@ all the way, is on the same walk as far as this can tell.
 
 Like the corners, this is worked out when the map is read, and the file has each log as the walk
 that it says it is. Which of its walks are one is another thing that a later Enodia may know better.
+
+## A map has the notebook that it was made by
+
+Somebody has a map from a friend with a walk in it that theirs has too, and `--map-merge` says that
+140 of its 2,507 scans are in two places, 29 m apart. What it does not say is which corner that is
+about, and who has it right.
+
+`diff` is no help with it. Each line of a map names what it was placed by, so with one time of a
+notebook put right all of the 2,507 are other lines. The two notebooks would say it, and a map does
+not have them: it has what each is called, and its SHA-256. It would have been easy to put the
+notebook in from now on, and no map that there is would have been any better for it. Then it turned
+out to be there already.
+
+**What the clock shared out can be worked back.** [By the clock](#the-clock-shares-out-a-block) a
+scan is as far down its block as the share that had gone by of the time from one corner to the
+other. So one that says when it was, and how far down, ties the time of one of those corners to that
+of the other, and a second one settles both. The two that are asked are the first and the last on
+the block. They are the furthest apart, which matters since a map has four decimals of that share,
+and by the networks (`--pace movement`) they are the only two that are where the clock has them.
+Where a corner is comes from where they are. Out of maps of the three outings of Dolores, placed by
+the one or by the other, along the streets or straight from corner to corner, come the 129 corners
+of their notebooks, each at the very second that it was noted and within 0.4 m of where it was.
+
+How far off each of those may be comes from what a map leaves out, and it is worked out with them.
+Two scans a step apart have the far end of their block at as many times that as there are such steps
+to it. A corner that was noted ten seconds before the one it comes after is taken for one of the day
+after, and then all the rest of a walk is in the first half a metre of a block. The next corner came
+out of there 7 m from where it is, and with one notebook in two maps that was a corner in two
+places. As the maps of Dolores are, none of the 129 may be off by more than 0.71 m, and half of them
+by no more than 0.09 m.
+
+**Two blocks have each corner, and they have to agree.** It is where one of them ends and where the
+next begins. Where those are two moments, or two names, the walk was not placed between corners by
+any clock, and then nothing is read out of it. A walk placed by a GPS is one of those, and so is
+what another program put in a map with its blocks numbered in a way of its own, which for a while
+was read as a notebook that nobody had written.
+
+**The order says which corner is which.** Whoever goes up a street and back down it passes each of
+its corners twice, and by its name and its place the first time is as good as the second. So the
+corners of two notebooks are set side by side in the order that both have them, as many as can be,
+those with one name before those that are only in one place, and of the ways there are to do that,
+the one with the times the nearest. One that is left over is a corner that only that notebook has,
+if the other has the walk on a block at that moment. Before its first corner and past its last a
+notebook says nothing of what was passed, and what it lacks there is told by the scans that the
+other has and it does not.
+
+**Which of two times is right is asked of both.** With the notebook comes all that [a corner noted
+late](#a-corner-noted-late-is-told-by-its-two-blocks) is told by. So each of the two is asked what
+`--check-corners` asks of one that is at hand, with all that the two maps have of other walks to say
+it by. One that looks off by some seconds says with that when it was, and the other is right if it
+has it there or near it. If it has not it is wrong as well, whether it looks it or not: it may be
+off by less than what shows, or its map may have too little of the walk to tell. Where both look off
+neither is right, as with one who pressed the button before the corner and another who did it once
+past. Then each of the two says by itself when it was, and they say the same, to within 2 s in the
+246 corners of that kind in 400 pairs of notebooks made at random. For a while it was thought that
+each would have the other for right, and it was said of those that there was no telling. How often
+it can be told, of a corner so many seconds off, was
+[measured](methodology.md#was-a-corner-noted-late) on the same three outings.
+
+**It is told, and nothing is done about it.** What it goes by is the other walks of the two maps, so
+it can be another answer once there are more of them, and [that is no way to put maps
+together](#two-maps-are-one-whoever-puts-them-together). It is for whoever is about to do that. So
+the last thing said of each walk is which of the two places `--map-merge` would have its scans in,
+and why, and how to have it the other way. That is found by putting the two together, with nothing
+written, and not by a second set of rules that has to be kept like the first.
+
+It was tried on notebooks of walks made at random about a town of six streets by six, each changed
+in up to four ways that were known, no two of them side by side: a time that was moved, a corner by
+another name or some metres away, one taken for another, one left out or one more, or all of them
+late alike from one on. In 893 pairs of maps what was told was what had been changed, all of it and
+nothing else, and the same whichever map was set beside the other.
 
 ## A temporary file is a name somebody else can get to first
 

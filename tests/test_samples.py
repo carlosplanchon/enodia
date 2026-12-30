@@ -6,8 +6,10 @@ import io
 import json
 import re
 import shutil
+from collections import Counter
 from datetime import date, timedelta, timezone
 from pathlib import Path
+from statistics import median
 
 import pytest
 from conftest import slow
@@ -15,8 +17,9 @@ from conftest import slow
 from enodia import cli, dataset
 from enodia import reconcile as reconciled
 from enodia.blame import blame_map
-from enodia.fingerprint import map_as_read, read_sources
-from enodia.reconcile import read_notebook, route_stretches
+from enodia.diff import corners_noted
+from enodia.fingerprint import add_to_map, map_as_read, read_map, read_sources
+from enodia.reconcile import distance_metres, is_stop, read_notebook, route_stretches
 from enodia.sources import PLACED_BY
 from enodia.streets import read_streets
 from enodia.track import GpsTrack
@@ -243,6 +246,20 @@ def test_the_real_outing_map_is_what_its_outing_builds(folder, prefix, tmp_path)
     command = ["--map-add", *outing_files(folder, prefix), "--map", str(mapa), *DOLORES_STREETS]
     assert cli.main([*command, *MOVEMENT]) == 0
     assert lines_of_the_map(mapa) == lines_of_the_map(folder / f"{prefix}-map.jsonl")
+
+
+@pytest.mark.parametrize("by_movement", [False, True], ids=["clock", "movement"])
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY_SLOWLY, GPS_SLOWLY])
+def test_the_notebook_of_a_real_outing_comes_out_of_its_map(folder, prefix, by_movement, tmp_path):
+    # What `--map-diff` tells two notebooks apart by, with neither of them there.
+    mapa, (log, notebook) = tmp_path / "map.jsonl", outing_files(folder, prefix)
+    streets = read_streets(DOLORES / "dolores-streets.jsonl")
+    add_to_map(mapa, log, notebook, by_movement, streets)
+    read = corners_noted(map_as_read(mapa)[0]).values()
+    noted = reconciled(log, notebook).waypoints
+    assert [(one.name, one.when) for one in read] == [(one.name, one.time) for one in noted]
+    for one, there in zip(read, noted, strict=True):
+        assert distance_metres(*one.where, there.lat, there.lon) < 0.4
 
 
 def reconcile_real(folder, prefix, *extra):
@@ -475,6 +492,10 @@ def assert_shows(printed, report):
         assert there == piece, piece
 
 
+def heard_in(prints):
+    return {network.bssid for one in prints for network in one.networks}
+
+
 def in_other_words(*said):
     """The notebook of the second outing with some streets by other names, each after its own."""
     notebook = (DOLORES_BUSY / "dolores-busy-notebook.txt").read_text(encoding="utf-8")
@@ -529,6 +550,60 @@ def test_the_manual_says_what_two_maps_call_otherwise_as_the_command_does(
     assert cli.main(["--map-merge", "maria.jsonl", "--map", "mine.jsonl"]) == 0
     _, report = shown_in_the_manual("Putting maps together")
     assert_shows(capsys.readouterr().out, report)
+
+
+@slow
+def test_the_manual_compares_joins_and_parts_two_maps_as_the_commands_do(
+    tmp_path, monkeypatch, capsys
+):
+    # Two people have the second outing: one had a corner of it noted late and put it right.
+    monkeypatch.chdir(tmp_path)
+    for folder, name in ((DOLORES, "dolores"), (DOLORES_BUSY, "dolores-busy")):
+        for one in outing_files(folder, name):
+            Path(Path(one).name).symlink_to(one)
+    first = ["dolores-outing.jsonl", "dolores-notebook.txt"]
+    second, right = "dolores-busy-outing.jsonl", "dolores-busy-notebook.txt"
+    in_other_words("21:16:09 ", "21:16:49 ")
+    for mapa, *of_it in (
+        ("mine.jsonl", *first),
+        ("mine.jsonl", second, "otherwise.txt"),
+        ("mine.jsonl", second, right, "--replace"),
+        ("maria.jsonl", second, "otherwise.txt"),
+        ("maria.jsonl", *outing_files(DOLORES_GPS, "dolores-gps")),
+    ):
+        assert cli.main(["--map", mapa, "--map-add", *of_it]) == 0
+    capsys.readouterr()
+
+    def printed(*command):
+        assert cli.main(["--map", "mine.jsonl", *command]) == 0
+        return capsys.readouterr().out
+
+    before = Path("mine.jsonl").read_bytes()
+    (report,) = shown_in_the_manual("Comparing two maps")
+    assert_shows(printed("--map-diff", "maria.jsonl"), report)
+    report, _ = shown_in_the_manual("Putting maps together")
+    assert_shows(printed("--map-merge", "maria.jsonl", "--from", "María"), report)
+    whole = Path("mine.jsonl").read_bytes()
+    (hers, puig) = shown_in_the_manual("Taking a map apart")
+    assert_shows(printed("--map-split", "hers.jsonl", "--from", "María"), hers)
+    assert Path("mine.jsonl").read_bytes() == before
+    printed("--map-merge", "hers.jsonl")
+    assert_shows(printed("--map-split", "puig.jsonl", "--on", "puig"), puig)
+    # Without a street the map still has most of the routers of it.
+    gone, left = (heard_in(read_map(one)) for one in ("puig.jsonl", "mine.jsonl"))
+    assert (len(gone), len(gone & left)) == (200, 179)
+    printed("--map-merge", "puig.jsonl")
+    assert Path("mine.jsonl").read_bytes() == whole
+    heard = {}  # what was heard on each block, and at each corner that somebody waited at
+    for one in read_map("mine.jsonl"):
+        heard.setdefault(one.place.key, set()).update(heard_in([one]))
+    blocks_of = Counter(network for there in heard.values() for network in there)
+    shares = [
+        round(100 * sum(blocks_of[network] > 1 for network in there) / len(there))
+        for stretch, there in heard.items()
+        if not is_stop(*stretch)
+    ]
+    assert (len(shares), median(shares), min(shares)) == (41, 94, 72)
 
 
 @slow

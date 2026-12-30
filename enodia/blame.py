@@ -518,6 +518,15 @@ def called(place: Place, words: str) -> tuple[bool, bool]:
     return begins(street), begins(" ".join(place.stretch))
 
 
+def streets_called(places: Iterable[Place], words: str) -> frozenset[tuple[str, str]]:
+    """Which stretches somebody calls by these words, of the ones that some places are on: those
+    of a street, with the stops at its corners, or where no street is called that, those with
+    the words between their two marks."""
+    asked = {key: called(one, words) for key, one in {one.key: one for one in places}.items()}
+    by_street = any(street for street, _ in asked.values())
+    return frozenset(key for key, said in asked.items() if said[0 if by_street else 1])
+
+
 def blame_stretches(
     fingerprints: Sequence[Fingerprint],
     sources: Mapping[str, Source],
@@ -531,9 +540,8 @@ def blame_stretches(
     those words between their two marks. None, where there is nothing of the kind in the map.
     """
     passes = _passes(fingerprints)
-    asked = {one.place.key: called(one.place, words) for one in passes}
-    by_street = any(street for street, _ in asked.values())
-    wanted = [one for one in passes if asked[one.place.key][0 if by_street else 1]]
+    stretches = streets_called((one.place for one in passes), words)
+    wanted = [one for one in passes if one.place.key in stretches]
     written = {
         source: Written.of(sources[source], files)
         for source in dict.fromkeys(one.fingerprints[0].source for one in wanted)
@@ -572,11 +580,14 @@ def _down_the_street(stretches: Iterable[MapStretch]) -> list[MapStretch]:
 
 def away_m(here: Place, there: Place) -> float | None:
     """How far apart two places of a map are, in a straight line, or along the stretch where
-    the map has no coordinates for them. None where nothing says how long that is."""
+    the map has no coordinates for them. None where nothing says how long that is, which it is
+    enough for either of the two to say."""
     one, other = here.coordinates, there.coordinates
     if one is not None and other is not None:
         return distance_metres(*one, *other)
-    return here.metres(abs(here.fraction - there.fraction)) if here.key == there.key else None
+    if here.key != there.key:
+        return None
+    return (there if here.length_m is None else here).metres(abs(here.fraction - there.fraction))
 
 
 # --- An answer -----------------------------------------------------------------
@@ -766,7 +777,7 @@ def filled(said: str, indent: str = "") -> str:
     ).replace("\N{NO-BREAK SPACE}", " ")
 
 
-def _table(rows: Sequence[Sequence[str]], right: Collection[int]) -> list[str]:
+def in_columns(rows: Sequence[Sequence[str]], right: Collection[int]) -> list[str]:
     """Rows as lines, the first of them the headings: each column as wide as what is in it, the
     `right` ones to the right, and none of those that have nothing under their heading."""
     there = [at for at, _ in enumerate(rows[0]) if any(row[at] for row in rows[1:])]
@@ -802,7 +813,7 @@ def _span(lines: Lines | None) -> str:
     return f"{first}" if first == last else f"{first}-{last}"
 
 
-def _during(began: datetime | None, ended: datetime | None) -> str:
+def during(began: datetime | None, ended: datetime | None) -> str:
     if began is None or ended is None:
         return "nobody knows when"
     said = f"{began:%Y-%m-%d %H:%M:%S}"
@@ -886,7 +897,7 @@ def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str
     each where it is the `whole` map that is asked about."""
     lines = []
     for one in outings:
-        lines.append(f"  {one.called}, {_during(one.began, one.ended)}")
+        lines.append(f"  {one.called}, {during(one.began, one.ended)}")
         if whole:
             has = (
                 f"{counted(one.fingerprints, 'fingerprint')}, "
@@ -949,7 +960,7 @@ def format_map_blame(name: str, blame: MapBlame) -> str:
             else "the ones that the fewest outings have been down first, and of those the ones "
             "where that was longest ago"
         )
-        lines += ["", filled(f"Its stretches, {first}:"), *_table(rows, {0, 1, 2})]
+        lines += ["", filled(f"Its stretches, {first}:"), *in_columns(rows, {0, 1, 2})]
     return "\n".join(lines)
 
 
@@ -967,7 +978,7 @@ ALIKE = (
 def _pass_row(one: MapPass) -> tuple[str, ...]:
     return (
         called_short(one.recorded_as),
-        _during(one.began, one.ended),
+        during(one.began, one.ended),
         _corner_left(one),
         str(len(one.fingerprints)),
         _span(one.lines),
@@ -1009,7 +1020,7 @@ def format_stretches(blame: MapBlame, scans: bool = False) -> str:
     scan of each."""
     passes = [each for one in blame.stretches for each in one.passes]
     head = ("outing", "when", "from", "scans", "log", "notebook")
-    heading, *rest = _table([head, *map(_pass_row, passes)], {3})
+    heading, *rest = in_columns([head, *map(_pass_row, passes)], {3})
     said = iter(rest)
     lines = []
     for one in blame.stretches:
@@ -1040,7 +1051,7 @@ def _scans_said(one: MapPass, alike: Sequence[float] | None = None) -> list[str]
                 "" if earlier is None else f"{earlier[0]}, on {_span(earlier[1])}",
             )
         )
-    return [f"    {row}" for row in _table(rows, {1, 2, 4})]
+    return [f"    {row}" for row in in_columns(rows, {1, 2, 4})]
 
 
 def format_run_answer(
@@ -1126,7 +1137,7 @@ def format_answer(blame: AnswerBlame, scans: bool = False, kept: Location | None
         )
         for one in witnesses
     ]
-    heading, *rest = _table([head, *rows], {0, 1, 5})
+    heading, *rest = in_columns([head, *rows], {0, 1, 5})
     said = iter(rest)
     lines = []
     for title, some in (

@@ -325,6 +325,33 @@ def test_a_byte_that_is_no_text_is_left_where_it_is(walk, tmp_path):
     assert mapa.read_bytes().endswith(broken + b"\n")
 
 
+@pytest.mark.parametrize("name", [b"Caf\xe9", b"Red \xf0\x9f\x98"], ids=["letter", "cut"])
+def test_a_walk_with_such_a_byte_in_a_name_is_brought_up_to_date(name, walk, tmp_path):
+    # One of a name cut in the middle of a letter was read as three characters, and was one in
+    # the map as it was: it was left as it was, for not going to say the same.
+    log, note, *_, mapa = walk
+    log.write_bytes(log.read_bytes().replace(b'"Red"', b'"' + name + b'"'))
+    add_to_map(mapa, log, note)
+    built, mark = mapa.read_bytes(), "\ufffd".encode()
+    assert built.count(mark) > 33
+    cut = name.lstrip(b"Cafed R")
+    mapa.write_bytes(older(mapa).read_bytes().replace(mark, cut))
+    assert mapa.read_bytes().count(name) == built.count(mark)
+    (found,) = upgrade_map(mapa, [tmp_path / "paseo"])
+    assert found.source is not None and mapa.read_bytes() == built
+
+
+def test_a_walk_brought_up_to_date_says_how_much_of_it_has_coordinates(walk, tmp_path):
+    # As one does that is put in a map now, for whoever has it to choose between it and another.
+    log, note, *_, mapa = walk
+    note.write_text(NOTEBOOK.replace(" @ -34.900000, -56.198000", ""), encoding="utf-8")
+    add_to_map(mapa, log, note)
+    built = mapa.read_bytes()
+    assert lines(mapa)[0]["coordinates"] == 0.6061
+    (found,) = upgrade_map(older(mapa), [tmp_path / "paseo"])
+    assert found.source.coordinates == 0.6061 and mapa.read_bytes() == built
+
+
 def test_a_map_that_is_a_link_is_brought_up_to_date_where_it_is(walk, tmp_path):
     log, note, *_, mapa = walk
     add_to_map(mapa, log, note)

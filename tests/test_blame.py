@@ -642,7 +642,10 @@ def test_how_far_apart_two_places_are():
     # Along the stretch where the map has no coordinates for them, if it says how long it is.
     bare = replace(here, lat=None, lon=None)
     assert away_m(bare, there) == pytest.approx(30)
-    assert away_m(replace(bare, length_m=None), there) is None
+    # Whichever of the two says it: one map had two places where the other had one.
+    unsaid = replace(bare, length_m=None)
+    assert away_m(unsaid, there) == away_m(there, unsaid) == pytest.approx(30)
+    assert away_m(unsaid, replace(unsaid, fraction=0.5)) is None
     assert away_m(bare, replace(there, name_to="Real y 02")) is None
 
 
