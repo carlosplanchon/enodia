@@ -156,6 +156,17 @@ class Source:
         """Whether it says which walk it is of: what that called itself, or the log it is in."""
         return bool(self.outing or self.log.sha256)
 
+    @property
+    def files(self) -> dict[str, FileRead]:
+        """The files that its walk came from, by what each was to it, which is what a dataset
+        calls each of those as well (`enodia.dataset.INPUTS`)."""
+        placed = self.placed
+        files = {"log": self.log}
+        if placed is not None:
+            others = {"notebook": placed.notebook, "streets": placed.streets, "gps": placed.gps}
+            files |= {what: read for what, read in others.items() if read is not None}
+        return files
+
     @classmethod
     def of(cls, records: Sequence[LogRecord], log: FileRead, placed: Placing) -> Self:
         """The source that a walk placed so is, from the records of it."""

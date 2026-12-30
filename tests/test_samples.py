@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import re
+import shutil
 from datetime import date, timedelta, timezone
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from conftest import slow
 
 from enodia import cli, dataset
 from enodia import reconcile as reconciled
+from enodia.blame import blame_map
+from enodia.fingerprint import map_as_read, read_sources
 from enodia.reconcile import read_notebook, route_stretches
 from enodia.sources import PLACED_BY
 from enodia.streets import read_streets
@@ -276,6 +279,24 @@ def test_the_real_outing_pace_check_is_what_the_command_says(folder, prefix, cap
     assert capsys.readouterr().out == pace
 
 
+@pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY, GPS])
+def test_the_real_outing_map_is_followed_back_to_the_dataset_it_is_of(folder, prefix):
+    # All three went along the streets that are packaged with the first.
+    mapa = folder / f"{prefix}-map.jsonl"
+    (known, sealed), sources = map_as_read(mapa), read_sources(mapa)
+    blame = blame_map(known, sources, dataset.Datasets([SAMPLES]), sealed)
+    own = dataset.info(folder)
+    ((outing,), (of_it,)) = blame.outings, blame.kept
+    (kept,) = outing.kept.values()
+    assert [one.folder for one in of_it.versions] == [folder] == [kept[0].versions[0].folder]
+    assert (of_it.dataset, of_it.versions[0].version) == (own["dataset_id"], own["dataset_version"])
+    has = [(one.versions[0].folder, one.files) for one in kept]
+    if folder == DOLORES:
+        assert has == [(DOLORES, ("log", "notebook", "streets"))]
+    else:
+        assert has == [(folder, ("log", "notebook")), (DOLORES, ("streets",))]
+
+
 @slow
 @pytest.mark.parametrize(("folder", "prefix"), [FIRST, BUSY, GPS])
 @pytest.mark.parametrize(
@@ -439,11 +460,12 @@ def test_what_else_a_scan_is_like_is_what_its_script_reports(monkeypatch):
     assert out.getvalue() == beside.read_text(encoding="utf-8")
 
 
-def shown_in_the_manual(section):
-    """What the manual says that the commands of one of its sections print, in order."""
-    manual = (SAMPLES.parent / "docs" / "cli.md").read_text(encoding="utf-8")
+def shown_in_the_manual(section, manual="cli.md", kind="text"):
+    """What the manual says that the commands of one of its sections print, in order. Or what it
+    says to run, where that is the `kind` of block asked for, and in another of the guides."""
+    manual = (SAMPLES.parent / "docs" / manual).read_text(encoding="utf-8")
     text = manual.partition(f"\n## {section}\n")[2].partition("\n## ")[0]
-    return re.findall(r"```text\n(.*?)```\n", text, flags=re.S)
+    return re.findall(rf"```{kind}\n(.*?)```\n", text, flags=re.S)
 
 
 def assert_shows(printed, report):
@@ -463,14 +485,18 @@ def in_other_words(*said):
 
 @slow
 def test_the_manual_follows_an_answer_back_as_the_command_does(tmp_path, monkeypatch, capsys):
-    # On the maps of the three outings put one after another, which is a map. What the manual
-    # leaves out of a report is a line of three dots in it.
+    # On the maps of the three outings put one after another, which is a map, with what each
+    # outing is packaged with told by its manifest. What the manual leaves out of a report is a
+    # line of three dots in it.
     names = {DOLORES: "dolores", DOLORES_BUSY: "dolores-busy", DOLORES_GPS: "dolores-gps"}
     with open(tmp_path / "map.jsonl", "wb") as mapa:
         for folder, name in names.items():
             mapa.write((folder / f"{name}-map.jsonl").read_bytes())
             for one in (f"{name}-outing.jsonl", f"{name}-notebook.txt"):
                 (tmp_path / one).symlink_to(folder / one)
+            kept = tmp_path / "samples" / folder.name
+            kept.mkdir(parents=True)
+            shutil.copy(folder / "manifest.json", kept)
     monkeypatch.chdir(tmp_path)
     # And one with the second outing by a notebook that has a street by another name.
     Path("two.jsonl").write_bytes((DOLORES / "dolores-map.jsonl").read_bytes())

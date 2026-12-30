@@ -45,6 +45,7 @@ from enodia.corners import (
     write_put_right,
 )
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
+from enodia.dataset import Datasets
 from enodia.draw import LATE_S, live_map, mapped_places, svg_map, svg_shape
 from enodia.fingerprint import (
     AUTO,
@@ -174,7 +175,7 @@ from enodia.shape import ShapeError, format_shape, placed, shape_of
 from enodia.streets import StreetMap, read_streets, write_streets
 from enodia.system import data_dir, kind_of, map_path, session_log_path, written_whole
 from enodia.track import GpsTrack
-from enodia.upgrade import Files, UpgradeError, format_upgrade, says_how, upgrade_map
+from enodia.upgrade import Files, UpgradeError, format_upgrade, from_here, says_how, upgrade_map
 from enodia.voice import BackgroundVoice, ESpeak, VoiceController, default_voice
 
 if TYPE_CHECKING:
@@ -836,7 +837,8 @@ def build_parser() -> argparse.ArgumentParser:
         "notebooks. By itself, the outings in it, and which of its stretches rest on one of "
         "them alone, or on an old one. With the words of a street, or of two that cross, every "
         "pass down it. With --locate, the passes that the answer rests on, and what it would be "
-        "without each outing. The logs are looked for in --dir, beside the map and here",
+        "without each outing. The logs are looked for in --dir, beside the map and here, and so "
+        "are the datasets, by whose manifests it says which of them has each file",
     )
     parser.add_argument(
         "--locate",
@@ -2362,18 +2364,24 @@ def run_corners(args: argparse.Namespace, map_file: Path) -> int:
     try:
         known, sources = read_map(map_file), read_sources(map_file)
         folders = folders_of_walks(args, map_file)
-        called, lost = shown(str(map_file)), False
+        called, lost, each_asked = shown(str(map_file)), False, True
         if not known:
             print(f"There is nothing in {called}.")
+        files = Files(folders)
         # Each as it is worked out: some seconds a walk, and a map has a year of them.
-        for walk in check_map_corners(known, sources, Files(folders)):
+        for walk in check_map_corners(known, sources, files):
             print(f"{format_walk_check(walk, called)}\n", flush=True)
             lost = lost or walk.why_not.endswith(NOT_FOUND)
+            each_asked = each_asked and not walk.why_not
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     if lost:
-        print(f"Looked in {looked_in(folders)}. --dir takes the folder of the logs.")
+        print(
+            f"Looked in {looked_in(folders, files.datasets)}. --dir takes the folder of the logs."
+        )
+    if not each_asked:
+        tell_what_is_wrong(files.datasets)
     return 0
 
 
@@ -2388,12 +2396,19 @@ def folders_of_walks(args: argparse.Namespace, map_file: Path) -> list[Path]:
     return [one for one in folders if one.is_dir()]
 
 
-def looked_in(folders: Sequence[Path]) -> str:
-    """The folders something was looked for in, for whoever has it somewhere else."""
-    return ", ".join(dict.fromkeys(shown(str(one.resolve())) for one in folders))
+def looked_in(folders: Sequence[Path], datasets: Datasets | None = None) -> str:
+    """The folders something was looked for in, and how many datasets of those, for whoever has
+    it somewhere else."""
+    said = ", ".join(dict.fromkeys(shown(str(one.resolve())) for one in folders))
+    many = 0 if datasets is None else len(datasets.found)
+    if many:
+        said += f" and the {'dataset' if many == 1 else f'{many} datasets'} there"
+    return said
 
 
-def tell_what_is_missing(outings: Sequence[MapOuting], folders: Sequence[Path]) -> None:
+def tell_what_is_missing(
+    outings: Sequence[MapOuting], folders: Sequence[Path], datasets: Datasets
+) -> None:
     """Say where the files of some outings were looked for, where one of them was not found."""
     if any(
         one.log is None or (one.notebook is None and source.placed is not None)
@@ -2401,7 +2416,14 @@ def tell_what_is_missing(outings: Sequence[MapOuting], folders: Sequence[Path]) 
         for source in outing.sources
         if (one := outing.written.get(source.name)) is not None
     ):
-        print(f"\nLooked in {looked_in(folders)}. --dir takes the folder of the logs.")
+        print(f"\nLooked in {looked_in(folders, datasets)}. --dir takes the folder of the logs.")
+
+
+def tell_what_is_wrong(datasets: Datasets) -> None:
+    """Say what is not right of the datasets at hand. What is in one of those is said to be in
+    none, or is not found, and whoever asks would take it that they do not have it."""
+    for path, why in datasets.wrong.items():
+        print(f"note: {from_here(path)}: {shown(why)}", file=sys.stderr)
 
 
 def explain(
@@ -2415,18 +2437,20 @@ def explain(
     """Print what an answer rests on: the one that the last of some scans has on a map, gone
     about in some `ways`, which a run then `kept` to a pace."""
     folders = folders_of_walks(args, map_file)
+    files = Files(folders)
     blame = blame_answer(
         known,
         read_sources(map_file),
         scans,
-        Files(folders),
+        files,
         sequence=ways.sequence,
         by_signal=ways.by_signal,
         by_rarity=ways.by_rarity,
         along=ways.along,
     )
     print(f"\n{format_answer(blame, args.scans, kept)}")
-    tell_what_is_missing(blame.outings, folders)
+    tell_what_is_missing(blame.outings, folders, files.datasets)
+    tell_what_is_wrong(files.datasets)
 
 
 def run_blame(args: argparse.Namespace, map_file: Path) -> int:
@@ -2443,13 +2467,16 @@ def run_blame(args: argparse.Namespace, map_file: Path) -> int:
         print(f"error: {map_file}: {NO_SUCH_MAP}", file=sys.stderr)
         return 1
     try:
-        known, sources = read_map(map_file), read_sources(map_file)
-        words = " ".join(args.map_blame)
+        (known, sealed), sources = map_as_read(map_file), read_sources(map_file)
+        words, folders = " ".join(args.map_blame), folders_of_walks(args, map_file)
         if not words.strip():
-            print(format_map_blame(str(map_file), blame_map(known, sources)))
+            datasets = Datasets(folders)
+            blamed = blame_map(known, sources, datasets, sealed)
+            print(format_map_blame(str(map_file), blamed))
+            tell_what_is_wrong(datasets)
             return 0
-        folders = folders_of_walks(args, map_file)
-        blame = blame_stretches(known, sources, words, Files(folders))
+        files = Files(folders)
+        blame = blame_stretches(known, sources, words, files)
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -2461,7 +2488,8 @@ def run_blame(args: argparse.Namespace, map_file: Path) -> int:
         )
         return 1
     print(format_stretches(blame, args.scans))
-    tell_what_is_missing(blame.outings, folders)
+    tell_what_is_missing(blame.outings, folders, files.datasets)
+    tell_what_is_wrong(files.datasets)
     return 0
 
 

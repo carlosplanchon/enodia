@@ -2645,7 +2645,32 @@ wrong line looks exactly like a right one. So the file is looked for by the dige
 of it, whatever it is called by now, and where none has that one, the log with that walk in it, or
 the notebook of that name, is said to have changed. In a log that has changed a scan is found by its
 cycle and its time together, and in a notebook that has, the two crossings have to be the ones that
-the pass was between. Where they are not there is no line to give, and none is given.
+the pass was between. Where they are not there is no line to give, and none is given. A walk that
+was packaged has its log and its notebook in a dataset as they were, and those go before one's own
+that have changed. In there nothing is gone by for what it is called, since every log is
+`outing.jsonl` and every notebook `notebook.txt`, and each is read first to see that it is what its
+manifest says.
+
+**Which dataset has a file is looked up, and not written down.** A dataset has a name, a version and
+the SHA-256 of everything in it, and nothing led there from a map. The name and the version could
+have been put in the map with the walk. But a walk can be packaged after it has gone in, and is
+packaged again with nothing of it changed: the three walks of Dolores have been through sixteen
+versions, with one log and one notebook each. A map that named one of them would be another map for
+each, and [the same walk by two of them](#two-maps-are-one-whoever-puts-them-together) would not
+come to the same file, whoever puts them together. And the `map.jsonl` of a dataset could not have
+it at all, since the manifest has the SHA-256 of that map, and neither can be finished before the
+other. So the map says what its files were, which goes on being true, and it is the manifests that
+are asked where those are now. That does for the maps there were already, and for a walk that is
+packaged a year after.
+
+**Of a dataset it is told what somebody can act on.** Every version of a walk has its log, and the
+third walk of Dolores has been through eight, which would be the same row eight times. What matters
+is which has everything that the map was made of, and whether the last one has something else.
+Another notebook in that is a corner that was put right and that the map still has as it was, and
+`--map-add --replace` is what there is to do about it. The streets are another matter. Every walk of
+a town is placed along the same ones and is packaged with a copy, so a year of walks would each be
+in hundreds of datasets by its streets and in one by its log. They are told of the one that has the
+log, and of any other only where that has not got them.
 
 **What somebody wants to know about is seldom the last scan.** It is what they were told an hour
 before the end, at a corner that they remember by the time it was. `--locate LOG` was only ever of

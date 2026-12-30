@@ -75,16 +75,9 @@ def _allowed(parser: argparse.ArgumentParser, args: argparse.Namespace, command:
 
 
 def _listing(directory: str) -> int:
-    roots = [Path(directory)]
-    if not directory:
-        roots.extend(
-            path
-            for path in (Path("datasets"), Path("samples"))
-            if path.is_dir() and not path.is_symlink() and not (path / dataset.MANIFEST).exists()
-        )
     print("DATASET\tVERSION\tSCANS\tAPs\tGPS\tCAPTURE\tPROCESSING\tDIRECTORY")
     status = 0
-    for path in (p for root in roots for p in dataset.directories(root)):
+    for path in dataset.directories(Path(directory)) if directory else dataset.shelved(Path()):
         try:
             data = dataset.info(path)
         except (OSError, ValueError) as exc:

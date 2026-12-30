@@ -3,9 +3,12 @@
 import json
 import os
 import re
+import shutil
 from collections import Counter
 from dataclasses import replace
 from math import isclose
+from pathlib import Path
+from random import Random
 
 import pytest
 from test_geotag import at, gps, jsonl, route
@@ -21,9 +24,12 @@ from test_replay import (
     spot,
 )
 from test_same import days
+from test_samples import shown_in_the_manual
+from test_sources import NAME, digest, scans
+from test_sources import files as files_of_a_walk
 from test_upgrade import said_by
 
-from enodia import cli
+from enodia import cli, dataset
 from enodia.blame import (
     MapPass,
     RunAnswer,
@@ -39,9 +45,11 @@ from enodia.blame import (
     format_map_blame,
     format_run_answer,
     format_stretches,
+    kept_in,
     lines_of_scans,
     stretch_called,
 )
+from enodia.dataset import Datasets, Revision, numbers
 from enodia.fingerprint import (
     TRAVELS,
     InView,
@@ -60,7 +68,9 @@ from enodia.netlog import network_from_json, read_log, records_for_outing
 from enodia.reconcile import folded
 from enodia.replay import Rerun, RunCheckError, Ways
 from enodia.same import as_one
-from enodia.sources import Replaced
+from enodia.sources import FileRead, Replaced
+from enodia.streets import read_streets
+from enodia.track import GpsTrack
 from enodia.upgrade import Files
 
 # Three walks down Calle Real, by the names that they gave themselves.
@@ -1027,6 +1037,314 @@ def test_a_scan_that_no_card_could_make_has_no_answer_to_explain(tmp_path):
     assert len(answer_in_run(Rerun(fingerprints(), records), 4).scans) == 4
 
 
+# --- which datasets have it ----------------------------------------------------------
+
+
+@pytest.fixture
+def packaged(tmp_path, monkeypatch):
+    """A map of one walk by its notebook, along the streets of a file and where a GPS was, those
+    four files, and a way to put them in a dataset in the folder that somebody is in."""
+    monkeypatch.chdir(tmp_path)
+    log, note, streets, track = files_of_a_walk(tmp_path / "paseo")
+    mapa = tmp_path / "mapa.jsonl"
+    add_to_map(mapa, log, note, streets=read_streets(streets), gps=GpsTrack(track, True))
+    given = {"notebook": note, "streets": streets, "gps": track}
+
+    def package(folder, *what, source=log, **said):
+        dataset.create(source, Path(folder), **{one: given[one] for one in what}, **said)
+        return Path(folder)
+
+    return mapa, (log, note, streets, track), package
+
+
+def datasets_said(mapa, *folders):
+    """What a report on a whole map says of the datasets there are in some folders."""
+    blame = blame_map(read_map(mapa), read_sources(mapa), Datasets(folders or ["."]))
+    said = format_map_blame("mapa.jsonl", blame).splitlines()
+    return [row.removeprefix("    dataset   ") for row in said if row.startswith("    dataset ")]
+
+
+CALLED = "walk.jsonl", "corners.txt"  # the files of the walk, in the guide
+
+
+def put_right(note, second=40):
+    """The notebook of that walk with its middle corner at another second."""
+    copy = note.with_name(f"bien-{second}.txt")
+    said = note.read_text(encoding="utf-8")
+    assert "17:01:50 " in said
+    copy.write_text(said.replace("17:01:50 ", f"17:01:{second} "), encoding="utf-8")
+    return copy
+
+
+def test_each_file_that_a_walk_came_from_is_told_with_the_dataset_that_has_it(packaged):
+    mapa, _, package = packaged
+    before = mapa.read_bytes()
+    assert datasets_said(mapa) == []
+    package("datasets/uno", "notebook", "streets", "gps", dataset_id="paseo-1")
+    row = "paseo-1 1.0.0: log, notebook, streets and GPS track, in datasets/uno"
+    assert datasets_said(mapa) == [row]
+    # Under the files that it has, and before how each scan was placed by them.
+    known, sources, files = of(mapa, Path())
+    rows = f"    notebook  libreta.txt\n    dataset   {row}\n    placed by the clock, along the "
+    said = format_map_blame("mapa.jsonl", blame_map(known, sources, files.datasets))
+    assert f"\n    log       paseo.jsonl\n{rows}" in said
+    # And in the reports on a street and on an answer. There is no other copy of the two files
+    # here, so it is in the dataset that they are read.
+    street = blame_stretches(known, sources, "a", files)
+    answer = blame_answer(known, sources, [known[9].networks], files)
+    rows = rows.replace("libreta.txt", "datasets/uno/notebook.txt")
+    for said in (format_stretches(street), format_answer(answer)):
+        assert f"\n    log       datasets/uno/outing.jsonl\n{rows}" in said
+    first, *_ = street.stretches[0].passes
+    assert first.lines == (3, 22) and first.between == (1, 2)
+    # Which dataset it is, is not in the map, and whoever is given that is not told.
+    assert mapa.read_bytes() == before and b"paseo-1" not in before
+
+
+def test_of_a_dataset_it_is_told_which_versions_have_a_walk_and_what_the_last_one_has(packaged):
+    mapa, (log, note, *_), package = packaged
+    first = package("datasets/v1.0", "notebook", dataset_id="paseo-1")
+    second = package("datasets/v1.2", "streets", source=first, version="1.2.0")
+    third = package("datasets/v1.9", source=second, version="1.9.0")
+    # Of two that have the same of it both are told, since the map may be of either. Of the one
+    # from before, which has less of it, nothing is.
+    both = (
+        "paseo-1 1.2.0 and 1.9.0: log, notebook and streets, in datasets/v1.2 and in datasets/v1.9"
+    )
+    assert datasets_said(mapa) == [both]
+    # A corner is put right in a later version, and the map has the walk as it was. By their
+    # letters 1.10 would be before 1.9.
+    dataset.create(third, Path("datasets/v1.10"), notebook=put_right(note), version="1.10.0")
+    late = "paseo-1 1.10.0: log, streets and another notebook, in datasets/v1.10"
+    assert datasets_said(mapa) == [both, late]
+    # Once the map has the walk by that one, the versions from before are nothing to it.
+    add_to_map(mapa, log, put_right(note), instead=True)
+    assert datasets_said(mapa) == ["paseo-1 1.10.0: log and notebook, in datasets/v1.10"]
+
+
+def test_what_two_versions_have_between_them_is_told_of_the_two(packaged):
+    # The notebook of the first and the streets of the last, since no version has both.
+    mapa, (_, note, *_), package = packaged
+    first = package("v1", "notebook", dataset_id="paseo-1")
+    dataset.create(first, Path("v2"), notebook=put_right(note), version="2.0.0")
+    package("v3", "streets", source=Path("v2"), version="3.0.0")
+    assert datasets_said(mapa) == [
+        "paseo-1 1.0.0: log and notebook, in v1",
+        "paseo-1 3.0.0: log, streets and another notebook, in v3",
+    ]
+    # And of the last as well, where that has none of the two.
+    crooked = note.with_name("otras.jsonl")
+    crooked.write_text('{"street": "Z", "points": [[-34.9, -56.2], [-34.9, -56.1]]}\n')
+    dataset.create(
+        Path("v3"), Path("v4"), notebook=put_right(note, 30), streets=crooked, version="4.0.0"
+    )
+    assert datasets_said(mapa) == [
+        "paseo-1 1.0.0: log and notebook, in v1",
+        "paseo-1 3.0.0: log, streets and another notebook, in v3",
+        "paseo-1 4.0.0: log, another notebook and other streets, in v4",
+    ]
+
+
+def test_every_dataset_of_a_walk_is_told_and_one_of_those_that_share_a_file_with_it(packaged):
+    # Every walk of a town is placed along the same streets, and each dataset has a copy of them.
+    mapa, (log, note, streets, _), package = packaged
+    other = jsonl(log.with_name("otro.jsonl"), scans("bbbb2222" * 4))
+    for name in ("otro-b", "otro-a"):
+        dataset.create(
+            other, Path(name), notebook=put_right(note), streets=streets, dataset_id=name
+        )
+    # That the notebook of another walk is another one is no news.
+    assert datasets_said(mapa) == ["otro-a 1.0.0: streets, in otro-a"]
+    package("zeta", "notebook", dataset_id="zeta")
+    package("suelto")
+    alone = f"outing-{digest(log)[:16]} 1.0.0: log, in suelto"
+    assert datasets_said(mapa) == [
+        "zeta 1.0.0: log and notebook, in zeta",
+        alone,
+        "otro-a 1.0.0: streets, in otro-a",
+    ]
+    # With the streets in one that is of the walk, nothing is left to look for in the others.
+    package("zeta-2", "streets", source=Path("zeta"), version="1.0.1")
+    assert datasets_said(mapa) == ["zeta 1.0.1: log, notebook and streets, in zeta-2", alone]
+
+
+def test_a_dataset_is_known_by_what_is_in_it_and_by_no_name(packaged):
+    # Every log that is packaged is called the same, and so is every notebook.
+    mapa, (log, note, *_), package = packaged
+    other = jsonl(log.with_name("otro.jsonl"), scans("bbbb2222" * 4))
+    dataset.create(other, Path("otro"), notebook=put_right(note), dataset_id="otro", build=True)
+    assert (Path("otro") / "outing.jsonl").is_file() and datasets_said(mapa) == []
+    assert datasets_said(Path("otro/map.jsonl")) == ["otro 1.0.0: log and notebook, in otro"]
+    # The log of this one went on after its map was made: of the dataset it is the notebook only.
+    jsonl(log, [*scans(sweep="busy", os="Linux"), *scans(start=600)])
+    package("mio", "notebook", dataset_id="mio")
+    assert datasets_said(mapa) == ["mio 1.0.0: notebook, in mio"]
+
+
+def test_a_walk_packaged_out_of_a_log_of_several_is_known_by_its_own_lines(packaged):
+    # Which is how the map has it too, and not by the file, which goes on with the next walk.
+    _, (log, note, *_), package = packaged
+    jsonl(log, [*scans(), *scans("bbbb2222" * 4, start=600)])
+    add_to_map("dos.jsonl", log, note, outing=NAME)
+    package("uno", "notebook", dataset_id="paseo-1", outing=NAME)
+    jsonl(log, [*scans(), *scans("bbbb2222" * 4, start=600), *scans("cccc3333" * 4, start=1200)])
+    assert datasets_said(Path("dos.jsonl")) == ["paseo-1 1.0.0: log and notebook, in uno"]
+
+
+def test_no_notebook_is_another_than_one_that_is_not_known(packaged):
+    mapa, _, package = packaged
+    package("uno", "notebook", "streets", dataset_id="paseo-1")
+    known, sources, files = of(mapa, Path())
+    ((name, source),) = sources.items()
+    for placed, has in (
+        (None, "log"),  # how it was placed is not known
+        (replace(source.placed, notebook=FileRead()), "log and streets"),  # or by what notebook
+    ):
+        sources = {name: replace(source, placed=placed)}
+        said = format_map_blame("mapa.jsonl", blame_map(known, sources, files.datasets))
+        assert f"\n    dataset   paseo-1 1.0.0: {has}, in uno\n" in said
+
+
+def test_a_map_that_is_that_of_a_dataset_says_so(packaged, monkeypatch):
+    mapa, *_, package = packaged
+    first = package("v1", "notebook", dataset_id="paseo-1", build=True)
+    package("v2", source=first, version="1.1.0")  # with no map of its own
+    known, sealed = map_as_read(first / "map.jsonl")
+    sources = read_sources(first / "map.jsonl")
+
+    def said(*about):
+        """What comes between how much the map has and its first outing, on however many lines."""
+        report = format_map_blame("map.jsonl", blame_map(known, sources, *about))
+        before, outing, _ = report.partition("\n  3f9a2c1d, ")
+        assert outing
+        return " ".join(before.splitlines()[1:])
+
+    assert said(Datasets(["."]), sealed) == "It is the map of dataset paseo-1 1.0.0, in v1."
+    # As it is there, and nothing is said of one that has been added to since.
+    for about in ((Datasets(["."]), map_as_read(mapa)[1]), (Datasets(["."]),), (Datasets(),)):
+        assert said(*about) == ""
+    # A copy of it is that version too, and whoever is in its folder is told that it is here.
+    shutil.copytree(first, "copia")
+    twice = "It is the map of dataset paseo-1 1.0.0, in copia and in v1."
+    assert said(Datasets(["."]), sealed) == twice
+    copy = Path("copia").resolve()
+    monkeypatch.chdir(first)
+    here = f"It is the map of dataset paseo-1 1.0.0, here and in {copy}."
+    assert said(Datasets(["."]), sealed) == here
+
+
+def test_the_guide_to_datasets_shows_what_is_said_of_two_versions_of_one(packaged, capsys):
+    log, note = (Path(one).rename(name) for one, name in zip(packaged[1], CALLED, strict=False))
+    add_to_map("map.jsonl", log, note)
+    first, second = Path("datasets/survey-v1"), Path("datasets/survey-v1.1")
+    dataset.create(log, first, notebook=note, dataset_id="survey")
+    dataset.create(first, second, notebook=put_right(note), version="1.1.0")
+    section = "From a map to its datasets", "datasets.md"
+    (shown,) = shown_in_the_manual(*section)
+    asked, put_in = shown_in_the_manual(*section, "sh")
+    here = ["--map", "map.jsonl"]
+    assert said_by(capsys, *here, *asked.split()[1:]).startswith(shown)
+    # And what it says to do about it is what there is to do.
+    said_by(capsys, *here, *put_in.split()[1:])
+    assert datasets_said(Path("map.jsonl")) == [f"survey 1.1.0: log and notebook, in {second}"]
+
+
+def fake(name, version, **files):
+    """A version of a dataset with those files, each of them told by a word."""
+    inventory = {f"{role}.x": {"role": role, "sha256": word} for role, word in files.items()}
+    said = {"dataset_id": name, "dataset_version": version, "files": inventory}
+    return Revision(Path(name) / version, said)
+
+
+def test_whatever_datasets_there_are_no_file_is_left_out_and_nothing_untrue_is_said():
+    # Against going through all of them. Every version of a dataset has the log of its walk, of
+    # two that there are, and each of the other files is dealt out to it at random.
+    random, rows_of_one = Random(7), Counter()
+    rest = ("notebook", "streets", "gps")
+    for _ in range(1500):
+        at_hand, logs = Datasets(), {name: f"log-{random.randrange(2)}" for name in "abc"}
+        for name, version in random.sample([(n, v) for n in "abc" for v in range(8, 12)], 7):
+            has = {role: f"{role}-{random.randrange(3)}" for role in rest if random.random() < 0.7}
+            at_hand.found.append(fake(name, f"1.{version}.0", log=logs[name], **has))
+        wanted = {role: f"{role}-0" for role in ("log", *rest) if random.random() < 0.8}
+        told = kept_in(wanted, at_hand)
+        having = {
+            (one.dataset, one.version): {what for what in wanted if one.file_of(wanted[what])}
+            for one in at_hand.found
+        }
+        # Each row is true of each of its versions, and none of them is in two rows.
+        for one in told:
+            for each in one.versions:
+                assert having[each.dataset, each.version] == set(one.files) != set()
+                others = {what for what in wanted if what not in one.files and each.has_a(what)}
+                assert set(one.others) == (others if "log" in one.files else set())
+        every = [(each.dataset, each.version) for one in told for each in one.versions]
+        assert len(every) == len(set(every))
+        # What any of them has is told of one, and what a dataset of the walk has of that.
+        found = {what for one in told for what in one.files}
+        assert found == set().union(*having.values())
+        own = {name for (name, _), has in having.items() if "log" in has}
+        assert {one.dataset for one in told if "log" in one.files} == own
+        for name in own:
+            versions = {v: has for (n, v), has in having.items() if n == name and "log" in has}
+            rows = [one for one in told if one.dataset == name and "log" in one.files]
+            assert rows == sorted(rows, key=lambda one: one.newest)
+            told_of = {each.version for one in rows for each in one.versions}
+            most = max(map(len, versions.values()))
+            assert (
+                max((v for v, has in versions.items() if len(has) == most), key=numbers) in told_of
+            )
+            assert max(versions, key=numbers) in told_of
+            rows_of_one[len(rows)] += 1
+        # No dataset of another walk is told but for what those of this one do not have.
+        ours = {what for one in told if "log" in one.files for what in one.files}
+        assert all(set(one.files) - ours for one in told if "log" not in one.files)
+    assert all(rows_of_one[many] > 50 for many in (1, 2, 3)), rows_of_one
+
+
+def test_the_command_says_which_datasets_have_it_and_which_are_not_right(
+    packaged, tmp_path, capsys, monkeypatch
+):
+    mapa, (_, note, *_), package = packaged
+    kept = package("samples/uno", "notebook", "streets", "gps", dataset_id="paseo-1", build=True)
+    asked = ["--map", mapa, "--dir", tmp_path / "paseo", "--map-blame"]
+    row = "\n    dataset   paseo-1 1.0.0: log, notebook, streets and GPS track, in samples/uno\n"
+    for words in ([], ["a"]):
+        assert row in said_by(capsys, *asked, *words)
+    here = InView(list(read_map(mapa)[9].networks), frozenset({2412, 5180}))
+    monkeypatch.setattr(cli, "scan_now", lambda interfaces: here)
+    assert row in said_by(capsys, "--voice", "none", "--locate", *asked)
+    own = said_by(capsys, "--map", kept / "map.jsonl", "--map-blame")
+    assert own.splitlines()[1] == "It is the map of dataset paseo-1 1.0.0, in samples/uno."
+    # With the files of the walk nowhere else they are read there, and how many datasets were
+    # looked in is said where a file is in none.
+    note.unlink()
+    out = said_by(capsys, *asked, "a")
+    assert "    notebook  samples/uno/notebook.txt\n" in out and "Looked in" not in out
+    (kept / "notebook.txt").write_text("17:00:10 A y B\n", encoding="utf-8")
+    assert cli.main([str(one) for one in (*asked, "a")]) == 0
+    out, err = capsys.readouterr()
+    assert "    notebook  libreta.txt, not found\n" in out and row in out
+    assert out.endswith(
+        f"/paseo, {tmp_path} and the dataset there. --dir takes the folder of the logs.\n"
+    )
+    assert err == "note: samples/uno/notebook.txt: not the file that the manifest beside it says\n"
+    # A manifest that is not right is that of no dataset, and is told, whatever is asked.
+    for name in ("dos", "tres"):
+        package(f"samples/{name}", dataset_id=name)
+    manifest = kept / "manifest.json"
+    manifest.write_text(manifest.read_text().replace("paseo-1", "paseo-9"))
+    for flags in (asked, [*asked, "a"], ["--voice", "none", "--locate", *asked]):
+        assert cli.main([str(one) for one in flags]) == 0
+        out, err = capsys.readouterr()
+        assert "\n    dataset   dos 1.0.0: log, in samples/dos\n    dataset   tres " in out
+        assert (" and the 2 datasets there. --dir takes" in out) == (flags != asked)
+        assert "paseo-9" not in out + err and err == (
+            "note: samples/uno/manifest.json: manifest SHA-256 mismatch. So nothing is said to be "
+            "of that dataset\n"
+        )
+
+
 # --- the command ---------------------------------------------------------------------
 
 
@@ -1072,6 +1390,8 @@ def test_the_command_says_what_it_cannot_do(three, tmp_path, capsys):
     mapa, _ = three
     err = said_by(capsys, "--map", tmp_path / "nada.jsonl", "--map-blame", status=1)
     assert "nada.jsonl: no such map. --map-add builds one" in err
+    err = said_by(capsys, "--map", tmp_path, "--map-blame", status=1)
+    assert err.startswith("error: ") and str(tmp_path) in err  # it is a folder
     err = said_by(capsys, "--map", mapa, "--map-blame", "rivera\x1b[2J", status=1)
     assert err == (
         f'error: {mapa} has no street called "rivera\\x1b[2J", and no corner. --map-blame by '

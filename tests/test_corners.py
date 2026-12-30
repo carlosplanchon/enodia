@@ -12,7 +12,7 @@ import pytest
 from test_geotag import at
 from test_replay import in_view, spot
 
-from enodia import cli
+from enodia import cli, dataset
 from enodia.corners import (
     Block,
     CornersChecked,
@@ -1184,6 +1184,42 @@ def test_each_walk_of_a_map_is_asked_by_the_notebook_that_placed_it(tmp_path, ma
     assert unwrapped(" ".join(well[1:])) == (
         f"None of the 13 corners of {there} looks noted at the wrong time."
     )
+
+
+def test_the_notebook_of_a_walk_is_read_out_of_the_dataset_that_has_it(
+    tmp_path, mapa, capsys, monkeypatch
+):
+    # The one that somebody has since changed is not the one that the map was made by.
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / "paseos"
+    log, note = walked(folder, late={5: 30})
+    add_to_map(mapa, log, note)
+    dataset.create(log, folder / "datasets" / "uno", notebook=note)
+    note.write_text("17:00:00 A\n", encoding="utf-8")
+    log.unlink()
+    walks = of(mapa, folder, tmp_path / "otros")
+    assert walks[FIRST].notebook == "paseos/datasets/uno/notebook.txt"
+    assert off(walks[FIRST].checked) == {5: pytest.approx(30, abs=5)}
+    # Where a file of one is not to be found, how many datasets were looked in is said too.
+    asked = ["--check-corners", "--map", str(mapa), "--dir", str(folder)]
+    assert cli.main(asked) == 0
+    out, err = capsys.readouterr()
+    assert "not found." in out and err == ""
+    assert " and the dataset there. --dir takes the folder of the logs.\n" in out
+    # And with every file there, what is not right of a dataset is told where a walk could not be
+    # asked, with others after it that could: of this one the notebook that somebody changed is
+    # all that is left.
+    monkeypatch.chdir(tmp_path / "otros")
+    add_to_map(mapa, *walked(tmp_path / "otros", "dddd4444" * 4, 1))
+    assert cli.main(asked) == 0
+    assert capsys.readouterr().err == ""
+    kept = folder / "datasets" / "uno" / "notebook.txt"
+    kept.write_text("17:00:00 A\n", encoding="utf-8")
+    assert cli.main(asked) == 0
+    out, err = capsys.readouterr()
+    assert "Looked in" not in out
+    assert "aaaa.txt has been changed since the walk went" in " ".join(out.split())
+    assert err == f"note: {kept}: not the file that the manifest beside it says\n"
 
 
 def test_a_walk_that_a_map_has_by_two_notebooks_is_asked_of_each(tmp_path, mapa):

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from datetime import datetime
+from functools import cached_property
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -88,6 +91,12 @@ PRIVACY = ("pseudonymized", "places_kept", "time_kept")
 PRIVACIES = {1: PRIVACY, SCHEMA: (*PRIVACY, "equipment_kept")}
 # A card as a manifest has it, which is as `provenance.radios` describes it.
 RADIO = ("interface", *RADIO_WORDS, "antennas", "takes_frequencies")
+# Where the datasets of a folder are kept, besides in the folder itself.
+SHELVES = ("datasets", "samples")
+# Bytes: far past any manifest of a walk, which has some lines for each of its files and of its
+# recordings. Other programs have a file of this name too, and in a folder of sounds to learn
+# from it can be of hundreds of megabytes.
+LONGEST_MANIFEST = 1 << 20
 Manifest = dict[str, Any]
 
 
@@ -575,8 +584,13 @@ def _build(work: Path, roles: dict[str, str], pace: str) -> None:
     roles.update({"map.jsonl": "map", "report.txt": "report"})
 
 
+def numbers(version: str) -> tuple[int, ...]:
+    """A version as what it is told from an earlier one by: 1.10.0 is later than 1.9.0."""
+    return tuple(map(int, version.split(".")))
+
+
 def newer(version: str, previous: str) -> bool:
-    return tuple(map(int, version.split("."))) > tuple(map(int, previous.split(".")))
+    return numbers(version) > numbers(previous)
 
 
 def create(
@@ -770,9 +784,124 @@ def directories(root: Path) -> Iterator[Path]:
     """A collection is a directory of datasets. Never follow a directory symlink."""
     if root.is_symlink() or not root.is_dir():
         raise ValueError(f"{root}: expected a directory")
-    if (root / MANIFEST).exists():
+    if _has_manifest(root):
         yield root
         return
     for path in sorted(root.iterdir()):
-        if path.is_dir() and not path.is_symlink() and (path / MANIFEST).exists():
+        if os.path.isdir(path) and not path.is_symlink() and _has_manifest(path):
             yield path
+
+
+def _has_manifest(folder: Path) -> bool:
+    """Whether there is a manifest in a folder, or none in one that is not ours to look into.
+
+    To `Path.exists` that is an error up to Python 3.13, and one such folder, as there always
+    is in /tmp, had `--dataset-list` stop at it with the rest still to be listed.
+    """
+    return os.path.exists(folder / MANIFEST)
+
+
+def shelved(folder: Path) -> Iterator[Path]:
+    """The datasets that somebody has in a folder: the folder itself or the ones directly in it,
+    and the ones in its `datasets/` and its `samples/`."""
+    yield from directories(folder)
+    for shelf in (folder / name for name in SHELVES):
+        # One that is a dataset itself is directly in the folder, and has been told already.
+        if shelf.is_dir() and not shelf.is_symlink() and not _has_manifest(shelf):
+            yield from directories(shelf)
+
+
+# --- Whose a file is -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Revision:
+    """A version of a dataset that is at hand, by its manifest, which is all that is read of it."""
+
+    folder: Path
+    manifest: Manifest
+
+    @property
+    def dataset(self) -> str:
+        return self.manifest["dataset_id"]
+
+    @property
+    def version(self) -> str:
+        return self.manifest["dataset_version"]
+
+    @cached_property
+    def _named(self) -> dict[str, str]:
+        return {item["sha256"]: name for name, item in self.manifest["files"].items()}
+
+    def file_of(self, sha256: str | None) -> Path | None:
+        """Where it has the file of that SHA-256, or None where it has no such file."""
+        name = None if sha256 is None else self._named.get(sha256)
+        return None if name is None else self.folder / name
+
+    def has_a(self, role: str) -> bool:
+        """Whether it has a file of that role: a log, a notebook, streets or the track of a GPS."""
+        return any(item["role"] == role for item in self.manifest["files"].values())
+
+
+class Datasets:
+    """The datasets at hand, for a file to be known as one of theirs by its SHA-256.
+
+    A map says what each file was that its walks came from, to the last bit, and of which
+    dataset it says nothing: a walk that is packaged again is the same walk, and with the
+    version in it its map would be another one. So it is looked up from the other end. Every
+    manifest has the SHA-256 of all of its files, and no more than the manifests is read.
+
+    They are looked for in some folders, as `--dataset-list` does in the one that somebody is
+    in (`shelved`), and beside one of those that is itself a dataset, since the versions of one
+    are kept side by side.
+    """
+
+    def __init__(self, folders: Iterable[str | Path] = ()) -> None:
+        self.found: list[Revision] = []
+        # What is not right of them, and what it is that is wrong with it: a manifest, and then
+        # its dataset is none of those found, or a file that is not what its manifest says.
+        self.wrong: dict[Path, str] = {}
+        seen = set()
+        for folder in folders:
+            for path in _around(Path(folder).resolve()):
+                if path not in seen:
+                    seen.add(path)
+                    self._read(path)
+
+    def _read(self, path: Path) -> None:
+        manifest = path / MANIFEST
+        try:
+            if manifest.stat().st_size <= LONGEST_MANIFEST:
+                self.found.append(Revision(path, info(path)))
+        except (OSError, ValueError) as exc:
+            if _meant_as_one(manifest):
+                self.wrong[manifest] = f"{exc}. So nothing is said to be of that dataset"
+
+    def holding(self, sha256: str | None) -> Path | None:
+        """The file of that SHA-256 out of one of them, read to see that it still is, or None."""
+        for path in (one.file_of(sha256) for one in self.found):
+            if path is None:
+                continue
+            with suppress(OSError, ValueError):  # one that is gone, or is no regular file now
+                if _stamp(path, "")["sha256"] == sha256:
+                    return path
+            self.wrong[path] = "not the file that the manifest beside it says"
+        return None
+
+
+def _around(folder: Path) -> Iterator[Path]:
+    """The datasets of a folder and, of one that is a dataset, the ones beside it. None of a
+    folder that cannot be listed."""
+    with suppress(OSError):
+        yield from shelved(folder)
+        if _has_manifest(folder):
+            yield from directories(folder.parent)
+
+
+def _meant_as_one(manifest: Path) -> bool:
+    """Whether a file with the name of a manifest was ever that of a dataset. Many programs have
+    one of that name, and that it is not one of these is no news to anybody."""
+    try:
+        return os.path.isfile(manifest) and b'"dataset_id"' in manifest.read_bytes()
+    except OSError:
+        return False

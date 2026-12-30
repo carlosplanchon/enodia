@@ -2,14 +2,17 @@
 
 import importlib
 import json
+import os
 import re
 import shutil
 from pathlib import Path
 
 import pytest
+from conftest import as_root
 
 import enodia
 from enodia import anonymize, cli, dataset, provenance, read_log
+from enodia.dataset import Datasets
 
 SAMPLES = Path(__file__).parents[1] / "samples"
 
@@ -974,6 +977,136 @@ def test_a_listing_takes_one_dataset_and_refuses_a_file(walk, tmp_path, capsys):
     assert "expected a directory" in capsys.readouterr().err
     assert command("--dataset-verify", tmp_path) == 1
     assert "expected a dataset directory" in capsys.readouterr().err
+
+
+@as_root
+def test_a_folder_that_cannot_be_looked_into_does_not_stop_a_listing(walk, tmp_path, capsys):
+    # There is always one in /tmp, and up to Python 3.13 nothing after it was listed.
+    shut = tmp_path / "a"
+    dataset.create(walk[0], shut / "one")
+    dataset.create(walk[0], tmp_path / "z", dataset_id="route-1")
+    assert len(Datasets([shut]).found) == 1
+    shut.chmod(0)
+    try:
+        assert command("--dataset-list", tmp_path) == 0
+        assert "route-1" in capsys.readouterr().out
+        assert [one.dataset for one in Datasets([tmp_path]).found] == ["route-1"]
+        assert Datasets([shut]).found == []  # and to look in that one alone is no error
+    finally:
+        shut.chmod(0o700)
+
+
+# --- Whose a file is -----------------------------------------------------------
+
+
+@pytest.fixture
+def shelves(walk, tmp_path):
+    """Puts a dataset of that walk in a folder, under a name."""
+
+    def put(folder, name, **said):
+        dataset.create(walk[0], tmp_path / folder, dataset_id=name, **said)
+        return tmp_path / folder
+
+    return put
+
+
+def at_hand(*folders):
+    return [one.dataset for one in Datasets(folders).found]
+
+
+def test_the_datasets_at_hand_are_looked_for_where_they_are_listed(shelves, tmp_path, monkeypatch):
+    for folder in ("here/z", "here/datasets/b", "here/samples/a", "here/samples/deep/er"):
+        shelves(folder, Path(folder).name)
+    here = tmp_path / "here"
+    monkeypatch.chdir(here)
+    (here / "linked").symlink_to(shelves("away/other", "other"))
+    assert at_hand(here) == ["z", "b", "a"] == at_hand(".", here, here / "samples")
+    assert Datasets([here]).wrong == {}  # that a link leads to one is nothing wrong with it
+    assert at_hand(here / "samples" / "deep", tmp_path / "away") == ["er", "other"]
+    # Where one is asked for that is a dataset, so are the ones beside it, since that is where its
+    # other versions are.
+    assert at_hand(here / "samples" / "a") == ["a"]
+    shelves("here/samples/c", "c")
+    assert at_hand(here / "samples" / "a") == ["a", "c"]
+    assert at_hand() == []
+    with pytest.raises(ValueError, match="nowhere: expected a directory"):
+        at_hand(tmp_path / "nowhere")
+
+
+def test_a_shelf_that_is_a_dataset_is_told_once_and_one_that_is_a_link_is_not(
+    shelves, tmp_path, monkeypatch, capsys
+):
+    here = shelves("here/datasets", "only").parent
+    (here / "samples").symlink_to(shelves("away/other", "other").parent)
+    monkeypatch.chdir(here)
+    assert command("--dataset-list") == 0
+    out, err = capsys.readouterr()
+    assert [row.split("\t")[0] for row in out.splitlines()] == ["DATASET", "only"] and err == ""
+    assert at_hand(here) == ["only"]
+
+
+def test_what_is_no_dataset_is_told_only_if_it_was_meant_for_one(
+    shelves, walk, tmp_path, monkeypatch, no_pipe_is_opened
+):
+    # Many programs have a manifest.json, and that it is none of these is no news.
+    shelves("good", "good")
+    for name, said in (
+        ("page", '{"name": "a page", "icons": []}'),
+        ("versioned", '{"schema_version": 2, "files": {}}'),
+        ("torn", '{"schema_version": 2, "dataset_id": "to'),
+        ("later", '{"schema_version": 99, "dataset_id": "later"}'),
+        ("empty", ""),
+    ):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "manifest.json").write_text(said)
+    for name in ("pipe", "folder"):
+        (tmp_path / name).mkdir()
+    os.mkfifo(tmp_path / "pipe" / "manifest.json")
+    (tmp_path / "folder" / "manifest.json").mkdir()
+    found = Datasets([tmp_path])
+    assert [one.dataset for one in found.found] == ["good"]
+    assert {path.parent.name for path in found.wrong} == {"later", "torn"}
+    assert found.wrong[tmp_path / "later" / "manifest.json"] == (
+        "unsupported dataset schema. So nothing is said to be of that dataset"
+    )
+    # One that is longer than that of any walk is not read to find that out.
+    monkeypatch.setattr(dataset, "LONGEST_MANIFEST", 40)
+    found = Datasets([tmp_path])
+    assert found.found == [] and list(found.wrong) == [tmp_path / "torn" / "manifest.json"]
+
+
+@as_root
+def test_nothing_is_said_of_a_manifest_that_cannot_be_read(shelves, tmp_path):
+    # Whether it was that of a dataset is in it, and nobody here can tell.
+    (shelves("one", "one") / "manifest.json").chmod(0)
+    shelves("two", "two")
+    found = Datasets([tmp_path])
+    assert [one.dataset for one in found.found] == ["two"] and found.wrong == {}
+
+
+def test_a_file_is_known_by_its_digest_and_read_before_it_is_gone_by(shelves, walk, tmp_path):
+    one, two = shelves("a", "one", notebook=walk[1]), shelves("b", "two")
+    digests = {name: item["sha256"] for name, item in dataset.info(one)["files"].items()}
+    found = Datasets([tmp_path])
+    assert [each.file_of(digests["outing.jsonl"]) for each in found.found] == [
+        one / "outing.jsonl",
+        two / "outing.jsonl",
+    ]
+    assert [each.has_a("notebook") for each in found.found] == [True, False]
+    assert found.found[1].file_of(digests["notebook.txt"]) is None is found.found[0].file_of(None)
+    assert found.holding(digests["outing.jsonl"]) == one / "outing.jsonl" and found.wrong == {}
+    assert found.holding("0" * 64) is None is found.holding(None)
+    # One that is not there as its manifest says is passed over for a copy that is, and told.
+    with (one / "outing.jsonl").open("a") as log:
+        log.write("\n")
+    assert found.holding(digests["outing.jsonl"]) == two / "outing.jsonl"
+    (two / "outing.jsonl").rename(tmp_path / "moved.jsonl")
+    (two / "outing.jsonl").symlink_to(tmp_path / "moved.jsonl")
+    assert found.holding(digests["outing.jsonl"]) is None
+    assert found.wrong == dict.fromkeys(
+        (one / "outing.jsonl", two / "outing.jsonl"),
+        "not the file that the manifest beside it says",
+    )
 
 
 def test_an_ifpeek_that_was_not_installed_as_a_package_has_no_version(monkeypatch):

@@ -18,7 +18,8 @@ Nothing is guessed. A map says of each fingerprint which source it is of and whi
 the source says what its log and its notebook were, to the last bit, and a file is one of those
 if it says the same. One that has changed since is said to have, and a scan is only looked for
 in it by its cycle and its time together. Where a map says nothing of where a walk came from,
-`--map-upgrade` is what finds it out, and this says so.
+`--map-upgrade` is what finds it out, and this says so. It is by what each file was as well that
+it is known which dataset has it, and which version of that (`kept_in`).
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from pathlib import Path
 from statistics import fmean
 
 from enodia.compare import listed, recorded_with
+from enodia.dataset import Datasets, Revision, numbers
 from enodia.fingerprint import (
     LOOK_BACK,
     SIMILARITY_FLOOR,
@@ -73,6 +75,10 @@ LEAST_SHARE = 0.01
 NAMED = 5
 # Two answers nearer than this are one, to whoever is told them to the metre.
 SAME_PLACE_M = 0.5
+# What a dataset has of the files that a walk came from (`Source.files`), and what it has in the
+# place of one of them.
+HAS = {"log": "log", "notebook": "notebook", "streets": "streets", "gps": "GPS track"}
+ANOTHER = {"notebook": "another notebook", "streets": "other streets", "gps": "another GPS track"}
 
 
 # --- Where a walk is written ---------------------------------------------------
@@ -156,6 +162,82 @@ class Written:
         ends = self.crossings[at], self.crossings[at + 1]
         names = {folded(end.name) for end in ends}
         return ends if names == set(one.place.key) else None
+
+
+# --- Which datasets have it ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Kept:
+    """What a dataset has of the files that a walk of a map came from, and in which versions."""
+
+    versions: tuple[Revision, ...]  # the ones that have just these, from the first to the last
+    files: tuple[str, ...]  # each by what it was to the walk (`Source.files`)
+    # What it has another of, where it is a dataset of that very walk: a notebook, as a rule,
+    # since that is what is put right in a later version.
+    others: tuple[str, ...] = ()
+
+    @property
+    def dataset(self) -> str:
+        return self.versions[0].dataset
+
+    @property
+    def newest(self) -> tuple[int, ...]:
+        """The last of its versions, as `numbers` has it."""
+        return numbers(self.versions[-1].version)
+
+
+def kept_in(files: Mapping[str, str | None], datasets: Datasets) -> tuple[Kept, ...]:
+    """Which datasets have some files, each given by its SHA-256, and in which of their versions.
+
+    The datasets of a walk are the ones that have its log. Of each of them it is told which
+    version has the most of the other files, and what the last one at hand has, where that is
+    not the same. A corner is put right in a new version, and the map still has the walk by the
+    notebook of the one before.
+
+    What none of those has, as the streets that all the walks of a town are placed along, is told
+    of one dataset that has it. With each walk of a year in a dataset, all of them have it.
+    """
+    every = _each_that_has(files, datasets)
+    of_the_walk: dict[str, list[Kept]] = {}
+    for one in every:
+        if "log" in one.files:
+            of_the_walk.setdefault(one.dataset, []).append(one)
+    told: list[Kept] = []
+    left = set(files)
+    for versions in of_the_walk.values():
+        last = max(versions, key=lambda one: one.newest)
+        some = []
+        for at, one in enumerate(versions):
+            if at == 0 or one is last or left.intersection(one.files):
+                some.append(one)
+                left.difference_update(one.files)
+        told += sorted(some, key=lambda one: one.newest)
+    for one in every:
+        if left.intersection(one.files):
+            told.append(one)
+            left.difference_update(one.files)
+    return tuple(told)
+
+
+def _each_that_has(files: Mapping[str, str | None], datasets: Datasets) -> list[Kept]:
+    """Every dataset that has any of some files, the versions of it that have the same ones
+    together: those with the most of them first, and of one dataset the later ones."""
+    known = {what: sha256 for what, sha256 in files.items() if sha256 is not None}
+    alike: dict[tuple[str, tuple[str, ...], tuple[str, ...]], list[Revision]] = {}
+    for one in datasets.found:
+        has = tuple(what for what, sha256 in known.items() if one.file_of(sha256) is not None)
+        if has:
+            others = [what for what in known if what not in has and one.has_a(what)]
+            # The log and the notebook of another walk are no others of the ones of this.
+            told_by = one.dataset, has, tuple(others) if "log" in has else ()
+            alike.setdefault(told_by, []).append(one)
+    every = [
+        Kept(tuple(sorted(some, key=lambda one: numbers(one.version))), has, others)
+        for (_, has, others), some in alike.items()
+    ]
+    every.sort(key=lambda one: one.newest, reverse=True)
+    return sorted(every, key=lambda one: (-len(one.files), one.dataset))
 
 
 @dataclass(frozen=True)
@@ -287,6 +369,8 @@ class MapOuting:
     written: Mapping[str, Written] = field(default_factory=dict, compare=False, repr=False)
     # What it is called by each of the logs that recorded it.
     recorded_as: tuple[str, ...] = ()
+    # Which of the datasets at hand have the files of each of its sources, by the name of that.
+    kept: Mapping[str, tuple[Kept, ...]] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def logs(self) -> tuple[str, ...]:
@@ -306,6 +390,7 @@ class MapBlame:
 
     outings: tuple[MapOuting, ...]  # in the order they were walked
     stretches: tuple[MapStretch, ...]
+    kept: tuple[Kept, ...] = ()  # which dataset has this very map
 
 
 # --- A map, and its streets ----------------------------------------------------
@@ -341,6 +426,7 @@ def _stretches(passes: Iterable[MapPass]) -> list[MapStretch]:
 def _outings(
     passes: Iterable[MapPass],
     sources: Mapping[str, Source],
+    datasets: Datasets,
     written: Mapping[str, Written] | None = None,
 ) -> tuple[MapOuting, ...]:
     """The outings that some passes are of, in the order they were walked."""
@@ -356,6 +442,7 @@ def _outings(
         walked = [one for one in own if not is_stop(*one.place.key)]
         stretches = {one.place.key for one in walked}
         of_it = dict.fromkeys(one.fingerprints[0].source for one in own)
+        said = [sources[each] for each in of_it if each in sources]
         found.append(
             MapOuting(
                 name,
@@ -365,9 +452,15 @@ def _outings(
                 sum(been[key] == {name} for key in stretches),
                 min(times, default=None),
                 max(times, default=None),
-                tuple(sources[each] for each in of_it if each in sources),
+                tuple(said),
                 {each: written[each] for each in of_it if each in written} if written else {},
                 tuple(sorted({one.recorded_as for one in own})),
+                {
+                    each.name: kept_in(
+                        {what: read.sha256 for what, read in each.files.items()}, datasets
+                    )
+                    for each in said
+                },
             )
         )
     return tuple(sorted(found, key=lambda one: inf if one.began is None else one.began.timestamp()))
@@ -383,15 +476,28 @@ def _by_need(one: MapStretch) -> tuple[object, ...]:
     return len(one.outings), when[0], one.times, when[1]
 
 
-def blame_map(fingerprints: Sequence[Fingerprint], sources: Mapping[str, Source]) -> MapBlame:
+def blame_map(
+    fingerprints: Sequence[Fingerprint],
+    sources: Mapping[str, Source],
+    datasets: Datasets | None = None,
+    sealed: str | None = None,
+) -> MapBlame:
     """What a map is made of: its outings, and its stretches with the ones that rest on the
     fewest of them first, and on the oldest.
 
     A stop (`is_stop`) is no stretch that anybody can walk again, and is not among them.
+
+    With the `datasets` at hand it is told which of them have the files that each outing came
+    from, and by `sealed`, which is the SHA-256 of the map (`map_as_read`), which has the map.
     """
     passes = _passes(fingerprints)
     stretches = [one for one in _stretches(passes) if not is_stop(*one.place.key)]
-    return MapBlame(_outings(passes, sources), tuple(sorted(stretches, key=_by_need)))
+    datasets = Datasets() if datasets is None else datasets
+    return MapBlame(
+        _outings(passes, sources, datasets),
+        tuple(sorted(stretches, key=_by_need)),
+        kept_in({"map": sealed}, datasets),
+    )
 
 
 def called(place: Place, words: str) -> tuple[bool, bool]:
@@ -439,7 +545,9 @@ def blame_stretches(
     been = {one.outing for one in told}
     # Down a street from one end to the other, where there are coordinates to do it by.
     return MapBlame(
-        tuple(one for one in _outings(passes, sources, written) if one.name in been),
+        tuple(
+            one for one in _outings(passes, sources, files.datasets, written) if one.name in been
+        ),
         tuple(_down_the_street(_stretches(told))),
     )
 
@@ -584,7 +692,7 @@ def blame_answer(
         tuple(counts),
         by_levels,
         tuple(without),
-        _outings(passes, sources, written),
+        _outings(passes, sources, files.datasets, written),
     )
 
 
@@ -714,11 +822,12 @@ def _corner_left(one: MapPass) -> str:
     return shown(start if folded(mark) == one.place.key[0] else end)
 
 
-def _source_said(source: Source, written: Written | None) -> list[str]:
-    """Where an outing came from, a file to a line, and what else its source says of it."""
+def _source_said(source: Source, written: Written | None, kept: Iterable[Kept]) -> list[str]:
+    """Where an outing came from, a file to a line, which datasets have those, and what else its
+    source says of it."""
     placed, rows, told = source.placed, [], []
     if not source.says_nothing:
-        rows = _files_said(source, written)
+        rows = [*_files_said(source, written), *map(_dataset_said, kept)]
         told.append(
             "how it was placed is not known" if placed is None else f"placed {by_what(placed)}"
         )
@@ -754,6 +863,24 @@ def _files_said(source: Source, written: Written | None) -> list[str]:
     return rows
 
 
+def _dataset_said(kept: Kept) -> str:
+    """What a dataset has of the files of an outing, and where it is."""
+    has = [HAS[what] for what in kept.files] + [ANOTHER[what] for what in kept.others]
+    return f"    {'dataset':<8}  {_named(kept)}: {listed(has)}, {_kept_where(kept)}"
+
+
+def _named(kept: Kept) -> str:
+    """A dataset by its name and its versions."""
+    versions = dict.fromkeys(one.version for one in kept.versions)
+    return f"{kept.dataset} {listed(list(versions))}"
+
+
+def _kept_where(kept: Kept) -> str:
+    """The folder of each version of a dataset, from the one that somebody is in."""
+    there = [from_here(one.folder) for one in kept.versions]
+    return listed(["here" if path == "." else f"in {path}" for path in there])
+
+
 def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str]:
     """Each outing with where it came from and what recorded it, and with what the map has of
     each where it is the `whole` map that is asked about."""
@@ -779,7 +906,9 @@ def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str
             unsaid = "the map does not say where it came from, which --map-upgrade finds out"
             lines.append(filled(unsaid, "    "))
         for source in one.sources:
-            lines += _source_said(source, one.written.get(source.name))
+            lines += _source_said(
+                source, one.written.get(source.name), one.kept.get(source.name, ())
+            )
     return lines
 
 
@@ -795,6 +924,10 @@ def format_map_blame(name: str, blame: MapBlame) -> str:
             f"{name}: {counted(prints, 'fingerprint')}, {counted(passes, 'pass', 'passes')} over "
             f"{counted(len(blame.stretches), 'stretch', 'stretches')}, "
             f"{counted(len(blame.outings), 'outing')}."
+        ),
+        *(
+            filled(f"It is the map of dataset {_named(one)}, {_kept_where(one)}.")
+            for one in blame.kept
         ),
         *_outings_said(blame.outings, whole=not alone),
     ]

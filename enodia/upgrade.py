@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from enodia.compare import recorded_with
+from enodia.dataset import Datasets
 from enodia.fingerprint import (
     Fingerprint,
     Place,
@@ -291,9 +292,11 @@ class Files:
         self.tracks: list[Path] = []
         self._named: dict[Path, frozenset[bytes]] = {}
         kinds = {"log": self.logs, "streets": self.streets, "gps": self.tracks}
+        self._folders: list[Path] = []
         named, inside = [], []
         for place in map(Path, places):
             if place.is_dir():
+                self._folders.append(place)
                 inside += files_named(place, "*.json*", "*.txt")
             else:
                 place.open("rb").close()  # one that was named and is not there is an error
@@ -311,6 +314,11 @@ class Files:
             elif kind is None and (path in named or _may_be_a_notebook(path)):
                 self.notebooks.append(path)
         self._told = frozenset(named)  # by somebody, and not only found in a folder
+
+    @cached_property
+    def datasets(self) -> Datasets:
+        """The datasets that those folders have, which are only looked for once one is asked for."""
+        return Datasets(self._folders)
 
     def origin(
         self, outing: str, held: Sequence[Fingerprint], sources: Mapping[str, Source]
@@ -383,8 +391,9 @@ class Files:
         logs has it.
 
         By what is in it, under whatever name it has now, and the one of the name that the map
-        has for it is read first. One that says something else of the walk is given where there
-        is no other: it was gone on with (`--resume`), or a line of it was lost.
+        has for it is read first. Where none of them is that very log it is looked for in the
+        datasets there are, and one that says something else of the walk is given where there is
+        no other: it was gone on with (`--resume`), or a line of it was lost.
         """
         changed = None
         for log in sorted(self.logs, key=lambda path: path.name != source.log.file):
@@ -397,14 +406,16 @@ class Files:
             # that is called, which is all that is left to tell it from any other by.
             if changed is None and records and (source.outing or log.name == source.log.file):
                 changed = log, records, False
-        return changed
+        kept = self.datasets.holding(source.log.sha256)
+        return changed if kept is None else (kept, read_walk(kept, source.outing)[0], True)
 
     def notebook_of(self, source: Source) -> tuple[Path, bool] | None:
         """The notebook that the scans of a source were placed by, and whether it still says what
         it said then, or None where it is not among these or the map does not say which it was.
 
         By what is in it, as a log (`log_of`). One that says something else is only taken for it
-        by its name: another notebook of the same corners is that of another day.
+        by its name: another notebook of the same corners is that of another day. And in a
+        dataset not even by that, where every notebook is called the same.
         """
         wanted = None if source.placed is None else source.placed.notebook
         if wanted is None or wanted.sha256 is None:
@@ -415,7 +426,8 @@ class Files:
                 return notebook, True
             if changed is None and notebook.name == wanted.file:
                 changed = notebook, False
-        return changed
+        kept = self.datasets.holding(wanted.sha256)
+        return changed if kept is None else (kept, True)
 
     def _placings(
         self, log: Path, records: Sequence[LogRecord], held: Sequence[Fingerprint]

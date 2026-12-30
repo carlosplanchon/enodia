@@ -466,6 +466,7 @@ map.jsonl: 4808 fingerprints, 126 passes over 41 stretches, 3 outings.
     518 fingerprints, 38 passes over 31 stretches
     log       dolores-outing.jsonl
     notebook  dolores-notebook.txt
+    dataset   dolores-20260922-01 1.0.3: log, notebook and streets, in samples/dolores
     placed by movement, along the streets of dolores-streets.jsonl
 ...
 Its stretches, the ones that the fewest outings have been down first, and of those the
@@ -476,6 +477,13 @@ ones where that was longest ago:
 ...
         3       6    223  2026-12-23   Grito de Asencio, Carlos María Solari to Río Negro
 ```
+
+`dataset` is there where a walk has been [packaged](datasets.md). It says which dataset has its
+files, in which version, and which of them. The map does not say so itself, and nothing is written
+in it: each file is known by its SHA-256, which the map and the manifest of the dataset both have.
+So it is right of a map made before there was any dataset. [The guide to
+datasets](datasets.md#from-a-map-to-its-datasets) has what it says where there are several versions,
+and where the last one has the notebook put right and the map does not.
 
 With words it is about a street: every pass down each of its blocks, in the order that somebody
 going down it comes to them. A word has to begin one of the words of the name, whatever its case and
@@ -563,10 +571,12 @@ run itself gave, on the street, is [the one its log has](#a-run-as-its-log-has-i
 
 The logs and the notebooks are looked for in the folder where the walks are logged, which `--dir`
 changes, beside the map and in the folder you are in, by what is in them and not by what they are
-called. One that is not there, or that has changed since, is said to be, and then the lines are
-given only of what is still in it as it was. Everything else is in the map. In one from before its
-walks said where they came from that is only who and when, and `--map-upgrade`, which is next, finds
-out the rest.
+called. Where none of them is the one, it is looked for in the datasets that there are in those
+folders, in their `datasets/` and in their `samples/`, and in the ones beside a folder that is a
+dataset itself. One that is not there either, or that has changed since, is said to be, and then the
+lines are given only of what is still in it as it was. Everything else is in the map. In one from
+before its walks said where they came from that is only who and when, and
+[`--map-upgrade`](#a-map-from-before-its-walks-had-sources) finds out the rest.
 
 It does not say whether a pass is where it was walked. A corner noted half a minute late puts the
 scans on either side of it in the wrong place, and which corner that was is another question, the
@@ -676,8 +686,9 @@ which are of the networks and of where each scan was.
 
 By itself, `--check-corners` goes through the map, each walk by the notebook that placed it. The map
 says which that is, and it is looked for by its SHA-256 where the walks are logged, in the folder of
-the map and in the one you are in, or where `--dir` says. A walk whose notebook has been changed
-since is not asked, and is named with what to do about it, and so is one whose files are not there.
+the map and in the one you are in, or where `--dir` says, and then in [the datasets of
+those](datasets.md#from-a-map-to-its-datasets). A walk whose notebook has been changed since is not
+asked, and is named with what to do about it, and so is one whose files are not there.
 A walk of a map from Enodia 0.16.0 or earlier says nothing of its notebook, until
 [`--map-upgrade`](#a-map-from-before-its-walks-had-sources) finds it out. One that the map has part
 by one notebook and part by another, which [putting maps together](#putting-maps-together) can

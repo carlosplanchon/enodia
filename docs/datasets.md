@@ -95,6 +95,51 @@ uv run enodia --dataset-create samples/dolores_busy --dataset-version 1.1.0 \
   --out datasets/dolores-20261203-v1.1
 ```
 
+## From a map to its datasets
+
+A map says which files each of its walks came from, by their names and their SHA-256s, and not
+which dataset they are in. `--map-blame` finds that out from the manifests:
+
+```sh
+enodia --map-blame
+```
+
+This is a walk that was packaged twice, the second time with a corner of its notebook put right,
+and a map that has it from before that:
+
+```text
+map.jsonl: 33 fingerprints, 2 passes over 2 stretches, 1 outing.
+  3f9a2c1d, 2026-09-05 17:00:10 to 17:02:50
+    log       walk.jsonl
+    notebook  corners.txt
+    dataset   survey 1.0.0: log and notebook, in datasets/survey-v1
+    dataset   survey 1.1.0: log and another notebook, in datasets/survey-v1.1
+    placed by the clock
+```
+
+The datasets of a walk are the ones that have its log. Of each it names the versions that have the
+most of its other files, all of them where several have the same. The last version there is gets a
+row as well where it has not the same as those, and so does one from before that is alone in having
+some file. Here the last one has another notebook, so the map goes by the corner as it was noted.
+This brings it up to date, with the `--pace` and the `--streets` that the walk had:
+
+```sh
+enodia --map-add datasets/survey-v1.1/outing.jsonl datasets/survey-v1.1/notebook.txt --replace
+```
+
+A file that none of those has, as the streets of a town that every walk in it is placed along, is
+told of one dataset that has it. A map that is the `map.jsonl` of a dataset is said to be.
+
+The datasets are looked for in the folder of the walks, which `--dir` changes, in the folder of the
+map and in the current one: each of those itself if it is a dataset, with the ones beside it, or the
+ones directly in it, and the ones in its `datasets/` and its `samples/`. Only the manifests are read
+for this. The log and the notebook of a walk are read out of a dataset where no other copy is what
+the map says, and then they are checked against its manifest first. A manifest that is not right, or
+a file that is not what its manifest says, is named in a `note:` and not gone by.
+
+A walk with no `dataset` under it is in none of the datasets that were found. It may be in one that
+is somewhere else.
+
 ## Export a copy for sharing
 
 ```sh

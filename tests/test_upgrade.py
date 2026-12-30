@@ -14,7 +14,7 @@ from test_compare import CARD, DONGLE
 from test_geotag import at, gps, jsonl, route
 from test_sources import MADE_WITH, NAME, NOTEBOOK, STOPPED, digest, files, lines, scans
 
-from enodia import cli, upgrade
+from enodia import cli, dataset, upgrade
 from enodia.fingerprint import add_to_map, read_map, read_sources, untold, write_map
 from enodia.netlog import one_line
 from enodia.sources import FileRead, Replaced
@@ -916,6 +916,53 @@ def test_the_log_of_a_walk_with_no_name_is_told_by_what_it_is_called(walk, tmp_p
     assert Files([tmp_path / "paseo"]).log_of(source)[::2] == (log, False)
     log.unlink()
     assert other.exists() and Files([tmp_path / "paseo"]).log_of(source) is None
+
+
+def test_the_files_of_a_source_are_found_in_a_dataset_that_has_them(walk, source, tmp_path):
+    log, note, *_ = walk
+    folder, kept = tmp_path / "paseo", tmp_path / "paseo" / "datasets" / "v1"
+    dataset.create(log, kept, notebook=note)
+    # One's own copy goes before that of a dataset, for as long as it says the same.
+    assert Files([folder]).log_of(source)[::2] == (log, True)
+    assert Files([folder]).notebook_of(source) == (note, True)
+    # And one that has changed since goes after it: what the map has came of the other.
+    jsonl(log, [*scans(**MADE_WITH), *scans(start=600)])
+    note.write_text(NOTEBOOK.replace("17:01:50", "17:01:40"), encoding="utf-8")
+    found = Files([folder])
+    path, records, same = found.log_of(source)
+    assert (path, len(records), same) == (kept / "outing.jsonl", 60, True)
+    assert found.notebook_of(source) == (kept / "notebook.txt", True) and found.datasets.wrong == {}
+    # That of a dataset is only taken for it where it is the very one, and is not said to have
+    # changed: in another version it is another file, under the same name.
+    for name, own in (("outing.jsonl", log), ("notebook.txt", note)):
+        (kept / name).write_bytes(own.read_bytes())
+    found = Files([folder])
+    assert found.log_of(source)[::2] == (log, False)
+    assert found.notebook_of(source) == (note, False)
+    assert list(found.datasets.wrong) == [kept / "outing.jsonl", kept / "notebook.txt"]
+    for own in (log, note):
+        own.unlink()
+    assert Files([folder]).log_of(source) is None is Files([folder]).notebook_of(source)
+
+
+def test_the_notebook_of_another_walk_that_is_called_the_same_is_not_this_one_changed(
+    walk, tmp_path
+):
+    # As all of them are in the datasets, and the map of one says no more than that of its own.
+    log, note, *_ = walk
+    first, second = tmp_path / "datasets" / "uno", tmp_path / "datasets" / "dos"
+    dataset.create(log, first, notebook=note, build=True)
+    other = files(tmp_path / "otro")
+    jsonl(other[0], scans("bbbb2222"))
+    other[1].write_text(NOTEBOOK.replace("17:01:50", "17:01:40"), encoding="utf-8")
+    dataset.create(other[0], second, notebook=other[1])
+    (source,) = read_sources(first / "map.jsonl").values()
+    assert source.placed.notebook.file == "notebook.txt"
+    assert Files([tmp_path]).notebook_of(source) == (first / "notebook.txt", True)
+    (tmp_path / "lejos").mkdir()
+    first.rename(tmp_path / "lejos" / "uno")
+    assert [one.folder for one in Files([tmp_path]).datasets.found] == [second]
+    assert Files([tmp_path]).notebook_of(source) is None is Files([tmp_path]).log_of(source)
 
 
 def test_the_notebook_of_a_source_is_the_one_that_says_what_it_did(walk, source, tmp_path):
