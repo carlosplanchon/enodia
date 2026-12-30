@@ -93,6 +93,7 @@ from enodia.sources import (
     PLACED_BY,
     FileRead,
     Source,
+    Taken,
     all_said,
     has_no_place,
     in_place_of,
@@ -224,6 +225,11 @@ class Fingerprint:
         }
 
     @cached_property
+    def heard(self) -> frozenset[Loudness]:
+        """What it heard, for the same scan in another map to be known by (`one_scan`)."""
+        return heard_in(self.networks)
+
+    @cached_property
     def _by_frequency(self) -> Mapping[int | None, frozenset[str]]:
         found: dict[int | None, set[str]] = {}
         for network in self.networks:
@@ -249,6 +255,68 @@ class Fingerprint:
             if frequency is not None and frequency not in frequencies
         ]
         return self.keys.difference(*off) if off else self.keys
+
+
+# A network that can be told from another, and how loud it was, in each of the two units.
+Loudness = tuple[str, int | None, int | None]
+
+
+def heard_in(networks: Iterable[SeenNetwork]) -> frozenset[Loudness]:
+    """What a scan heard, as a map keeps it: each network it can tell from another, and how
+    loud it was."""
+    heard = {one.key: (one.signal_dbm, one.signal_percent) for one in networks if one.identified}
+    return frozenset((key, *level) for key, level in heard.items())
+
+
+def one_scan(one: Fingerprint, other: Fingerprint) -> bool:
+    """Whether two fingerprints of one walk and of one second are the one scan of it.
+
+    A walk and a second were taken to be a scan, and they can be two. A log says when to the
+    second if it is from before Enodia 0.11.0 or was made to share, and the second and the third
+    outing of Dolores have two scans in 360 of those. Two are told apart by their cycles, then:
+    a walk goes on counting where it was left, and a log made to share has the numbers that it
+    had.
+
+    A map up to Enodia 0.16.0 has no cycles, and there it is by what they heard. In a map of each
+    of the 35 versions there have been, the 4,808 scans of the three outings heard the same
+    networks as loud as in one of this, but for 163 that had a part of them up to 0.6.1, before
+    a scan was filled in with the channels that it did not sweep. So the one that heard a part
+    of what the other did is that one, unless it says the channel of any: no map did before
+    0.9.0, and since then a scan has all that it heard. Nor is one that heard nothing, which is
+    a part of whatever another did: 3 of those 360 pairs have one, and it took the place of the
+    one that had heard something. In 3 more the two heard the same. Nothing tells those from one
+    scan in two maps, and they are taken for one.
+    """
+    if one.cycle is not None and other.cycle is not None:
+        return one.cycle == other.cycle
+    less, more = sorted((one, other), key=lambda each: len(each.heard))
+    if not less.heard or any(network.frequency is not None for network in less.networks):
+        return less.heard == more.heard
+    return less.heard <= more.heard
+
+
+def told_apart(
+    placings: Iterable[Iterable[Fingerprint]],
+) -> list[dict[Taken, list[Fingerprint]]]:
+    """What each of some placings of a walk has, by which scan of it that is: the same one in
+    every placing that has it. One that does not say when it was is none of them. Two that one
+    placing has of a second are two where they can be, though what they heard was the same."""
+    first: dict[datetime, list[Fingerprint]] = {}  # the first there was of each scan
+    found = []
+    for prints in placings:
+        scans: dict[Taken, list[Fingerprint]] = {}
+        for one in prints:
+            if one.time is None:
+                continue
+            then = first.setdefault(one.time, [])
+            same = [(one.time, at) for at, other in enumerate(then) if one_scan(one, other)]
+            if not same:
+                same = [(one.time, len(then))]
+                then.append(one)
+            free = (scan for scan in same if scan not in scans)
+            scans.setdefault(next(free, same[0]), []).append(one)
+        found.append(scans)
+    return found
 
 
 def _with_heard(swept: frozenset[int], networks: Iterable[SeenNetwork]) -> frozenset[int]:
@@ -292,25 +360,29 @@ def _held_as(
     said: Mapping[str, Source],
     name: str,
     source: Source | None,
-    times: AbstractSet[datetime],
+    prints: Iterable[Fingerprint],
 ) -> str | None:
     """The name a map already holds these scans under, or None when it does not hold them.
 
-    Under this very name, or under another one of the same walk with a scan
-    taken at one of `times`: the same walk and the same moment is the same scan,
-    whatever the outing was called when it went in. See `add_to_map`. A walk that
-    went in as two, by a notebook for each half, can have scans here of both, once
-    one of the two is corrected: it is the half that has the most of them.
+    Under this very name, or under another one of the same walk with one of these
+    scans, which is that one whatever the outing was called when it went in
+    (`one_scan`). See `add_outing`. A walk that went in as two, by a notebook for
+    each half, can have scans here of both, once one of the two is corrected: it is
+    the half that has the most of them.
     """
     walk = walk_of(name, source)
+    taken: dict[datetime | None, list[Fingerprint]] = {}
+    for one in prints:
+        if one.time is not None:
+            taken.setdefault(one.time, []).append(one)
+
+    def is_of_these(one: Fingerprint) -> bool:
+        if one.time not in taken or walk_of(one.outing, said.get(one.source)) != walk:
+            return False
+        return any(one_scan(one, other) for other in taken[one.time])
+
     held = Counter(
-        one.outing
-        for one in there
-        if one.outing
-        and (
-            one.outing == name
-            or (one.time in times and walk_of(one.outing, said.get(one.source)) == walk)
-        )
+        one.outing for one in there if one.outing and (one.outing == name or is_of_these(one))
     )
     return held.most_common(1)[0][0] if held else None
 
@@ -547,7 +619,6 @@ def write_map(
     prints, named = list(fingerprints), {one.name: one for one in sources}
     if not prints:
         return 0
-    times = frozenset(one.time for one in prints if one.time is not None)
     # The read, the change and the write, with the map held for all three.
     with map_locked(path) as target:
         before = target.read_bytes() if target.exists() else b""
@@ -563,7 +634,7 @@ def write_map(
             # Asked under the lock and not before it, so that two runs adding the
             # same outing cannot both find it absent and both put it on.
             source = named.get(prints[0].source)
-            if not instead and _held_as(there, said, unless_outing, source, times) is not None:
+            if not instead and _held_as(there, said, unless_outing, source, prints) is not None:
                 return 0
             before, changed = _in_their_place(before, prints, unless_outing, named)
             if not changed:
@@ -595,7 +666,8 @@ def _in_their_place(
     to the last byte.
 
     Their source, one of `sources`, comes to say what that was, and who the map has the walk
-    from. Where the map has each of them as they are, all there may be to add is from whom.
+    from. Where the map has each of them as they are, and in no other way, all there may be to
+    add is from whom.
     """
     rows: list[_Row] = [
         (line, says or {}, None if says is None else fingerprint_from_json(says))
@@ -625,61 +697,59 @@ def _in_their_place(
         for name, one in whole.items()
         if name not in named and walk_of("", one) == which
     }
+    keys = sorted(held, key=lambda key: (*precedence(held[key]), held[key].name))
+    mine, *held_by = told_apart([prints, *([one for _, one in walk.get(key, ())] for key in keys)])
     if source is not None:
         given = {who for one in held.values() for who in one.given_by}
         source = replace(source, given_by=tuple(sorted({*source.given_by, *given})))
         lines = [one_line(fingerprint_to_json(one, source.swept)) for one in prints]
+        # What the map has that says where any of these was, or that it was nowhere. A map made
+        # with `cat` can have a walk by this notebook and by another, and for having it by this
+        # one it was taken to have nothing to put right, and had the walk twice for good.
+        say = {
+            key
+            for key, has in zip(keys, held_by, strict=True)
+            if mine.keys() & has.keys() or any(has_no_place(held[key], when) for when, _ in mine)
+        }
         for key, one in held.items():
-            if one.name == source.name and lines == [line for line, _ in walk.get(key, ())]:
+            as_it_is = lines == [line for line, _ in walk.get(key, ())]
+            if one.name == source.name and as_it_is and say <= {key}:
                 sources[source.name] = replace(one, given_by=source.given_by)
-                return _without(rows, {key}), one.given_by != source.given_by
-    times = frozenset(one.time for one in prints if one.time is not None)
-    keys = sorted(held, key=lambda key: (*precedence(held[key]), held[key].name))
+                goes = {id(each) for _, each in walk.get(key, ())}
+                return _without(rows, goes), one.given_by != source.given_by
     source, out = in_place_of(
         source or Source("", token, FileRead()),  # of a reconciliation of no files
-        times,
-        [
-            (
-                held[key],
-                frozenset(one.time for _, one in walk.get(key, ()) if one.time is not None),
-            )
-            for key in keys
-        ],
+        mine.keys(),
+        [(held[key], scans.keys()) for key, scans in zip(keys, held_by, strict=True)],
     )
     if source.name:
         sources[source.name] = source
-    # And whatever else the map has of a scan that this says where it is, or that it is nowhere.
-    out = {keys[at] for at in out}
-    again = {
-        one.time
-        for scans in walk.values()
-        for _, one in scans
-        if one.time is not None and (one.time in times or has_no_place(source, one.time))
+    # Each scan goes that this says where it is, or that it is nowhere, whichever has it. One of
+    # what goes out can be neither, where a notebook that stays has another of its second, and
+    # that one is where it was: with it gone, the map from before would bring it back.
+    stay = {scan for at, scans in enumerate(held_by) if at not in out for scan in scans}
+    goes = {
+        id(one)
+        for at, scans in enumerate(held_by)
+        for scan, some in scans.items()
+        if scan in mine
+        or has_no_place(source, scan[0])
+        or (at in out and (scan in stay or not source.names_its_walk))
+        for one in some
     }
-    return _without(rows, out, walk, again), True
+    # Where none of these says when it was, nothing tells which of the others each is, and it is
+    # all of the outing for all of it. One there that does not say it stays, if these do.
+    if not mine:
+        goes = {id(one) for scans in walk.values() for _, one in scans}
+    return _without(rows, goes), True
 
 
-def _without(
-    rows: Iterable[_Row],
-    out: Collection[tuple[str, str]],
-    walk: Collection[tuple[str, str]] = (),
-    times: AbstractSet[datetime] = frozenset(),
-) -> bytes:
-    """The lines of a map without what it has of some outings by some of their sources, nor any
-    scan of a `walk`, which is some of those too, that was taken at one of these times, nor a
-    source that nothing is left of. One stays that says of some scans that they have no place,
-    since they go on having none."""
-    rows = list(rows)
-    goes = [
-        one is not None
-        and (
-            (one.outing, one.source) in out
-            or (one.time in times and (one.outing, one.source) in walk)
-        )
-        for _, _, one in rows
-    ]
-    there = {one.source for (_, _, one), gone in zip(rows, goes, strict=True) if one and not gone}
-    were = {one.source for (_, _, one), gone in zip(rows, goes, strict=True) if one and gone}
+def _without(rows: Collection[_Row], goes: Collection[int]) -> bytes:
+    """The lines of a map without the fingerprints of these `id`, nor a source that nothing is
+    left of. One stays that says of some scans that they have no place, since they go on having
+    none."""
+    there = {one.source for _, _, one in rows if one is not None and id(one) not in goes}
+    were = {one.source for _, _, one in rows if one is not None and id(one) in goes}
 
     def stays(says: Mapping[str, Any]) -> bool:
         source = source_from_json(says)
@@ -689,8 +759,8 @@ def _without(
 
     return "".join(
         f"{line}\n"
-        for (line, says, one), gone in zip(rows, goes, strict=True)
-        if not gone and (one is not None or stays(says))
+        for line, says, one in rows
+        if (stays(says) if one is None else id(one) not in goes)
     ).encode(errors="surrogateescape")
 
 
@@ -968,10 +1038,10 @@ def add_outing(
     was then a new outing. The map took it a second time, every fingerprint of
     it doubled, and `check_map` held each copy out against the other and
     reported a map that knew the street from another day. So a scan of the same
-    walk, by the token the walk wrote, taken at the same moment as one the map
-    holds, is the outing being there already. Two notebooks for two parts of
-    one walk share no scan and both go in, as they always did. A walk with no token, from
-    a log written before there was one, is known by that log (`walk_of`).
+    walk, by the token the walk wrote, that the map has (`one_scan`) is the outing
+    being there already. Two notebooks for two parts of one walk share no scan and
+    both go in, as they always did. A walk with no token, from a log written before
+    there was one, is known by that log (`walk_of`).
 
     With `instead`, an outing already in the map is not refused: what the map had
     of it is taken out, and these take its place. That is for a notebook that was
@@ -987,10 +1057,9 @@ def add_outing(
     # Asked twice on purpose: once here, to say which outing the map holds it
     # as, and once inside the lock, where the answer cannot go stale between the
     # asking and the writing.
-    times = frozenset(one.time for one in prints if one.time is not None)
     target = Path(map_path)
     there, said = map_in(target.read_bytes() if target.exists() else b"")
-    held = _held_as(there, said, name, result.source, times)
+    held = _held_as(there, said, name, result.source, prints)
     if held is not None and not instead:
         return 0, held
     sources = [] if result.source is None else [as_added(result.source, prints)]
@@ -3625,23 +3694,29 @@ def doubled_walks(fingerprints: Sequence[Fingerprint]) -> list[tuple[str, ...]]:
     that: an outing added again after the first crossing of its notebook moved went in a second
     time under a second name. Or it is two maps put together with `cat` where both had the walk,
     under one name as a rule, and then the source of each scan tells the two apart. Two scans of
-    one second are not one scan twice, and their cycles say so.
+    one second are not one scan twice (`one_scan`). Whether two are that heard the same, in one
+    placing and with no cycles, nothing says.
     """
-    held: dict[str, dict[datetime, Counter[tuple[str, str]]]] = {}
-    scans: Counter[tuple[object, ...]] = Counter()
+    held: dict[str, dict[datetime, list[Fingerprint]]] = {}
     for one in (each.as_written for each in fingerprints):
-        if not one.outing or one.time is None:
-            continue
-        scans[one.outing, one.source, one.time, one.cycle] += 1
-        times = 1 if one.cycle is None else scans[one.outing, one.source, one.time, one.cycle]
-        ways = held.setdefault(walk_of(one.outing), {}).setdefault(one.time, Counter())
-        ways[one.outing, one.source] = max(ways[one.outing, one.source], times)
+        if one.outing and one.time is not None:
+            held.setdefault(walk_of(one.outing), {}).setdefault(one.time, []).append(one)
     found = []
     for moments in held.values():
         most: Counter[tuple[str, str]] = Counter()
-        for ways in moments.values():
-            if ways.total() > 1:
-                most |= ways
+        for then in moments.values():
+            scans: list[tuple[Fingerprint, Counter[tuple[str, str]]]] = []
+            for one in then if len(then) > 1 else ():
+                way = one.outing, one.source
+                for first, ways in scans:
+                    if one_scan(one, first):
+                        ways[way] = 1 if one.cycle is None else ways[way] + 1
+                        break
+                else:
+                    scans.append((one, Counter([way])))
+            for _, ways in scans:
+                if ways.total() > 1:
+                    most |= ways
         if most:
             found.append(tuple(sorted(outing for outing, _ in most.elements())))
     return found

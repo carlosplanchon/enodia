@@ -301,39 +301,56 @@ def all_said(lines: Iterable[Source]) -> dict[str, Source]:
     return found
 
 
+# A scan of a walk: when it was taken, and which it is of the ones that were taken then.
+Taken = tuple[datetime, int]
+
+
 def in_place_of(
     source: Source,
-    moments: AbstractSet[datetime],
-    held: Sequence[tuple[Source, AbstractSet[datetime]]],
+    scans: AbstractSet[Taken],
+    held: Sequence[tuple[Source, AbstractSet[Taken]]],
+    beside: Sequence[tuple[Source, AbstractSet[Taken]]] = (),
 ) -> tuple[Source, list[int]]:
     """A placing of a walk as a map that has the walk takes it when it is to go in all the same:
     saying what it is put in the place of. And which of the placings that the map `held` go out.
 
-    Each of those is given with the moments of its scans, and `moments` are the ones that the
-    new one has a place for. A scan that is in two of them is of the new one. What goes out is
-    the one that has the most scans in it, whose notebook this is, put right, and with it any
-    other that has more than half of its own: the notebooks of the two halves of a walk may
-    have been made into one. The rest of a half that this one only reaches into stays.
+    Each of those is given with its scans, and `scans` are the ones that the new one has a place
+    for. A scan that is in two of them is of the new one. What goes out is the one that has the
+    most scans in it, whose notebook this is, put right, and with it any other that has more than
+    half of its own: the notebooks of the two halves of a walk may have been made into one. The
+    rest of a half that this one only reaches into stays.
+
+    What it says that has no place is said by when that was, and is of the scans of others: one
+    of its own can be of a second in which another scan is nowhere now. Of a second in which a
+    placing that stays has a scan it says nothing, or that one would be nowhere too.
+
+    `beside` is what else goes in with it, where it comes from another map that has the walk by
+    more than one. What this one has no place for is where another of those has it, if one does.
 
     A map that was put together with `cat` can have a scan by two of its own, and it is of the
     last of the two in `held`, as it would be once the map has it once. It was of whichever
     stayed, and a copy from before, where the one that went out had it, brought that one back.
     """
-    shared = [len(moments & has) for _, has in held]
+    shared = [len(scans & has) for _, has in held]
     out = [at for at, (_, has) in enumerate(held) if 2 * shared[at] > len(has)]
     most = max(range(len(held)), key=lambda at: shared[at], default=None)
     if most is not None and shared[most] and most not in out:
         out = sorted([*out, most])
+    others = {scan for _, has in beside for scan in has}
     over = [
         one
-        for at, (one, _) in enumerate(held)
-        if at in out or shared[at] or any(has_no_place(one, when) for when in moments)
+        for at, (one, has) in enumerate(held)
+        if at in out or shared[at] or _nowhere(one, scans) or _nowhere(source, has - others)
     ]
+    over += [one for one, _ in beside if _nowhere(one, scans)]
     if not over:
         return source, []
-    of = {when: at for at, (_, has) in enumerate(held) for when in has}
-    gone = {when for when, at in of.items() if at in out} - moments
-    dropped = set(_spans(gone, sorted(of.keys() | moments)))
+    of = {scan: at for at, (_, has) in enumerate(held) for scan in has}
+    went = {scan for scan, at in of.items() if at in out}
+    stays = {when for when, _ in (others | (of.keys() - went)) - scans}
+    gone = {when for when, _ in went - scans} - stays
+    known = sorted({when for when, _ in of.keys() | scans | others})
+    dropped = set(_spans(gone, known))
     if source.replaced is not None:
         dropped.update(source.replaced.dropped)
     before = [one.replaced for one in (source, *over) if one.replaced is not None]
@@ -344,6 +361,11 @@ def in_place_of(
         tuple(sorted(dropped)) if source.names_its_walk else (),
     )
     return replace(source, replaced=replaced), out
+
+
+def _nowhere(source: Source, scans: Iterable[Taken]) -> bool:
+    """Whether a placing says of any of some scans that it is nowhere."""
+    return any(has_no_place(source, when) for when, _ in scans)
 
 
 def _spans(some: AbstractSet[datetime], known: Iterable[datetime]) -> list[Span]:

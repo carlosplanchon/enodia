@@ -10,14 +10,18 @@ from test_geotag import at, gps, jsonl, route
 
 from enodia import fingerprint
 from enodia.fingerprint import (
+    Fingerprint,
+    Place,
     add_to_map,
     as_added,
+    doubled_walks,
     fingerprints_from,
     outing_name,
     read_map,
     read_sources,
     write_map,
 )
+from enodia.merge import merge_maps
 from enodia.netlog import read_log, read_walk, records_for_outing
 from enodia.provenance import software
 from enodia.reconcile import reconcile
@@ -29,6 +33,7 @@ from enodia.sources import (
     Source,
     has_no_place,
     how_placed,
+    in_place_of,
     source_from_json,
     source_name,
     source_to_json,
@@ -89,6 +94,16 @@ def scans(outing=NAME, start=0, **capture):
     if capture:
         found[0]["capture"] = capture
     return found
+
+
+def two_a_second(outing=NAME):
+    """The scans of a walk with two in each second that has any, as a log to the second has them
+    of a card that is done with one and begins the next. The two heard the same in the minute
+    that it stood still, and something else in any other."""
+    records = scans(outing, **MADE_WITH)
+    for first, second in zip(records[::2], records[1::2], strict=True):
+        second["time"] = first["time"]
+    return records
 
 
 def files(folder):
@@ -440,6 +455,123 @@ def source_names(source):
     return {source.name, *source.replaced.sources}
 
 
+def test_what_a_placing_leaves_without_a_place_is_told_around_what_has_one():
+    def taken(*seconds):
+        return {(at(second), 0) for second in seconds}
+
+    was, new, other = (Source(name, NAME, FileRead()) for name in ("antes", "nueva", "otra"))
+    # The map has a scan at 5, 15 and 30, and this one has the last of them and another at 10.
+    source, out = in_place_of(new, taken(10, 30), [(was, taken(5, 15, 30))])
+    assert (out, source.replaced) == (
+        [0],
+        Replaced(1, ("antes",), ((at(5), at(5)), (at(15), at(15)))),
+    )
+    # One that comes from the same map as this has a place for that of 15, or for one at 10.
+    for theirs, dropped in ((15, [5]), (10, [5, 15])):
+        source, _ = in_place_of(
+            new, taken(30), [(was, taken(5, 15, 30))], beside=[(other, taken(theirs))]
+        )
+        spans = tuple((at(second), at(second)) for second in dropped)
+        assert source.replaced == Replaced(1, ("antes",), spans)
+    # And where it says itself that a scan of the map is nowhere, it is in the place of that one,
+    # unless the other of the two has it.
+    said = replace(new, replaced=Replaced(1, (), ((at(5), at(5)),)))
+    assert in_place_of(said, taken(10), [(was, taken(15))]) == (said, [])
+    source, out = in_place_of(said, taken(10), [(was, taken(5, 15))])
+    assert (out, source.replaced) == ([], Replaced(2, ("antes",), said.replaced.dropped))
+    assert in_place_of(said, taken(10), [(was, taken(5))], [(other, taken(5))]) == (said, [])
+
+
+def test_a_placing_says_nothing_of_a_second_in_which_another_that_stays_has_a_scan():
+    # There were two in it, and it is said by when they were. The other one would go with it.
+    was, new, other = (Source(name, NAME, FileRead()) for name in ("antes", "nueva", "otra"))
+    first, second, later = (at(5), 0), (at(5), 1), (at(10), 0)
+    whole = (was, {first, second, later})
+    source, out = in_place_of(new, {later}, [whole], beside=[(other, {first})])
+    assert (out, source.replaced.dropped) == ([0], ())
+    # It is for the one that has the other of the two to say.
+    source, _ = in_place_of(other, {first}, [whole], beside=[(new, {later})])
+    assert source.replaced.dropped == ((at(5), at(5)),)
+    # And so where it is the map that has it, by a notebook that is not put right.
+    source, out = in_place_of(
+        new, {later}, [(was, {first, later}), (other, {second, (at(15), 0), (at(20), 0)})]
+    )
+    assert (out, source.replaced.dropped) == ([0], ())
+    # One that the new one has too is by that from here on, and the second is for it to tell of.
+    source, out = in_place_of(
+        new,
+        {second, later},
+        [(was, {first, later}), (other, {second, (at(15), 0), (at(20), 0)})],
+    )
+    assert (out, source.replaced.dropped) == ([0], ((at(5), at(5)),))
+
+
+@pytest.mark.parametrize(
+    "before, after, stay",
+    [(True, True, 0), (True, False, 0), (False, False, 0), (False, True, 3)],
+    ids=["", "no time in these", "no time in any", "no time in what there was"],
+)
+def test_what_does_not_say_where_it_is_from_is_put_in_the_place_of_all_there_was(
+    before, after, stay, tmp_path
+):
+    # Somebody's own fingerprints, with no log and no token, and maybe not even when each was.
+    # No source of theirs can say that one has no place, so the ones there were go out as they are:
+    # all but the ones that nothing tells to be any of these.
+    mapa = tmp_path / "mapa.jsonl"
+    for fraction, seconds, timed in ((0.2, (5, 10, 15), before), (0.7, (5, 10), after)):
+        prints = [
+            Fingerprint(
+                Place("A y B", "A y C", fraction),
+                (),
+                "un paseo",
+                "un paseo#0",
+                at(second) if timed else None,
+            )
+            for second in seconds
+        ]
+        assert write_map(mapa, prints, "un paseo", instead=True) == len(seconds)
+    assert [one.place.fraction for one in read_map(mapa)] == [*stay * [0.2], 0.7, 0.7]
+
+
+@pytest.mark.parametrize("instead", [False, True], ids=["", "replace"])
+@pytest.mark.parametrize("first", [9, 23], ids=["heard the same", "heard others"])
+def test_a_log_cut_between_two_scans_of_one_second_goes_in_as_two(first, instead, tmp_path):
+    # The second of the two was the first of them, for being of the same second, and the rest of
+    # the walk was refused as one that the map had. With --replace it was put in the place of
+    # the half that was there.
+    _, note, *_ = files(tmp_path)
+    records, mapa = two_a_second(), tmp_path / "mapa.jsonl"
+    halves = [
+        jsonl(tmp_path / f"{name}.jsonl", some)
+        for name, some in (("ida", records[:first]), ("vuelta", records[first:]))
+    ]
+    assert add_to_map(mapa, halves[0], note)[0] == first - 2
+    assert add_to_map(mapa, halves[1], note, instead=instead)[0] == 36 - first
+    assert [one.cycle for one in read_map(mapa)] == list(range(3, 37))
+    assert doubled_walks(read_map(mapa)) == []
+    assert not any(one.replaced for one in read_sources(mapa).values())
+    # And each of them is in it now.
+    for half in halves:
+        assert add_to_map(mapa, half, note)[0] == 0
+
+
+def test_a_scan_that_a_log_lost_has_no_place_though_another_of_its_second_has(tmp_path):
+    _, note, *_ = files(tmp_path)
+    records, mapa = two_a_second(), tmp_path / "mapa.jsonl"
+    add_to_map(mapa, jsonl(tmp_path / "paseo.jsonl", records), note)
+    was = tmp_path / "antes.jsonl"
+    was.write_bytes(mapa.read_bytes())
+    less = jsonl(tmp_path / "otro.jsonl", [one for one in records if one["cycle"] != 24])
+    assert add_to_map(mapa, less, note, instead=True)[0] == 33
+    (source,) = read_sources(mapa).values()
+    assert source.replaced.dropped == ((at(110), at(110)),)
+    # A copy from before does not bring it back, nor put the other one out.
+    now = mapa.read_bytes()
+    merge_maps(mapa, [was])
+    assert mapa.read_bytes() == now
+    assert {one.cycle for one in read_map(mapa)} == {*range(3, 37)} - {24}
+
+
 def test_a_walk_that_was_in_a_map_twice_is_in_it_once_when_it_is_put_right(tmp_path):
     # The same walk twice, in a map that somebody made out of two: by one notebook, and by
     # another that begins ten seconds later and has it under another name for that. Nothing
@@ -456,6 +588,31 @@ def test_a_walk_that_was_in_a_map_twice_is_in_it_once_when_it_is_put_right(tmp_p
     now = read_map(mapa)
     assert len({one.time for one in now}) == len(now) == 29
     assert len({one.source for one in now}) == len(read_sources(mapa)) == 1
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_walk_that_a_map_has_by_two_notebooks_is_by_the_one_put_in_again(which, tmp_path):
+    # Two maps made into one with `cat`, and the notebook that is right is one of the two. The
+    # map had each scan where that one has it, so there was nothing to do, and it went on having
+    # them where the other has them as well.
+    log, note, *_ = files(tmp_path)
+    late = tmp_path / "tarde.txt"
+    late.write_text(NOTEBOOK.replace("17:01:50", "17:01:30"), encoding="utf-8")
+    alone = []
+    for name, by in (("una", note), ("otra", late)):
+        alone.append(tmp_path / f"{name}.jsonl")
+        assert add_to_map(alone[-1], log, by)[0] == 33
+    mapa = tmp_path / "mapa.jsonl"
+    mapa.write_bytes(b"".join(one.read_bytes() for one in alone))
+    assert len(doubled_walks(read_map(mapa))) == 1
+    assert add_to_map(mapa, log, (note, late)[which], instead=True)[0] == 33
+    (source,), (mine,), (other,) = (
+        read_sources(one).values() for one in (mapa, alone[which], alone[1 - which])
+    )
+    assert source == replace(mine, replaced=Replaced(1, (other.name,)))
+    assert read_map(mapa) == read_map(alone[which])
+    # And there is nothing left to put right.
+    assert add_to_map(mapa, log, (note, late)[which], instead=True)[0] == 0
 
 
 @pytest.mark.parametrize("right_first", [True, False])

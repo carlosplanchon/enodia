@@ -782,7 +782,8 @@ maria.jsonl put in mine.jsonl:
 
 **Where both have a walk, and not the same way**, each scan of it goes where the better of the two
 has it. A walk is known by the name that it gave itself when it was recorded, whatever its files are
-called and whoever has them. The better one is, in this order:
+called and whoever has them, and a scan of it by when it was and by its number in the log, since two
+of them can be of one second. The better one is, in this order:
 
 1. the one that was put in the place of another with `--replace`, or that was more times;
 2. the one that says how it was placed, which a map from Enodia 0.16.0 or earlier does not;
@@ -803,11 +804,13 @@ other, or ends at an earlier one: each scan is by the better one that has a plac
 walk all the same, to `--check-map` as to the rest, and `--map-blame` names the two.
 
 **What was put right stays so.** The map says of a walk what it was put in the place of, how many
-times that was done, and which scans had a place before and have none now. A copy from before
-that, however old, puts none of them back. `--map-blame` says of a walk that it was put right.
+times that was done, and which scans had a place before and have none now. A copy from before that,
+however old, puts none of them back, and the report says how many were left out. `--map-blame` says
+of a walk that it was put right.
 
 **`--replace`** has each walk that both have as the map that is put in has it, whatever the list
-above says of the two, and that counts as putting it right.
+above says of the two, and that counts as putting it right. A scan that had no place in the map gets
+the one that it has there, and one that has no place there goes out.
 
 **`--from`** says who the walks that go in are from, and `--map-add` takes it too. The map keeps it,
 `--map-blame` says it, and whoever is given the map from there on has it as well. It is said of what
@@ -844,8 +847,9 @@ One by Enodia 0.16.0 or earlier does not, and then what is said when no access p
 all there is to tell by.
 
 A log is no map, and `--map-add` is what puts one in. A map with something in it from a later Enodia
-is left for that one. And a walk exported twice, with `--keep-time` and without it, is two walks for
-all that a map can tell.
+is left for that one. A walk exported twice, with `--keep-time` and without it, is two walks for all
+that a map can tell. And two scans of one second in a map from Enodia 0.16.0 or earlier, which does
+not number them, are told apart by what they heard, so two that heard the same are one.
 
 [The design notes](design.md#two-maps-are-one-whoever-puts-them-together) say why it goes by these.
 

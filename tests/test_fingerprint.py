@@ -54,6 +54,7 @@ from enodia.fingerprint import (
     scan_now,
     scans_from_log,
     similarity,
+    told_apart,
     write_map,
 )
 from enodia.netlog import LogRecord, NetworkLog, SeenNetwork
@@ -2559,16 +2560,48 @@ def test_the_same_scan_is_refused_under_the_lock_too_whatever_its_outing_is_call
     mapa = tmp_path / "mapa.jsonl"
     when = datetime(2026, 9, 5, 17, 5, tzinfo=TZ)
 
-    def scan(name, moment):
-        return Fingerprint(Place("A", "B", 0.5), (net("A"),), name, f"{name}#0", moment)
+    def scan(name, moment, heard="A"):
+        return Fingerprint(Place("A", "B", 0.5), (net(heard),), name, f"{name}#0", moment)
 
     assert write_map(mapa, [scan("lunes/3f9a2b10", when)], unless_outing="lunes/3f9a2b10") == 1
     assert write_map(mapa, [scan("martes/3f9a2b10", when)], unless_outing="martes/3f9a2b10") == 0
+    # And another of that second is not that one: what tells two with no cycle is what they heard.
+    other = scan("jueves/3f9a2b10", when, "B")
+    assert write_map(mapa, [other], unless_outing="jueves/3f9a2b10") == 1
     later = when + timedelta(minutes=20)
     assert write_map(mapa, [scan("martes/3f9a2b10", later)], unless_outing="martes/3f9a2b10") == 1
     # Another walk at the very same second is another walk.
     assert write_map(mapa, [scan("lunes/c41d77e2", when)], unless_outing="lunes/c41d77e2") == 1
-    assert len(read_map(mapa)) == 3
+    assert len(read_map(mapa)) == 4
+
+
+def test_two_scans_of_one_second_are_the_same_two_in_every_placing_of_the_walk():
+    when = datetime(2026, 9, 5, 17, 5, tzinfo=TZ)
+
+    def scan(heard, cycle=None, moment=when, channel=2412):
+        networks = tuple(replace(net(one), frequency=channel) for one in heard)
+        return Fingerprint(Place("A", "B", 0.5), networks, "x", time=moment, cycle=cycle)
+
+    def which(*placings):
+        return [sorted(at for _, at in scans) for scans in told_apart(placings)]
+
+    first, second = scan("A", 1), scan("B", 2)
+    assert which([first, second], [second], [scan("B")], [scan("C")]) == [[0, 1], [1], [1], [2]]
+    # One that heard a part of what another did is that one in a map from before 0.7.0, which had
+    # no more of some, and no channel of any. One that says a channel has all that it heard, and
+    # one that heard nothing is a part of whatever another did.
+    for more in (scan("BC", 2), scan("BC")):
+        for less, same in ((scan("B", channel=None), True), (scan("B"), False), (scan(""), False)):
+            assert which([more], [less])[1] == which([less], [more])[1] == [0 if same else 1]
+    assert which([scan("BC", channel=None)], [scan("B")]) == [[0], [1]]
+    assert which([scan("")], [scan("")]) == [[0], [0]]
+    # Two that heard the same are two, each of them one of the others, where those have cycles.
+    # Where the first to be asked have none, or there is one of them, there is nothing to say so.
+    twice, numbered = [scan("A"), scan("A")], [scan("A", 1), scan("A", 2)]
+    assert which(numbered, twice) == which(numbered, numbered) == [[0, 1], [0, 1]]
+    assert which(twice, numbered) == [[0], [0]] and which(twice[:1], numbered) == [[0], [0]]
+    # One that does not say when it was is none of them, and each is given with its scan.
+    assert told_apart([[first, scan("A", moment=None)]]) == [{(when, 0): [first]}]
 
 
 def test_a_map_that_holds_one_walk_twice_is_told_so_by_the_check():
@@ -2619,8 +2652,11 @@ def test_a_map_that_holds_one_walk_twice_is_told_so_by_the_check():
     assert doubled_walks([*of("a" * 16), *of("a" * 16)]) == [(once, once)]
     # Two scans of one second, which old maps do not number, are not one scan twice.
     assert doubled_walks([*of("", False), *of("", False)]) == []
-    second = [replace(one, time=start) for one in of("a" * 16)]
-    assert doubled_walks(second) == []
+    mine, theirs = ([replace(one, time=start) for one in of(name * 16)] for name in "ab")
+    assert doubled_walks(mine) == []
+    # Nor are the ones that each of two placings has of a second, but for the one of both.
+    assert doubled_walks([*mine[:2], *theirs[2:]]) == []
+    assert doubled_walks([*mine[:2], *theirs[1:]]) == [(once, once)]
 
     # Two outings on two days, and two parts of one walk, are neither of them that.
     other = "2026-09-12T17:05:00-03:00/c41d77e2"

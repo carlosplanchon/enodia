@@ -1890,9 +1890,9 @@ applies depends on whether the failure has anything to do with the answer.
 
 ## Identity, and how the clock stopped being enough
 
-Three times over, the same lesson one size up. Something that was identified by when it
-happened turned out to need an identity of its own, because the clock has one second of
-resolution and things that are genuinely different can share a second.
+Four times over, the same lesson. Something that was identified by when it happened turned out to
+need an identity of its own, because the clock has one second of resolution and things that are
+genuinely different can share a second.
 
 A scan record carries the `cycle`, the pass of the loop it came from. Watching two interfaces
 writes a record each, and they are one look at one place from one pair of feet, so a
@@ -1940,16 +1940,25 @@ before `cycle` falls back to it for grouping.
 
 The name is not what decides that an outing is already in the map. It was, and the date in it is
 when the first scan the notebook placed was taken, which is the notebook's doing: move the first
-crossing ten seconds and the same walk begins at another second, under another name. The map
-then took it a second time, every fingerprint of it doubled, and `--check-map` held each copy
-out against the other and reported a map that knew the street from another day. So it is asked
-of the scans: one of the same walk, by its token, taken at the same moment as one the map holds
-is the outing being there already, whatever it was called when it went in. Two notebooks for two
-parts of one walk share no scan, and both still go in. A map that already holds a walk twice has it
-named by `--check-map`, instead of one measured against the other in silence. Which of the two
-placings is the right one is not something it knows. Whoever has the notebook that is right puts
-that one in the place of both with `--replace`, and [putting the map into
-itself](#two-maps-are-one-whoever-puts-them-together) leaves one of them.
+crossing ten seconds and the same walk begins at another second, under another name. The map then
+took it a second time, every fingerprint of it doubled, and `--check-map` held each copy out against
+the other and reported a map that knew the street from another day. So it is asked of the scans: one
+of the same walk, by its token, that the map has is the outing being there already, whatever it was
+called when it went in. Two notebooks for two parts of one walk share no scan, and both still go in.
+A map that already holds a walk twice has it named by `--check-map`, instead of one measured against
+the other in silence. Which of the two placings is the right one is not something it knows. Whoever
+has the notebook that is right puts that one in the place of both with `--replace`, and [putting the
+map into itself](#two-maps-are-one-whoever-puts-them-together) leaves one of them.
+
+That asked which scan of its walk each of them is, and went by its second, which is what the first
+of these lessons says is not enough. Since Enodia 0.11.0 a log says when to the thousandth, but one
+from before does not, and neither does one that was made to share. The second outing of Dolores has
+two scans in 199 of its seconds, and the third in 161. With one of the two in each of two maps, one
+was lost when those were put together. With the lines of each second the other way round in one map,
+199 were. And with a part of that walk in a map, cut there, the rest of it put in with `--replace`
+was taken for the same walk put right, and 334 of its 2,507 scans were left. Each line had the
+number of its cycle, and nothing asked for it. Now that is what says it, and [what each of them
+heard](#two-maps-are-one-whoever-puts-them-together) in a map from before there was one there.
 
 A network with nothing to identify it is kept in the log and left out of all of this. A network
 is known by its BSSID, or by its name when the backend gives no BSSID, which iwd sometimes does
@@ -2826,9 +2835,21 @@ either of them alone. And that is the ordinary case and not an odd one: two peop
 common because one of them gave it to the other, and the corner was put right after that.
 
 What is put together is walks, then, and not lines. A scan happened once, so it goes in once,
-however many maps have it and wherever each of them has it. It is known by its walk and its moment,
-and a walk by the name it drew at random as it began, which is the one thing about it that nobody
-works out and nobody can change by working it out again.
+however many maps have it and wherever each of them has it. It is known by its walk, by when it was
+and by the number of its cycle, and a walk by the name it drew at random as it began, which is the
+one thing about it that nobody works out and nobody can change by working it out again.
+
+A map from Enodia 0.16.0 or earlier has no such number, and [two scans can be of one
+second](#identity-and-how-the-clock-stopped-being-enough). There it is what the two heard that says
+whether they are one. In a map by each of the 35 versions there have been, the 4,808 scans of the
+three outings of Dolores heard the same networks as loud as in one by this version, but for 163 that
+had only some of them up to 0.6.1, before a scan was filled in with the channels that it did not
+sweep. So one that heard a part of what the other did is taken to be the other where it may be from
+then, and since 0.9.0 it is not, for a map says the channel of each network from there on. Nor is
+one that heard nothing, which is a part of whatever another did, and took the place of one that had
+heard something. That leaves 3 of the 360 pairs in those outings, where the two heard the same. With
+such a map cut between the two of one of them, and the parts put together, one of the two is lost,
+and nothing that was heard. Nothing in either part says that there were two.
 
 **No map goes first.** It would have been easy to have what the map holds stay and what comes fill
 in the rest, which is what `--map-add` does. Then the map of one person with another's in it is not
@@ -2866,7 +2887,15 @@ and the notebook put right ends before it. Taking those scans out is not enough,
 before has them and nothing in the map says that they are missing on purpose. So the placing says
 that as well, from which scan to which. It goes on saying it once none of its own scans is in the
 map any more, or a third map that has them would bring them back or not by which of the three went
-in first.
+in first. And it is a thing said of a scan like any other. For a while `--replace` did not take it
+for one: where another map had just those scans, the two had none in common, so there was nothing to
+put in the place of anything, and what somebody had asked for stayed out without a word.
+
+It is said by when they were, so of two scans of one second it cannot be said of one alone. In a map
+that somebody cut between the two, each can be by another notebook. When one of those is put right
+and has a place for neither, the scan by the other stays, and so the one beside it stays as well,
+where it was. Saying it of the second took the place away from both, and taking that one out without
+saying it had the copy from before bring it back.
 
 **A walk by two notebooks is one walk.** Each scan is by the better of the placings that have it, so
 where the better notebook begins at a later corner the scans before that are by the other. What a
@@ -2884,7 +2913,9 @@ heard](#a-walk-is-one-however-many-recorded-it).
 A map that holds a walk twice, made with `cat`, is taken for what it would be with each scan once.
 With `--replace` the copy that the notebook is of went out and the other stayed, with the scans that
 both had. The map from before that has them in both, and put together with it the copy that had gone
-out was the better of the two and came back for those.
+out was the better of the two and came back for those. And with the notebook of one of the two
+copies it did nothing. The map had each scan where that notebook has it, which was taken to be all
+that was asked, and the other copy stayed.
 
 **What nobody knows is said to be so.** What Enodia 0.16.0 or earlier put in a map says nothing of
 how it was placed. It goes in as it was, with a source that says that nothing is known of it, and
@@ -2908,18 +2939,30 @@ look like as well, since a walk as it was recorded says nothing of any key.
 the machine is called. A map is handed on, and with it whatever is written in it, so a person's name
 is there because somebody put it there.
 
-It was tried on maps made at random out of a few walks, with several scans in one second, a notebook
-for each half, corners put right, copies kept from any moment, two put together with `cat`, lines
-taken out by hand and lines of other programs. Three at a time they were put together in every
-order, in one go and one by one, and each result with itself and with the three again. In the end
-26,356 cases gave one file each whatever the order, with each scan in it once and none lost, and of
-39,959 walks put right along the way none was undone by the map from before it. Before that it had
-found what nobody had thought of: the copy that came back in a map that has a walk twice, which took
-some thousands of cases to turn up, that a walk which gave itself no name was another one once its
-first corner was put right, and that a map made with `cat` could say of one source that it had been
-put right and that it had not, and was taken at the last of its words. What is said above of maps
-from Enodia 0.16.0 or earlier it had not shown in 40,000 cases, since few of the maps that it made
-were like those. Nearly two of every three of the 26,356 are from runs with many of them.
+It was tried on maps made at random out of a few walks, with several scans in one second, some of
+which heard a part of what another did, a notebook for each half, corners put right, copies kept
+from any moment, two put together with `cat`, one cut between any two of its lines or with them in
+another order, lines taken out by hand and lines of other programs. Three at a time they were put
+together in every order, in one go and one by one, and each result with itself and with the three
+again. In the end 12,596 cases gave one file each whatever the order, with each scan in it once and
+none lost. Of 17,599 walks put right along the way none was undone by the map from before it, and
+after each of 9,438 times that `--replace` was asked for the walks were where the map that was put
+in had them. In 8,890 of those cases many of the maps were as Enodia 0.16.0 or earlier made them.
+With few of those, as at first, 40,000 cases had not shown that what comes from one needs a source
+too.
+
+Before that it had found what nobody had thought of: the copy that came back in a map that has a
+walk twice, which took some thousands of cases to turn up, that a walk which gave itself no name was
+another one once its first corner was put right, that a map made with `cat` could say of one source
+that it had been put right and that it had not, and was taken at the last of its words, and that the
+notebook of one of the two copies of a walk left both of them there.
+
+And in 26,356 cases it did not find that one of two scans of a second could be lost, though many of
+its walks had two in one. It told a scan from another by when it was, as the code did, and so it
+could see no more than the code. Cutting the map of the second outing by hand between its cycles 379
+and 380 was enough. Now each scan of those walks heard an access point of its own and the check goes
+by that, and with the code from before it finds one lost within a few hundred cases. What is right
+has to be known by some other way than by the one that is being checked.
 
 ## A corner is where it is, whatever it is called
 

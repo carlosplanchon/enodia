@@ -4,7 +4,7 @@ import json
 import random
 from collections import Counter
 from dataclasses import replace
-from itertools import count, permutations
+from itertools import count, pairwise, permutations
 
 import pytest
 from test_geotag import at, gps, jsonl, route
@@ -22,6 +22,7 @@ from test_sources import (
     WEST,
     lines,
     scans,
+    two_a_second,
 )
 from test_upgrade import as_it_was, older, said_by
 
@@ -33,6 +34,7 @@ from enodia.fingerprint import (
     add_to_map,
     doubled_walks,
     map_in,
+    outing_token,
     read_map,
     read_sources,
     walk_of,
@@ -45,6 +47,7 @@ from enodia.sources import (
     Placing,
     Replaced,
     Source,
+    has_no_place,
     precedence,
     source_from_json,
     source_to_json,
@@ -114,6 +117,25 @@ def places(path, outing=NAME):
     """Where a map has each scan of a walk."""
     found = {one.time: one.place for one in read_map(path) if outing in one.outing}
     assert len(found) == sum(outing in one.outing for one in read_map(path))
+    return found
+
+
+def in_two(together, mapa, many):
+    """A map of one walk as two, with so many of its scans in the first and the rest in the
+    other, and in each of them what it says of where they are from."""
+    rows = mapa.read_bytes().splitlines(keepends=True)
+    said = [row for row in rows if b'"fraction"' not in row]
+    taken = [row for row in rows if b'"fraction"' in row]
+    parts = together(), together()
+    for part, some in zip(parts, (taken[:many], taken[many:]), strict=True):
+        part.write_bytes(b"".join([*said, *some]))
+    return parts
+
+
+def by_cycle(path):
+    """Where a map has each scan of its walk and by which source, by its cycle."""
+    found = {one.cycle: (one.source, one.place) for one in read_map(path)}
+    assert len(found) == len(read_map(path))
     return found
 
 
@@ -198,6 +220,29 @@ def test_a_walk_placed_in_two_ways_is_in_the_map_in_one_and_the_same_for_everybo
     )
 
 
+def test_how_far_apart_the_two_places_are_is_told_of_the_scans_that_have_two(walk, together):
+    # The first corner was noted later in the other, and the last one goes by another name there.
+    was, late = walk("mia"), NOTEBOOK.replace("17:00:10", "17:00:40")
+    found = []
+    for name, text in (("tarde", late), ("otra", late.replace("A y D", "A y Durazno"))):
+        (merged,) = merge_maps(together(was), [walk(name, text)])
+        found.append(merged.walks[0])
+    moved, both = found
+    assert moved.renamed == 0 < moved.apart_m
+    assert (both.elsewhere, both.renamed) == (moved.elsewhere + 12, 12)
+    assert both.apart_m == moved.apart_m
+
+
+def test_a_scan_that_two_maps_have_at_one_place_is_there_with_nothing_to_measure_it(walk, together):
+    # Nothing in them says how long the blocks are, nor how far a place is from another.
+    corners = [line.split(" @ ")[0] for line in NOTEBOOK.splitlines()]
+    mapa = walk("sola", "\n".join(corners))
+    merged = merge_maps(together(mapa), [mapa])
+    assert all(one.place.coordinates is None for one in read_map(mapa))
+    assert merged[0].walks[0].elsewhere == 0
+    assert "1 walk was there already, each scan where it is." in format_merge(mapa, merged)
+
+
 @pytest.mark.parametrize("before_first", [True, False])
 def test_a_walk_that_was_put_right_stays_so_with_a_copy_from_before(before_first, walk, together):
     # What `--replace` did left no trace, and nobody could tell the one put right from the other.
@@ -273,6 +318,18 @@ def test_with_replace_it_is_as_the_map_that_is_put_in_has_it(walk, together):
     assert mapa.read_bytes() == was.read_bytes() + other.read_bytes()
 
 
+def test_with_replace_a_walk_is_by_the_notebook_of_theirs_though_it_moves_no_scan(walk, together):
+    maps = walk("mia"), walk("suya", NOTEBOOK + "# la que vale\n")
+    assert places(maps[0]) == places(maps[1])
+    for mine, theirs in permutations(maps):
+        mapa = together(mine)
+        merge_maps(mapa, [theirs], instead=True)
+        ((was,), (now,)) = map(read_sources, (mine, theirs))
+        assert {name: one.replaced for name, one in read_sources(mapa).items()} == {
+            now: Replaced(1, (was,))
+        }
+
+
 def test_with_replace_a_scan_that_theirs_has_no_place_for_has_none(walk, together):
     whole, half = walk("entera"), walk("media", FIRST_HALF)
     mapa = together(whole)
@@ -281,6 +338,65 @@ def test_with_replace_a_scan_that_theirs_has_no_place_for_has_none(walk, togethe
     (source,) = read_sources(mapa).values()
     assert source.replaced.dropped == ((at(115), at(170)),)
     assert in_every_order(together, mapa, whole, half).read_bytes() == mapa.read_bytes()
+
+
+def test_with_replace_what_the_map_gives_no_place_is_where_theirs_has_it(walk, together):
+    # The two have no scan in common, and it was taken that neither says anything of the other's.
+    # The half that was asked for stayed out, and the report had each scan where it was.
+    whole, theirs = walk("entera"), walk("vuelta", SECOND_HALF)
+    mine = together(whole)
+    walk("ida", FIRST_HALF, into=mine, instead=True)
+    mapa = together(mine)
+    merged = merge_maps(mapa, [theirs])
+    (one,) = merged[0].walks
+    assert (one.left, one.came, one.fingerprints) == (12, 0, 21)
+    assert mapa.read_bytes() == mine.read_bytes()
+    said = " ".join(format_merge(mapa, merged).split())
+    assert f"was there already. 12 scans of {theirs} did not go in: the map has the walk" in said
+    assert f"with no place for any of those. --replace has it as {theirs} does." in said
+    merged = merge_maps(mapa, [theirs], instead=True)
+    (one,) = merged[0].walks
+    assert (one.left, one.came, one.gone, one.fingerprints) == (0, 12, 0, 33)
+    assert "12 scans that the map did not have came in" in format_merge(mapa, merged)
+    assert places(mapa) == places(mine) | places(theirs)
+    assert in_every_order(together, mapa, mine, theirs, whole).read_bytes() == mapa.read_bytes()
+
+
+def test_with_replace_what_theirs_gives_no_place_has_none_however_often_it_was_put_right(
+    walk, together
+):
+    # Theirs was put right once, and what it says that is nowhere is by itself in the map, where
+    # it was put right more times than that.
+    whole, mine = walk("entera"), walk("vuelta", SECOND_HALF)
+    for note in range(3):
+        walk("vuelta", f"{SECOND_HALF}# {note}\n", into=mine, instead=True)
+    theirs = together(whole)
+    walk("ida", FIRST_HALF, into=theirs, instead=True)
+    mapa = together(mine)
+    (merged,) = merge_maps(mapa, [theirs], instead=True)
+    assert (merged.walks[0].gone, merged.walks[0].came) == (12, 21)
+    assert places(mapa) == places(theirs) and len(places(mapa)) == 21
+    # Once more, with it or without, there is nothing to say that is not said there.
+    before = mapa.read_bytes()
+    for instead in (True, False):
+        merge_maps(mapa, [theirs], instead)
+        assert mapa.read_bytes() == before
+    assert in_every_order(together, mapa, mine, theirs, whole).read_bytes() == before
+
+
+def test_a_half_that_is_put_in_again_is_there_though_the_other_said_that_it_was_nowhere(
+    walk, together
+):
+    # Two maps made into one with `cat`: in the one, the half that was put right has no place for
+    # the rest, and the other is of that rest. It had each scan as it was asked for, and so that
+    # was not put in, and the first time that the map went through a merge it lost them.
+    mapa = together(walk("entera"))
+    walk("ida", FIRST_HALF, into=mapa, instead=True)
+    rest = walk("vuelta", SECOND_HALF)
+    mapa.write_bytes(mapa.read_bytes() + rest.read_bytes())
+    assert len(places(together(mapa))) == 21
+    walk("vuelta", SECOND_HALF, into=mapa, instead=True)
+    assert len(places(mapa)) == len(places(together(mapa))) == 33
 
 
 def test_with_replace_a_walk_that_theirs_has_by_two_notebooks_is_by_the_two(walk, together):
@@ -292,6 +408,22 @@ def test_with_replace_a_walk_that_theirs_has_by_two_notebooks_is_by_the_two(walk
     assert places(mapa) == places(theirs) and len(places(mapa)) == 33
     assert [one.replaced.dropped for one in read_sources(mapa).values()] == [(), ()]
     assert in_every_order(together, mapa, mine, theirs).read_bytes() == mapa.read_bytes()
+
+
+def test_with_replace_a_half_is_not_in_the_place_of_the_one_that_goes_in_with_it(walk, together):
+    # The first of theirs has no place for the rest of the walk, and it is there by the second.
+    whole, mine = walk("entera"), walk("mia", RIGHT)
+    theirs = together(whole)
+    walk("ida", FIRST_HALF, into=theirs, instead=True)
+    walk("vuelta", SECOND_HALF, into=theirs)
+    mapa = together(mine)
+    merge_maps(mapa, [theirs], instead=True)
+    assert places(mapa) == places(theirs) and len(places(mapa)) == 33
+    ((was,), (ours,), (first, second)) = map(read_sources, (whole, mine, theirs))
+    assert {name: one.replaced for name, one in read_sources(mapa).items()} == {
+        first: Replaced(2, tuple(sorted((was, ours))), ((at(115), at(170)),)),
+        second: Replaced(3, tuple(sorted((was, ours, first)))),
+    }
 
 
 @pytest.mark.parametrize("note", range(4))
@@ -704,6 +836,233 @@ def test_what_does_not_say_which_scan_it_is_is_there_once(when, outing, walk, to
     assert len(read_map(whole)) == 35 and len(read_sources(whole)) == 2
     named = together(mixed, given_by="Ana")
     assert len(read_map(in_every_order(together, named, mixed, mapa))) == 34
+
+
+# --- two scans of one second ---------------------------------------------------
+
+# A log says when to the second if it is from before Enodia 0.11.0 or was made to share, and the
+# second outing of Dolores has two scans in 199 of those. For a while a scan was known by its
+# walk and its second, and of two that were in one apart from each other a map had one.
+
+
+@pytest.mark.parametrize("instead", [False, True], ids=["", "replace"])
+def test_a_walk_cut_between_two_scans_of_one_second_is_whole_again(instead, walk, together):
+    # With --replace all that the map had of the walk went out, for that one second: 334 of the
+    # 2,507 scans of that outing were left.
+    mapa = walk("rapida", records=two_a_second())
+    assert list(by_cycle(mapa)) == list(range(3, 37))
+    for many in range(1, 34, 2):
+        parts = in_two(together, mapa, many)
+        if not instead:
+            assert in_every_order(together, *parts).read_bytes() == mapa.read_bytes()
+        for mine, theirs in permutations(parts):
+            both = together(mine)
+            (merged,) = merge_maps(both, [theirs], instead)
+            assert both.read_bytes() == mapa.read_bytes()
+            (one,) = merged.walks
+            assert (one.known, one.came) == (True, len(read_map(theirs)))
+            assert (one.gone, one.elsewhere, one.fingerprints) == (0, 0, 34)
+
+
+def test_two_scans_of_one_second_with_no_cycle_are_told_apart_by_what_they_heard(walk, together):
+    # No map up to Enodia 0.16.0 has the cycle of a scan. Two that heard the same are then one
+    # line twice, or two, and nobody can say which.
+    old = older(walk("rapida", records=two_a_second()))
+    heard = [{(n.key, n.signal_dbm) for n in one.networks} for one in read_map(old)]
+    alike = [many for many in range(1, 34, 2) if heard[many - 1] == heard[many]]
+    assert 3 <= len(alike) <= 6
+    for many in range(1, 34, 2):
+        both = in_every_order(together, *in_two(together, old, many))
+        assert len(read_map(both)) == (33 if many in alike else 34)
+        # Whatever was heard in it is still there, and the whole map has nothing to add but the
+        # one that could not be told from the other.
+        assert {(one.time, n.key) for one in read_map(both) for n in one.networks} == {
+            (one.time, n.key) for one in read_map(old) for n in one.networks
+        }
+        assert len(read_map(in_every_order(together, both, old))) in (len(read_map(both)), 34)
+
+
+def test_the_lines_of_a_map_in_another_order_are_the_map(walk, together):
+    # The two of each second the other way round, or all of them by their letters, as `sort`
+    # has them. The second outing of Dolores lost 199 scans so, and nothing said it.
+    mapa = walk("rapida", records=two_a_second())
+    said, *rows = mapa.read_bytes().splitlines(keepends=True)
+    turned = [row for two in zip(rows[1::2], rows[::2], strict=True) for row in two]
+    for order in (turned, sorted(rows), rows[::-1]):
+        other = together()
+        other.write_bytes(b"".join([said, *order]))
+        assert in_every_order(together, other).read_bytes() == mapa.read_bytes()
+        assert merge_maps(other, [mapa])[0].again == 0
+
+
+def test_of_two_placings_a_scan_is_by_the_better_of_the_ones_that_have_it(walk, together):
+    # A line was taken out of the one put right: one of two of a second, where they heard the
+    # same (10 is with 9) and where they did not (24, with 23). It is as the other has it.
+    was = walk("tarde", records=two_a_second())
+    right = together(was)
+    walk("bien", RIGHT, into=right, instead=True)
+    (old,), (new,) = read_sources(was), read_sources(right)
+    assert in_every_order(together, was, right).read_bytes() == right.read_bytes()
+    said, *rows = right.read_bytes().splitlines(keepends=True)
+    for out in (10, 24):
+        some = together()
+        some.write_bytes(
+            b"".join([said, *(row for row in rows if f'"cycle": {out},'.encode() not in row[:300])])
+        )
+        assert set(by_cycle(right)) - set(by_cycle(some)) == {out}
+        both = in_every_order(together, some, was)
+        assert by_cycle(both) == by_cycle(right) | {out: by_cycle(was)[out]}
+        assert by_cycle(both)[out][0] == old != new
+        assert doubled_walks(read_map(both)) == []
+        assert in_every_order(together, both, right).read_bytes() == right.read_bytes()
+
+
+@pytest.mark.parametrize("without", [(), ("frequency",)], ids=["0.16.0", "0.8.0"])
+def test_what_was_put_right_is_not_undone_by_a_map_with_no_cycles(without, walk, together):
+    # Which scan each of its own is can only be told by what it heard, two in each second.
+    was = walk("tarde", records=two_a_second())
+    right = together(was)
+    walk("bien", RIGHT, into=right, instead=True)
+    old = older(was, *without)
+    assert in_every_order(together, old, right).read_bytes() == right.read_bytes()
+    assert merge_maps(together(right), [old])[0].walks[0].came == 0
+
+
+def test_a_map_from_before_a_scan_was_filled_in_has_the_same_scans(walk, together):
+    # Before 0.7.0 a scan that swept some of the channels went into a map with what it heard on
+    # those, and since then with what was in view on the rest as well.
+    mapa = walk("rapida", records=two_a_second())
+    old = older(together(mapa), "frequency")
+    rows = lines(old)
+    for row, one in zip(rows, lines(mapa)[1:], strict=True):
+        row["networks"] = [
+            network
+            for network, now in zip(row["networks"], one["networks"], strict=True)
+            if "cycle" not in now
+        ]
+    old.write_text("".join(f"{one_line(row)}\n" for row in rows), encoding="utf-8")
+    assert sum(len(row["networks"]) for row in rows) < sum(
+        len(one.networks) for one in read_map(mapa)
+    )
+    assert in_every_order(together, old, mapa).read_bytes() == mapa.read_bytes()
+    # And the other way round, where somebody has it that the older one is right.
+    both = together(mapa)
+    ((one,),) = (merged.walks for merged in merge_maps(both, [old], instead=True))
+    assert (one.fingerprints, one.came, one.gone) == (34, 0, 0)
+    heard = [{(one.time, one.heard) for one in read_map(each)} for each in (both, old, mapa)]
+    assert heard[0] == heard[1] != heard[2]
+    assert in_every_order(together, both, mapa).read_bytes() == both.read_bytes()
+
+
+def test_each_scan_of_a_second_is_as_the_copy_that_says_more_of_it_has_it(walk, together):
+    # One of them says the channels and lost a line, and the other has every line and no channel.
+    old = walk("rapida", records=two_a_second())
+    late = together(older(old))
+    early = together(older(together(late), "frequency"))
+    assert list(read_sources(late)) == list(read_sources(early))
+    said, *rows = late.read_bytes().splitlines(keepends=True)
+    out = 21
+    late.write_bytes(b"".join([said, *rows[:out], *rows[out + 1 :]]))
+    both = in_every_order(together, late, early)
+    assert len(read_map(both)) == 34
+    without = [row for row in lines(both)[1:] if "frequency" not in row["networks"][0]]
+    (bare,) = without
+    assert bare["time"] == json.loads(rows[out])["time"]
+
+
+@pytest.mark.parametrize("part, other", [(21, 22), (22, 21)], ids=["first", "second"])
+@pytest.mark.parametrize("without", [(), ("frequency",)], ids=["0.16.0", "0.8.0"])
+def test_each_of_two_is_set_against_its_own_where_one_heard_a_part_of_the_other(
+    without, part, other, walk, together
+):
+    # With no cycle to say it, and no channel, either could be the other's in a map with a line
+    # less, and it is the one that heard the most of it that is looked for first.
+    whole = together(older(walk("rapida", records=two_a_second()), *without))
+    rows = lines(whole)
+    rows[part]["networks"] = rows[other]["networks"][:1]
+    assert rows[part]["time"] == rows[other]["time"] and len(rows[other]["networks"]) > 1
+    less = together()
+    for path, some in ((whole, rows), (less, [*rows[:part], *rows[part + 1 :]])):
+        path.write_text("".join(f"{one_line(row)}\n" for row in some), encoding="utf-8")
+    both = in_every_order(together, whole, less)
+    assert both.read_bytes() == in_every_order(together, whole).read_bytes()
+    assert sorted(map(one_line, lines(both))) == sorted(map(one_line, rows))
+
+
+def test_a_scan_that_heard_a_part_of_what_another_did_is_still_another(walk, together):
+    # A map from Enodia 0.16.0 has the two, and one with cycles lost the one that heard less. Its
+    # other one was taken for both of them, though a scan has all that it heard since 0.7.0.
+    now, old = walk("rapida", records=two_a_second()), together()
+    said, *rows = lines(now)
+    rows[21]["networks"] = rows[20]["networks"][:1]
+    assert rows[20]["time"] == rows[21]["time"] and len(rows[20]["networks"]) > 1
+    for path, some in ((old, rows), (now, [*rows[:21], *rows[22:]])):
+        path.write_text("".join(f"{one_line(row)}\n" for row in [said, *some]), encoding="utf-8")
+    both = read_map(in_every_order(together, now, older(old)))
+    assert len(both) == 34
+    (one,) = (each for each in both if each.cycle is None)
+    assert [network.bssid for network in one.networks] == [rows[20]["networks"][0]["bssid"]]
+
+
+def test_with_replace_a_scan_that_theirs_lost_has_no_place_though_its_second_has(walk, together):
+    # Theirs is of a log with a line less. What it says that has no place is a second, and that
+    # is of the scans of any other but its own, or the copy from before had the lost one back.
+    records = two_a_second()
+    was = walk("tarde", records=records)
+    lost = [one for one in records if one["cycle"] != 24]
+    theirs = walk("bien", RIGHT, outing=None, records=lost)
+    mapa = together(was)
+    (merged,) = merge_maps(mapa, [theirs], instead=True)
+    (one,) = merged.walks
+    assert (one.gone, one.came, one.fingerprints) == (1, 0, 33)
+    assert by_cycle(mapa) == by_cycle(theirs) and 24 not in by_cycle(mapa)
+    (source,) = read_sources(mapa).values()
+    assert source.replaced.dropped == ((at(110), at(110)),)
+    assert in_every_order(together, mapa, was, theirs).read_bytes() == mapa.read_bytes()
+
+
+@pytest.mark.parametrize("note", range(4))
+def test_with_replace_a_scan_that_theirs_lost_takes_no_other_with_it(note, walk, together):
+    # Theirs has the walk by a notebook for each half, and the one with nothing in that second
+    # said that it was nowhere. Which of the two goes before is told by what they are called.
+    mine = walk("mia", RIGHT, records=two_a_second())
+    theirs = walk("ida", FIRST_HALF)
+    walk("vuelta", f"{SECOND_HALF}# {note}\n", into=theirs)
+    rows = theirs.read_bytes().splitlines(keepends=True)
+    theirs.write_bytes(b"".join(row for row in rows if b'"cycle": 30,' not in row[:300]))
+    assert by_cycle(mine).keys() - by_cycle(theirs).keys() == {30}
+    mapa = together(mine)
+    merge_maps(mapa, [theirs], instead=True)
+    assert by_cycle(mapa) == by_cycle(theirs)
+    assert in_every_order(together, mapa, mine, theirs).read_bytes() == mapa.read_bytes()
+
+
+@pytest.mark.parametrize("twice", [False, True], ids=["", "cat"])
+def test_a_scan_that_nothing_can_be_said_of_is_where_it_was(twice, walk, together):
+    # The walk is by two notebooks, which somebody cut between the two scans of one second, and
+    # the first is put right and ends before that. It cannot say that the second has no place,
+    # since one of the two has it by the other notebook. The one beside it was taken out all the
+    # same, and the map from before brought it back.
+    records = two_a_second()
+    first = walk("ida", records=records)
+    second = walk("vuelta", RIGHT, into=together(first), instead=True, records=records)
+    ends = max(by_cycle(walk("corta", FIRST_HALF, records=records)))
+    cut = ends + 1
+    parts = in_two(together, first, cut - 2)[0], in_two(together, second, cut - 2)[1]
+    mapa = together(*parts)
+    was, theirs = by_cycle(mapa), read_sources(second).keys()
+    assert {cycle for cycle, (name, _) in was.items() if name in theirs} == set(range(cut + 1, 37))
+    if twice:  # with the scans of the other notebook by the first as well
+        mapa.write_bytes(first.read_bytes() + parts[1].read_bytes())
+    before = together()
+    before.write_bytes(mapa.read_bytes())
+    walk("corta", FIRST_HALF, into=mapa, instead=True, records=records)
+    now = by_cycle(mapa)
+    assert now.keys() == was.keys()
+    moved = {cycle for cycle in now if now[cycle] != was[cycle]}
+    assert moved == set(range(3, ends + 1)) and now[cut] == was[cut]
+    once = together(mapa, mapa)
+    assert in_every_order(together, mapa, before).read_bytes() == once.read_bytes()
 
 
 # --- what else there may be in the file ----------------------------------------
@@ -1399,6 +1758,13 @@ class AtRandom:
             (token, sorted(self.any.choices(range(26), k=self.any.randint(5, 14))), day)
             for day, token in enumerate((*OTHERS, ""))
         ]
+        # And some scans heard what the one before them in their second did as well.
+        self.heard_both = {
+            (day, cycle)
+            for _, seconds, day in self.walks
+            for cycle, (before, second) in enumerate(pairwise(seconds), 2)
+            if before == second and self.often(0.3)
+        }
 
     def placed(self):
         """One of the walks, or a part of it, by some notebook."""
@@ -1419,7 +1785,10 @@ class AtRandom:
         prints = [
             Fingerprint(
                 Place("A y B", f"A y {int(3 * where[second])}", round(where[second], 4)),
-                (SeenNetwork("Red", f"02:00:00:00:00:{cycle:02x}", None, 2412, -60, None),),
+                tuple(
+                    SeenNetwork("Red", f"02:00:00:00:00:{one:02x}", None, 2412, -60, None)
+                    for one in ((cycle - 1, cycle) if (day, cycle) in self.heard_both else (cycle,))
+                ),
                 name,
                 f"{name}#0",
                 at(day * A_DAY + second),
@@ -1446,16 +1815,39 @@ class AtRandom:
         for _ in range(self.any.randint(1, 4)):
             before = mapa.read_bytes()
             if others and self.often(0.15):
-                merge_maps(mapa, [self.any.choice(others)], self.often(0.5), self.somebody())
+                theirs, instead = self.any.choice(others), self.often(0.5)
+                merge_maps(mapa, [theirs], instead, self.somebody())
+                if instead:
+                    self.is_as_theirs_has_it(mapa, theirs)
             elif others and self.often(0.05):
                 mapa.write_bytes(before + self.any.choice(others).read_bytes())
             elif self.often(0.05):
                 write_map(mapa, [self.odd()])
+            elif before and self.often(0.2):
+                self.is_in_other_hands(mapa)
             else:
                 prints, source, name = self.placed()
                 if write_map(mapa, prints, name, [source], self.often(0.7)):
                     self.is_not_undone(mapa, before, prints)
         return mapa
+
+    def is_in_other_hands(self, mapa):
+        """What somebody does to a map by hand, and one as an Enodia from before wrote it."""
+        rows = mapa.read_bytes().splitlines(keepends=True)
+        said = [row for row in rows if b'"fraction"' not in row]
+        taken = [row for row in rows if b'"fraction"' in row]
+        what = self.any.choice(["cut", "lines out", "another order", "an older one"])
+        if what == "cut":
+            at = self.any.randint(0, len(taken))
+            taken = self.any.choice([taken[:at], taken[at:]]) or taken
+        elif what == "lines out":
+            taken = [row for row in taken if self.often(0.7)] or taken
+        elif what == "another order":
+            self.any.shuffle(taken)
+        mapa.write_bytes(b"".join([*said, *taken]))
+        # One that gave itself no name is another walk in a map that does not say its log.
+        if what == "an older one" and all(outing_token(one.outing) for one in read_map(mapa)):
+            older(mapa)
 
     def often(self, share):
         return self.any.random() < share
@@ -1463,28 +1855,52 @@ class AtRandom:
     def somebody(self):
         return self.any.choice([None, "Ana", "Berta"])
 
+    def is_as_theirs_has_it(self, mapa, theirs):
+        """With --replace each scan that theirs has is where it is there, one that is nowhere
+        there is nowhere, and that map put in once more has nothing to change."""
+        alone, again = (self.folder / f"{name}.jsonl" for name in ("suyo", "otra vez"))
+        for one, was in ((alone, b""), (again, mapa.read_bytes())):
+            one.write_bytes(was)
+            merge_maps(one, [theirs])
+        assert again.read_bytes() == mapa.read_bytes()
+        # What does not say when it was, or of what walk, is no scan that the two can both have.
+        now, there = (
+            {key: ways for key, ways in places_of(one).items() if key[0] and key[1]}
+            for one in (mapa, alone)
+        )
+        assert {key: now[key] for key in there} == there
+        for walk, when, _ in now.keys() - there.keys():
+            assert not any(
+                has_no_place(one, when)
+                for one in all_sources(alone)
+                if walk == (one.outing or one.log.sha256)
+            )
+
     def is_not_undone(self, mapa, before, prints):
         """What was just put in stays where it was put, and what it left with no place has none,
         whoever has the map from before."""
-        was, both = self.folder / "antes.jsonl", self.folder / "ambos.jsonl"
+        was, both, alone = (self.folder / f"{name}.jsonl" for name in ("antes", "ambos", "solo"))
         was.write_bytes(before)
-        both.write_bytes(mapa.read_bytes())
-        merge_maps(both, [was if before else mapa])
-        now, there = places_of(both), places_of(mapa)
+        for one, other in ((both, was if before else mapa), (alone, mapa)):
+            one.write_bytes(mapa.read_bytes())
+            merge_maps(one, [other])
+        now, there = places_of(both), places_of(alone)
         assert now.keys() == there.keys()
         for one in prints:
             walk = walk_of(one.outing, read_sources(mapa)[one.source])
-            assert now[walk, one.time] == [(one.source, one.place)]
+            assert now[walk, one.time, one.keys] == [(one.source, one.place)]
 
 
 def places_of(path):
-    """Where each scan of each walk of a map is, and by which source: more than once, if so."""
+    """Where each scan of each walk of a map is, and by which source: more than once, if so.
+
+    A scan is told from the one that it shares a second with by what it heard, since each of
+    these heard an access point of its own. By its second alone, as this was, no more was seen
+    of what became of the two than the map did."""
     sources, found = read_sources(path), {}
     for one in read_map(path):
         walk = walk_of(one.outing, sources.get(one.source))
-        ways = found.setdefault((walk, one.time), [])
-        if (one.source, one.place) not in ways:  # two scans of one second are at one place
-            ways.append((one.source, one.place))
+        found.setdefault((walk, one.time, one.keys), []).append((one.source, one.place))
     return found
 
 
@@ -1500,8 +1916,14 @@ def test_whatever_the_maps_are_everybody_has_the_same_one_of_them(seed, together
         for _ in range(3):
             maps.append(several.a_map(maps))
         whole = in_every_order(together, *maps)
-        found = places_of(whole)
-        assert all(len(ways) == 1 for (walk, when), ways in found.items() if walk and when)
+        found, had = places_of(whole), [places_of(one) for one in maps]
+        for key, ways in found.items():
+            if all(key[:2]) and len(ways) > 1:
+                # One line twice in a map with no cycles, and nothing says whether it is one scan
+                # that `cat` put there again or two of a second that heard the same.
+                same = [one for one in read_map(whole) if (one.time, one.keys) == key[1:]]
+                assert all(one.cycle is None for one in same) and len(set(ways)) == 1
+                assert len(ways) <= max(len(each.get(key, ())) for each in had)
         # No scan is lost but the ones that one of the maps says have no place.
         placeless = [
             (one.outing or one.log.sha256, span)
@@ -1509,7 +1931,7 @@ def test_whatever_the_maps_are_everybody_has_the_same_one_of_them(seed, together
             for one in all_sources(mapa)
             for span in (one.replaced.dropped if one.replaced else ())
         ]
-        for walk, when in {key for mapa in maps for key in places_of(mapa)} - found.keys():
+        for walk, when, _ in {key for each in had for key in each} - found.keys():
             assert any(of == walk and span[0] <= when <= span[1] for of, span in placeless)
 
 

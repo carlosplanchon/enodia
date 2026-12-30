@@ -42,6 +42,7 @@ from enodia.fingerprint import (
     fingerprint_from_json,
     fingerprint_to_json,
     fingerprints_from,
+    heard_in,
     is_source_of,
     map_in,
     map_lines,
@@ -603,9 +604,9 @@ def _as_heard(
     known, and where they are is then what tells this placing from another."""
     token = next((one.outing for one in records if one.outing), "")
     scans = merged_scans([one for one in records if one.is_scan and one.time is not None])
-    told_by = [(one.time, _levels(one.networks)) for one in held]
+    told_by = [(one.time, one.heard) for one in held]
     for looks in (filled_in(scans), scans):
-        heard = _each_in_turn(told_by, (((one.time, _levels(one.networks)), one) for one in looks))
+        heard = _each_in_turn(told_by, (((one.time, heard_in(one.networks)), one) for one in looks))
         if heard is not None:
             break
     else:
@@ -637,13 +638,6 @@ def _from_when(one: Fingerprint, scan: LogRecord) -> tuple[SeenNetwork, ...]:
         else network
         for network in one.networks
     )
-
-
-def _levels(networks: Iterable[SeenNetwork]) -> frozenset[tuple[str, int | None, int | None]]:
-    """What a scan heard, as a map keeps it: each network it can tell from another, and how
-    loud it was."""
-    heard = {one.key: (one.signal_dbm, one.signal_percent) for one in networks if one.identified}
-    return frozenset((key, *level) for key, level in heard.items())
 
 
 def format_upgrade(name: str, walks: Sequence[Walk]) -> str:
