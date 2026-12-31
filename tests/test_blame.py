@@ -139,7 +139,7 @@ def three(tmp_path):
     second came back up them with two cards, and the last went down them and a third one."""
     folder, mapa = tmp_path / "paseos", tmp_path / "mapa.jsonl"
     for walk in (
-        walked(folder, FIRST, 0, [0, 1, 2], radios=[CARD], equipment="en la mochila"),
+        walked(folder, FIRST, 0, [0, 1, 2], radios=[CARD], equipment="en la mochila", walker="Ana"),
         walked(folder, SECOND, 30, [2, 1, 0], cards=2),
         walked(folder, THIRD, 60, [0, 1, 2, 3]),
     ):
@@ -289,6 +289,7 @@ def test_a_map_says_which_of_its_stretches_rest_on_one_outing(three):
 mapa.jsonl: 73 fingerprints, 7 passes over 3 stretches, 3 outings.
   aaaa1111, 2026-09-05 17:00:00 to 17:01:40
     21 fingerprints, 2 passes over 2 stretches
+    walked by Ana
     log       aaaa.jsonl
     notebook  aaaa.txt
     placed by the clock
@@ -409,7 +410,7 @@ def test_a_map_says_who_a_walk_is_from_and_how_many_times_it_was_put_right(three
         "\n    placed by the clock\n    put right 3 times since a map first had it\n"
         "    its access points go by names made with key-0123456789ab\n"
     ) in said
-    assert "\n    given by Ana and Zoë\n    log       aaaa.jsonl\n" in said
+    assert "\n    walked by Ana, given by Ana and Zoë\n    log       aaaa.jsonl\n" in said
     assert (
         "\n    given by Berta\n    log       bbbb.jsonl\n" in said and said.count("given by") == 2
     )
@@ -585,6 +586,7 @@ Real, 02 to 03, 100 m:
 
 Those outings:
   aaaa1111, 2026-09-05 17:00:00 to 17:01:40
+    walked by Ana
     log       paseos/aaaa.jsonl
     notebook  paseos/aaaa.txt
     placed by the clock
@@ -750,6 +752,7 @@ Without cccc3333 it would be at the corner of "Real y 02", 34 m away.
 
 Those outings:
   aaaa1111, 2026-09-05 17:00:00 to 17:01:40
+    walked by Ana
     log       aaaa.jsonl
     notebook  aaaa.txt
     placed by the clock

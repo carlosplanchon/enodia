@@ -17,8 +17,8 @@ from conftest import slow
 from enodia import cli, dataset
 from enodia import reconcile as reconciled
 from enodia.blame import blame_map
-from enodia.diff import corners_noted
 from enodia.fingerprint import add_to_map, map_as_read, read_map, read_sources
+from enodia.noted import corners_noted
 from enodia.reconcile import distance_metres, is_stop, read_notebook, route_stretches
 from enodia.sources import PLACED_BY
 from enodia.streets import read_streets
@@ -625,6 +625,63 @@ def test_which_corners_are_found_to_be_noted_late_is_what_its_script_reports(mon
     importlib.import_module("check_corners").report(out)
     beside = DOLORES_GPS / "dolores-gps-corners.txt"
     assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
+@slow
+def test_which_corners_a_walk_is_found_not_to_have_been_at_is_what_its_script_reports(monkeypatch):
+    # The numbers the manual and the design notes give for the same command, of a corner that is
+    # in the wrong place, of a notebook that is all of it off, and of a map that had one wrong.
+    out = io.StringIO()
+    monkeypatch.syspath_prepend(str(DOLORES_GPS))
+    importlib.import_module("check_places").report(out)
+    beside = DOLORES_GPS / "dolores-gps-places.txt"
+    assert out.getvalue() == beside.read_text(encoding="utf-8")
+
+
+@slow
+def test_the_manual_checks_the_corners_of_a_walk_as_the_command_does(tmp_path, monkeypatch, capsys):
+    # On the second outing, with one of its corners noted late and with some of a street noted as
+    # the one beside it. And on the third as it goes into a map that has the second one so.
+    monkeypatch.chdir(tmp_path)
+    others = ((DOLORES, "dolores"), (DOLORES_GPS, "dolores-gps"))
+    for one in (*outing_files(*others[0]), *outing_files(*others[1])):
+        Path(Path(one).name).symlink_to(one)
+    Path("map.jsonl").write_bytes(
+        b"".join((folder / f"{name}-map.jsonl").read_bytes() for folder, name in others)
+    )
+    log, right = outing_files(DOLORES_BUSY, "dolores-busy")
+    noted = Path(right).read_text(encoding="utf-8")
+    asked = ["--map", "map.jsonl", "--reconcile", log, "notebook.txt", "--check-corners"]
+
+    def printed(notebook, *command):
+        Path("notebook.txt").write_text(notebook, encoding="utf-8")
+        assert cli.main([*command]) == 0
+        return capsys.readouterr().out
+
+    (late,) = shown_in_the_manual("A corner noted late, or early")
+    assert noted.count("21:03:53 ") == 1
+    assert_shows(printed(noted.replace("21:03:53 ", "21:04:20 "), *asked), late)
+
+    # Where the next street crosses each of them, by what the map calls that street.
+    street, beside = "Treinta y Tres Orientales", "Juan Zorrilla de San Martín"
+    crossed = {
+        "Grito de Asencio": (-33.521999, -58.223454),
+        "Carlos P. Puig": (-33.521498, -58.222440),
+        "José Pedro Varela": (-33.521026, -58.221516),
+        "José Bonifacio Redruello": (-33.520562, -58.220588),
+        "Santiago Gadea": (-33.520119, -58.219688),
+    }
+    lines = noted.splitlines(keepends=True)
+    for nth, (other, where) in enumerate(crossed.items(), 6):
+        time, _, name = lines[nth].partition(" ")
+        assert name.startswith(f"{street}, {other} @ ")
+        lines[nth] = f"{time} {beside} y {other} @ {where[0]}, {where[1]}\n"
+    away, later = shown_in_the_manual("A corner that the walk was not at")
+    assert_shows(printed("".join(lines), *asked), away)
+    town = ["--map", "town.jsonl", "--map-add"]
+    printed("".join(lines), *town, "dolores-outing.jsonl", "dolores-notebook.txt")
+    printed("".join(lines), *town, log, "notebook.txt", "--from", "Ana")
+    assert_shows(printed("", *town, "dolores-gps-outing.jsonl", "dolores-gps-notebook.txt"), later)
 
 
 @slow

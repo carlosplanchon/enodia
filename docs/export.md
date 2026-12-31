@@ -162,6 +162,13 @@ was written, so the search for what went in and came out goes on looking there, 
 interface or a street it finds in those words. When each network was heard, and how long the
 laptop had been on, stay behind all the same.
 
+**Who walked is never written.** A log can say who went out with the laptop (`--walker`), for the
+map that several people make together to say whose each walk is. No flag keeps that in an export:
+none of the numbers that a walk reproduces needs it, and it would undo by itself what everything
+above is for. The name is looked for in what comes out, as the networks and the streets are, since
+it may be in the words of `--equipment` as well, which `--keep-equipment` lets through as they were
+written.
+
 **A type closes the fields, and only a domain closes the strings.** Serialising a typed record
 means a field nobody named cannot leave. It says nothing about a field that was named and whose
 type is `str`, because the value in it came out of a file that may have been edited: an `event`

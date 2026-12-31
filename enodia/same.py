@@ -36,6 +36,7 @@ from enodia.streets import BLOCK_M, EARTH_RADIUS_M, distance_metres
 
 if TYPE_CHECKING:
     from enodia.fingerprint import Fingerprint, Place
+    from enodia.reconcile import Waypoint
 
 # Two corners no further apart than this are one, whatever each is called, unless a notebook has
 # the two of them.
@@ -62,6 +63,10 @@ AT_ONCE = timedelta(seconds=10)
 HEARD_BY_BOTH = 0.5
 # How many of those it takes to say that two recordings were.
 LEAST_AT_ONCE = 5
+
+# What a corner of others is called next to one of the same name in a notebook, where the two are
+# two places (`in_the_words_of`).
+ANOTHER = " (another)"
 
 METRES_A_DEGREE = radians(EARTH_RADIUS_M)  # of latitude, and of longitude on the equator
 
@@ -514,7 +519,7 @@ def notebook_of(one: Fingerprint) -> str:
     return one.source or one.as_written.outing
 
 
-def on_the_ground(place: Place) -> _Where | None:
+def on_the_ground(place: Place | Waypoint) -> _Where | None:
     """The coordinates of a place, where it has any and they are not made up ones."""
     where = place.coordinates
     return None if where is None or max(map(abs, where)) <= MADE_UP else where
@@ -580,7 +585,7 @@ def in_the_words_of(own: Sequence[Fingerprint], others: Sequence[Fingerprint]) -
     def called(name: str) -> str:
         said = names.get(folded(name))
         if said is None:  # and one of a name of its own that is somewhere else is not that one
-            said = f"{name} (another)" if folded(name) in its_own else name
+            said = f"{name}{ANOTHER}" if folded(name) in its_own else name
         return said
 
     found = []

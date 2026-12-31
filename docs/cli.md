@@ -49,6 +49,7 @@ enodia --no-fresh                         # read the daemon's view instead of sc
 enodia -t 1                               # as many channels a scan as fit in a second (iwd -E or wpa_supplicant)
 enodia --sweep all                        # every channel each scan, every 5 s, instead of a third of them
 enodia --equipment "antenna on the strap" # what the walk is made with, in the log beside its cards
+enodia --walker María                     # who goes out with the laptop, where several people map a town
 enodia --no-log-every-scan                # log only connection changes and new networks: no use for a map
 enodia --resume                           # carry on with the outing under way, if its log is under 30 minutes old
 enodia --cycles 3                         # stop after 3 scans instead of running until Ctrl+C
@@ -63,6 +64,14 @@ the laptop cannot tell, in a few words of your own: the antenna, a card at the e
 where the laptop is carried. When two walks of one street come out differently, that is where to
 look first for what changed between them. [The formats](formats.md#log-format) say what is
 written, and each scan says there what it asked the daemon to sweep and how long that took.
+
+`--walker` says who goes out with the laptop, for where [several people map the same
+streets](#people-who-map-a-town-together). It is in the log beside the rest, and the map that the
+walk goes into has it from there, so [`--map-blame`](#following-an-answer-back-to-its-walks) and
+[`--check-corners`](#a-corner-noted-late-or-early) say whose each walk is, whoever put it in. It is
+said on every walk and never remembered. A laptop that goes from hand to hand would go on with the
+name of the last one who had it, and nothing would show that. It is in nothing that is made to
+share, whatever else is asked to be kept.
 
 Each card goes by a name of its own there, such as `card-1c8a74f992ae`, which tells it from another
 of the same model. It is worked out from the address the card was made with, which is not in the
@@ -241,12 +250,13 @@ An outing already in the map is not added twice, and that is asked of its scans 
 name, so it stays true after the notebook's first crossing is put right. `--replace` is for that
 notebook: what the map has of the outing is taken out, and this goes in where it was refused. The
 map says that it was put right, so that [a copy of it from before](#putting-maps-together) does not
-undo it. As one goes in its corners are set against the rest of the map, and any that look
-[noted late, or early](#a-corner-noted-late-or-early) are said. What goes in says where it came
-from: the log, the notebook, the streets and the GPS it was placed by, each with its SHA-256, and
-the pace. [What the map file is](methodology.md#what-the-map-file-is) has all of it, `--map-blame`
-[goes from an answer back to it](#following-an-answer-back-to-its-walks), and a map from before that
-is brought up to it [further down](#a-map-from-before-its-walks-had-sources).
+undo it. As one goes in its corners are set against the rest of the map, and it says which look
+[noted late, or early](#a-corner-noted-late-or-early), and at which [the walk was
+not](#a-corner-that-the-walk-was-not-at), of this walk or of one that the map had. What goes in says
+where it came from: the log, the notebook, the streets and the GPS it was placed by, each with its
+SHA-256, and the pace. [What the map file is](methodology.md#what-the-map-file-is) has all of it,
+`--map-blame` [goes from an answer back to it](#following-an-answer-back-to-its-walks), and a map
+from before that is brought up to it [further down](#a-map-from-before-its-walks-had-sources).
 
 `--along levels` is the default. What the map heard along the block becomes, at every point of it,
 how near each network sounds there, each weighed by its rarity unless `--weigh alike`, and the
@@ -456,10 +466,11 @@ A map answers with a place, and what put that place there is some lines of a log
 of a notebook, from a day that somebody walked down that street. `--map-blame` goes back to them. It
 changes nothing, neither in the map nor in the answer.
 
-By itself it says what the map is made of. Each outing comes with its files, how it was placed and
-what it was recorded with, and after them the stretches, those that the fewest outings have been
-down first, and of those the ones where that was longest ago. The top of that list is where walking
-again would do the map the most good. An outing is a whole walk, and a pass is one time that it went
+By itself it says what the map is made of. Each outing comes with who walked it, where
+[`--walker`](#on-the-walk) said so, and who it is from, its files, how it was placed and what it was
+recorded with. After them come the stretches, those that the fewest outings have been down first,
+and of those the ones where that was longest ago. The top of that list is where walking again would
+do the map the most good. An outing is a whole walk, and a pass is one time that it went
 down a stretch. These are the maps of the three walks of Dolores put in one file:
 
 ```text
@@ -612,7 +623,8 @@ two walks in the map. It takes two or three seconds:
 
 By the pace of the walk, which is 1.5 m/s and from block to block keeps within 7% of
 what it is around it, and at 39 of them by what 2 other outings of map.jsonl heard. One
-that is 21 s off nearly always shows.
+that is 21 s off nearly always shows. Half of them were noted within 3 s of when they
+were passed. What others heard has the walk at 39 of them when its notebook does.
 
 --out FILE writes a copy of the notebook with that put right.
 ```
@@ -632,7 +644,7 @@ alone, and of as many where the walk went on at twice its pace from there, 1 or 
 remember that you stood there, it was a wait whatever this says of it, and
 [the corner goes on two lines](formats.md#a-stop).
 
-**How far off it has to be.** The last line of the report says it of your walk. On those three, one
+**How far off it has to be.** The end of the report says it of your walk. On those three, one
 corner at a time was noted late or early, every one of them, and this is how many were named:
 
 | noted off by | 10 s | 15 s | 20 s | 30 s |
@@ -665,7 +677,7 @@ by the pace alone, and you know that you waited here and there, look at each bef
   them take what they should.
 - It takes six blocks with coordinates on both of their corners to know your pace, which `--geocode`
   and `--geotag` put there. With fewer it says that there is no telling.
-- A pace that changes a lot from one block to the next hides all but the largest, and the last line
+- A pace that changes a lot from one block to the next hides all but the largest, and the report
   says so.
 - With every corner noted as late as the next, no block is any longer than it should be. The other
   walks do tell that, and from 15 seconds on it says that the whole of the notebook is off. A watch
@@ -678,26 +690,143 @@ there. Each corner that looks off has the time that would fit, with the one it w
 comment beside it, and every other line is as it was. One that took its time from a button mark has
 the time in place of the mark, and the rest keep theirs. Read it before you go by it: it is what
 fits, and you were there. Then `--map-add` with `--replace` takes out what the map has of that walk
-and puts it in by the new notebook.
+and puts it in by the new notebook. Where all of a notebook is off alike nothing is written. It may
+be the watch, or a name that was left out, and which of the two is for you to say.
 
-`--map-add` asks this of every walk as it goes in, and says nothing where nothing looks off. A walk
-placed by a GPS (`--gps`) is not asked, since it does not matter to it when a corner was noted, and
-`--gps` does not go with `--check-corners` either: `--notebook-from-gps` writes a notebook that
-nobody had to note. Nor do `--csv`, `--geojson`, `--svg`, `--scans`, `--pace` and `--path-loss`,
-which are of the networks and of where each scan was.
+`--map-add` asks this of every walk as it goes in, and [`--map-merge`](#putting-maps-together) of
+every one that it brings. Where nothing looks off that is one sentence. A walk placed by a GPS
+(`--gps`) is not asked, since it does not matter to it when a corner was noted, and `--gps` does not
+go with `--check-corners` either: `--notebook-from-gps` writes a notebook that nobody had to note.
+Nor do `--csv`, `--geojson`, `--svg`, `--scans`, `--pace` and `--path-loss`, which are of the
+networks and of where each scan was.
 
 By itself, `--check-corners` goes through the map, each walk by the notebook that placed it. The map
 says which that is, and it is looked for by its SHA-256 where the walks are logged, in the folder of
 the map and in the one you are in, or where `--dir` says, and then in [the datasets of
-those](datasets.md#from-a-map-to-its-datasets). A walk whose notebook has been changed since is not
-asked, and is named with what to do about it, and so is one whose files are not there.
-A walk of a map from Enodia 0.16.0 or earlier says nothing of its notebook, until
-[`--map-upgrade`](#a-map-from-before-its-walks-had-sources) finds it out. One that the map has part
-by one notebook and part by another, which [putting maps together](#putting-maps-together) can
-leave, is asked of each of the two, and only of the corners that the map goes by.
+those](datasets.md#from-a-map-to-its-datasets). A walk that somebody gave you has its files with
+them, one whose notebook has been changed since has it no longer, and one in a map from Enodia
+0.16.0 or earlier says nothing of it until
+[`--map-upgrade`](#a-map-from-before-its-walks-had-sources) finds it out. Those are asked by the
+corners as the map has them, which [can be worked back from where the scans
+are](#comparing-two-maps), and the report says so and why. All that is missing then is which line of
+the notebook each corner is on. One that the map has part by one notebook and part by another, which
+[putting maps together](#putting-maps-together) can leave, is asked of each of the two, and only of
+the corners that the map goes by.
 
 [The design notes](design.md#a-corner-noted-late-is-told-by-its-two-blocks) have what was tried and
 how it decides.
+
+## A corner that the walk was not at
+
+```bash
+enodia --reconcile LOG notebook.geo.txt --check-corners   # was the walk at each corner of it?
+enodia --map-add LOG notebook.geo.txt                     # a walk is asked as it goes in, and so are those of the map
+enodia --check-corners                                    # and every walk of the map, by all the others
+```
+
+Somebody goes down one street and notes the next one, which goes the same way a block over and
+crosses the very same streets. Or notes one corner for another, or has where one is from somebody
+who had it wrong. A block of the one street takes what a block of the other does, so the pace of the
+walk has nothing to say of it. And from then on the map has a street where what is heard is what is
+heard on another.
+
+What the other walks heard does tell, and the same command says it. This is the December walk of
+Dolores with five corners of Treinta y Tres Orientales noted as those of Juan Zorrilla de San
+Martín, and the other two walks in the map:
+
+```text
+5 of the 39 corners of notebook.txt look noted in the wrong place:
+
+  line 7, 21:00:20, Juan Zorrilla de San Martín y Grito de Asencio
+    The walk was 92 m from there, at Treinta y Tres Orientales, Grito de Asencio.
+
+  line 8, 21:01:40, Juan Zorrilla de San Martín y Carlos P. Puig
+    The walk was 101 m from there, at Treinta y Tres Orientales, Carlos P. Puig.
+...
+What the walk heard around each of them is what 2 other outings of map.jsonl heard where
+this has it, and nothing like what others heard at the corner. The name of another
+corner does that, and so do coordinates that are of somewhere else.
+```
+
+What the walk heard from some 25 m before each corner to 25 m after it is put where the rest of the
+map has the same, as `--locate` puts a scan. The walk was somewhere else if that comes out 50 m from
+the corner or more and is little like what others heard at it. On the three walks of Dolores, each
+with the other two in the map, this is how many were named ([the
+measurement](../samples/dolores_gps/dolores-gps-places.txt)):
+
+| noted wrong | named | right ones named |
+|---|---:|---:|
+| none of them | | 0 of 129 |
+| a stretch of a street, as the street beside it | 187 of 194 | 0 |
+| one corner in six, as the nearest one with a street in common | 115 of 119 | 0 |
+| one in six, as the furthest one of the walk | 115 of 129 | 0 |
+
+Those were 43 stretches, and each had some of its corners named. Of the single corners, one half had
+the name of the other and the rest its coordinates alone.
+
+**It takes somebody else who was there.** Of a corner that no other walk was near nothing is said,
+and the end of the report says how many those are. Somebody who went along does not count: what they
+heard was placed by the same notes, or by ones made at the same corners. Somebody who was out at the
+same hour down other streets does.
+
+**With one other walk it is one word against another.** What this walk heard here is what that one
+heard there, so one of the two notebooks has it wrong, and nothing says which. The report then says
+that they look noted in the wrong place, *or else* those of the other walk are. One more walk down
+either street settles it.
+
+**The one that is wrong may have been in the map for a year.** Nothing shows it until somebody else
+goes down there, and then it is not the walk that just came that is to be put right. So as a walk
+goes in, those of the map are asked again by what it heard, and what there is to say of them comes
+after. This is the third walk of Dolores going into a map that has the second one with that street
+wrong:
+
+```text
+None of the 51 corners of dolores-gps-notebook.txt looks noted at the wrong time or in
+the wrong place, and half of them were noted within 2 s of when they were passed.
+
+With what this walk heard there is something to say of another that town.jsonl has:
+
+2026-12-03T20:54:38-03:00/outing-b09716b3fb44, given by Ana
+  5 of the 39 corners of its notebook look noted in the wrong place:
+...
+With that put right in the notebook, --map-add LOG NOTEBOOK --replace puts the walk in the
+map by it.
+```
+
+Each of the 43 stretches was found that way, as another walk came in that had it right, and the walk
+named was the one that had it wrong. That was with all three in the map. With only the two in it,
+which was done with half of the stretches, it said each time that it was one of them.
+
+**All of a notebook may be off**, and then it says that of the whole of it:
+
+- **By a watch that is some minutes off**, each corner is where the walk was some blocks before or
+  after. It says by how many seconds, up to a quarter of an hour. From a minute and a half to
+  thirteen, on those three walks, it was right to within 8 s.
+- **By the notebook of another walk**, most of its corners are somewhere else, and it says that it
+  looks like one.
+- **By a hand that notes each corner some way before it, or after**, none of them stands out. So
+  there is a number for all of them: half were noted within so many seconds of when they were
+  passed. It was 2 s on the two of those walks whose corners were marked with a button, and 1 s on
+  the third, whose notebook came from its GPS. From 6.5 s on it says that the notebook is off by
+  that much, and how many metres of walk that is. With half of the corners noted 12 s off or more it
+  said from 8 to 14 s.
+
+A walk like the first two of those has no say of the others, neither as it goes in nor of the ones
+that come later, since nothing that it heard is where its notebook has it. To know which one that is
+takes a third walk, and three or four of the same blocks are enough. With one other in the map it is
+one of the two, and it says that.
+
+With more of them it is told by what each says of each other, and it is the fewest that have to be
+off for all of that. So walks count one by one. If somebody whose watch is off has been down some
+streets three times, the first two who go down there after them with a good one are told that it is
+theirs. When several people go out to map, the time to look at that is the first walk of each.
+
+**What to put in its place is for whoever walked to say.** `--out` puts times right, and no names.
+Put the corner right in the notebook by hand, and `--map-add LOG NOTEBOOK --replace` takes the walk
+out of the map and puts it in as it says now.
+
+[The design notes](design.md#a-corner-in-the-wrong-place-is-told-by-what-is-heard-there) have how it
+decides, and who has a say.
 
 ## A map from before its walks had sources
 
@@ -781,7 +910,8 @@ once with a corner forty seconds late, the answers in doubt on those streets wen
 122. `--map-merge` has each scan of each walk in the map once.
 
 Here somebody has the first two outings of Dolores, and had put a corner of the second one right.
-María has that second one from before that, and the third. It takes little over a second:
+María has that second one from before that, and the third. It takes some six seconds, one to put
+them together and the rest to go through the corners:
 
 ```text
 maria.jsonl put in mine.jsonl:
@@ -791,6 +921,13 @@ maria.jsonl put in mine.jsonl:
   scans in two places, 29 m apart at the median. They stay where the map has them: those
   were put in the place of the ones of maria.jsonl.
   The map has 3 walks and 4808 fingerprints now.
+
+outing-b09716b3fb44: the one corner that the two do not have alike fits the pace of the
+walk and what 2 other walks heard as the map has it now.
+
+2026-12-23T02:06:04-03:00/outing-1a011ea7b86a, given by María
+  None of the 51 corners of its notebook looks noted at the wrong time or in the wrong
+  place, and half of them were noted within 2 s of when they were passed.
 ```
 
 **Where both have a walk, and not the same way**, each scan of it goes where the better of the two
@@ -809,6 +946,17 @@ Where none of that tells them apart, nothing says which is right, and the report
 to do about it. One of the two goes in until somebody does, and it is the same one for everybody.
 [`--map-diff`](#comparing-two-maps) says beforehand which corners the two notebooks do not have
 alike, and as a rule which of the two is right.
+
+**What was decided is then set against what was heard.** That list goes by what the maps say of how
+each came to be, so that everybody ends with the same map, and the one that it takes can be the one
+that is wrong. So once the map is written, the corners that the two do not have alike are set
+against the pace of the walk and what the other walks heard. It says how many fit as the map has
+them now, and of the ones that fit as the other had them, how to have them so. Then each walk that
+the map got is asked which of its corners look [noted at another
+time](#a-corner-noted-late-or-early) and at which [it was not](#a-corner-that-the-walk-was-not-at),
+and so are the ones that the map had which those are against. It takes none of the files of whoever
+sent them, and some seconds for each walk that is new. The map is there by then, so Ctrl+C leaves
+out what was still to be said and nothing else.
 
 **It does not matter which goes first**, how many go at a time, or who does it: with the same walks
 it is the same file, to the last byte. A map that is put in again changes nothing. So two people can
@@ -851,8 +999,9 @@ Here María has two of the streets in other words:
 
 A corner with the name of one that the map has somewhere else is told as well, with how far that is,
 and is a corner of its own. It is that of another town, or one of the two notebooks has it in the
-wrong place. And it says when none of the access points heard on the streets that both have is in
-both, which makes the map worse than it looks.
+wrong place, and what was heard there [says which](#a-corner-that-the-walk-was-not-at). And it says
+when none of the access points heard on the streets that both have is in both, which makes the map
+worse than it looks.
 
 **Some maps stay two.** The access points of a walk made with [`--export-public`](#sharing-a-walk)
 go by names that its key gives them, so two walks exported with two keys have none in common, and
@@ -948,7 +1097,7 @@ There are two maps as soon as somebody copies one: a backup, the one of the othe
 that a friend went on adding to. `diff` is no use for those. With one time of a notebook put right,
 each of the two thousand lines of its walk is another line. `--map-diff` goes by walks, and scan by
 scan in the ones that both have, and writes nothing. These are the two maps that
-[were put together](#putting-maps-together) above, before they were. It takes some three seconds:
+[were put together](#putting-maps-together) above, before they were. It takes some six seconds:
 
 ```text
 maria.jsonl next to the map, mine.jsonl:
@@ -978,6 +1127,10 @@ In both, and not the same:
     maria.jsonl looks 37 s late, give or take 5.
     --map-merge would have those scans where the map does: those were put in the place of
     the ones of maria.jsonl. With --replace it would have them where maria.jsonl does.
+
+2026-12-23T02:06:04-03:00/outing-1a011ea7b86a
+  None of the 51 corners of its notebook looks noted at the wrong time or in the wrong
+  place, and half of them were noted within 2 s of when they were passed.
 ```
 
 **The notebooks are read out of the maps.** No map has the notebook that a walk was placed by, and
@@ -992,11 +1145,18 @@ another name or are somewhere else, and which only one of the two has.
 what the other walks of the two maps heard there. It says which one fits, or that neither does and
 when it would. Or it says that there is no telling, and how far off a corner has to be for it to
 show. Where several corners were noted at two times, the table says it of each. It is what takes the
-longest: some five seconds for each walk that has one, with thirty walks in each map.
+longest: some six seconds for each walk that has one, with thirty walks in each map.
 
-**`--map-merge` goes by none of that**, so the last thing that is said is which of the two it would
-take, and why, and how to have it take the other. That makes this what to run first when somebody
-gives you a map with a walk that you have too.
+**At which of two places the walk was** is asked too, of a corner that one of them has somewhere
+else or takes for another. It says at which of the two [the walk
+was](#a-corner-that-the-walk-was-not-at), where the others heard what it did, or that it was at
+neither.
+
+**`--map-merge` goes by none of that**, so the last thing that is said of a walk is which of the two
+it would take, and why, and how to have it take the other. That makes this what to run first when
+somebody gives you a map with a walk that you have too. The walks that only theirs has come at the
+end, with what there is to say of their corners by all that the two maps have, before any of it is
+in yours.
 
 It says as well what makes the two not the same where each scan is in one place: that a walk is not
 said to be from the same people, that one was placed by another version of Enodia, that a scan has
@@ -1066,6 +1226,43 @@ each time that the map is read, so there is nothing to bring up to date in one f
 nothing that anybody noted is changed. [Which corner is
 which](design.md#a-corner-is-where-it-is-whatever-it-is-called) and [which walks are
 one](design.md#a-walk-is-one-however-many-recorded-it) have how it is told, and how well.
+
+## People who map a town together
+
+```bash
+enodia --walker María --sweep busy                          # each with a laptop and a notebook of their own
+enodia --map town.jsonl --map-add LOG notebook.geo.txt      # every walk goes in one map, and is asked about as it does
+enodia --map town.jsonl --map-merge maria.jsonl luis.jsonl  # or each keeps a map, and they are put together
+enodia --map town.jsonl --check-corners                     # with all of them in, each walk by all the others
+```
+
+What there is to check a walk by is what the others heard, so each of several people is what checks
+the rest. There is nothing to agree on beforehand but where to go. [Each can write the corners in
+their own words](#two-people-one-map).
+
+**Say who walks**, with `--walker`. It is in the log, so it is right whoever puts the walk in the
+map, where [`--from`](#putting-maps-together) says whom it was got from. It is there for you to go
+and ask what they saw at a corner. Nobody gets a mark for their notes, and the map does not weigh
+one person more than another. [The design
+notes](design.md#a-corner-in-the-wrong-place-is-told-by-what-is-heard-there) say why.
+
+**Go out at the same hour if you like.** Those who go down other streets are on other walks, and
+each has a say of the notes of the rest. Those who go along with somebody are [on one walk with
+them](#two-people-one-map), and have none of theirs.
+
+**Have some streets in common.** A walk that goes where nobody else does is asked by its own pace
+and nothing else, and a street of it that was noted as the next one goes into the map without a
+word. Whoever was at a corner has a say of whether somebody else was. To have one of when, they have
+to have been down both of the blocks of six corners at least. So seven blocks in a row that
+everybody goes down are enough, on whichever day they do.
+
+**Ask again once every walk is in.** The first one that went into the map was asked by nobody, and
+the second by one. A walk that goes in later finds the streets that those have in the wrong place,
+but not the corners that they have late, since that would be to go through the whole map each time.
+`--check-corners` does go through it.
+
+**Keep the log and the notebook** of each walk, and not only a map. A map is enough to find a corner
+that is wrong. To put it right takes the two files, and somebody who was there.
 
 ## Checking a run against a GPS
 
@@ -1265,13 +1462,14 @@ Where a run had you with each
   Under 2 s nothing is moved. Two logs that are nowhere more alike than anywhere else are not of
   one walk, and that is refused.
 - **What each was made with** is what the first scan of each log says of it, down to the firmware
-  and the antennas of each card, and what `--equipment` said. These two say nothing, as every log
-  written by Enodia 0.14.0 or earlier and every log made to share without `--keep-equipment`. A card
-  plugged in on the way is described at its own first scan, and a side that went on with another
-  card says from which scan. In a log written by Enodia 0.16.0 or earlier that card is described
-  nowhere, and the report says so. When both say it, a line after them says what the two differ in.
-  The `unit` of a card is its own name, by which two of one model are told apart. Logs written by
-  Enodia 0.16.0 or earlier have none, and two of one model may be the same in all they say.
+  and the antennas of each card, and what `--equipment` and `--walker` said. These two say nothing,
+  as every log written by Enodia 0.14.0 or earlier and every log made to share without
+  `--keep-equipment`. A card plugged in on the way is described at its own first scan, and a side
+  that went on with another card says from which scan. In a log written by Enodia 0.16.0 or earlier
+  that card is described nowhere, and the report says so. When both say it, a line after them says
+  what the two differ in. The `unit` of a card is its own name, by which two of one model are told
+  apart. Logs written by Enodia 0.16.0 or earlier have none, and two of one model may be the same in
+  all they say.
 - **How each scanned** and **what each heard** are through the time both were scanning. A card that
   hears fewer networks hears the faint ones less: what the other never heard came in at -87 dBm at
   its best here.
@@ -2178,7 +2376,7 @@ says which flag is the odd one.
 | `--map`, `--match`, `--weigh`, `--along`, `--sequence` | `--map-add`, `--map-merge`, `--map-split`, `--map-diff`, `--map-upgrade`, `--map-blame`, `--locate`, `--check-map`, `--compare` or `--assistant`, and with `--compare` the last four take `--map`. `--map` alone goes with `--check-corners` too |
 | `--outing` | `--dataset-create`, `--reconcile`, `--map-add`, `--map-split`, `--export-public`, `--geotag`, `--notebook-from-gps`, `--shape`, `--locate LOG` or `--geocode --marks`, and only with `--map-split` can it name more than one walk |
 | `--watch` | `--locate` scanning live, not `--locate LOG`, and never with `--dir` |
-| `--equipment` | the walk, `--locate --watch` with `--log`, or `--preflight` for the walk it checks, and for a walk not with `--no-log-every-scan`, which leaves out of the log the scan that would say it. `--tui` alone and `--assistant` take it for the runs they start, and it is written by the ones that keep a log |
+| `--equipment`, `--walker` | the walk, `--locate --watch` with `--log`, or `--preflight` for the walk it checks, and for a walk not with `--no-log-every-scan`, which leaves out of the log the scan that would say it. `--tui` alone and `--assistant` take it for the runs they start, and it is written by the ones that keep a log |
 | `--sweep busy` | the walk, `--locate --watch` or `--preflight`, and not with `--no-fresh`, which asks for no sweep to choose channels for. A `--locate` of one scan is a first round, which sweeps every channel. Left out, `--sweep` is `busy` for those three and `all` with `--no-fresh`, and asks nothing of the other commands |
 
 Each of those exits with status 2, the way a bad command line does.

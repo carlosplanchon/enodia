@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from statistics import median
@@ -169,6 +169,9 @@ class WalkMerged:
     lost_by: Ways | None = None
     without_by: Ways | None = None
     given_by: tuple[str, ...] = ()
+    # The two placings themselves, of the map and of the one that came, that have the most of the
+    # scans that are otherwise, for whoever asks which of the two fits (`enodia.fits`).
+    placings: tuple[Placed, Placed] | None = field(default=None, repr=False, compare=False)
 
     @property
     def is_as_it_was(self) -> bool:
@@ -379,20 +382,27 @@ def walks_merged(
                 _the_most(lost),
                 _the_most(without),
                 now[0].source.given_by,
+                _the_two((one.had, one.has) for one in otherwise),
             )
         )
     return tuple(sorted(walks, key=lambda one: (when_of(one.began), one.outing)))
 
 
-def _the_most(pairs: Iterable[tuple[Placed, Placed]]) -> Ways | None:
-    """How two maps placed the most of some scans, given how each of them placed each."""
+def _the_two(pairs: Iterable[tuple[Placed, Placed]]) -> tuple[Placed, Placed] | None:
+    """The placing of each of two maps that have the most of some scans, given which has each."""
     times: Counter[tuple[Any, ...]] = Counter()
     ways = {}
     for had, has in pairs:
         both = had.order, has.order
         times[both] += 1
-        ways[both] = Ways(had.source, has.source)
+        ways[both] = had, has
     return ways[max(times, key=lambda both: (times[both], both))] if times else None
+
+
+def _the_most(pairs: Iterable[tuple[Placed, Placed]]) -> Ways | None:
+    """How two maps placed the most of some scans, given how each of them placed each."""
+    both = _the_two(pairs)
+    return None if both is None else Ways(both[0].source, both[1].source)
 
 
 def streets_merged(had: Sequence[Placed], came: Sequence[Placed]) -> StreetsMerged:

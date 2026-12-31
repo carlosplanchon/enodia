@@ -9,7 +9,7 @@ import select
 import sys
 import time
 from collections import deque
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
 from dataclasses import dataclass, replace
@@ -27,6 +27,7 @@ from enodia.blame import (
     blame_answer,
     blame_map,
     blame_stretches,
+    filled,
     format_answer,
     format_map_blame,
     format_run_answer,
@@ -36,17 +37,18 @@ from enodia.button import ButtonMarker, find_button_devices, list_input_devices
 from enodia.channels import INTERVAL, ChannelPlanner, Scanning
 from enodia.compare import CompareError, Side, compare_logs, format_comparison, two_cards
 from enodia.corners import (
-    NOT_FOUND,
-    CornersChecked,
-    check_corners,
+    WalkChecked,
     check_map_corners,
+    check_walk,
+    format_again,
+    format_checked,
     format_corner_check,
     format_walk_check,
     write_put_right,
 )
 from enodia.crossings import format_notebook, notebook_from_gps, notebook_path, write_notebook
 from enodia.dataset import Datasets
-from enodia.diff import diff_maps, format_diff
+from enodia.diff import check_theirs, diff_maps, format_diff
 from enodia.draw import LATE_S, live_map, mapped_places, svg_map, svg_shape
 from enodia.fingerprint import (
     AUTO,
@@ -83,6 +85,7 @@ from enodia.fingerprint import (
     stretch_lines,
     without_walk,
 )
+from enodia.fits import weigh_merge
 from enodia.geocode import (
     MAX_WALKING_SPEED_MS,
     OVERPASS_URL,
@@ -143,6 +146,7 @@ from enodia.reconcile import (
     PATH_LOSS_EXPONENT,
     LastHeard,
     NotebookError,
+    Reconciliation,
     button_marks,
     check_pace,
     check_passes,
@@ -459,6 +463,14 @@ def build_parser() -> argparse.ArgumentParser:
         "written in the log beside what the laptop can tell of its cards, for a walk made "
         "with other equipment to be set against this one. For the walk, and for --locate "
         "--watch with --log",
+    )
+    parser.add_argument(
+        "--walker",
+        metavar="NAME",
+        help="who goes out with the laptop, where several people map the same streets. It is "
+        "written in the log, and from there in the map that the walk goes into, for --map-blame "
+        "and --check-corners to say whose each walk is. It is in nothing that is made to share. "
+        "For the walk, and for --locate --watch with --log",
     )
     parser.add_argument(
         "--button",
@@ -1099,6 +1111,11 @@ def equipment_of(args: argparse.Namespace) -> str | None:
     return " ".join((args.equipment or "").split()) or None
 
 
+def walker_of(args: argparse.Namespace) -> str | None:
+    """Who `--walker` said is walking, on one line, or None where it said nobody."""
+    return " ".join((args.walker or "").split()) or None
+
+
 def given_by(args: argparse.Namespace) -> str | None:
     """Who `--from` said that the walks are from, on one line."""
     return writable(" ".join((args.given_by or "").split())) or None
@@ -1110,7 +1127,12 @@ def recording_log(path: Path, args: argparse.Namespace) -> NetworkLog:
     if told:
         print(told, flush=True)
     settings = capture_settings(
-        args.interface, sweep_of(args), args.interval, args.fresh, equipment_of(args)
+        args.interface,
+        sweep_of(args),
+        args.interval,
+        args.fresh,
+        equipment_of(args),
+        walker_of(args),
     )
     return NetworkLog(
         path,
@@ -1319,6 +1341,7 @@ def run_watch(
                     scanning.interval,
                     args.fresh,
                     equipment_of(args),
+                    walker_of(args),
                 )
             )
 
@@ -2175,6 +2198,11 @@ NO_SUCH_MAP = (
     "no such map. --map-add builds one from an outing and its notebook, and --map names one "
     "somewhere else."
 )
+# To ask about the corners of a walk takes some seconds, and whoever has seen that it is in the map
+# may have seen enough. They were left with a traceback, as if the map had come to nothing.
+STOPPED_ASKING = (
+    "\nStopped. The map was written before this, and --check-corners asks it all of that again."
+)
 
 
 def on_a_terminal() -> bool:
@@ -2237,15 +2265,11 @@ def run_map(
             if told:
                 print(f"\n{told}")
             if result.gps is None:  # which knew where it was without the times of the corners
-                checked = check_corners(result, known)
-                if checked.off or checked.all_off:
-                    print(f"\n{corners_shown(checked, notebook, map_file)}")
-                if checked.off:
-                    print(
-                        "\n--reconcile LOG NOTEBOOK --check-corners --out FILE writes the notebook "
-                        "with that put right,\nand --map-add LOG FILE --replace puts the walk in "
-                        "the map by it."
-                    )
+                try:
+                    tell_of_the_corners(result, known, notebook, map_file)
+                except KeyboardInterrupt:
+                    print(STOPPED_ASKING)
+                    return 130
         elif not outing:
             print("Nothing added: no scan of that log fell between two crossings.")
         else:
@@ -2346,14 +2370,56 @@ def run_map(
         voice.close()
 
 
-def corners_shown(checked: CornersChecked, notebook: str, map_file: Path | None) -> str:
-    """Which corners of a notebook look off, with the line of it that each is on."""
-    return format_corner_check(
-        checked,
-        shown(notebook),
-        [one.line for one in read_crossings(notebook)],
-        None if map_file is None else shown(str(map_file)),
-    )
+def tell_of_the_corners(
+    result: Reconciliation, known: list[Fingerprint], notebook: str, map_file: Path
+) -> None:
+    """Print what there is to say of the corners of a walk that a map just got, and of those of the
+    walks that it had which this one shows to be in the wrong place."""
+    called = shown(str(map_file))
+    checked, wrong = check_walk(result, known, read_sources(map_file))
+    lines = [one.line for one in read_crossings(notebook)]
+    print(f"\n{format_checked(checked, shown(notebook), lines, called)}")
+    if wrong:
+        print(f"\n{format_again(wrong, called)}")
+    if checked.another:
+        hint = (
+            "--map-add LOG NOTEBOOK --replace, with the notebook of the walk, puts it in the map "
+            "by that one."
+        )
+    elif checked.off and checked.elsewhere:
+        hint = (
+            "--reconcile LOG NOTEBOOK --check-corners --out FILE writes the notebook with the "
+            "times put right. The places are to be put right in that by hand, and then --map-add "
+            "LOG FILE --replace puts the walk in the map by it."
+        )
+    elif checked.off:
+        hint = (
+            "--reconcile LOG NOTEBOOK --check-corners --out FILE writes the notebook with that put "
+            "right, and --map-add LOG FILE --replace puts the walk in the map by it."
+        )
+    elif checked.elsewhere or checked.all_off or wrong:
+        hint = (
+            "With that put right in the notebook, --map-add LOG NOTEBOOK --replace puts the walk "
+            "in the map by it."
+        )
+    else:
+        return
+    print(f"\n{filled(hint)}")
+
+
+def tell_of_the_walks(walks: Iterable[WalkChecked], called: str) -> None:
+    """Print what there is to say of the corners of some walks that a map got, each as it is worked
+    out, since that is some seconds a walk and there may be a year of them. And then of the ones
+    that it had which those are against."""
+    new, again = 0, []
+    for walk in walks:
+        if walk.again:
+            again.append(walk)
+            continue
+        new += 1
+        print(f"\n{format_walk_check(walk, called)}", flush=True)
+    if again:
+        print(f"\n{format_again(again, called, new)}")
 
 
 def corners_of_the_notebook(
@@ -2373,15 +2439,30 @@ def corners_of_the_notebook(
         raise NotebookError(f"{map_file}: {NO_SUCH_MAP}")
     known = read_map(map_file)
     result = reconcile(log, notebook, streets=streets, outing=walk)
-    checked = check_corners(result, known)
-    said = corners_shown(checked, notebook, map_file if known else None)
+    checked, wrong = check_walk(result, known, read_sources(map_file) if known else {})
+    called = shown(str(map_file)) if known else None
+    lines = [one.line for one in read_crossings(notebook)]
+    said = format_corner_check(checked, shown(notebook), lines, called)
+    if wrong:
+        said += f"\n\n{format_again(wrong, called or 'the map')}"
+    late = checked.off and not checked.another
     if out is None:
-        hint = "\n\n--out FILE writes a copy of the notebook with that put right."
-        return said + hint if checked.off else said
-    if not checked.off:
-        return (
-            f"{said}\n\nNothing was written to {shown(str(out))}: there is no corner to put right."
-        )
+        what = "the times" if checked.elsewhere else "that"
+        hint = f"\n\n--out FILE writes a copy of the notebook with {what} put right."
+        return said + hint if late else said
+    if not late:
+        why = "there is no corner to put right."
+        if checked.elsewhere:
+            why = (
+                "none of its times is to be put right, and where the walk was is for whoever "
+                "walked to say."
+            )
+        elif checked.all_off:
+            why = (
+                "all of it is off alike, and whether that was the watch or a name out of its place "
+                "is for whoever walked to say."
+            )
+        return f"{said}\n\n{filled(f'Nothing was written to {shown(str(out))}: {why}')}"
     records = records_for_outing(read_log(log), walk)
     write_put_right(notebook, out, checked, button_marks(records))
     many = counted(len(checked.off), "corner")
@@ -2409,11 +2490,14 @@ def run_corners(args: argparse.Namespace, map_file: Path) -> int:
         # Each as it is worked out: some seconds a walk, and a map has a year of them.
         for walk in check_map_corners(known, sources, files):
             print(f"{format_walk_check(walk, called)}\n", flush=True)
-            lost = lost or walk.why_not.endswith(NOT_FOUND)
+            lost = lost or bool(walk.lost)
             each_asked = each_asked and not walk.why_not
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        return 130
     if lost:
         print(
             f"Looked in {looked_in(folders, files.datasets)}. --dir takes the folder of the logs."
@@ -2538,7 +2622,17 @@ def run_merge(args: argparse.Namespace, map_file: Path) -> int:
     except (MapError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(format_merge(map_file, merged))
+    print(format_merge(map_file, merged), flush=True)
+    try:
+        known, sources = read_map(map_file), read_sources(map_file)
+        for said in weigh_merge(merged, known):
+            print(f"\n{said}", flush=True)
+        new = {walk.outing for one in merged for walk in one.walks if not walk.known}
+        if new:
+            tell_of_the_walks(check_map_corners(known, sources, only=new), shown(str(map_file)))
+    except KeyboardInterrupt:
+        print(STOPPED_ASKING)
+        return 130
     return 0
 
 
@@ -2552,7 +2646,12 @@ def run_diff(args: argparse.Namespace, map_file: Path) -> int:
     except (MapError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(format_diff(diff))
+    print(format_diff(diff), flush=True)
+    try:
+        tell_of_the_walks(check_theirs(map_file, args.map_diff), "the two maps")
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        return 130
     return 0
 
 
@@ -2751,6 +2850,8 @@ def run_walk(args: argparse.Namespace, log_path: Path | None = None) -> int:
     """The outing itself: scan, speak and log until Ctrl+C or `--cycles`."""
     if log_path is None:
         log_path = walk_log_path(args)
+    if (walker := walker_of(args)) is not None:  # for whoever has the laptop after somebody else
+        print(f"Walked by {shown(writable(walker))}.")
     voice: BackgroundVoice | None = None
     monitor: WifiMonitor | None = None
     # Everything is inside the handler and not only the loop. Ctrl+C while the
@@ -3408,26 +3509,28 @@ def carry_out(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             f"not with {commands[0]}"
         )
     walking = (not commands and not starting) or commands == ["--preflight"]
-    if args.equipment is not None:
+    for flag, said in (("--equipment", args.equipment), ("--walker", args.walker)):
+        if said is None:
+            continue
         # It is said by the first scan of a log, so by a run that writes its scans in one:
         # the walk, the assistant's and the one the preflight checks for included, or a
         # run that is followed and kept. The screen `--tui` opens on and the assistant
         # take it for the runs they start, and it goes with the ones that keep a log.
         if not plans:
             parser.error(
-                "--equipment: only meaningful for the walk, --locate --watch or --preflight, "
+                f"{flag}: only meaningful for the walk, --locate --watch or --preflight, "
                 f"not with {commands[0]}"
             )
         if args.watch and args.log is None:
             parser.error(
-                "--equipment: with --locate --watch it takes --log, since the log is where "
+                f"{flag}: with --locate --watch it takes --log, since the log is where "
                 "it is written"
             )
         if walking and args.no_log_every_scan:
             # A walk's, which is the run that flag is of: one that is followed writes
             # every scan it keeps.
             parser.error(
-                "--equipment: not meaningful with --no-log-every-scan, which leaves out of "
+                f"{flag}: not meaningful with --no-log-every-scan, which leaves out of "
                 "the log the scan that would say it"
             )
     # On standard error, so that a report sent to a file is the same report.

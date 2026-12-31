@@ -875,9 +875,10 @@ def made_with(side: Side) -> list[tuple[str, str]]:
         if other is not None and other != asked:
             rows.append(("", f"and from its scan {at}, {other}"))
             asked = other
-    equipment = _word(capture.get("equipment"))
-    if equipment is not None:
-        rows.append(("equipment", equipment))
+    for label, key in (("equipment", "equipment"), ("walked by", "walker")):
+        words = _word(capture.get(key))
+        if words is not None:
+            rows.append((label, words))
     return rows
 
 

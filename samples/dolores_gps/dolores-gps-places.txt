@@ -1,0 +1,89 @@
+Every corner as it was noted, by what both of the others heard and by what each did:
+0 of 387 are named as ones that the walk was not at.
+
+At how many of them it is said to have been
+                            by both   by the first of them   by the second
+September                  39 of 39               38 of 39        36 of 39
+December                   39 of 39               39 of 39        38 of 39
+this one                   42 of 51               42 of 51        42 of 51
+
+How far from when it was passed half of them were noted, by both
+                             s
+September                  2.0
+December                   2.1
+this one                   1.1
+
+How far from a corner what was heard around it is put: so many are under
+                           corners   1 in 100   5 in 100   50 in 100   95 in 100   99 in 100
+right                          356        0 m        1 m        12 m        33 m        46 m
+on the street beside            97       69 m       84 m       101 m       117 m       133 m
+
+And how much less like it than like what was heard there
+                           corners   1 in 100   5 in 100   50 in 100   95 in 100   99 in 100
+right                          355       0.64       0.77        0.94        1.06        1.22
+on the street beside            93       0.00       0.00        0.12        0.35        0.51
+
+On a street that is new, what was heard at 30 corners is put somewhere, 30 of them 50 m
+away or more, and is at the most 0.50 like what others heard there.
+
+Corners noted as what they are not, by what both of the others heard
+                           notebooks   corners named   notebooks with any   right ones named
+a stretch, as next to it          43      187 of 194                   43                  0
+one, as another near it           18      115 of 119                   18                  0
+one, as another far off           18      115 of 129                   18                  0
+
+A watch that is so far off: how late it says that all of them are
+                           90 s   -180 s   420 s   800 s
+September                  84 s   -186 s   414 s   792 s
+December                   84 s   -186 s   416 s   796 s
+this one                   92 s   -180 s   420 s   800 s
+
+Of those 0 corners are named as ones that the walk was not at.
+
+The log of one and the notebook of another: at how many corners it was
+                           was there    was not        said to be
+September, December         36 of 39    0 of 39     all of it off
+September, this one          2 of 51   44 of 51   of another walk
+December, September         38 of 39    0 of 39     all of it off
+December, this one           2 of 51   49 of 51   of another walk
+this one, September          1 of 39   22 of 39   of another walk
+this one, December           1 of 39   21 of 39   of another walk
+
+September and December went past the same 39 corners in the same order,
+and with both begun at once they were 70 s apart at the most.
+
+Half of the corners noted this far off or more: how far it says that is
+                           notebooks   at the least   median   at the most   said to be off   with some late   places named
+as they were noted                 3          1.0 s    2.0 s         2.1 s                0                0              0
+2 s                               12          1.8 s    2.2 s         3.3 s                0                2              0
+4 s                               12          2.6 s    4.5 s         5.9 s                0                1              3
+6 s                               12          4.5 s    5.9 s         7.2 s                5                1             11
+12 s                              12          8.3 s   10.7 s        14.0 s               12                2             51
+
+It is said to be off from 6.5 s on.
+
+The third outing on a map of the first two, with the corners of the second so far off
+                           given a place   on the right block   mean error   median error   nine in ten within
+without the second            1415 (98%)           1190 (84%)         18 m           16 m                 32 m
+as noted                      1429 (99%)           1319 (92%)         13 m           12 m                 24 m
+6 s                           1426 (98%)           1252 (88%)         15 m           12 m                 31 m
+12 s                          1430 (99%)           1227 (86%)         18 m           14 m                 39 m
+
+A stretch that was wrong in the map already, as an outing that is right arrives
+                           of them   it is that one   one of the two   nothing said   a right one for sure
+with nobody else in it          22                0               22              0                      0
+with a third one                43               43                0              0                      0
+a third only where it was        11               11                0              0                      0
+a third only where noted        11               10                1              0                      0
+
+All of a notebook off, by its watch or for being that of another, as one arrives
+                           of them   it is that one   one of the two   nothing said   a right one for sure
+with nobody else in it          16                0               16              0                      0
+with a third one                16               16                0              0                      0
+with a third one, by less         9                7                1              1                      0
+
+The three at one hour of one day, with a stretch wrong in the notebook of one
+                           September was at   December was at   this one was at   wrong ones named   right ones
+in that of September               31 of 39          38 of 39          42 of 51             5 of 5            0
+in that of December                36 of 39          33 of 39          42 of 51             5 of 5            0
+in that of this one                33 of 39          35 of 39          37 of 50             5 of 6            0

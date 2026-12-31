@@ -32,13 +32,11 @@ from test_upgrade import older, said_by
 from enodia import cli
 from enodia.corners import Misnoted, check_corners, check_points
 from enodia.diff import (
-    CornerNoted,
     CornerPair,
     CornersCompared,
     Fits,
     OnlyIn,
     WalkOnly,
-    corners_noted,
     diff_maps,
     format_diff,
 )
@@ -53,6 +51,7 @@ from enodia.fingerprint import (
 )
 from enodia.merge import format_merge, merge_maps
 from enodia.netlog import one_line
+from enodia.noted import CornerNoted, corners_noted
 from enodia.reconcile import Waypoint, distance_metres, reconcile
 from enodia.split import split_map
 from enodia.track import GpsTrack
@@ -383,7 +382,8 @@ def test_another_corner_at_the_time_of_one_is_told_as_the_two(walk):
     (one,) = found.another
     assert (one.at, one.ours.name, one.theirs.name) == ((1, 1), "A y C", "A y Z")
     assert one.apart_m == pytest.approx(45.6, abs=0.2)
-    assert but(found, another=()) == CornersCompared(2)
+    assert but(found, another=(), stands=()) == CornersCompared(2)
+    assert found.stands == (None,)  # which nobody else has been to
     assert (
         "At one time the two have another corner each: 17:01:50 A y C, which is A y Z in "
         "otra.jsonl, 46 m from there" in told(mine, theirs)
@@ -405,7 +405,7 @@ def test_a_corner_that_is_somewhere_else_is_told_with_how_far(walk):
     found = corners_of(mine, moved)
     (one,) = found.moved
     assert one.ours.name == "A y C" and one.apart_m == pytest.approx(9.1, abs=0.1)
-    assert but(found, moved=()) == CornersCompared(3)
+    assert but(found, moved=(), stands=()) == CornersCompared(3)
     said = told(mine, moved)
     assert "1 of the 3 corners that both have is in two places: A y C, 9 m apart" in said
     # It is by its name that it is one still, and by where it is, one of another name.
@@ -417,13 +417,13 @@ def test_a_corner_that_is_somewhere_else_is_told_with_how_far(walk):
     # From as far on as two places that a scan was in are two, or it was said of one walk that its
     # scans by a corner were in two places and that the corner was in the same.
     near = walk("casi", NOTEBOOK.replace("-56.199000", "-56.198992"))
-    assert but(corners_of(mine, near), moved=()) == CornersCompared(3)
+    assert but(corners_of(mine, near), moved=(), stands=()) == CornersCompared(3)
     said = told(mine, near)
     assert "of its 33 scans are in two places, 1 m" in said and "A y C, 0.7 m apart" in said
     # All of them, as in a notebook with its coordinates off a map that was drawn otherwise.
     every = walk("todas", re.sub(r"-34\.900000", "-34.900090", NOTEBOOK))
     found = corners_of(mine, every)
-    assert but(found, moved=()) == CornersCompared(3) and len(found.moved) == 3
+    assert but(found, moved=(), stands=()) == CornersCompared(3) and len(found.moved) == 3
     assert "All of the 3 corners that both have are in two places: A y " in told(mine, every)
     nearer = walk("ahi", NOTEBOOK.replace("-56.199000", "-56.198996"))
     assert but(corners_of(mine, nearer)) == CornersCompared(3)

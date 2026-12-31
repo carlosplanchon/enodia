@@ -1569,7 +1569,7 @@ def _candidates(
         weights: Rarity | None = by_rarity
     else:
         weights = key_weights(fingerprints) if by_rarity else None
-    if not isinstance(fingerprints, _Rest):
+    if not isinstance(fingerprints, Rest):
         return _ranked(fingerprints, query, by_signal, neighbours, floor, weights)
     # The weights are kept beside the answer, so that the id the question names
     # is never that of other weights made after these were let go.
@@ -1617,10 +1617,10 @@ def _looks(
     first: every fingerprint of the map scored against the scan.
 
     Of the rest of a map that `check_map` asks again and again, only the walks
-    that heard a network of the scan (`_Rest.near`). Every other walk scores
+    that heard a network of the scan (`Rest.near`). Every other walk scores
     nought throughout and `_look` turns it away, so the answer is the same.
     """
-    walks = fingerprints.near(query) if isinstance(fingerprints, _Rest) else _walks(fingerprints)
+    walks = fingerprints.near(query) if isinstance(fingerprints, Rest) else _walks(fingerprints)
     looks = []
     for walk in walks:
         scored = [(similarity(query, one, by_signal, weights, query.listened), one) for one in walk]
@@ -2824,7 +2824,7 @@ def follow(
     the map once. Up to Enodia 0.14.0 it kept the scans, and every tie looked the
     three before it up again: on three real outings, more than half of what
     `--locate --watch` looked up, for the same answers. Going through a log again
-    never paid for that, since its map (`_Rest`) remembers what it was asked.
+    never paid for that, since its map (`Rest`) remembers what it was asked.
     """
     before: deque[list[Candidate]] = deque(maxlen=LOOK_BACK)
     # The map is the same one for the whole run, so what its networks weigh is
@@ -3789,7 +3789,7 @@ def _recordings_in(held: Iterable[Fingerprint]) -> list[list[Fingerprint]]:
     return list(found.values())
 
 
-class _Rest(list[Fingerprint]):
+class Rest(list[Fingerprint]):
     """The rest of a map with one outing or one walk held out, and what it has been asked.
 
     What `_candidates` answered it, by the question (`Lookups`), what its
@@ -3871,16 +3871,16 @@ class Lookups:
 
     def __init__(self, fingerprints: Sequence[Fingerprint]) -> None:
         self.fingerprints = fingerprints
-        self._rest: dict[str, _Rest] = {}
+        self._rest: dict[str, Rest] = {}
 
-    def rest(self, key: str, by_outing: bool) -> _Rest:
+    def rest(self, key: str, by_outing: bool) -> Rest:
         """The map with the outing, or the walk, `key` held out, and with every pass of somebody
         else that was made together with one of its own (`enodia.same`)."""
         if key not in self._rest:
             held = {one.walk for one in self.fingerprints if _held_with(one, by_outing) == key} - {
                 ""
             }
-            self._rest[key] = _Rest(
+            self._rest[key] = Rest(
                 one
                 for one in self.fingerprints
                 if _held_with(one, by_outing) != key and one.walk not in held
@@ -3927,7 +3927,7 @@ def without_walk(
         ),
     )
     outings, walks = (outings | those) - {""}, (walks | passes) - {""}
-    rest = _Rest(one for one in beside if one.outing not in outings and one.walk not in walks)
+    rest = Rest(one for one in beside if one.outing not in outings and one.walk not in walks)
     called = {one.as_written.outing for one in own}
     called |= {one.as_written.outing for one in beside if one.outing in outings}
     return rest, tuple(sorted(called))
@@ -3949,7 +3949,7 @@ def as_of(
     known = list(fingerprints)
     since = {one.outing for one in known if one.outing and later(one)}
     # One that names no outing goes by itself, as it does wherever a map is taken apart.
-    rest = _Rest(one for one in known if one.outing not in since and not later(one))
+    rest = Rest(one for one in known if one.outing not in since and not later(one))
     return rest, tuple(sorted(since))
 
 

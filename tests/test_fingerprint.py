@@ -535,12 +535,12 @@ def test_a_map_held_out_answers_each_sweep_for_itself():
     # `check_map` keeps the answers it has given; the same networks, swept
     # differently, are another question.
     _, known = one_band_street()
-    rest = fingerprint._Rest(known)
+    rest = fingerprint.Rest(known)
     scan = [tuned("A", 2412)]
     assert fingerprint._candidates(rest, scan, by_rarity=rest.weights) == []
     assert fingerprint._candidates(rest, InView(scan, TWO_FOUR), by_rarity=rest.weights) != []
     # And so are the same ones on other channels, for a map that says where it listened.
-    rest = fingerprint._Rest([swept(mark(0.5, net), TWO_FOUR) for net in (*scan, tuned("Z", 2462))])
+    rest = fingerprint.Rest([swept(mark(0.5, net), TWO_FOUR) for net in (*scan, tuned("Z", 2462))])
     loud = [*scan, *(tuned(name, 5180) for name in "PQRSTU")]
     low = [replace(one, frequency=2437) for one in loud]
     for heard, found in ((low, False), (loud, True)):
@@ -1192,7 +1192,7 @@ def test_the_ways_of_checking_a_map_fit_each_stretch_once_along_the_levels(monke
     assert [check_map(here, **how, along="levels", lookups=lookups) for how in CHECKS] == alone
     assert len(fitted) == len(set(fitted)) == 3  # the one stretch, for each walk held out
     # Weighed as the matching weighs it, and each weighing kept apart.
-    rest = fingerprint._Rest(here)
+    rest = fingerprint.Rest(here)
     assert rest.levels(True) is rest.levels(True)
     assert rest.levels(True).weigh is rest.weights and rest.levels(False).weigh is None
 
@@ -1335,7 +1335,7 @@ def test_the_rest_of_a_map_sets_a_scan_only_against_the_walks_that_heard_it(monk
     )
     alone = mark(0.5, net("Z"), walk="")  # names no walk, and is one by itself
     known = [*first, *apart, alone, *second]
-    rest = fingerprint._Rest(known)
+    rest = fingerprint.Rest(known)
     assert rest.near([net("A").key]) == [first, second]
     assert rest.near([net("Z").key]) == [apart, [alone]]
     assert rest.near(["nobody"]) == []
@@ -1390,7 +1390,7 @@ def test_the_rest_of_a_map_settles_a_tie_as_the_whole_map_does_however_far_apart
     # of where they come keeps them in, which for walks far enough apart is
     # another. Every pair of sixteen walks, each pair matching its scan alike.
     known = walks_apart(16)
-    rest = fingerprint._Rest(known)
+    rest = fingerprint.Rest(known)
     for first, second in itertools.combinations(range(16), 2):
         scan = [own(first), own(second)]
         found = fingerprint._candidates(rest, scan)
@@ -1405,7 +1405,7 @@ def test_the_rest_of_a_map_keeps_the_same_five_of_more_walks_that_match_alike():
     for start, step in ((0, 5), (1, 7), (3, 4), (2, 9), (6, 3)):
         sharing = range(start, start + 7 * step, step)
         known = walks_apart(sharing[-1] + 1, set(sharing))
-        found = fingerprint._candidates(fingerprint._Rest(known), [SHARED])
+        found = fingerprint._candidates(fingerprint.Rest(known), [SHARED])
         assert found == fingerprint._candidates(list(known), [SHARED])
         first = sharing[: fingerprint.NEIGHBOURS]
         assert [one.place.key for one in found] == [known[number].place.key for number in first]
@@ -4274,7 +4274,7 @@ def many_walks(rng):
 
 
 def test_the_rest_of_a_map_answers_as_the_whole_map_on_any_map_of_many_walks():
-    # Set against the walks that heard it (`_Rest.near`) or against every
+    # Set against the walks that heard it (`Rest.near`) or against every
     # fingerprint of the map, a scan is answered alike, to the last bit, by
     # networks and by signal, with the weights `check_map` hands in: walks that
     # heard it on a fingerprint other than their first among them. The order
@@ -4283,7 +4283,7 @@ def test_the_rest_of_a_map_answers_as_the_whole_map_on_any_map_of_many_walks():
     seen = set()
     for _ in range(DRAWS):
         known, heard = many_walks(rng)
-        rest = fingerprint._Rest(known)
+        rest = fingerprint.Rest(known)
         weights = rest.weights
         for _ in range(3):
             scan = heard()

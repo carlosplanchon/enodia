@@ -477,6 +477,7 @@ def described(log):
         "git_commit": "c" * 40,
         "radios": [RADIO | {"later": "what a later Enodia says of a card"}],
         "equipment": "private-antenna",
+        "walker": "private-name",
     }
     rows[1] |= {"asked": [2412], "swept": [2412, 5180], "took_ms": 4321}
     log.write_text("".join(json.dumps(row) + "\n" for row in rows))
@@ -498,6 +499,8 @@ def test_what_a_walk_was_made_with_is_in_its_manifest_and_out_of_what_is_shared(
     assert made["schema_version"] == 2 and made["privacy"]["equipment_kept"] is True
     page = (raw / "README.md").read_text()
     assert "private-model" not in page and "private-antenna" not in page
+    # Who walked is in the log as it was, and not in the manifest, which has no place for it.
+    assert "walker" not in capture and "private-name" not in (raw / "manifest.json").read_text()
     assert (raw / "outing.jsonl").read_bytes() == log.read_bytes()
     assert read_log(raw / "outing.jsonl")[1].took_ms == 4321
     assert command("--dataset-export", raw, "--key-file", tmp_path / "key", "--out", public) == 0
@@ -551,7 +554,7 @@ def test_what_a_walk_was_made_with_goes_out_when_it_is_asked_to(
     # Every channel the scan swept, the one nobody was heard on with them.
     assert (second.asked, second.swept, second.took_ms) == ({2412}, {2412, 5180}, 4321)
     text = "".join(file.read_text() for file in public.iterdir())
-    for withheld in ("lab-radio", "later", "c" * 40, "00:11:22:33:44:55", "2026-09-02"):
+    for withheld in ("lab-radio", "later", "c" * 40, "00:11:22:33:44:55", "2026-09-02", "-name"):
         assert withheld not in text
 
 

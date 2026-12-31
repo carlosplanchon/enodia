@@ -18,33 +18,42 @@ to put them together, and which of them has it right is still for somebody to sa
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from math import isfinite
 from pathlib import Path
 from statistics import median
-from typing import Any, NamedTuple
+from typing import Any
 
-from enodia.blame import SAME_PLACE_M, called_short, during, filled, in_columns
+from enodia.blame import called_short, during, filled, in_columns
 from enodia.compare import listed
-from enodia.corners import CornersChecked, Misnoted, check_points
-from enodia.fingerprint import Fingerprint, Place, Row, map_rows, namings, never_alike
+from enodia.corners import WalkChecked, check_map_corners
+from enodia.fingerprint import Row, map_rows, namings, never_alike
+from enodia.fits import (
+    ANOTHER_TIME_S,
+    CornerPair,
+    CornersCompared,
+    Fits,
+    Stands,
+    corners_compared,
+    fits_told,
+    only_one_says,
+    stands_told,
+)
 from enodia.merge import (
     NAMED,
     NO_REASON,
     StreetsMerged,
     WalkMerged,
     Ways,
-    read_as,
     some_of,
     streets_merged,
     walks_merged,
     why_those,
 )
 from enodia.netlog import counted, how_long, shown
+from enodia.noted import CornerNoted
 from enodia.placings import (
     Placed,
     Scan,
@@ -58,465 +67,12 @@ from enodia.placings import (
     sources_of,
     when_of,
 )
-from enodia.reconcile import Waypoint, distance_metres, folded, is_stop
-from enodia.same import ANOTHER_PLACE_M, SAME_CORNER_M, ends_of
+from enodia.same import as_one
 from enodia.sources import FileRead, Placing, Source, file_called, spans, times_over
 
-# Which block of its notebook a fingerprint is on is the last of what its walk is called.
-LEG = re.compile(r"#(\d+)$")
-# A map has four decimals of the share of its block that a scan had gone down.
-ROUNDED = 0.00005
-# And six of where it was, which is no further than this from there, in metres.
-ROUNDED_M = 0.08
-# And a moment is worked out no nearer than this, in seconds.
-WORKED_OUT_S = 0.002
-# Two notebooks have a corner at two times where those are further apart than this, with what
-# either may be off by. A watch shows no less than a second.
-ANOTHER_TIME_S = 0.5
 # What two are apart by for no reason but what a map leaves out goes unsaid up to here, in seconds
 # or in metres.
 AS_GOOD_AS_NONE = 1.5
-
-
-# --- The notebook of a walk, out of a map ---------------------------------------
-
-
-@dataclass(frozen=True)
-class CornerNoted:
-    """A corner of the notebook that a walk was placed by, as far as a map says it."""
-
-    name: str
-    when: datetime | None  # when it was noted, where that can be told
-    doubt_s: float = 0.0
-    where: tuple[float, float] | None = None
-    # How far from there it may be, for what a map leaves out of where the scans were.
-    doubt_m: float = 0.0
-    # And how far from its nearest scan that is, which it was carried straight on from.
-    carried_m: float = 0.0
-
-
-# A notebook, or as much of one as a map says: each corner by which of its crossings it is,
-# counted from nought. The ones of a block with too little on it to say when it was are not there.
-Noted = Mapping[int, CornerNoted]
-
-
-def corners_noted(prints: Iterable[Fingerprint]) -> dict[int, CornerNoted]:
-    """The notebook that some fingerprints of a walk were placed by, out of where they are.
-
-    By the clock a scan is as far down its block as the share that had gone by of the time from
-    one corner to the other, so two of them say when each of the two was noted. By the networks
-    (`--pace movement`) that is so of the first and of the last on the block, and those are the
-    ones that are asked. Out of maps of the three outings of Dolores, by the one or by the other,
-    came the 129 corners of their notebooks, each at the very second that it was noted.
-
-    A corner is where one block ends and the next begins, and the two have to say the same of it.
-    Those of a walk placed by a GPS do not, nor do the ones of a map that something else made,
-    where what goes by the number of one block may be on several, and then none of them says
-    anything.
-    """
-    legs: dict[int, list[Fingerprint]] = {}
-    for one in prints:
-        leg = leg_of(one)
-        if leg is not None and one.time is not None:
-            legs.setdefault(leg, []).append(one)
-    said: dict[int, list[CornerNoted]] = {}
-    for leg, some in legs.items():
-        if len({one.place.key for one in some}) > 1:
-            return {}
-        both = _both_ends(sorted(some, key=lambda one: when_of(one.time)))
-        for at, corner in enumerate(both or (), leg):
-            said.setdefault(at, []).append(corner)
-    corners = {}
-    for at, each in sorted(said.items()):
-        found = _the_one(each)
-        if found is None:
-            return {}
-        corners[at] = found
-    return corners
-
-
-def leg_of(one: Fingerprint) -> int | None:
-    """Which block of its notebook a fingerprint is on, counted from nought."""
-    leg = LEG.search(one.as_written.walk)
-    return None if leg is None else int(leg[1])
-
-
-def _both_ends(some: Sequence[Fingerprint]) -> tuple[CornerNoted, CornerNoted] | None:
-    """The corners of a block, the one that was passed first and the other, given the scans on it
-    in the order they were taken. None where they do not say when it was."""
-    first, last = some[0], some[-1]
-    start, end = _where_each([one.place for one in some])
-    if is_stop(*first.place.stretch):  # all of it at the corner, and nothing says since when
-        return start, end
-    gone = last.place.fraction - first.place.fraction
-    if not gone or first.time is None or last.time is None:
-        return None
-    # How long it took from the end that a map has first to the other, and less than nought where
-    # it was walked from the other.
-    whole = (last.time - first.time).total_seconds() / gone
-    if not whole:
-        return None
-    doubt = abs(whole) * (2 * ROUNDED / abs(gone) + ROUNDED) + WORKED_OUT_S
-    began = first.time - timedelta(seconds=first.place.fraction * whole)
-    start = replace(start, when=_to_the_second(began, doubt), doubt_s=doubt)
-    ended = began + timedelta(seconds=whole)
-    end = replace(end, when=_to_the_second(ended, doubt), doubt_s=doubt)
-    return (start, end) if whole > 0 else (end, start)
-
-
-def _where_each(places: Sequence[Place]) -> Iterator[CornerNoted]:
-    """The two corners of a block, each where the scans on it have it, as far as they say.
-
-    Two scans a step apart have the far end of a block at as many times what a map leaves out of
-    the place of each as there are such steps to it. Where all the rest of a walk is in the first
-    half a metre of a block, for a corner that was taken for one of the day after, that corner came
-    7 m from where it is.
-    """
-    ends = ends_of(places)
-    long = distance_metres(*ends[0].where, *ends[1].where) if ends[0] and ends[1] else 0.0
-    for name, there in zip(places[0].stretch, ends, strict=True):
-        if there is None or there.within:
-            yield CornerNoted(name, None)
-            continue
-        yield CornerNoted(
-            name,
-            None,
-            where=there.where,
-            doubt_m=(1 + 2 * there.far) * (ROUNDED_M + ROUNDED * long),
-            carried_m=min(
-                distance_metres(*there.where, *place.coordinates)
-                for place in places
-                if place.coordinates
-            ),
-        )
-
-
-def _to_the_second(when: datetime, doubt: float) -> datetime:
-    """A moment as a notebook has it, which is a whole second, unless it is too far from one: a
-    press of a button is at whatever the log has it at."""
-    whole = (when + timedelta(seconds=0.5)).replace(microsecond=0)
-    return whole if abs((when - whole).total_seconds()) <= doubt else when
-
-
-def _the_one(said: Sequence[CornerNoted]) -> CornerNoted | None:
-    """A corner as the block before it and the one after it have it, or None where the two have
-    another each."""
-    if len({folded(one.name) for one in said}) > 1:
-        return None
-    timed = sorted((one for one in said if one.when is not None), key=lambda one: one.doubt_s)
-    if len(timed) > 1 and _is_late(timed[0], timed[1], 0.0):
-        return None
-    found = sorted((one for one in said if one.where is not None), key=lambda one: one.carried_m)
-    there = found[0] if found else said[0]
-    if not timed:
-        return there
-    return replace(timed[0], where=there.where, doubt_m=there.doubt_m, carried_m=there.carried_m)
-
-
-def _is_late(one: CornerNoted, other: CornerNoted, by_more_than: float) -> bool:
-    """Whether two that say when a corner was noted say two times."""
-    late = seconds_later(one, other)
-    return late is not None and abs(late) > by_more_than + one.doubt_s + other.doubt_s
-
-
-def seconds_later(one: CornerNoted, other: CornerNoted) -> float | None:
-    """How many seconds later than the one the other was noted, or None where one does not say."""
-    if one.when is None or other.when is None:
-        return None
-    return (other.when - one.when).total_seconds()
-
-
-# --- Two notebooks of one walk --------------------------------------------------
-
-
-class CornerPair(NamedTuple):
-    """A corner in two notebooks of one walk."""
-
-    at: tuple[int, int]  # which crossing it is of each
-    ours: CornerNoted
-    theirs: CornerNoted
-
-    @property
-    def later_s(self) -> float:
-        """How much later the second of the two has it."""
-        return seconds_later(self.ours, self.theirs) or 0.0
-
-    @property
-    def apart_m(self) -> float | None:
-        if self.ours.where is None or self.theirs.where is None:
-            return None
-        return distance_metres(*self.ours.where, *self.theirs.where)
-
-    @property
-    def doubt_m(self) -> float:
-        """How far apart one corner may be in the two for what a map leaves out."""
-        return self.ours.doubt_m + self.theirs.doubt_m
-
-    @property
-    def doubt_s(self) -> float:
-        """And how many seconds later in the one than in the other."""
-        return self.ours.doubt_s + self.theirs.doubt_s
-
-
-class Fits(NamedTuple):
-    """Which of the two times of a corner fits the rest of its walk, and what is said of that."""
-
-    which: int | None  # nought for that of the first notebook, one for the second's, or neither
-    off: Misnoted | None  # what is said of the one that does not, where it is said of it alone
-
-
-@dataclass(frozen=True)
-class CornersCompared:
-    """The corners of two notebooks of one walk, each next to the one that it is in the other."""
-
-    both: int  # how many the two have
-    late: tuple[CornerPair, ...] = ()  # those that they have at two times
-    moved: tuple[CornerPair, ...] = ()  # in two places
-    renamed: tuple[CornerPair, ...] = ()  # and by two names
-    another: tuple[CornerPair, ...] = ()  # what each has at a time, where that is two corners
-    # The ones that only the first has, and that only the second does, where the other says that
-    # the walk went past there. Where it says nothing of the walk is told by the scans it lacks.
-    only: tuple[tuple[CornerNoted, ...], tuple[CornerNoted, ...]] = ((), ())
-    # Which of the two times of each of the `late` ones fits, or None where nothing tells.
-    fits: tuple[Fits | None, ...] = ()
-    outings: tuple[str, ...] = ()  # the other walks that had a say in it
-    # How many seconds off a corner has to be for that to show, where it was asked.
-    shows_s: float | None = None
-    # How many of those that both have only the one says where they are, only the other, and none.
-    located: tuple[int, int] = (0, 0)
-    nowhere: int = 0
-    # How far apart the two of a corner that is told as one are at the most, or may be for what a
-    # map leaves out, and how many seconds.
-    near_m: float = 0.0
-    near_s: float = 0.0
-
-    @property
-    def any(self) -> bool:
-        return bool(self.late or self.moved or self.renamed or self.another or any(self.only))
-
-
-def _corners_compared(
-    ours: Placed, theirs: Placed, rest: Sequence[Fingerprint]
-) -> CornersCompared | None:
-    """What the notebooks of two placings of a walk do not have alike, or None where what either
-    was placed by cannot be told from where its scans are.
-
-    :param rest: what the other walks of the two maps heard, for it to say which one fits.
-    """
-    if any(one.source.placed and one.source.placed.gps for one in (ours, theirs)):
-        return None
-    prints = prints_of([ours]), prints_of([theirs])
-    read = [corners_noted(some) for some in prints]
-    if not all(read):
-        return None
-    pairs = _side_by_side(*read)
-    another, only = _only_one_has(read, pairs)
-    straight = all(one.source.placed and not one.source.placed.streets for one in (ours, theirs))
-    late = tuple(one for one in pairs if _is_late(one.ours, one.theirs, ANOTHER_TIME_S))
-    moved = tuple(one for one in pairs if _is_moved(one, straight))
-    found = CornersCompared(
-        len(pairs),
-        late,
-        moved,
-        tuple(one for one in pairs if one.ours.name != one.theirs.name),
-        another,
-        (
-            tuple(one for one in only[0] if _went_past(read[1], one)),
-            tuple(one for one in only[1] if _went_past(read[0], one)),
-        ),
-        located=_only_one_says([(one.ours.where, one.theirs.where) for one in pairs]),
-        nowhere=sum(one.ours.where is None is one.theirs.where for one in pairs),
-        near_m=max(
-            (max(one.doubt_m, one.apart_m or 0) for one in pairs if one not in moved), default=0
-        ),
-        near_s=max(
-            (max(one.doubt_s, abs(one.later_s)) for one in pairs if one not in late), default=0
-        ),
-    )
-    if not late:
-        return found
-    checked = [
-        _checked(noted, some, rest, {pair.at[side] for pair in late})
-        for side, (noted, some) in enumerate(zip(read, prints, strict=True))
-    ]
-    asked = [one.checked for one in checked if one.checked.asked]
-    return replace(
-        found,
-        fits=tuple(_which_fits(one, checked) for one in late),
-        outings=tuple(sorted({name for one in asked for name in one.outings})),
-        shows_s=max(one.shows_s for one in asked) if len(asked) == 2 else None,
-    )
-
-
-def _only_one_says(each: Iterable[tuple[object, object]]) -> tuple[int, int]:
-    """Of how many things that two maps have only the one says where they are, and of how many
-    only the other."""
-    says = [(one is not None, other is not None) for one, other in each]
-    return says.count((True, False)), says.count((False, True))
-
-
-def _side_by_side(ours: Noted, theirs: Noted) -> list[CornerPair]:
-    """Two notebooks of one walk, each corner of the one next to the one of the other that it is.
-
-    As many as can be in the order that both have them, by their names before by where they are,
-    and of the ways to do that the one with the times the nearest. Who goes up a street and back
-    down it passes each corner twice, and one of those times was set against the other.
-    """
-    here, there = list(ours.items()), list(theirs.items())
-    # The most that can be made of the two from each corner of the one and of the other on.
-    best = [[(0, 0, 0.0)] * (len(there) + 1) for _ in range(len(here) + 1)]
-    pair: dict[tuple[int, int], tuple[int, int, float]] = {}
-    for i in reversed(range(len(here))):
-        for j in reversed(range(len(there))):
-            one, other = here[i][1], there[j][1]
-            most = max(best[i + 1][j], best[i][j + 1])
-            named = read_as(one.name) == read_as(other.name)
-            if _one_corner(one, other, named):
-                many, by_name, apart = best[i + 1][j + 1]
-                away = abs(seconds_later(one, other) or 0.0)
-                pair[i, j] = many + 1, by_name + named, apart - away
-                most = max(most, pair[i, j])
-            best[i][j] = most
-    pairs: list[CornerPair] = []
-    i = j = 0
-    while i < len(here) and j < len(there):
-        if pair.get((i, j)) == best[i][j]:
-            pairs.append(CornerPair((here[i][0], there[j][0]), here[i][1], there[j][1]))
-            i, j = i + 1, j + 1
-        elif best[i][j] == best[i + 1][j]:
-            i += 1
-        else:
-            j += 1
-    return pairs
-
-
-def _only_one_has(
-    noted: Sequence[Noted], pairs: Iterable[CornerPair]
-) -> tuple[tuple[CornerPair, ...], tuple[list[CornerNoted], list[CornerNoted]]]:
-    """What is left of two notebooks with the corners that both have taken out of them: what each
-    has at one same time, which is two corners, and the ones that only one of them has."""
-    both = [{one.at[side] for one in pairs} for side in (0, 1)]
-    left, rest = (
-        {at: one for at, one in some.items() if at not in paired}
-        for some, paired in zip(noted, both, strict=True)
-    )
-    another, only = [], []
-    for at, one in left.items():
-        same = next((nth for nth, other in rest.items() if _at_once(one, other)), None)
-        if same is None:
-            only.append(one)
-        else:
-            another.append(CornerPair((at, same), one, rest.pop(same)))
-    return tuple(another), (only, list(rest.values()))
-
-
-def _at_once(one: CornerNoted, other: CornerNoted) -> bool:
-    return seconds_later(one, other) is not None and not _is_late(one, other, ANOTHER_TIME_S)
-
-
-def _went_past(noted: Noted, corner: CornerNoted) -> bool:
-    """Whether a walk was between two corners of a notebook, one right after the other, or at one
-    of the two, when it was at one that is not there. Past the last of a notebook, or where a map
-    has nothing of the walk, it says nothing of what was passed."""
-
-    def by_then(one: CornerNoted, other: CornerNoted) -> bool:
-        later = seconds_later(one, other)
-        return later is not None and later >= 0
-
-    return any(
-        by_then(before, corner) and by_then(corner, noted[at + 1])
-        for at, before in noted.items()
-        if at + 1 in noted
-    )
-
-
-def _one_corner(one: CornerNoted, other: CornerNoted, named: bool) -> bool:
-    """Whether two notebooks of one walk mean the same corner: by its name, or where they have
-    another for it, by where it is."""
-    if one.where is None or other.where is None:
-        return named
-    return distance_metres(*one.where, *other.where) <= (
-        ANOTHER_PLACE_M if named else SAME_CORNER_M
-    )
-
-
-def _is_moved(pair: CornerPair, straight: bool) -> bool:
-    """Whether two notebooks have a corner in two places, which are as far apart as two that a
-    scan was in have to be, and further than a corner in one place could be.
-
-    Along a street that bends, one that is carried straight on from its nearest scan can be off by
-    twice as much as it was carried: that far the one way, where the street went as far the other.
-    """
-    away = pair.apart_m
-    loose = 0.0 if straight else 2 * (pair.ours.carried_m + pair.theirs.carried_m)
-    return away is not None and away >= SAME_PLACE_M and away > pair.doubt_m + loose
-
-
-# --- Which of the two is right --------------------------------------------------
-
-
-class _Checked(NamedTuple):
-    """Some corners in a row of a notebook, set against its walk and against other walks."""
-
-    first: int  # which crossing of the notebook the first of them is
-    checked: CornersChecked
-
-    def off(self, at: int) -> Misnoted | None:
-        return next((one for one in self.checked.off if one.at + self.first == at), None)
-
-
-def _checked(
-    noted: Noted, own: Iterable[Fingerprint], rest: Sequence[Fingerprint], wanted: set[int]
-) -> _Checked:
-    """What `check_points` says of a notebook that was read out of a map, or of as much of it as
-    is in one piece, which is the one that has the most of the corners that are `wanted`."""
-    points = {
-        at: Waypoint(one.when, one.name, *(one.where or (None, None)))
-        for at, one in noted.items()
-        if one.when is not None
-    }
-    runs: list[list[int]] = [[]]
-    for at in points:
-        if runs[-1] and runs[-1][-1] != at - 1:
-            runs.append([])
-        runs[-1].append(at)
-    run = max(runs, key=lambda run: (len(wanted.intersection(run)), len(run)))
-    scans = [
-        replace(one, walk=f"{one.outing}#{leg - run[0]}")
-        for one in own
-        if (leg := leg_of(one)) is not None and run[0] <= leg < run[-1]
-    ]
-    return _Checked(run[0], check_points([points[at] for at in run], scans, rest))
-
-
-def _which_fits(pair: CornerPair, checked: Sequence[_Checked]) -> Fits | None:
-    """Which of the two times of a corner fits its walk and what others heard, or None where
-    neither of them looks off, and there is no telling.
-
-    One that looks off says by how much, and so when it was. The other fits where it is nearer to
-    that than to the first. Where it is not it is off as well, though it may not look it: by less
-    than what shows, or with too little of its walk in its map for anything to.
-    """
-    off = [one.off(at) for one, at in zip(checked, pair.at, strict=True)]
-    if off[0] is not None and off[1] is not None:
-        # Each of them says by itself when it was, and the two say the same: to within 2 s, in 246
-        # corners that two notebooks had wrong. So it is not that each has the other for right.
-        return Fits(None, off[0] if off[0].doubt_s <= off[1].doubt_s else off[1])
-    # How much later than the first the second is, and the other way round.
-    later = pair.later_s, -pair.later_s
-    for side, by in enumerate(later):
-        one = off[side]
-        if one is not None:
-            return Fits(1 - side if abs(by + one.late_s) < abs(by) else None, one)
-    # A notebook with all of its corners late alike has none that is out of step with the rest.
-    whole = [one.checked.whole_s if one.checked.all_off else None for one in checked]
-    if None not in whole:
-        return Fits(None, None)
-    for side, by in enumerate(later):
-        late_s = whole[side]
-        if late_s is not None:
-            return Fits(1 - side if abs(by + late_s) < abs(by) else None, None)
-    return None
 
 
 # --- Two maps -------------------------------------------------------------------
@@ -649,6 +205,22 @@ def diff_maps(map_path: str | Path, other: str | Path) -> MapDiff:
     )
 
 
+def check_theirs(map_path: str | Path, other: str | Path) -> Iterator[WalkChecked]:
+    """What there is to say of the corners of each walk that only the other of two maps has, by
+    what every walk of the two heard (`check_map_corners`), before they are put together."""
+    read: dict[str, Row] = {}
+    ours, theirs = (
+        once_each(a_map(path, map_rows(Path(path).read_bytes(), read))[0])
+        for path in (map_path, other)
+    )
+    had = {one.walk for one in ours}
+    new = [one for one in theirs if one.walk not in had]
+    sources = sources_of([*ours, *new])
+    known = as_one(prints_of([*ours, *new]), sources)
+    only = {one.outing for one in prints_of(new)}
+    return check_map_corners(known, sources, only=only) if only else iter(())
+
+
 def _called(ways: Iterable[Placed]) -> str:
     """What a map calls a walk: after the first of its scans that has a place there."""
     ways = list(ways)
@@ -719,7 +291,7 @@ def _walk_compared(
             # the map right in the file itself.
             files = [_one_file(one.source, other.source, what) for what in ("notebook", "log")]
             asked = many["renamed"] or not all(files)
-            corners = _corners_compared(one, other, prints_of(rest)) if asked else None
+            corners = corners_compared(one, other, prints_of(rest)) if asked else None
             said = tuple(sorted(_said_otherwise(one.says, other.says)))
             placings.append(PlacingsCompared(one.source, other.source, len(both), said, corners))
     known = [one for one in metres if one is not None]
@@ -741,7 +313,7 @@ def _walk_compared(
         tuple(sorted(fields)),
         tuple(placings),
         would[0] if would else None,
-        _only_one_says(
+        only_one_says(
             (one.one.place.coordinates, other.one.place.coordinates)
             for both in shared.values()
             for one, other in both
@@ -1165,17 +737,22 @@ def _corners_told(corners: CornersCompared, that: str) -> list[str]:
         lines.append(filled(said, "    "))
         lines.extend(rows)
 
+    def stood(stands: Sequence[Stands | None]) -> None:
+        if said := stands_told(stands, that):
+            lines.append(filled(said, "    "))
+
     if corners.late:
         many = len(corners.late)
         were = "was" if many == 1 else "were"
         told(f"{of_both(many)} {were} noted at two times:", _late_rows(corners, that))
-        lines.append(filled(_fits_told(corners, that), "    "))
+        lines.append(filled(fits_told(corners, that), "    "))
     if corners.moved:
         away = sorted(corners.moved, key=lambda one: -(one.apart_m or 0.0))
         told(
             f"{of_both(len(away))} {_is(len(away))} in two places:",
             some_of((f"{shown(one.ours.name)}, {_apart(one)}" for one in away), "      "),
         )
+        stood(corners.stands[: len(away)])
     if corners.renamed:
         many = len(corners.renamed)
         go = "goes" if many == 1 else "go"
@@ -1201,6 +778,7 @@ def _corners_told(corners: CornersCompared, that: str) -> list[str]:
             )
         when = "one time" if len(rows) == 1 else f"{len(rows)} times"
         told(f"At {when} the two have another corner each:", some_of(rows, "      "))
+        stood(corners.stands[len(corners.moved) :])
     for who, only in zip(("the map", that), corners.only, strict=True):
         if only:
             told(
@@ -1273,41 +851,3 @@ def _how_much(seconds: float) -> str:
     if seconds < 1:
         return f"{seconds:.1f} s"
     return f"{seconds:.0f} s" if seconds < 600 else how_long(seconds)
-
-
-def _fits_told(corners: CornersCompared, that: str) -> str:
-    """Which of the two times of some corners fit the rest of the walk, as far as anything says."""
-    by = "the pace of the walk"
-    if corners.outings:
-        by += f" and what {counted(len(corners.outings), 'other walk')} heard"
-    many = len(corners.fits)
-    one, is_, does = ("one", "is", "does") if many == 1 else ("ones", "are", "do")
-    fits = "fits" if many == 1 else "fit"
-    side = [sum(each is not None and each.which == at for each in corners.fits) for at in (0, 1)]
-    neither = sum(each is not None and each.which is None for each in corners.fits)
-    unsure = many - sum(side) - neither
-    if unsure == many:
-        said = f"Nothing tells which of the two {is_} right."
-        if corners.shows_s is not None and isfinite(corners.shows_s):
-            said += f" By {by}, one that is {corners.shows_s:.0f} s off nearly always shows."
-        return said
-    first = corners.fits[0]
-    off = first.off if many == 1 and first is not None else None
-    if neither == many:
-        return f"Neither fits {by}{f': {off.fits:%H:%M:%S} would' if off else ''}."
-    if many in side:
-        who, other = ("the map", that) if side[0] else (that, "the map")
-        if off is None:
-            return f"The {one} in {who} {fits} {by}, and the {one} in {other} {does} not."
-        how = "late" if off.late_s > 0 else "early"
-        return (
-            f"The one in {who} fits {by}. The one in {other} looks {abs(off.late_s):.0f} s {how}, "
-            f"give or take {2 * off.doubt_s:.0f}."
-        )
-    each = [
-        (side[0], "the one in the map fits at"),
-        (side[1], f"the one in {that} fits at"),
-        (neither, "neither does at"),
-        (unsure, "there is no telling at"),
-    ]
-    return f"By {by}, {listed([f'{said} {number}' for number, said in each if number])}."

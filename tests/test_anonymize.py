@@ -622,6 +622,7 @@ MADE_WITH = {
         }
     ],
     "equipment": "antenna on the shoulder",
+    "walker": "Begoña",
     "sweep": "busy",
     "requested_interval_s": 1.0,
     "fresh": True,
@@ -649,7 +650,7 @@ def test_what_a_walk_was_made_with_stays_behind_unless_it_is_asked_for(tmp_path)
     assert [row["swept"] for row in rows] == [[2412]] * 3  # where somebody was heard
     assert not done.equipment_kept and done.described == 0
     assert "--keep-equipment" not in format_export(done)
-    for word in ("iwlwifi", "Some Linux", "shoulder", "wlan0"):
+    for word in ("iwlwifi", "Some Linux", "shoulder", "wlan0", "Bego"):
         assert word not in log
 
 
@@ -690,6 +691,8 @@ def test_keeping_the_equipment_publishes_the_instrument_with_the_readings(tmp_pa
     # under two keys, for nobody to tell that they are one person's, would both have it.
     for word in ("c" * 40, "git_", "later Enodia", "wlan0", "0.7.0", "card-", '"unit"'):
         assert word not in log
+    # Nor who walked, whoever is asked to publish the rest.
+    assert "walker" not in log and "Bego" not in log
     assert done.survived == ()
     # And it reads back as a log does.
     first, second, _ = read_log(done.log)
@@ -716,6 +719,19 @@ def test_the_name_a_card_goes_by_is_looked_for_in_what_came_out(tmp_path, monkey
     monkeypatch.setattr(anonymize, "RADIO_WORDS", (*anonymize.RADIO_WORDS, "unit"))
     done, log, _ = exported(tmp_path, files=instrumented(tmp_path), keep_equipment=True)
     assert "card-0123456789ab" in log and done.survived == (("card-0123456789ab", 1),)
+
+
+def test_who_walked_is_looked_for_in_what_was_said_of_the_equipment(tmp_path):
+    # Which is where it was written before there was a place for it, and goes out as it was.
+    said = MADE_WITH | {"equipment": "begoña, notebook B"}
+    done, _, _ = exported(tmp_path, files=instrumented(tmp_path, said), keep_equipment=True)
+    assert done.survived == (("Begoña", 1),)
+    assert "'Begoña', 1 time" in format_export(done)
+    # What is no name is nothing to look for.
+    odd = MADE_WITH | {"walker": ["Begoña"], "equipment": "Begoña"}
+    files, out = instrumented(tmp_path, odd), tmp_path / "otra"
+    done, _, _ = exported(tmp_path, files=files, keep_equipment=True, out=out)
+    assert done.survived == ()
 
 
 def test_keeping_the_equipment_of_a_log_that_says_none_of_it_says_so(tmp_path):

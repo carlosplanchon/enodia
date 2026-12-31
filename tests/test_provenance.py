@@ -510,19 +510,20 @@ def test_a_recording_says_its_cards_and_what_its_owner_said_of_the_equipment(net
         antennas={"wlan0": None},
         daemons={"wlan0": WifiDaemon("iwd", "wlan0", False)},
     )
-    said = capture_settings(None, "busy", None, True, "antenna out of the backpack")
+    said = capture_settings(None, "busy", None, True, "antenna out of the backpack", "María")
     assert said["wifi_cards"] == ["mt7921e 14c3:7961"]
     assert [card["firmware"] for card in said["radios"]] == ["fw-20260101"]
-    assert said["equipment"] == "antenna out of the backpack"
+    assert (said["equipment"], said["walker"]) == ("antenna out of the backpack", "María")
     assert (said["sweep"], said["requested_interval_s"], said["fresh"]) == ("busy", None, True)
     # A description that went wrong in a way nobody thought of stops no recording.
     with monkeypatch.context() as patch:
         patch.setattr(provenance, "radios", lambda interfaces: 1 / 0)
         assert capture_settings(None, "busy", None, True)["radios"] is None
-    # And with no card to describe and nothing said, both are there to say so.
+    # And with no card to describe and nothing said, each is there to say so.
     nothing = capture_settings(["not-a-card"], "all", 5, False)
-    assert (nothing["radios"], nothing["equipment"]) == (None, None)
-    assert list(nothing)[-5:] == ["radios", "equipment", "sweep", "requested_interval_s", "fresh"]
+    assert (nothing["radios"], nothing["equipment"], nothing["walker"]) == (None, None, None)
+    asked_for = ["sweep", "requested_interval_s", "fresh"]
+    assert list(nothing)[-6:] == ["radios", "equipment", "walker", *asked_for]
 
 
 def test_what_no_file_takes_is_made_writable_before_it_reaches_the_log(net, monkeypatch):
@@ -533,8 +534,8 @@ def test_what_no_file_takes_is_made_writable_before_it_reaches_the_log(net, monk
     monkeypatch.setattr(provenance, "_firmware", lambda interface: "fw")
     monkeypatch.setattr(provenance, "_antennas", lambda interface: None)
     monkeypatch.setattr(ifpeek, "wifi_daemon", lambda interface=None: None)
-    said = capture_settings(None, "busy", None, True, "antena, se\udcf1al")
-    assert said["equipment"] == "antena, se\ufffdal"
+    said = capture_settings(None, "busy", None, True, "antena, se\udcf1al", "Bego\udcf1a")
+    assert (said["equipment"], said["walker"]) == ("antena, se\ufffdal", "Bego\ufffda")
     assert [card["interface"] for card in said["radios"]] == ["wl\ufffd"]
     assert "\ufffd" in json.dumps(said, ensure_ascii=False).encode("utf-8").decode("utf-8")
     # What can be written is as it was.

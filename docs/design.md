@@ -2764,9 +2764,10 @@ far off a pass is. Three things had to be seen to first:
   early by as much. But both of its blocks take what they take, and that is the last of the
   explanations. The notebook of another walk was given a corner 25 seconds off in 56 different
   places, that walk was the map, and none of the corners of the one that was right was named for it.
-- **A walk that is in the map agrees with itself.** So nothing that the map heard while the walk was
-  going on has a say, which leaves out a second laptop that went along as well: it was placed by the
-  very same notes.
+- **A walk that is in the map agrees with itself.** So what the map has of it has no say, and nor
+  does a second laptop that went along, which was placed by the very same notes. For a while nothing
+  did that anybody had heard while the walk was going on, and that is [everybody who was out at that
+  hour](#a-corner-in-the-wrong-place-is-told-by-what-is-heard-there).
 
 **A corner with a block on one side alone needs the others.** That is the first one and the last,
 and each of the two lines of a stop. Its one block is long or short, and a wait or a hurry explains
@@ -2853,6 +2854,177 @@ what keeps one from being counted twice. `--replace` is for whoever means it: th
 taken out, and its source with them where nothing else in the map is of it, and every other line
 stays as it is, to the last byte.
 
+## A corner in the wrong place is told by what is heard there
+
+Somebody goes down Colón and notes Rivera, which goes the same way a block over and crosses the same
+streets. All that the last section goes by is as it should be: each block takes what a block takes,
+and each corner was noted as it was passed. So `--check-corners` had nothing to say of it,
+`--map-merge` put it in with the rest, and from then on the map had a street where what is heard is
+what is heard on another. It is easily done by somebody who is out mapping a part of town that they
+do not know.
+
+**A corner is put where the others heard what was heard at it.** The scans from around each one are
+located on the rest of the map, as those of anybody who asks where they are, and at a corner that is
+right they come out there. It takes two things for the walk to be said to have been somewhere else.
+The middle of them comes out 50 m from the corner or more, and they are less than 0.6 times as much
+like what others heard at the corner as like what they heard where they come out. By the first alone
+a corner that nobody else was near would be named, since a scan is put on the nearest street that
+anybody was down. By the second alone so would one where the street has other routers now, and what
+is heard there is like nowhere else. Where nobody else was at the corner, as on a street that is new
+to the map, they have to be 0.55 like what was heard where they come out: at 30 corners like that
+which were right they were 0.50 at the most.
+
+It is asked at more than one moment. A corner that was noted half a minute late was noted 40 m
+further on. It is where the walk was when it was passed, so if it is right at the time that fits it
+is right, and only its time is said to be off.
+
+On the three walks of Dolores, each asked by the other two and by either of them, none of the 387
+corners was named as they were noted (`dolores-gps-places.txt`). Then some were noted as what they
+are not:
+
+| noted wrong | named, by the other two | right ones named |
+|---|---:|---:|
+| a stretch of a street, as the street beside it | 187 of 194 | 0 |
+| one corner in six, as the nearest one with a street in common | 115 of 119 | 0 |
+| one in six, as the furthest one of the walk | 115 of 129 | 0 |
+
+Of the 25 that are missing, 18 are at corners that nobody else had been near. The other 7 are of the
+third walk and were noted as corners that nobody else had been at. What was heard around them was
+at the most 0.53 like what the others heard where they were, and one of those takes 0.55.
+
+**The length that a wrong corner gives its blocks is wrong too.** The scans from around a corner
+were at first the ones that the notebook has within 25 m of it, by how long it has the two blocks to
+be. One that was noted as a corner on the other side of town has two blocks of half a kilometre that
+took a minute each, so no scan was near to it and nothing was said. How many seconds are 25 m is now
+told by the pace of the blocks around those two. And the coordinates count for as much as the name.
+A corner with its name right and the coordinates of another was taken by its name for a while, and
+it is by the coordinates that the map places the scans.
+
+**All of a notebook can be off, and then no corner of it is to blame.** With a watch that is five
+minutes fast each corner is at a place that the walk got to later, and all of them came out as
+wrong. With the notebook of another walk they are. So where most of the corners are not where the
+walk was, all of them are moved together, two seconds at a time and up to a quarter of an hour. If
+that puts most of them where the walk was it was the watch, and it says by how much. Watches off by
+90 seconds to 13 minutes were told to within 8 s, all 12, and no corner was named. For the notebook
+of another walk there is no such number: 2 of its corners at the most came out right, and 21 or more
+did not. The first two walks of Dolores are another matter. They went past the same 39 corners in
+the same order, and begun at once they were never more than 70 s apart. So the notebook of one is
+the notebook of the other by a watch that is half a minute off, and that is what it says.
+
+**A hand that is bad at every corner has none that stands out.** With half of the corners noted 12 s
+off or more, 10 of 12 notebooks had no corner that was said to be late. What each one is off by is
+known all the same, give or take, and the median of that is a number for the whole of it. It was 2 s
+on the two walks whose corners were marked with a button, and 1 s on the third, whose notebook came
+from its GPS. It is said of every walk, and from 6.5 s on as something that is wrong with it.
+
+**What a walk says of another is worth what the walk is.** This took the longest. The stretch that
+somebody noted as the one beside it is in the map, and it has a say of whoever comes next:
+
+- Whoever comes down the street that it was on heard what the map has on the other one, by that walk
+  alone. So they were told that they had been on the wrong street. Even those who had been on that
+  other street, and heard something else there, were counted as agreeing. Now an outing backs a
+  place only where what it heard there itself is about as much like it as anybody's.
+- Whoever comes down the street that it was noted as finds what the map has there to be nothing like
+  what they heard. With nobody else there, that was put on the nearest street that anybody had been
+  down, and they were told that they had been on that one.
+- And one that has all of its notebook off has every street like that. With a watch that was five
+  minutes late in the map, a walk that had it all right was told that it was five minutes early, by
+  what two others had heard: that one, and a third that had it right and was near enough to agree.
+
+So a walk has no say of a place that it was not at itself, whether it was at another corner or at
+that one at another moment. Two walks can say that of each other. Then it is the one with more
+corners in a row that somebody else settles, since whoever notes one street for another does it at
+more than one corner. And one with all of its notebook off has no say of anything.
+
+**Whose notebook is off is told of the walks two by two.** What several heard down a block is put
+together, and that is what a walk is set against. So when it says that a notebook is 40 s early, it
+does not say who that rests on, and it may be one with a watch that was 40 s late. At first it was
+asked again without the one that had been down those streets the most, which is not always that one.
+Now the five walks with the most blocks in common are asked one at a time, and so are those of each
+of them that does not go with it. Where that leaves it in doubt the rest are too, up to nine walks
+in all. Of two that do not go with each other one is off. And the ones that are off are the fewest
+that it takes for all of that to be so:
+
+- Two that go with each other are both right or both off. To have only one of them off counts as one
+  more.
+- A watch is off by one number. One walk that is 86 s late to somebody and 236 s to somebody else
+  is not what is wrong with both.
+- A walk with fewer than six blocks in common cannot say how late a notebook is. But it can say
+  whether what it heard is more like that notebook as it is or with each corner so many seconds
+  earlier, and that is enough to tell which of two it is.
+- Where it takes as many of them one way as the other it is said to be one, *or else* the other.
+  With two walks alone it always is.
+
+These are the walks of 900 maps made at random, each of three to seven walks in a town of three
+streets, where fewer than half of the notebooks were off. Some of those were off by 25 s to ten
+minutes, and some were the notebook of another walk:
+
+| | walks | said to be off, by all together | two by two | one or another, by all together | two by two |
+|---|---:|---:|---:|---:|---:|
+| not off | 2,146 | 18 | 2 | 77 | 73 |
+| off | 606 | 298 | 330 | 94 | 72 |
+
+The fewest is all that there is to go by. Where half of them or more were off, 32 of the 529 that
+were not were told that they were. And with one watch that is off three times down some streets, the
+next two who go down there are the fewest.
+
+**The one that is wrong may be the one that was there.** On the day that a wrong stretch goes into a
+map nobody else has been there, or it would be told then. So as a walk goes in, each of the others
+is asked by what this one heard. That is a tenth of a second or two for each of them, and only those
+that have something against them are asked by all the map, for some seconds each. A walk with a
+stretch wrong is against everybody who was down the next street, so what it says of where it was not
+does not count there either. In a map of 27 walks it takes 14 seconds with one of those, and it had
+taken from 50 to 76. With one that is right it takes 7, and from 20 to 23 with one that has all of
+its notebook off. This is with each of those stretches in the map and another of the walks arriving
+that had it right:
+
+| the third walk was | stretches | said to be the older one | said to be one of the two |
+|---|---:|---:|---:|
+| down both of the streets | 43 | 43 | 0 |
+| down the one that it was on, and not the other | 11 | 11 | 0 |
+| down the one that it was noted as, and not the other | 11 | 10 | 1 |
+| not in the map | 22 | 0 | 22 |
+
+And this is with all of a notebook off, by its watch or for being that of another walk, as that walk
+arrives or as one of those that are right does:
+
+| all of a notebook off | in the map | times | said to be that one | said to be one of the two |
+|---|---|---:|---:|---:|
+| by 90 s to 13 minutes, or of another walk | the other two | 16 | 16 | 0 |
+| by 20 to 45 s | the other two | 9 | 7 | 1 |
+| by 90 s to 13 minutes, or of another walk | one other | 16 | 0 | 16 |
+
+There was something to say each time but one, of a watch that was 20 s late, and of another that was
+that late it said that it was one of the two. It never said for sure that it was the walk that had
+it right.
+
+**Who went along has no say, and who was out at the same hour has.** What was recorded beside a walk
+was placed by the same notes, so it agrees with them, right or wrong. That was told by the clock:
+nothing was asked that anybody had heard while the walk was going on. On the afternoon that some
+people go out to map a town, that is all there is. With the three walks of Dolores set to one hour,
+the first had 2 of its 39 corners where somebody else has them, and it has 36 now. It is told as it
+is told [which logs are of one walk](#a-walk-is-one-however-many-recorded-it), by two laptops
+hearing the same at the same moment, and somebody who was with it for some blocks is left out of
+those.
+
+**There is no mark for a person.** It was thought of: how good the notes of each have been so far,
+and their walks weighed by it. The number of each walk is what there is to make that of. But a hand
+does less to a map than it seems. This is the third outing on the map of the first two, against its
+GPS, with the corners of the second noted by worse and worse hands:
+
+| the second outing | median error | mean error | nine in ten within | on the right block |
+|---|---:|---:|---:|---:|
+| as it was noted | 12 m | 13 m | 24 m | 92% |
+| half of its corners 6 s off or more | 12 m | 15 m | 31 m | 88% |
+| half of them 12 s off or more | 14 m | 18 m | 39 m | 86% |
+| left out | 16 m | 18 m | 32 m | 84% |
+
+At 6 s that walk is still better in the map than out of it by every one of those, and at 12 s by two
+of them. A street in the wrong place is a hundred metres off for whoever walks down it, and anybody
+notes one once, however good their hand is. And what is known of a walk is known by its own corners:
+to count against it what the same person did on another day would be to know less of it. So each
+walk is told of by itself, and who walked is kept (`--walker`) so that there is somebody to ask.
+
 ## Two maps are one, whoever puts them together
 
 `cat` was how two maps were put together, and where no walk is in both it is as good a way as any.
@@ -2912,9 +3084,10 @@ one walk would have each had their own for the better.
 It was tempting to have the map choose. `--check-corners` can often tell which of two notebooks has
 a corner late, and it tells by the other walks that are in the map. So the answer changes with which
 of them are in it yet, and of three maps it would come out one way or another by which two were put
-together first. It is left for a person to ask, which is what
-[`--map-diff`](#a-map-has-the-notebook-that-it-was-made-by) is for, and `--replace` for them to
-settle it.
+together first. It is said and not done. Once the map is written, `--map-merge` asks which of the
+two fits what the others heard, and where that is the one that it did not take it says so, and how
+to have it. [`--map-diff`](#a-map-has-the-notebook-that-it-was-made-by) says it beforehand, and
+`--replace` is for whoever is to settle it.
 
 **What was put right has to say so.** `--replace` took the lines of a walk out and put others in,
 and left no trace of it. Between that map and a copy of it from a month before there was then
@@ -3269,12 +3442,19 @@ each would have the other for right, and it was said of those that there was no 
 it can be told, of a corner so many seconds off, was
 [measured](methodology.md#was-a-corner-noted-late) on the same three outings.
 
+**At which of two places the walk was is asked of both as well**, where the two have a corner at one
+moment and in two places, or each has it as another. It goes by [what is heard
+there](#a-corner-in-the-wrong-place-is-told-by-what-is-heard-there), of each of the two notebooks by
+itself. If the walk was not where the one has it, and there is nothing against the other, the other
+is right.
+
 **It is told, and nothing is done about it.** What it goes by is the other walks of the two maps, so
 it can be another answer once there are more of them, and [that is no way to put maps
 together](#two-maps-are-one-whoever-puts-them-together). It is for whoever is about to do that. So
 the last thing said of each walk is which of the two places `--map-merge` would have its scans in,
 and why, and how to have it the other way. That is found by putting the two together, with nothing
-written, and not by a second set of rules that has to be kept like the first.
+written, and not by a second set of rules that has to be kept like the first. And whoever puts them
+together with nothing asked beforehand is told the same afterwards.
 
 It was tried on notebooks of walks made at random about a town of six streets by six, each changed
 in up to four ways that were known, no two of them side by side: a time that was moved, a corner by

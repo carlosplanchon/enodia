@@ -1,6 +1,6 @@
 # Dolores with a GPS, a third real outing
 
-## Dataset `dolores-20261223-01` · 1.0.7
+## Dataset `dolores-20261223-01` · 1.0.8
 
 [Manifest](manifest.json) · Schema 2 · Capture Enodia unknown · Processing Enodia unknown
 
@@ -183,6 +183,20 @@ was every second of it. The walker chose that.
   ```bash
   uv run python samples/dolores_gps/check_corners.py \
     > samples/dolores_gps/dolores-gps-corners.txt
+  ```
+
+- `dolores-gps-places.txt`: whether `--check-corners` finds a corner that a walk was not at, and
+  names none that it was. Each of the three outings by what the other two heard, as they were noted
+  and with a stretch of a street noted as the one beside it, or one corner in six as another. A
+  notebook that is all of it off: by its watch, by being that of another walk, and by a hand that is
+  some seconds out at each corner, with what this outing makes of a map with such a walk in it. And
+  what is told when one that is right goes into a map that has a stretch wrong, with nobody else in
+  it and with the third, or when all of the notebook of one is off, and of all three set to one hour
+  of one day. Some four minutes.
+
+  ```bash
+  uv run python samples/dolores_gps/check_places.py \
+    > samples/dolores_gps/dolores-gps-places.txt
   ```
 
 - `dolores-gps-handed.txt`: whether a run that is had to work out its answers otherwise while it

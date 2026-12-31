@@ -420,9 +420,11 @@ def capture_settings(
     interval: float | None,
     fresh: bool,
     equipment: str | None = None,
+    walker: str | None = None,
 ) -> dict[str, Any]:
     """What a recording was made with and how it was asked to scan: the software, the
-    machine, each card, what its owner had to say of the equipment, and what was requested.
+    machine, each card, what its owner had to say of the equipment, who went out with it, and what
+    was requested.
 
     What each scan asked for, what it swept and how long it took remain on the scan.
     """
@@ -435,9 +437,10 @@ def capture_settings(
         "kernel": platform.release(),
         **described_cards(interfaces),
         "equipment": equipment,
+        "walker": walker,
         "sweep": sweep,
         "requested_interval_s": interval,
         "fresh": fresh,
     }
-    # The words of `--equipment` are bytes to whoever gave them as well.
+    # The words of `--equipment` and of `--walker` are bytes to whoever gave them as well.
     return writable(said)

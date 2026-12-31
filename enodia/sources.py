@@ -163,6 +163,12 @@ class Source:
         return self.log.sha256 is None and self.placed is None
 
     @property
+    def walkers(self) -> tuple[str, ...]:
+        """Who walked, as each run of the recording has it from whoever set out (`--walker`)."""
+        said = (text(one.get("walker")) for one in self.captures)
+        return tuple(dict.fromkeys(who for who in said if who and who.strip()))
+
+    @property
     def names_its_walk(self) -> bool:
         """Whether it says which walk it is of: what that called itself, or the log it is in."""
         return bool(self.outing or self.log.sha256)

@@ -608,7 +608,8 @@ def public_capture(names: Names, capture: Mapping[str, Any]) -> dict[str, Any]:
     """What a recording says it was made with, as it goes out with `--keep-equipment`.
 
     Named a field at a time, as a record is, so that what a later Enodia writes there
-    stays behind until somebody writes it in here. The versions go out as the numbers of
+    stays behind until somebody writes it in here, and who walked stays behind for good:
+    nobody is named in a walk that is made to share. The versions go out as the numbers of
     a release and no more, and which commit a checkout was at does not go out at all,
     as in the manifest of a dataset made to share. The rest are words the machine said
     of itself and the ones its owner said of the equipment, and those are what
@@ -865,6 +866,9 @@ def what_went_in(
         if not isinstance(fields, dict):
             continue
         capture = fields.get("capture")
+        # Who walked is never written (`public_capture`), and may be in what `--equipment` said.
+        who = capture.get("walker") if isinstance(capture, dict) else None
+        went.add(who if isinstance(who, str) else "")
         holders = [fields]
         for several in (
             fields.get("networks"),

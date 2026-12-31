@@ -858,7 +858,7 @@ def test_only_the_last_passes_down_a_block_are_asked(tmp_path):
         for day in (3, 1, 9, 7, 5, 2, 8, 4, 6, 10)
         for one in reversed(block)
     ]
-    found = _last_passes(passes, [key, ("otra", "calle")])
+    found = _last_passes(passes)
     assert list(found) == [key]
     assert [one[0].walk for one in found[key]] == [f"{day}#0" for day in range(3, 11)]
     assert [one.place for one in found[key][0]] == [one.place for one in block]
@@ -1182,7 +1182,8 @@ def test_each_walk_of_a_map_is_asked_by_the_notebook_that_placed_it(tmp_path, ma
     well = format_walk_check(walks[SECOND], "mapa.jsonl").splitlines()
     there = tmp_path / "otros" / "bbbb.txt"
     assert unwrapped(" ".join(well[1:])) == (
-        f"None of the 13 corners of {there} looks noted at the wrong time."
+        f"None of the 13 corners of {there} looks noted at the wrong time or in the wrong place, "
+        "and half of them were noted within 1 s of when they were passed."
     )
 
 
@@ -1298,15 +1299,27 @@ def test_a_walk_whose_files_are_not_there_or_have_changed_says_so(tmp_path, mapa
     add_to_map(mapa, log, note)
     nowhere = tmp_path / "vacia"
     nowhere.mkdir()
-    assert of(mapa, nowhere)[FIRST].why_not == "aaaa.jsonl and aaaa.txt not found."
+    lost = of(mapa, nowhere)[FIRST]
+    assert lost.why_not == "aaaa.jsonl and aaaa.txt were not found."
+    assert lost.lost == ("aaaa.jsonl", "aaaa.txt")
     note.write_text(note.read_text("utf-8") + "# fin\n", encoding="utf-8")
     changed = of(mapa, folder)[FIRST]
-    assert changed.checked is None
     assert changed.why_not.startswith(f"{note} has been changed since the walk went into the map")
+    assert changed.lost == ()
     note.unlink()
-    assert of(mapa, folder)[FIRST].why_not == "aaaa.txt not found."
-    said = format_walk_check(of(mapa, folder)[FIRST], "mapa.jsonl")
-    assert said == f"{changed.outing.replace(FIRST, FIRST[:8])}\n  aaaa.txt not found."
+    alone = of(mapa, folder)[FIRST]
+    assert (alone.why_not, alone.lost) == ("aaaa.txt was not found.", ("aaaa.txt",))
+    # And it is asked all the same, by the corners as the map has them.
+    for one in (lost, changed, alone):
+        assert (one.checked.off, one.notebook, one.lines) == ((), "its notebook", ())
+        assert one.checked.there == tuple(range(13))
+    said = format_walk_check(alone, "mapa.jsonl")
+    assert unwrapped(said) == (
+        f"{changed.outing.replace(FIRST, FIRST[:8])} aaaa.txt was not found. So this is by the "
+        "corners as the map has them. None of the 13 corners of its notebook looks noted at the "
+        "wrong time or in the wrong place, and half of them were noted within 1 s of when they "
+        "were passed."
+    )
 
 
 def test_a_log_that_lost_a_mark_since_is_no_end_of_the_rest(tmp_path, mapa):
@@ -1317,9 +1330,10 @@ def test_a_log_that_lost_a_mark_since_is_no_end_of_the_rest(tmp_path, mapa):
     marked = [row for row in rows if '"mark"' in row]
     log.write_text("".join(row for row in rows if row != marked[-1]), encoding="utf-8")
     walks = of(mapa, folder, tmp_path / "otros")
-    assert walks[FIRST].checked is None
     assert "every mark in the log is used up (12 of them)" in walks[FIRST].why_not
-    assert walks[SECOND].checked is not None
+    # Which the map had when it was made, and has still.
+    assert walks[FIRST].notebook == "its notebook" and len(walks[FIRST].checked.points) == 13
+    assert walks[SECOND].checked is not None and walks[SECOND].why_not == ""
 
 
 def test_a_walk_that_the_times_of_no_notebook_placed_is_not_asked(tmp_path):
@@ -1386,7 +1400,9 @@ def test_the_notebook_put_right_is_written_where_it_is_asked_for(at_home, mapa, 
     assert "--map-add" not in said
     assert note.read_bytes() == before
     right = ran(capsys, "--reconcile", log.name, "bien.txt", "--check-corners", "--map", mapa)
-    assert right.startswith("None of the 13 corners of bien.txt looks noted at the wrong time.")
+    assert right.startswith(
+        "None of the 13 corners of bien.txt looks noted at the wrong time or in the wrong place."
+    )
     assert "--out" not in right
     # There is nothing to write of that one, and what is there is never written over.
     again = ["--reconcile", log.name, "bien.txt", "--check-corners", "--map", str(mapa)]
@@ -1415,7 +1431,7 @@ def test_a_walk_goes_back_into_the_map_by_the_notebook_put_right(at_home, mapa, 
     assert {one.time: one.place.fraction for one in read_map(mapa) if FIRST in one.outing} == wrong
 
     put = ran(capsys, "--map-add", log.name, "bien.txt", *on, "--replace")
-    assert put.endswith(f"put in {mapa}, in place of the 169 it had of it")
+    assert f"put in {mapa}, in place of the 169 it had of it None of the 13 corners of bien" in put
     now = {one.time: one.place.fraction for one in read_map(mapa) if FIRST in one.outing}
     assert now.keys() == wrong.keys()
     assert sum(now[when] != wrong[when] for when in now) > 20  # those of the two blocks
@@ -1426,14 +1442,28 @@ def test_a_walk_goes_back_into_the_map_by_the_notebook_put_right(at_home, mapa, 
 def test_one_that_was_not_there_is_added_by_replace_too(at_home, capsys):
     log, note = walked(at_home)
     said = ran(capsys, "--map-add", log.name, note.name, "--map", "m.jsonl", "--replace")
-    assert said.endswith("added to m.jsonl, which had none")
+    assert "added to m.jsonl, which had none None of the 13 corners of aaaa.txt looks noted" in said
+    # With nobody else in it there is nothing but the pace to go by.
+    assert "at the wrong time, and half of them were noted within " in said
+    assert said.endswith(
+        "That is by the pace of the walk alone, since no other outing of m.jsonl was down enough "
+        "of it."
+    )
 
 
 def test_a_walk_with_a_notebook_that_is_all_late_says_so_as_it_goes_in(at_home, mapa, capsys):
     log, note = walked(at_home, late=dict.fromkeys(range(13), 40))
     said = ran(capsys, "--map-add", log.name, note.name, "--map", mapa)
     assert "The whole of aaaa.txt looks some " in said
-    assert "--replace" not in said  # no corner of it is any more off than the next
+    assert "--out" not in said  # no corner of it is any more off than the next
+    assert said.endswith("--map-add LOG NOTEBOOK --replace puts the walk in the map by it.")
+    # So there is nothing to write, and which of the two things it was is not for it to say.
+    command = ["--reconcile", log.name, note.name, "--check-corners", "--map", mapa]
+    assert "--out" not in ran(capsys, *command)
+    assert "Nothing was written to otra.txt: all of it is off alike, and whether that was the " in (
+        ran(capsys, *command, "--out", "otra.txt")
+    )
+    assert not (at_home / "otra.txt").exists()
 
 
 def test_every_walk_of_a_map_is_checked_when_no_log_is_given(at_home, mapa, capsys):

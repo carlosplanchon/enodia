@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
   "dataset_id": "dolores-20261223-01",
-  "dataset_version": "1.0.7",
-  "parent_sha256": "db4c3ea34a7237a70269b3c04f378a092774a508e4239e2112e0c63e21f004d7",
+  "dataset_version": "1.0.8",
+  "parent_sha256": "2944d8dd2396981cbb932d0e1edccf375fb6297ce44f32cdd1770325556a02d7",
   "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
   "captures": [
     {
@@ -113,6 +113,11 @@
       "role": "script",
       "bytes": 6267,
       "sha256": "6b8a98df18eda8397e4d7ee4ab5a30fcd593e27ff9ef3a2a0c897e2194b6a9e5"
+    },
+    "check_places.py": {
+      "role": "script",
+      "bytes": 27963,
+      "sha256": "2293d76a06efa701cc5c54136339c06ec49b4e399b61928256af6f305339de03"
     },
     "check_revisits.py": {
       "role": "script",
@@ -244,6 +249,11 @@
       "bytes": 3398,
       "sha256": "f92a199e8236cc23bd23372c909f47291df1613da8e3e477b100d501d79c05f5"
     },
+    "dolores-gps-places.txt": {
+      "role": "result",
+      "bytes": 6141,
+      "sha256": "79cc87d2f18c9a5563a1800a63ccad3ff376d345a7da0b01b8390dd6c9f23667"
+    },
     "dolores-gps-plan.svg": {
       "role": "result",
       "bytes": 168121,
@@ -306,9 +316,9 @@
     },
     "README.md": {
       "role": "readme",
-      "bytes": 17999,
-      "sha256": "3cd096e54f68e091876a49524941e1dacb0ed2f428d4b9eabbc1bc829f2fcd88"
+      "bytes": 18848,
+      "sha256": "20186f5cf593f4215e3a10ba7d8e7f1bc4ed646535bceb4452e6d8e77b22283f"
     }
   },
-  "manifest_sha256": "2944d8dd2396981cbb932d0e1edccf375fb6297ce44f32cdd1770325556a02d7"
+  "manifest_sha256": "716a11cff4b0af9f127d2b2ccbcc9bf853e9d33f30dfeb3c3bb8690ee700aa89"
 }

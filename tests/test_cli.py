@@ -357,16 +357,65 @@ def test_what_a_walk_is_made_with_is_written_with_what_recorded_it(tmp_path, mon
         assert scan.capture["equipment"] is None
 
 
+def test_who_walks_is_written_with_what_recorded_it_and_said_as_the_walk_begins(
+    tmp_path, monkeypatch, capsys
+):
+    # Said, since the laptop may be in other hands than it was the last time.
+    monkeypatch.setattr(cli, "WifiMonitor", OneScan)
+    log = tmp_path / "walk.jsonl"
+    walk = ["--voice", "none", "--button", "off", "--log", str(log)]
+    assert cli.main([*walk, "--walker", "  María\n José "]) == 0
+    assert capsys.readouterr().out.startswith("Walked by María José.\n")
+    (scan,) = read_log(log)
+    assert scan.capture["walker"] == "María José"
+    # With the folder of the walks too, and what no file takes is said as it is written.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "home"))
+    assert cli.main([*walk[:-2], "--walker", "Bego\udcf1a"]) == 0
+    assert "\nWalked by Bego\ufffda.\n" in capsys.readouterr().out
+    # Nobody named is nobody, and so is a name with nothing in it. It is not the one from before
+    # either: on a laptop that several people carry that would be a wrong one, and nobody would see.
+    for nothing in ([], ["--walker", "  "]):
+        log.unlink()
+        assert cli.main([*walk, *nothing]) == 0
+        assert "Walked by" not in capsys.readouterr().out
+        (scan,) = read_log(log)
+        assert scan.capture["walker"] is None
+
+
+def test_a_map_says_who_walked_what_goes_in_it(tmp_path, monkeypatch, capsys):
+    # As whoever set out said it, whoever gives the walk afterwards. And one whose laptop was
+    # turned on again has as many recordings, any of which may say it.
+    log, note, mapa = (tmp_path / name for name in ("w.jsonl", "w.txt", "mapa.jsonl"))
+    rows = [
+        {
+            "time": f"2026-09-05T17:{minute:02d}:00-03:00",
+            "event": "scan",
+            "outing": "o" * 32,
+            "networks": [{"ssid": "Casa", "bssid": "00:00:5e:00:53:01", "signal_dbm": -50}],
+        }
+        for minute in range(5)
+    ]
+    rows[0]["capture"], rows[2]["capture"] = {"walker": None}, {"walker": "María"}
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    note.write_text("17:00 Real y Uno\n17:04 Real y Dos\n", encoding="utf-8")
+    command = ["--map-add", str(log), str(note), "--map", str(mapa), "--from", "Laura"]
+    assert cli.main(command) == 0
+    capsys.readouterr()
+    assert cli.main(["--map-blame", "--map", str(mapa)]) == 0
+    assert "\n    walked by María, given by Laura\n" in capsys.readouterr().out
+
+
 def test_what_a_followed_run_is_made_with_is_written_in_the_log_it_keeps(
     monkeypatch, tmp_path, capsys
 ):
     mapa, log = two_streets(tmp_path), tmp_path / "watch.jsonl"
     watching(monkeypatch, [heard("Casa", "Kiosco"), heard("Casa", "Pan")])
     kept = ["--map", str(mapa), "--cycles", "2", "--log", str(log)]
-    assert cli.main([*WATCH, *kept, "--equipment", "card on a cable"]) == 0
+    assert cli.main([*WATCH, *kept, "--equipment", "card on a cable", "--walker", "Ana"]) == 0
     capsys.readouterr()
     first, second = cycles_in(log)
     assert first.capture["equipment"] == "card on a cable" and second.capture is None
+    assert first.capture["walker"] == "Ana"
 
 
 def test_words_that_no_file_takes_do_not_keep_the_scans_out_of_the_log(tmp_path):
@@ -381,9 +430,10 @@ def test_words_that_no_file_takes_do_not_keep_the_scans_out_of_the_log(tmp_path)
     assert first.capture["equipment"] == "antena, se\ufffdal" and second.capture is None
 
 
-ONLY_RECORDS = "--equipment: only meaningful for the walk, --locate --watch or --preflight"
+ONLY_RECORDS = "only meaningful for the walk, --locate --watch or --preflight"
 
 
+@pytest.mark.parametrize("flag", ["--equipment", "--walker"])
 @pytest.mark.parametrize(
     ("flags", "says"),
     [
@@ -391,19 +441,16 @@ ONLY_RECORDS = "--equipment: only meaningful for the walk, --locate --watch or -
         (["--locate"], f"{ONLY_RECORDS}, not with --locate"),
         (["--reconcile", "walk.jsonl", "notebook.txt"], f"{ONLY_RECORDS}, not with --reconcile"),
         # A run that is followed and not kept has no log to write it in.
-        (["--locate", "--watch"], "--equipment: with --locate --watch it takes --log"),
-        (["--no-log-every-scan"], "--equipment: not meaningful with --no-log-every-scan"),
-        (
-            ["--preflight", "--no-log-every-scan"],
-            "--equipment: not meaningful with --no-log-every-scan",
-        ),
+        (["--locate", "--watch"], "with --locate --watch it takes --log"),
+        (["--no-log-every-scan"], "not meaningful with --no-log-every-scan"),
+        (["--preflight", "--no-log-every-scan"], "not meaningful with --no-log-every-scan"),
     ],
 )
-def test_the_equipment_is_refused_where_no_scan_is_written_to_say_it(flags, says, capsys):
+def test_what_a_scan_would_say_is_refused_where_none_is_written(flag, flags, says, capsys):
     with pytest.raises(SystemExit) as stopped:
-        cli.main(["--voice", "none", "--button", "off", "--equipment", "card on a cable", *flags])
+        cli.main(["--voice", "none", "--button", "off", flag, "card on a cable", *flags])
     assert stopped.value.code == 2
-    assert says in capsys.readouterr().err
+    assert f"{flag}: {says}" in capsys.readouterr().err
 
 
 def test_a_run_that_is_followed_takes_the_equipment_whatever_a_walk_would_leave_out(
@@ -431,9 +478,12 @@ def test_a_run_that_is_followed_takes_the_equipment_whatever_a_walk_would_leave_
 def test_the_equipment_is_taken_with_the_preflight_of_the_walk_it_is_for(monkeypatch):
     # The command of the walk with --preflight before it is the way to check for that walk.
     ran = []
-    monkeypatch.setattr(cli, "run_preflight_command", lambda args: ran.append(args.equipment) or 0)
-    assert cli.main(["--preflight", "--equipment", "card on a cable"]) == 0
-    assert ran == ["card on a cable"]
+    said = ["--equipment", "card on a cable", "--walker", "Ana"]
+    monkeypatch.setattr(
+        cli, "run_preflight_command", lambda args: ran.append((args.equipment, args.walker)) or 0
+    )
+    assert cli.main(["--preflight", *said]) == 0
+    assert ran == [("card on a cable", "Ana")]
 
 
 def test_sweep_busy_reaches_the_walks_the_assistant_starts(monkeypatch):

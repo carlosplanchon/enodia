@@ -367,6 +367,7 @@ def test_what_each_was_made_with_is_what_its_first_scan_says(tmp_path):
         radios=[DONGLE],
         kernel="6.12.4",
         equipment="antenna on a cable, on the shoulder",
+        walker="Ana",
         sweep="all",
         requested_interval_s=5,
         fresh=False,
@@ -383,6 +384,7 @@ def test_what_each_was_made_with_is_what_its_first_scan_says(tmp_path):
         ("asked for", "--sweep busy --interval 1"),
         ("equipment", "in the backpack"),
     ]
+    assert made_with(second)[-1] == ("walked by", "Ana")
     assert made_with(second)[:4] == [
         ("card", "mt7921u abcd:0002 on usb, driver 1.2"),
         ("firmware", "fw-2024"),
@@ -403,6 +405,7 @@ def test_what_each_was_made_with_is_what_its_first_scan_says(tmp_path):
     assert "  A  card       iwlwifi 1234:5678 on pci, variant 1234:0001, revision 20\n" in told
     assert "  B  card       mt7921u abcd:0002 on usb, driver 1.2\n" in told
     assert "     equipment  antenna on a cable, on the shoulder\n" in told
+    assert "     walked by  Ana\n" in told  # and who it was is no difference of the equipment
     assert (
         "By their logs the two differ in the card, whose variant of it, the firmware, the "
         "antennas, the daemon and the kernel. And they were not asked to scan alike, so what "

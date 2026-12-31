@@ -822,6 +822,17 @@ def during(began: datetime | None, ended: datetime | None) -> str:
     return f"{said} to {ended:{'%H:%M:%S' if ended.date() == began.date() else '%m-%d %H:%M:%S'}}"
 
 
+def by_whom(sources: Iterable[Source]) -> str:
+    """Who walked, as they said themselves when they set out, and who the walk is from, as whoever
+    put it in the map did, or nothing where nobody said."""
+    every = list(sources)
+    each = (
+        ("walked", {who for one in every for who in one.walkers}),
+        ("given", {who for one in every for who in one.given_by}),
+    )
+    return ", ".join(f"{how} by {listed(sorted(map(shown, who)))}" for how, who in each if who)
+
+
 def _corner_left(one: MapPass) -> str:
     """The street that a pass came from, or the mark where that is no corner of its street."""
     mark = one.came_from
@@ -910,9 +921,9 @@ def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str
         if len(one.logs) > 1:
             many = f"{len(one.logs)} logs of the same walk, made at once: it counts as one"
             lines.append(filled(many, "    "))
-        given = sorted({shown(who) for source in one.sources for who in source.given_by})
-        if given:
-            lines.append(filled(f"given by {listed(given)}", "    "))
+        who = by_whom(one.sources)
+        if who:
+            lines.append(filled(who, "    "))
         if all(source.says_nothing for source in one.sources):
             unsaid = "the map does not say where it came from, which --map-upgrade finds out"
             lines.append(filled(unsaid, "    "))

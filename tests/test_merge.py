@@ -1790,6 +1790,16 @@ def test_the_command_puts_maps_together_and_says_what_came_of_each(walk, tmp_pat
   the map had, and heard 31 access points on those, all of which had been heard there
   before.
   The map has 2 walks and 66 fingerprints now.
+
+2026-09-05T17:00:10-03:00/3f9a2c1d, given by María José
+  There is no telling whether a corner of its notebook was noted late, which takes 6
+  blocks with coordinates on both of their corners. What others heard has the walk at 3 of
+  them when its notebook does.
+
+2026-09-06T17:00:10-03:00/00000000, given by María José
+  There is no telling whether a corner of its notebook was noted late, which takes 6
+  blocks with coordinates on both of their corners. What others heard has the walk at 3 of
+  them when its notebook does.
 """
     )
     said = " ".join(said_by(capsys, *command, right, "--replace").split())
@@ -2293,11 +2303,12 @@ def test_the_command_that_adds_a_walk_says_what_the_map_makes_of_it(walk, tmp_pa
     mapa, laptop = walk("lunes"), "0" * 31 + "3"
     walk("laptop", outing=laptop)
     add = ("--map-add", tmp_path / "paseo-1.jsonl", tmp_path / "laptop.txt")
-    added, told = said_by(capsys, "--map", mapa, *add).split("\n\n")
+    added, told, corners = said_by(capsys, "--map", mapa, *add).split("\n\n")
     assert added.startswith("33 fingerprints from the outing of ")
+    assert " ".join(corners.split()).startswith("There is no telling whether a corner of ")
     assert told == (
-        f"{laptop[:8]} and {NAME[:8]} are two logs of one walk, made at once: it counts as one.\n"
+        f"{laptop[:8]} and {NAME[:8]} are two logs of one walk, made at once: it counts as one."
     )
-    # Of the first walk of a map there is nothing else to say.
+    # Of the first walk of a map there is nothing to say but of its corners.
     alone = said_by(capsys, "--map", tmp_path / "sola.jsonl", *add)
-    assert alone.startswith("33 fingerprints") and alone.count("\n") == 1
+    assert alone.startswith("33 fingerprints") and alone.split("\n\n")[1:] == [corners]
