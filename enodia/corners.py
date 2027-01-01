@@ -64,7 +64,7 @@ from enodia.fingerprint import (
 )
 from enodia.geocode import left_alone, read_crossings
 from enodia.netlog import counted, outing_shown, shown
-from enodia.noted import Noted, corners_noted, leg_of
+from enodia.noted import Noted, corners_noted
 from enodia.reconcile import (
     NotebookError,
     Reconciliation,
@@ -77,7 +77,7 @@ from enodia.reconcile import (
     notebook_in,
     read_notebook,
 )
-from enodia.same import in_the_words_of, made_beside, on_the_ground
+from enodia.same import in_the_words_of, leg_of, made_beside, on_the_ground
 from enodia.sources import FileRead, Source, file_called
 from enodia.streets import nearest_point
 from enodia.system import made_whole

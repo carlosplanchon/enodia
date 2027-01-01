@@ -24,6 +24,7 @@ the same (`_each_pass_once`).
 
 from __future__ import annotations
 
+import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -31,7 +32,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from itertools import combinations, pairwise
 from math import cos, inf, radians
-from statistics import fmean
+from statistics import fmean, median
 from typing import TYPE_CHECKING, NamedTuple
 
 from enodia.reconcile import canonical, folded, is_stop, named
@@ -71,6 +72,16 @@ LEAST_AT_ONCE = 5
 # map has how far along each scan is to four digits, and when the walk was at an end of the block
 # comes out of that some tenths of a second sooner or later.
 OVER_BY_S = 1.0
+# A scan that does not say which way the walk was going is of the time down a block that has it at
+# that place no longer than this before or after. Two notebooks have a corner some seconds apart.
+APART_S = 30.0
+# And it takes two scans no nearer to one another than this to say which way that was.
+FURTHER_M = 5.0
+# How long it takes to go down a block where nothing of the walk says: a hundred metres on foot.
+A_BLOCK_S = 80.0
+
+# Which block of its notebook a fingerprint is on is the last of what its walk is called.
+LEG = re.compile(r"#(\d+)$")
 
 # What a corner of others is called next to one of the same name in a notebook, where the two are
 # two places (`in_the_words_of`).
@@ -116,7 +127,7 @@ def as_one(
     what its owner calls it and not by what somebody does whose walk they were given.
     """
     corners = Corners(prints, sources)
-    return one_walk_each([corners.placed(one) for one in prints])
+    return one_walk_each([corners.placed(one) for one in prints], corners)
 
 
 # --- Which corner is which -----------------------------------------------------
@@ -468,7 +479,7 @@ class Corners:
         parts = self._parts[notebook_of(said), said.walk, place.key]
         if not parts:
             return said
-        at = sum(place.fraction > part.first for part in parts[1:])
+        at = _which_of(parts, place)
         part = parts[at]
         long = part.last - part.first
         start, end, fraction = canonical(part.start, part.end, (place.fraction - part.first) / long)
@@ -478,6 +489,17 @@ class Corners:
         walk = said.walk if len(parts) == 1 or not said.walk else f"{said.walk}/{at + 1}"
         return replace(said, place=there, walk=walk, written=said)
 
+    def share_of(self, one: Fingerprint) -> float:
+        """How much of the block that its notebook has a fingerprint on the one of the map is, and
+        less than nought where the map has that from its other end."""
+        said = one.as_written
+        parts = self._parts[notebook_of(said), said.walk, said.place.key]
+        if not parts:
+            return 1.0
+        part = parts[_which_of(parts, said.place)]
+        share = part.last - part.first
+        return share if folded(part.start) <= folded(part.end) else -share
+
     def noted(self) -> dict[Corner, dict[str, str]]:
         """What each notebook that has a corner calls it, for each of those of the map."""
         found: dict[Corner, dict[str, str]] = {}
@@ -486,6 +508,11 @@ class Corners:
                 corner = self._corners[self._first[at]]
                 found.setdefault(corner, {})[notebook] = self._words[name, notebook]
         return found
+
+
+def _which_of(parts: Sequence[_Part], place: Place) -> int:
+    """Which of the parts of a block a place on it is on."""
+    return sum(place.fraction > part.first for part in parts[1:])
 
 
 def _by_place(said: Iterable[_Said]) -> list[list[_Said]]:
@@ -520,6 +547,12 @@ def _told_apart(name: str, where: _Where, taken: Collection[str]) -> str:
         if folded(said) not in taken:
             break
     return said
+
+
+def leg_of(one: Fingerprint) -> int | None:
+    """Which block of its notebook a fingerprint is on, counted from nought."""
+    leg = LEG.search(one.as_written.walk)
+    return None if leg is None else int(leg[1])
 
 
 def notebook_of(one: Fingerprint) -> str:
@@ -597,7 +630,7 @@ def in_the_words_of(own: Sequence[Fingerprint], others: Sequence[Fingerprint]) -
         return said
 
     found = []
-    for one in one_walk_each([corners.placed(each) for each in others]):
+    for one in one_walk_each([corners.placed(each) for each in others], corners):
         place = one.place
         first, second = map(called, place.stretch)
         start, end, fraction = canonical(first, second, place.fraction)
@@ -628,8 +661,9 @@ class _Names:
             self._other[second] = first
 
 
-def one_walk_each(prints: Sequence[Fingerprint]) -> list[Fingerprint]:
-    """The fingerprints of a map with each walk in it once, by whatever names it has.
+def one_walk_each(prints: Sequence[Fingerprint], corners: Corners) -> list[Fingerprint]:
+    """The fingerprints of a map with each walk in it once, by whatever names it has, given where
+    they are by the corners of that map.
 
     A walk goes by two where each half of it had a notebook of its own, or where two maps were
     put together and the better of its two notebooks began at a later corner (`enodia.merge`).
@@ -642,7 +676,7 @@ def one_walk_each(prints: Sequence[Fingerprint]) -> list[Fingerprint]:
     Two people who set out together and part are two walks. What they went down together is one
     pass, all the same, and each of the others is one for each.
     """
-    prints = _each_pass_once(prints)
+    prints = _each_pass_once(prints, corners)
     recordings: dict[str, list[Fingerprint]] = {}
     outings, walks = _Names(), _Names()
     for one in prints:
@@ -677,42 +711,54 @@ class _Down(NamedTuple):
     notebook: str
     first: float  # when the first of those scans was taken, by the clock
     last: float  # and the last
-    began: float  # and from when to when they say that the walk was on the block
-    ended: float
-    way: int  # 1 from the end that a map has first to the other, -1 back, 0 where they do not say
-
-    @classmethod
-    def of(cls, notebook: str, scans: _Timed) -> _Down:
-        """A notebook has somebody go down a block at one pace, or near it, so the first scan there
-        and the last say when they were at each of its ends."""
-        (began, one), (ended, other) = scans[0], scans[-1]
-        first, last, start = began.timestamp(), ended.timestamp(), one.place.fraction
-        gone = other.place.fraction - start
-        if not gone or first == last:  # two scans of one second can be some metres apart
-            return cls(notebook, first, last, first, last, 0)
-        whole = (last - first) / gone  # less than nought where it was walked from the other end
-        ends = first - start * whole, first + (1 - start) * whole
-        return cls(notebook, first, last, min(ends), max(ends), 1 if gone > 0 else -1)
+    here: float  # how far down the block the first was, from the end that a map has first
+    there: float  # and the last
+    way: int  # 1 from that end to the other, -1 back, 0 where nothing says
+    takes: float  # how many seconds it takes to go down all of it, or nought where nothing says
 
     def apart(self, other: _Down) -> float:
         """How long there is between the scans of the one and those of the other."""
         return max(self.first - other.last, other.first - self.last)
 
-    def until(self, other: _Down) -> float:
-        """How long there is from when the one is over to when the other begins, and less than
-        nought where both have somebody on the block at once."""
-        return max(self.began - other.ended, other.began - self.ended)
+    def on_it(self, takes: float) -> tuple[float, float]:
+        """From when to when somebody was on the block that takes so long to go down it, and was
+        where these scans are when they were made."""
+        here, there = (self.here, self.there) if self.way > 0 else (1 - self.here, 1 - self.there)
+        return self.first - here * takes, self.last + (1 - there) * takes
 
-    def is_another(self, other: _Down) -> bool:
-        """Whether two of these can be no one time down the block: a notebook that has both counted
-        two, and so are one each way, and one that was over before the other began."""
-        if self.notebook == other.notebook:
+    def is_another(self, other: _Down, usual: float) -> bool:
+        """Whether two of these can be no one time down the block, which takes as long as `usual`
+        where neither of them says.
+
+        A notebook that has both counted two, and so are one each way. So are two the same way,
+        where the one was over before the other began. One that does not say the way is of the time
+        that the other has if it was made during that, or if somebody who goes at that pace gets
+        from where the one was last to where the other was first in the time that there is between
+        the two, give or take `APART_S`. Otherwise it was made on the way back, or when somebody
+        came by again. It went with the nearest that had no other scan of the walk in between, and
+        in a map of one street that can be a turn round the block before.
+        """
+        if self.notebook == other.notebook or self.way * other.way < 0:
             return True
-        both_say = self.way and other.way
-        return bool(both_say and (self.way != other.way or self.until(other) >= -OVER_BY_S))
+        takes = self.takes or other.takes or usual
+        if self.way and other.way:
+            ours, theirs = self.on_it(self.takes or takes), other.on_it(other.takes or takes)
+            return _at_once(ours, theirs) <= OVER_BY_S
+        if _at_once(self.on_it(self.takes), other.on_it(other.takes)) >= 0:
+            return False
+        before, after = sorted((self, other), key=lambda one: one.first)
+        further = (after.here - before.there) * takes
+        ways = {self.way or other.way} - {0} or {1, -1}
+        return all(abs(self.apart(other) - way * further) > APART_S for way in ways)
 
 
-def _each_pass_once(prints: Sequence[Fingerprint]) -> Sequence[Fingerprint]:
+def _at_once(one: tuple[float, float], other: tuple[float, float]) -> float:
+    """How long two stretches of time have in common, and less than nought of two that have a
+    while in between."""
+    return min(one[1], other[1]) - max(one[0], other[0])
+
+
+def _each_pass_once(prints: Sequence[Fingerprint], corners: Corners) -> Sequence[Fingerprint]:
     """The fingerprints of a map with each time that a walk went down a block by a name of its own.
 
     A pass goes by its number in the notebook, and two notebooks of one walk do not count alike.
@@ -723,8 +769,7 @@ def _each_pass_once(prints: Sequence[Fingerprint]) -> Sequence[Fingerprint]:
 
     The passes of such a walk go by the order that they were made in. Two notebooks have one where
     they have it on the same block and going the same way, and each has somebody there when the
-    other does. Of a single scan there is no telling the way, so it is of whatever there is on that
-    block right before it or right after. The nearest go together first, and never two of which
+    other does (`_Down.is_another`). The nearest go together first, and never two of which
     something says that they are another time each.
     """
     recordings: dict[str, dict[_Block, list[Fingerprint]]] = {}
@@ -739,7 +784,7 @@ def _each_pass_once(prints: Sequence[Fingerprint]) -> Sequence[Fingerprint]:
         if len(notebooks) == 1 and len(walks) == len(blocks):
             continue
         outing = min(one.as_written.outing for some in blocks.values() for one in some)
-        for number, some in enumerate(_passes_of(blocks)):
+        for number, some in enumerate(_passes_of(blocks, corners)):
             names.update(dict.fromkeys(some, f"{outing}#{number}"))
     found = []
     for one in prints if names else ():
@@ -748,39 +793,120 @@ def _each_pass_once(prints: Sequence[Fingerprint]) -> Sequence[Fingerprint]:
     return found or prints
 
 
-def _passes_of(blocks: Mapping[_Block, Iterable[Fingerprint]]) -> list[set[_Block]]:
+def _passes_of(
+    blocks: Mapping[_Block, Iterable[Fingerprint]], corners: Corners
+) -> list[set[_Block]]:
     """The times that one walk went down a block, in the order that they were made, each as what
     the notebooks that have it have of it."""
-    scans = {block: _in_order(some) for block, some in blocks.items()}
-    down = {block: _Down.of(block[0], some) for block, some in scans.items() if some}
-    times = sorted(when.timestamp() for some in scans.values() for when, _ in some)
+    down = _times_down(blocks, corners)
+    usual = median([one.takes for one in down.values() if one.takes] or [A_BLOCK_S])
     there: dict[tuple[str, str], list[_Block]] = {}
     for block in sorted(down):
         there.setdefault(block[2], []).append(block)
-
-    def are_near(one: _Down, other: _Down) -> bool:
-        """Whether both have somebody on the block at once, or the one goes on where the other
-        leaves off: with no scan of the walk in between, whatever that would be on."""
-        before, after = sorted((one, other), key=lambda each: each.first)
-        return one.until(other) < 0 or (
-            bisect_right(times, before.last) >= bisect_left(times, after.first)
-        )
-
     near = sorted(
         (down[one].apart(down[other]), one, other)
         for some in there.values()
         for one, other in combinations(some, 2)
-        if not down[one].is_another(down[other]) and are_near(down[one], down[other])
+        if not down[one].is_another(down[other], usual)
     )
     passes = {block: {block} for block in blocks}
     for _, one, other in near:
         ours, theirs = passes[one], passes[other]
-        if not any(down[each].is_another(down[that]) for each in ours for that in theirs):
+        if not any(down[each].is_another(down[that], usual) for each in ours for that in theirs):
             ours |= theirs
             passes.update(dict.fromkeys(theirs, ours))
     began = {block: down[block].first if block in down else inf for block in blocks}
     each_once = {min(some): some for some in passes.values()}.values()
     return sorted(each_once, key=lambda some: min((began[block], block) for block in some))
+
+
+def _times_down(
+    blocks: Mapping[_Block, Iterable[Fingerprint]], corners: Corners
+) -> dict[_Block, _Down]:
+    """Each time that a walk went down a block of the map as each of its notebooks has it, where
+    the scans on it say when they were."""
+    scans = {block: timed for block, some in blocks.items() if (timed := _in_order(some))}
+    legs: dict[_Block, list[Fingerprint]] = {}  # each block as the notebook has it
+    for (notebook, *_), timed in scans.items():
+        for _, one in timed:
+            said = one.as_written
+            legs.setdefault((notebook, said.walk, said.place.key), []).append(one)
+    takes = {leg: _seconds_down(_in_order(some)) for leg, some in legs.items()}
+    ways = _ways_gone(takes, {leg: leg_of(some[0]) for leg, some in legs.items()})
+    down = {}
+    for block, timed in scans.items():
+        (first, one), (last, other) = timed[0], timed[-1]
+        said, share = one.as_written, corners.share_of(one)
+        leg = block[0], said.walk, said.place.key
+        down[block] = _Down(
+            notebook=block[0],
+            first=first.timestamp(),
+            last=last.timestamp(),
+            here=one.place.fraction,
+            there=other.place.fraction,
+            way=ways[leg] if share > 0 else -ways[leg],
+            takes=abs(takes[leg] * share),
+        )
+    return down
+
+
+def _seconds_down(timed: _Timed) -> float:
+    """How long a block of a notebook takes from its first name to the other, and less than nought
+    where it was gone down from the other, or nought where the scans on it do not say.
+
+    A notebook has somebody go down a block at one pace, or near it, so the first scan there and
+    the last say so. Not where the one is hardly further down than the other, since a GPS has
+    whoever waits at a corner going some metres to and fro.
+    """
+    (began, one), (ended, other) = timed[0], timed[-1]
+    first, last = one.as_written.place, other.as_written.place
+    further = last.fraction - first.fraction
+    metres = abs(further) * (first.length_m or BLOCK_M)
+    return (ended - began).total_seconds() / further if metres >= FURTHER_M else 0.0
+
+
+def _ways_gone(
+    takes: Mapping[_Block, float], numbers: Mapping[_Block, int | None]
+) -> dict[_Block, int]:
+    """Which way each block of some notebooks was gone down, given how long it takes and which of
+    its notebook it is: 1 from its first name to the other, -1 back, 0 where nothing says.
+
+    A notebook is its corners one after another, and a block goes from one to the next. So two
+    blocks in a row went by way of the corner that they have in common, and where it is known
+    which way one of them was so it is of the ones beside it. A single scan says nothing of that by
+    itself, and one of the way back went with the way there.
+    """
+    ways = {leg: (one > 0) - (one < 0) for leg, one in takes.items()}
+    numbered: dict[str, dict[int, list[_Block]]] = {}
+    for leg, number in numbers.items():
+        if number is not None:
+            numbered.setdefault(leg[0], {}).setdefault(number, []).append(leg)
+    for several in numbered.values():
+        # Of a map that does not say which notebook it was by two can have a block of one number.
+        own = {n: leg for n, (leg, *others) in sorted(several.items()) if not others}
+        at: dict[int, str] = {}  # the corner that each goes from, and the one before it goes to
+        for number, leg in own.items():
+            if ways[leg]:
+                at[number], at[number + 1] = leg[2][:: ways[leg]]
+        for number, (*_, names) in own.items():
+            common = {*names} & {*own[number + 1][2]} if number + 1 in own else set()
+            if len(common) == 1:
+                (at[number + 1],) = common
+        for number in own:
+            if number in at:
+                at.setdefault(number + 1, _the_other(own[number][2], at[number]))
+        for number in reversed(own):
+            if number + 1 in at:
+                at.setdefault(number, _the_other(own[number][2], at[number + 1]))
+        for number, leg in own.items():
+            if number in at and not is_stop(*leg[2]):  # which goes no way
+                ways[leg] = 1 if at[number] == leg[2][0] else -1
+    return ways
+
+
+def _the_other(names: tuple[str, str], corner: str) -> str:
+    """The corner of a block that is not that one of it."""
+    return names[1] if corner == names[0] else names[0]
 
 
 def made_beside(

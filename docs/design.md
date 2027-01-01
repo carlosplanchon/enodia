@@ -3185,7 +3185,7 @@ A scan is set against what was heard around one point of a pass ([one walk, one
 look](#one-walk-one-look)). Where the two notebooks met that was of both blocks, and five seconds
 past the corner the answer was still on the block before it. In maps made at random of one walk by
 two notebooks or three, where it is known which time down which block each scan was of, 849 of the
-1,034 times down a block with scans by more than one notebook went by two numbers, and 110 numbers
+969 times down a block with scans by more than one notebook went by two numbers, and 110 numbers
 were of two blocks.
 
 A number says nothing outside of its notebook, so the passes of such a walk are numbered when the
@@ -3194,21 +3194,48 @@ block, going the same way, with somebody there by the one when there is by the o
 by one of the two, so when somebody was there is worked out from the first and the last that each of
 them has, at the pace between those. The way is what tells the most. People turn round at a corner,
 and the end of the way there and the beginning of the way back are on one block, five seconds apart:
-without it 177 names were of two times down a block. With it they are 39, and 37 of those are with a
-card that scans every half a minute or less often. A notebook can have a single scan on a block
-then, which does not say which way it was, and that goes with what is next to it. Three of the 1,034
-still have two names. And the names are the same ones in whatever order the map has its lines.
+without it 177 names were of two times down a block.
+
+A single scan does not say which way it was, and a card that scans every half a minute or less often
+can leave a notebook with one on a block. Nor do two that are less than five metres apart, since a
+GPS has whoever waits at a corner going to and fro. For a while such a scan went with what was next
+to it on that block with no other scan of the walk in between, however long that had been. And a map
+of one street, as `--map-split --on` leaves it, has nothing in between. So where a walk went round a
+block and down that street again, and of the second time there was one scan, that scan was of the
+first, five minutes before, and there was nothing to check the map with.
+
+Which way a scan was is now what the rest of its notebook says. A notebook is its corners one after
+another, so the one that two blocks in a row have in common is where the walk went from the one to
+the other, and where it is known which way a block was gone down so it is of the ones beside it.
+Where nothing says it, the scan is of a time down the block that was going on by then, or of one
+that is as far from it in time as somebody at that pace takes to get from the one to the other. That
+is give or take half a minute, since two people do not note a corner at the same second. Otherwise
+it is of another time. In those maps, and in what is left of each with one street, with one block or
+with a quarter of the scans, these are the names that were of two times down a block and the times
+that had two names:
+
+| What the map has | Names of two times, before | now | Times with two names, before | now |
+|---|---|---|---|---|
+| the whole walk | 39 | 2 | 3 | 6 |
+| one street of it | 27 | 1 | 1 | 4 |
+| one block of it | 13 | 0 | 0 | 1 |
+| a quarter of its scans | 98 | 7 | 5 | 4 |
+
+What is left is mostly a single scan less than half a minute from where somebody turned round, with
+nothing to say which way it was, or a notebook that does not have the corner that they turned at.
+And the names are the same ones in whatever order the map has its lines.
 
 The ones with the least time between their scans go together first. For a while it was the ones that
 had the most time on the block in common. But whoever waits some steps into a block hardly moves,
 and at that pace is at the end of it an hour later, so what the wait had the most in common with was
 the next time that they went down it.
 
-What was heard around a point is what the card heard there, whichever notebook has each scan. By one
-notebook at a time, what is around the place where the two meet is two looks of fewer scans each.
-With two notebooks of the third outing of Dolores that say the same and have three scans each in
-turns, 17 of 279 scans of the second outing had the answer then that they have with one notebook.
-With the scans of both in one look, all of them do.
+What was heard around a point is what the card heard there, whichever notebook has each scan. A look
+by one notebook at a time was tried, and no version of Enodia has had it: what is around the place
+where the two meet is two looks of fewer scans each then. With two notebooks of the third outing of
+Dolores that say the same and have three scans each in turns, only 17 of 279 scans of the second
+outing had the answer that they have with one notebook. With the scans of both in one look, as it
+was before the passes were numbered like this and as it is now, all 279 do.
 
 **What nobody knows is said to be so.** What Enodia 0.16.0 or earlier put in a map says nothing of
 how it was placed. It goes in as it was, with a source that says that nothing is known of it, and

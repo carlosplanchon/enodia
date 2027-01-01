@@ -25,7 +25,7 @@ from test_merge import (
     places_of,
     walks_in,
 )
-from test_sources import NAME, NOTEBOOK
+from test_sources import MADE_WITH, NAME, NOTEBOOK, scans
 from test_upgrade import older, said_by
 
 from enodia import cli, split
@@ -739,6 +739,29 @@ def test_the_stretches_that_the_map_has_nothing_on_now_are_told(walk, tmp_path, 
         capsys, "--map", tmp_path / "b.jsonl", *command[2:], tmp_path / "c.jsonl", "--on", "b"
     )
     assert "    20 of its 33 fingerprints on 1 stretch, which the map has nothing on now\n" in said
+
+
+@pytest.mark.parametrize("again", [1, 2])
+def test_a_street_alone_was_gone_down_as_often_as_in_the_map(
+    again, walk, together, tmp_path, capsys
+):
+    # Two people went round a block and down the first street of it again, and of that time the card
+    # had one scan. The street alone has nothing of the turn, and the scan was one more of the first
+    # time down it. So there was nothing to check the map with.
+    went = (
+        "17:00:10 A y B @ -34.900000, -56.200000\n",
+        "17:01:00 A y C @ -34.900000, -56.199000\n",
+        "17:01:50 D y C @ -34.901000, -56.199000\n",
+        "17:02:40 D y B @ -34.901000, -56.200000\n",
+        "17:03:30 A y B @ -34.900000, -56.200000\n",
+        "17:04:20 A y C @ -34.900000, -56.199000\n",
+    )
+    records = scans(**MADE_WITH)
+    mine = walk("mia", "".join(went[:4]), records=records[:42] + records[45 : 45 + again])
+    mapa, part = together(mine, walk("suya", "".join(went[3:]))), tmp_path / "calle.jsonl"
+    said_by(capsys, "--map", mapa, "--map-split", part, "--on", "A")
+    said = said_by(capsys, "--map", part, "--check-map")
+    assert said.startswith(f"Map: {10 + again} fingerprints, 2 walks over 1 stretch, 1 outing.\n")
 
 
 def test_a_wait_at_a_corner_is_no_stretch(walk, tmp_path):

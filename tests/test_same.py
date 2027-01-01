@@ -1245,6 +1245,30 @@ def test_a_block_that_was_gone_down_again_is_another_time_down_it():
     assert passes_in([*once[:8], *half[14:]]) == [(0, 88, (ALFA, BRAVO))]
 
 
+@pytest.mark.parametrize("names", [("una", "otra"), ("otra", "una")], ids=["", "the other way"])
+@pytest.mark.parametrize("nth", [0, 10, 19], ids=["at first", "half way", "at last"])
+def test_one_scan_a_turn_round_the_block_later_is_another_time_down_it(nth, names):
+    # A map of one street, as `--map-split --on` leaves it, has nothing of the turn. One scan does
+    # not say which way it was, and with no other of the walk in between the two went together, five
+    # minutes apart.
+    square = [("Rubio y Alfa", A), ("Rubio y Bravo", B), ("Sosa y Bravo", (100, 100))]
+    corners = each_80_s([*square, ("Sosa y Alfa", (0, 100)), *square[:2]])
+    log = walk([(name, at) for name, at, _ in corners])
+    once = by_notebook(log, names[0], *corners[:2])
+    alone = by_notebook(log, names[1], *corners[4:])[nth]
+    assert passes_in([*once, alone]) == [
+        (0, 80, (ALFA, BRAVO)),
+        (320 + 4 * nth, 320 + 4 * nth, (ALFA, BRAVO)),
+    ]
+    # And so it is where one scan is all that there is of each of the two.
+    assert len(passes_in([once[nth], alone])) == 2
+    # With one that was made while the other had somebody on the block there is one time down it, or
+    # some seconds later, at the corner that the other has the walk at by then.
+    late = by_notebook(log, names[1], corners[0], (*corners[1][:2], 100), corners[2])
+    for at in (5, 20, 24):
+        assert len(passes_in([*once, late[at]])) == 1
+
+
 @pytest.mark.parametrize("took", [71, 73, 77, 79, 83])
 def test_a_block_that_one_notebook_has_a_place_behind_is_another_time_down_it(took):
     # With a name out of its place every one after it is at the corner before, so the block that
@@ -1313,6 +1337,179 @@ def test_a_scan_alone_is_of_the_time_that_is_next_to_it():
     assert found[0][-1] == found[-1][-1] == (ALFA, BRAVO) and len(found) == 4
 
 
+@pytest.mark.parametrize("far", ["Rubio y Charlie", "Avenida y Charlie"])
+def test_one_scan_goes_the_way_that_its_notebook_goes_on_from_there(far):
+    # Right after the corner where somebody turned round, and the notebook that has it has no more
+    # of that block. It has one scan of the next, and the two have a corner in common, so the walk
+    # was on its way to that one and not on the way there, which another notebook has. Whatever it
+    # calls the far corner, where it was once more: by that name the block has its ends the other
+    # way round.
+    twice = [*THERE_AND_BACK, *ALONG[1:]]
+    log, corners = walk(twice), each_80_s(twice)
+    mine = by_notebook(log, "ida", *corners[:3])
+    theirs = by_notebook(
+        log, "vuelta", *((far if name == ALONG[2][0] else name, *of) for name, *of in corners[2:])
+    )
+    assert theirs[1].place.key == tuple(sorted((folded(far), BRAVO)))
+    again = (400, 476, (BRAVO, CHARLIE))
+    assert passes_in([*mine[:-1], theirs[1], theirs[25], *theirs[60:]]) == [
+        (0, 76, (ALFA, BRAVO)),
+        (80, 156, (BRAVO, CHARLIE)),
+        (164, 164, (BRAVO, CHARLIE)),
+        (260, 260, (ALFA, BRAVO)),
+        again,
+    ]
+    # With nothing of the next block it could be of the one or of the other.
+    assert passes_in([*mine[:-1], theirs[1], *theirs[60:]]) == [
+        (0, 76, (ALFA, BRAVO)),
+        (80, 164, (BRAVO, CHARLIE)),
+        again,
+    ]
+
+
+@pytest.mark.parametrize("beside", [10, 70], ids=["before", "after"])
+def test_the_way_of_one_block_is_that_of_the_ones_beside_it(beside):
+    # One notebook has a scan of the way there and one of the way back. The two blocks have both of
+    # their corners in common, and which way each of them was is told by the one before or the one
+    # after. The other has the turn twelve seconds later, so the one of the way back is right after
+    # the last that it has of the way there, and nearer to that than the one that is of it.
+    log, corners = walk(THERE_AND_BACK), each_80_s(THERE_AND_BACK)
+    (name, at, turned), rest = corners[2], corners[3:]
+    mine = by_notebook(log, "mia", *corners)
+    theirs = by_notebook(log, "suya", *corners[:2], (name, at, turned + 12), *rest)
+    found = passes_in([mine[22], *theirs[36:43], mine[43], mine[beside]])
+    there, back = (88, 168, (BRAVO, CHARLIE)), (172, 172, (BRAVO, CHARLIE))
+    assert found == sorted([there, back, (4 * beside, 4 * beside, (ALFA, BRAVO))])
+    # And by one more scan of the way there, where there is nothing of the blocks beside the two.
+    assert passes_in([mine[22], mine[30], *theirs[36:43], mine[43]]) == [there, back]
+
+
+def test_two_blocks_of_one_number_say_nothing_of_the_ones_beside_them():
+    # A map from before they were said does not say which notebook a scan is by, and two that begin
+    # at once have a block of each number. Next to the second of the one, the third of the other
+    # was gone down from a corner that it was gone down to, or not, by which the map had first.
+    log = walk(THERE_AND_BACK)
+    alfa, bravo, charlie, again, back = each_80_s(THERE_AND_BACK)
+    whole = by_notebook(log, "", alfa, bravo, charlie, again, back)
+    short = by_notebook(log, "", alfa, KIOSK, bravo)
+    other = by_notebook(log, "", bravo, charlie)
+    prints = [*short, *other[1:10], whole[30], *other[11:20], whole[47]]
+    assert short[-1].walk == whole[30].walk
+    for both in (prints, prints[::-1]):
+        assert [(began, ended) for began, ended, _ in passes_in(both)][2:] == [
+            (84, 156),
+            (188, 188),
+        ]
+
+
+def test_two_blocks_in_a_row_that_say_two_things_of_a_corner_say_the_same_in_any_order():
+    # There and back, and a GPS that has the first steps back going on the way there. By the one
+    # block the walk was at the far corner in between and by the other at the near one. It was the
+    # one or the other by which of the two blocks the map has first, and the passes with it.
+    log, corners = walk(THERE_AND_BACK), each_80_s(THERE_AND_BACK)
+    mine, both = by_notebook(log, "mia", *corners), by_notebook(log, "suya", *corners)
+    for at, share in ((22, None), (30, None), (41, 0.90), (43, 0.97)):
+        there = mine[at].place
+        both[at] = replace(mine[at], place=replace(there, fraction=share or there.fraction))
+    assert passes_in(both) == passes_in(both[::-1])
+
+
+def test_each_part_of_a_block_goes_the_way_that_all_of_it_does():
+    # On the way back the one that goes on did not note the corner half way, and has one scan to
+    # each side of it. By itself the first could be one more of the way there.
+    log = walk(THERE_AND_BACK)
+    alfa, bravo, charlie, _, back = each_80_s(THERE_AND_BACK)
+    mine = by_notebook(log, "ida", alfa, bravo, charlie)
+    theirs = by_notebook(log, "vuelta", charlie, back)
+    found = passes_in([*mine[:-1], theirs[1], theirs[30]])
+    assert [(began, ended) for began, ended, _ in found] == [
+        (0, 76),
+        (80, 156),
+        (164, 164),
+        (280, 280),
+    ]
+
+
+def test_whoever_waits_at_a_corner_goes_no_way_by_their_gps():
+    # The one that goes on has the corner sixteen seconds later, and somebody who waits at it, whom
+    # the GPS has a metre further back each time. That was the way back, and another time down it.
+    log, (alfa, bravo, charlie) = walk(ALONG), each_80_s(ALONG)
+    mine = by_notebook(log, "mia", alfa, bravo)
+    waiting = []
+    for nth, one in enumerate(by_notebook(log, "suya", alfa, (*bravo[:2], 96), charlie)[21:24]):
+        lat, lon = where(99 - nth, 0)
+        place = replace(one.place, fraction=0.99 - nth / 100, lat=lat, lon=lon)
+        waiting.append(replace(one, place=place))
+    assert passes_in([*mine, *waiting]) == [(0, 92, (ALFA, BRAVO))]
+
+
+@pytest.mark.parametrize(("long", "after"), [(100, 20), (200, 16)])
+def test_one_scan_on_the_way_back_is_not_of_the_way_there(long, after):
+    # Right after the other notebook leaves off, and no further from there than two notebooks can
+    # have a corner apart. But by then the walk would be past it, and it is further back than it
+    # was. How far that is goes by how long that very block takes, and not by the one before it.
+    street = [("Sosa y Alfa", (0, 100)), ("Rubio y Alfa", A), ("Rubio y Bravo", (long, 0))]
+    log, turned = walk([*street, street[1]]), 80 + 0.8 * long
+    corners = [(*corner, when) for corner, when in zip(street, (0, 80, turned), strict=True)]
+    mine = by_notebook(log, "ida", *corners)
+    theirs = by_notebook(log, "vuelta", corners[2], (*street[1], turned + 0.8 * long))
+    back = theirs[after // 4]
+    assert passes_in([*mine[:-1], back])[1:] == [
+        (80, turned - 4, (ALFA, BRAVO)),
+        (turned + after, turned + after, (ALFA, BRAVO)),
+    ]
+
+
+def test_half_of_a_block_takes_half_as_long():
+    # One of them has nothing of the corner half way, and by all of its block the second half took
+    # as long as the two do. So its walk was still there when the other has it on the way back.
+    log = walk(THERE_AND_BACK)
+    alfa, bravo, charlie, again, _ = each_80_s(THERE_AND_BACK)
+    mine, theirs = (
+        by_notebook(log, "ida", alfa, charlie),
+        by_notebook(log, "vuelta", charlie, again),
+    )
+    first = by_notebook(log, "otra", alfa, bravo)[:3]
+    found = passes_in([*first, *mine[3:22], theirs[10]])
+    assert [(began, ended) for began, ended, _ in found] == [(0, 80), (84, 84), (200, 200)]
+
+
+def test_a_few_steps_back_down_a_long_block_are_the_way_back():
+    # Some thirty metres of it, which is hardly any of a block of a kilometre. By how much of the
+    # block that was they said no way, and right after the corner it was one more of the way there.
+    road = [("Ruta y Alfa", A), ("Ruta y Bravo", (1000, 0)), ("Ruta y Alfa", A)]
+    log, corners = walk(road), [(*corner, 800 * nth) for nth, corner in enumerate(road)]
+    mine, theirs = by_notebook(log, "ida", *corners[:2]), by_notebook(log, "vuelta", *corners[1:])
+    back = theirs[1:8]
+    assert 0.95 < back[-1].place.fraction < back[0].place.fraction < 1
+    assert [(began, ended) for began, ended, _ in passes_in([*mine[:-1], *back])] == [
+        (0, 796),
+        (804, 828),
+    ]
+
+
+@pytest.mark.parametrize("takes", [10, 80], ids=["by car", "on foot"])
+@pytest.mark.parametrize("street", [ALONG, ALONG[::-1]], ids=["there", "back"])
+def test_two_scans_alone_are_of_one_time_down_a_block_at_the_pace_of_the_walk(street, takes):
+    # Of the last block each notebook has one scan, at one end of it and at the other. Neither says
+    # which way it was nor how long that takes, and the rest of the walk says how long.
+    row = [("Rubio y Lejos", (0, -400)), ("Rubio y Cerca", (0, -300)), *street]
+    log = [
+        replace(one, time=NOON + timedelta(seconds=nth * takes / 10), cycle=nth + 1)
+        for nth, one in enumerate(walk(row[:2], every=8) + walk(street, every=8))
+    ]
+    corners = [(name, at, takes * nth) for nth, (name, at) in enumerate(street, 1)]
+    first = by_notebook(
+        log, "otra", *((name, at, takes * n) for n, (name, at) in enumerate(row[:2]))
+    )
+    mine, theirs = (by_notebook(log, name, *corners[1:]) for name in ("mia", "suya"))
+    found = passes_in([*first[:10], mine[1], theirs[9]])
+    assert [(began, ended) for began, ended, _ in found] == [
+        (0, 0.9 * takes),
+        (2.1 * takes, 2.9 * takes),
+    ]
+
+
 @pytest.mark.parametrize("back", [-0.02, 0.02])
 def test_two_scans_of_one_second_do_not_say_which_way_it_was(back):
     # Two cards, or a GPS that has them some metres apart. By those two alone it was gone down one
@@ -1375,14 +1572,39 @@ def test_somebody_who_waits_on_a_block_is_on_it_that_time():
     assert times == [(4, 76), (80, 156), (160, 236), (240, 316), (320, 396)]
 
 
-def test_a_stop_is_one_by_two_notebooks():
+@pytest.mark.parametrize("until", [120, 200])
+def test_a_stop_is_one_by_two_notebooks(until):
+    # Where each has more than half a minute of it they are no further apart than that is long.
     log, (alfa, bravo, charlie) = walk(LONGER), each_80_s(ALONG)
-    mine = by_notebook(log, "mia", alfa, bravo, (*bravo[:2], 120))
-    theirs = by_notebook(log, "suya", alfa, bravo, (*bravo[:2], 140), (*charlie[:2], 220))
+    mine = by_notebook(log, "mia", alfa, bravo, (*bravo[:2], until))
+    theirs = by_notebook(log, "suya", alfa, bravo, (*bravo[:2], 260), (*charlie[:2], 300))
     assert passes_in(put_together(mine, theirs)) == [
         (0, 76, (ALFA, BRAVO)),
-        (80, 136, (BRAVO, BRAVO)),
-        (140, 220, (BRAVO, CHARLIE)),
+        (80, 256, (BRAVO, BRAVO)),
+        (260, 300, (BRAVO, CHARLIE)),
+    ]
+
+
+def test_a_stop_goes_no_way():
+    # Somebody went some steps off and came back to the corner, and each notebook has one of the
+    # two stops there. All of a stop is at its one corner, so nothing of it says how long it took,
+    # and as a block that somebody was going down the first was still on when the second began.
+    log, (alfa, bravo, charlie) = walk(LONGER), each_80_s(ALONG)
+    corners = [
+        alfa,
+        bravo,
+        (*bravo[:2], 100),
+        ("Rubio, el kiosco", (120, 0), 116),
+        (*bravo[:2], 132),
+        (*bravo[:2], 152),
+        (*charlie[:2], 232),
+    ]
+    mine, theirs = by_notebook(log, "mia", *corners), by_notebook(log, "suya", *corners)
+    assert passes_in([*mine[:25], *theirs[33:58]]) == [
+        (0, 76, (ALFA, BRAVO)),
+        (80, 96, (BRAVO, BRAVO)),
+        (132, 148, (BRAVO, BRAVO)),
+        (152, 228, (BRAVO, CHARLIE)),
     ]
 
 

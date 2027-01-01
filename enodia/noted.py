@@ -11,7 +11,6 @@ of a walk whose files are not there (`enodia.corners`).
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -19,10 +18,8 @@ from datetime import datetime, timedelta
 from enodia.fingerprint import Fingerprint, Place
 from enodia.placings import when_of
 from enodia.reconcile import distance_metres, folded, is_stop
-from enodia.same import ends_of
+from enodia.same import ends_of, leg_of
 
-# Which block of its notebook a fingerprint is on is the last of what its walk is called.
-LEG = re.compile(r"#(\d+)$")
 # A map has four decimals of the share of its block that a scan had gone down.
 ROUNDED = 0.00005
 # And six of where it was, which is no further than this from there, in metres.
@@ -83,12 +80,6 @@ def corners_noted(prints: Iterable[Fingerprint]) -> dict[int, CornerNoted]:
             return {}
         corners[at] = found
     return corners
-
-
-def leg_of(one: Fingerprint) -> int | None:
-    """Which block of its notebook a fingerprint is on, counted from nought."""
-    leg = LEG.search(one.as_written.walk)
-    return None if leg is None else int(leg[1])
 
 
 def _both_ends(some: Sequence[Fingerprint]) -> tuple[CornerNoted, CornerNoted] | None:
