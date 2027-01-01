@@ -34,6 +34,7 @@ from enodia.fingerprint import (
     Place,
     add_to_map,
     doubled_walks,
+    locate_scan,
     map_in,
     map_rows,
     outing_token,
@@ -1279,6 +1280,22 @@ def test_with_replace_a_scan_that_theirs_lost_takes_no_other_with_it(note, walk,
     merge_maps(mapa, [theirs], instead=True)
     assert by_cycle(mapa) == by_cycle(theirs)
     assert in_every_order(together, mapa, mine, theirs).read_bytes() == mapa.read_bytes()
+
+
+def test_past_where_two_notebooks_meet_a_scan_is_on_its_own_block(walk, together):
+    # The one with the coordinates has a shop half way down the first block and ends at the second
+    # corner, and the other goes on from there. The second block of each is another, and as one
+    # pass of that number they were one look: five seconds past the corner the answer was on the
+    # way from the shop, where the walk no longer was.
+    first, second, _ = NOTEBOOK.splitlines()
+    shop = "17:01:00 El almacén @ -34.900000, -56.199500"
+    bare = "".join(f"{line.partition(' @')[0]}\n" for line in NOTEBOOK.splitlines())
+    mapa = together(walk("corta", f"{first}\n{shop}\n{second}\n"), walk("larga", bare))
+    known = read_map(mapa)
+    assert [one.walk.rpartition("#")[2] for one in known] == [*"0" * 10, *"1" * 11, *"2" * 12]
+    past = known[21:]
+    assert {one.place.key for one in past} == {("a y c", "a y d")}
+    assert all(locate_scan(known, one.networks).place.key == one.place.key for one in past)
 
 
 @pytest.mark.parametrize("twice", [False, True], ids=["", "cat"])

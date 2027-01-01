@@ -129,8 +129,11 @@ def names_in(prints):
 def told(prints):
     """What a map says, whatever order it says it in."""
     return sorted(
-        (one.as_written.outing, str(one.time), one.cycle, one.outing, one.walk, one.place)
-        for one in prints
+        (
+            (one.as_written.outing, str(one.time), one.cycle, one.outing, one.walk, one.place)
+            for one in prints
+        ),
+        key=str,
     )
 
 
@@ -1075,6 +1078,424 @@ def test_a_walk_by_two_notebooks_is_one_outing():
     read = as_one(halves)
     assert {one.outing for one in read} == {first}
     assert {one.as_written.outing for one in read} == {first, then}
+
+
+# --- the passes of a walk by two notebooks ---------------------------------------
+
+WENT = "3f9a2b10"  # what the log of these calls itself
+
+
+def by_notebook(log, name, *corners, placed=True, token=WENT):
+    """The scans of a walk that a notebook has a place for, as it has them.
+
+    :param corners: what it calls each, where that is, in metres, and how many seconds into the
+        walk it was noted.
+    """
+    found = []
+    for leg, ((first, here, left), (second, there, got)) in enumerate(pairwise(corners)):
+        for one in log:
+            seconds = (one.time - NOON).total_seconds()
+            if left <= seconds < got or (seconds == got and leg == len(corners) - 2):
+                share = 0.0 if is_stop(first, second) else (seconds - left) / (got - left)
+                start, end, fraction = canonical(first, second, share)
+                east, north = (a + share * (b - a) for a, b in zip(here, there, strict=True))
+                lat, lon = where(east, north) if placed else (None, None)
+                place = Place(start, end, fraction, lat, lon, dist(here, there) or None)
+                found.append((leg, replace(one, place=place, source=name)))
+    outing = f"{found[0][1].time.isoformat()}/{token}"
+    return [replace(one, outing=outing, walk=f"{outing}#{leg}") for leg, one in found]
+
+
+def put_together(*notebooks):
+    """A walk as two maps put together have it, each scan by the first of these that has it."""
+    best = {}
+    for one in (one for prints in notebooks for one in prints):
+        best.setdefault(one.cycle, one)
+    return [best[cycle] for cycle in sorted(best)]
+
+
+def passes_in(prints):
+    """Every time down a block that a map has: from when to when it was, and the block."""
+    found = {}
+    for one in as_one(prints):
+        found.setdefault(one.walk, []).append(one)
+    told = []
+    for some in found.values():
+        seconds = [(one.time - NOON).total_seconds() for one in some]
+        (block,) = keys(some)
+        told.append((min(seconds), max(seconds), block))
+    return sorted(told)
+
+
+def each_80_s(corners):
+    """A notebook that has each of them as far from the next as a block of a hundred metres is."""
+    return [(name, at, 80 * n) for n, (name, at) in enumerate(corners)]
+
+
+ALFA, BRAVO, CHARLIE = (folded(name) for name, _ in ALONG)
+KIOSK = ("el kiosco", (50, 0), 40)
+THERE_AND_BACK = [*ALONG, ALONG[1], ALONG[0]]
+
+
+def test_two_blocks_of_one_number_in_two_notebooks_are_two_passes():
+    # Both begin at one corner, and the better has one more on the first block and ends at the
+    # second. So each has a second block, and the two went by that number. A look past the corner
+    # was of both, and the answer was on the block that the walk was done with.
+    log, corners = walk(ALONG), each_80_s(ALONG)
+    mine = by_notebook(log, "mia", corners[0], KIOSK, corners[1])
+    theirs = by_notebook(log, "suya", *corners)
+    both = put_together(mine, theirs)
+    assert mine[-1].walk == theirs[-1].walk and keys(mine[-1:]) != keys(theirs[-1:])
+    assert passes_in(both) == [
+        (0, 36, (KIOSK[0], ALFA)),
+        (40, 80, (KIOSK[0], BRAVO)),
+        (84, 156, (BRAVO, CHARLIE)),
+    ]
+    read = as_one(both)
+    assert [one.as_written for one in read] == both and map_summary(read).walks == 3
+    # They go by the order that they were made in, and by the name that the walk has.
+    assert list(dict.fromkeys(one.walk for one in read)) == [
+        f"{both[0].outing}#{n}" for n in range(3)
+    ]
+    for one in read[len(mine) :]:
+        assert locate_scan(read, one.networks).place.key == (BRAVO, CHARLIE)
+
+
+@pytest.mark.parametrize("late", [12, 6], ids=["two scans", "one scan"])
+def test_one_time_down_a_block_is_one_by_however_many_notebooks(late):
+    # The better one begins a block later, so its first is the second of the other, which has the
+    # corner that it ends at some seconds later. What was heard between the two was down the same
+    # block, and that one was told to have been gone down twice.
+    log = walk(LONGER[:4])
+    first, second, (name, at, noted), fourth = each_80_s(LONGER[:4])
+    mine = by_notebook(log, "mia", second, (name, at, noted))
+    both = put_together(
+        mine, by_notebook(log, "suya", first, second, (name, at, noted + late), fourth)
+    )
+    blocks = list(pairwise(folded(name) for name, _ in LONGER[:4]))
+    assert passes_in(both) == [
+        (0, 76, blocks[0]),
+        (80, 156 + late, blocks[1]) if late == 12 else (80, 164, blocks[1]),
+        (172 if late == 12 else 168, 236, blocks[2]),
+    ]
+    # It is what one card heard, and one look is of whatever there is of it there.
+    read = as_one(both)
+    assert all(one.walk.startswith(f"{one.outing}#") for one in read)
+    past = next(one for one in read if one.source == "suya" and one.time > mine[-1].time)
+    looks = looks_at(read, past.networks, by_rarity=False)
+    (look,) = (look for look in looks if look.walk == past.walk)
+    assert {one.source for _, one in look.scans} == {"mia", "suya"}
+    # And with that pass held out there is nothing of that block left.
+    rest = Lookups(read).rest(past.walk, by_outing=False)
+    assert len(rest) == len(read) - sum(one.place.key == blocks[1] for one in read)
+    assert keys(rest) == {blocks[0], blocks[2]}
+
+
+def test_two_notebooks_that_say_the_same_are_answered_as_one_is():
+    # They take turns every three scans. Looked at one notebook at a time, a pass was two looks of
+    # fewer scans each, and of 279 scans of the second outing of Dolores set against the third by
+    # two notebooks like these, 17 had the answer that they have with one.
+    log, other = walk(LONGER), walk(LONGER, OTHER, LATER)
+    noted, turns = each_80_s(LONGER), ("una", "otra")
+    one = by_notebook(log, "una", *noted)
+    both = [replace(each, source=turns[at // 3 % 2]) for at, each in enumerate(one)]
+    alone, read = as_one([*one, *other]), as_one([*both, *other])
+    assert map_summary(read) == map_summary(alone) and len({each.source for each in read}) == 3
+    asked = walk(LONGER, THIRD, NOON, fainter=5, speed=1.1)
+    runs = [LiveRun(some, by_rarity=False) for some in (alone, read)]
+    for scan in asked:
+        looks = [looks_at(some, scan.networks, by_rarity=False) for some in (alone, read)]
+        assert looks[0] == looks[1] and looks[0]
+        assert locate_scan(alone, scan.networks) == locate_scan(read, scan.networks)
+        seen = InView(list(scan.networks), scan.swept)
+        assert runs[0].alike(seen) == runs[1].alike(seen)
+
+
+@pytest.mark.parametrize("late", [-6, 0, 6, 14])
+def test_there_and_back_is_twice_down_the_block_by_whichever_notebook(late):
+    # What one of them has last and the other has first is one block, and the one goes on from the
+    # other. Where the second has the corner later, what is before that is of the way there.
+    log = walk(THERE_AND_BACK)
+    alfa, bravo, (name, at, turned), again, back = each_80_s(THERE_AND_BACK)
+    mine = by_notebook(log, "ida", alfa, bravo, (name, at, turned))
+    theirs = by_notebook(log, "vuelta", bravo, (name, at, turned + late), again, back)
+    blocks = [(ALFA, BRAVO), (BRAVO, CHARLIE), (BRAVO, CHARLIE), (ALFA, BRAVO)]
+    for both in (put_together(mine, theirs), put_together(theirs, mine), [*mine, *theirs]):
+        assert [block for *_, block in passes_in(both)] == blocks
+    began = [began for began, *_ in passes_in(put_together(mine, theirs))]
+    assert began == [
+        0,
+        80,
+        max(164, next(at for at in range(0, 400, 4) if at >= turned + late)),
+        240,
+    ]
+
+
+def test_a_block_that_was_gone_down_again_is_another_time_down_it():
+    # Round the block and down it once more, which neither of the two noted all of.
+    square = [("Rubio y Alfa", A), ("Rubio y Bravo", B), ("Sosa y Bravo", (100, 100))]
+    corners = each_80_s([*square, ("Sosa y Alfa", (0, 100)), *square[:2]])
+    log = walk([(name, at) for name, at, _ in corners])
+    once, again = by_notebook(log, "una", *corners[:2]), by_notebook(log, "otra", *corners[4:])
+    assert passes_in([*once, *again]) == [(0, 80, (ALFA, BRAVO)), (320, 396, (ALFA, BRAVO))]
+    # Nor is the first half of the one and the second half of the other, as of maps that were cut.
+    assert len(passes_in([*once[:10], *again[10:]])) == 2
+    # And the two halves of one time are that one, with nothing in between that either has.
+    half = by_notebook(log, "otra", corners[0], (*corners[1][:2], 88))
+    assert passes_in([*once[:8], *half[14:]]) == [(0, 88, (ALFA, BRAVO))]
+
+
+@pytest.mark.parametrize("took", [71, 73, 77, 79, 83])
+def test_a_block_that_one_notebook_has_a_place_behind_is_another_time_down_it(took):
+    # With a name out of its place every one after it is at the corner before, so the block that
+    # the one is over with is the next that the other has. By how the fractions are rounded, the
+    # one ended a moment before the other began or a moment after, and the two were two times down
+    # the block or one.
+    corners = [(f"Rubio y {n}", (100 * n, 0)) for n in range(7)]
+    times = [took * n + n % 3 for n in range(7)]
+    right = [(*corner, when) for corner, when in zip(corners, times, strict=True)]
+    behind = [(*corner, when) for corner, when in zip(corners, times[1:], strict=False)]
+    log = walk(corners)
+    for over in range(1, 5):
+        mine = by_notebook(log, "mia", *right[: over + 1])
+        both = [
+            replace(one, place=replace(one.place, fraction=round(one.place.fraction, 4)))
+            for one in put_together(mine, by_notebook(log, "suya", *behind[over - 1 :]))
+        ]
+        blocks = [block for *_, block in passes_in(both)]
+        assert blocks.count((f"rubio y {over - 1}", f"rubio y {over}")) == 2
+
+
+@pytest.mark.parametrize("name", ["mia", "ya"])
+def test_two_scans_of_a_notebook_that_has_a_block_twice_are_of_two_times(name):
+    # Each alone, one at the end of the way there and the other at the beginning of the way back,
+    # with the rest of both by the other notebook. Next to each other on one block, and with no
+    # word of the way, those two were a time down it that there never was. Whichever of the two
+    # notebooks is the first by its name.
+    log, corners = walk(THERE_AND_BACK), each_80_s(THERE_AND_BACK)
+    mine, theirs = by_notebook(log, name, *corners), by_notebook(log, "suya", *corners)
+    found = passes_in([*theirs[:39], *mine[39:41], *theirs[41:]])
+    assert [(began, ended) for began, ended, _ in found] == [
+        (0, 76),
+        (80, 156),
+        (160, 236),
+        (240, 316),
+    ]
+
+
+def test_what_another_notebook_calls_some_of_a_block_is_in_the_middle_of_one_time_down_it():
+    # It has no coordinates, so its kiosk is on no block of the others, and what it has up to there
+    # is between what the other two have of theirs.
+    log, (alfa, bravo, _) = walk(ALONG), each_80_s(ALONG)
+    mine = by_notebook(log, "mia", alfa, bravo)
+    theirs = by_notebook(log, "suya", alfa, (*bravo[:2], 84))
+    third = by_notebook(log, "tercera", alfa, KIOSK, bravo, placed=False)
+    found = passes_in([*mine[:5], *third[5:9], *theirs[9:]])
+    assert found == [(0, 84, (ALFA, BRAVO)), (20, 32, (KIOSK[0], ALFA))]
+
+
+def test_a_scan_alone_is_of_the_time_that_is_next_to_it():
+    # By itself it does not say which way that was. The ones right before it and right after can be
+    # there and back, and by way of it the two were one.
+    log, corners = walk(THERE_AND_BACK), each_80_s(THERE_AND_BACK)
+    mine, theirs = by_notebook(log, "ida", *corners[:3]), by_notebook(log, "vuelta", *corners[2:])
+    (alone,) = by_notebook(log, "otra", *corners[:2], (*corners[2][:2], 170))[40:41]
+    assert mine[-1].time == alone.time == theirs[0].time
+    found = passes_in([*mine[:-1], alone, *theirs[1:]])
+    assert [block for *_, block in found] == [
+        (ALFA, BRAVO),
+        (BRAVO, CHARLIE),
+        (BRAVO, CHARLIE),
+        (ALFA, BRAVO),
+    ]
+    # And with other blocks in between it is another time by itself.
+    found = passes_in([*mine, *theirs[:20], replace(theirs[30], source="otra")])
+    assert found[0][-1] == found[-1][-1] == (ALFA, BRAVO) and len(found) == 4
+
+
+@pytest.mark.parametrize("back", [-0.02, 0.02])
+def test_two_scans_of_one_second_do_not_say_which_way_it_was(back):
+    # Two cards, or a GPS that has them some metres apart. By those two alone it was gone down one
+    # way or the other, and if that was the other it was another time down the block.
+    log, corners = walk(THERE_AND_BACK), each_80_s(THERE_AND_BACK)
+    (one,) = by_notebook(log, "mia", *corners)[25:26]
+    there = one.place.fraction + back
+    other = replace(one, cycle=1000, place=replace(one.place, fraction=there))
+    theirs = by_notebook(log, "suya", *corners)
+    found = passes_in([*theirs[:25], one, other, *theirs[26:]])
+    assert [(began, ended) for began, ended, _ in found][:3] == [(0, 76), (80, 156), (160, 236)]
+    assert len(found) == 4
+
+
+def test_which_scan_of_a_second_the_map_has_first_is_all_one():
+    # By whichever of them comes first there, each of these maps would have other passes with its
+    # lines the other way round. In the first, three scans by another notebook are of somebody whom
+    # the GPS has going back and forth at a light, and two of those are of one second: with the one
+    # of them for the first they went one way, and with the other they went the other.
+    log, corners = walk(LONGER), each_80_s(LONGER)
+    mine, theirs = (by_notebook(log, name, *corners) for name in ("mia", "suya"))
+    (one, other), there = mine[25:27], mine[25].place
+    waiting = [
+        one,
+        replace(one, cycle=1000, place=replace(there, fraction=there.fraction + 0.05)),
+        replace(other, place=replace(there, fraction=there.fraction + 0.02)),
+    ]
+    lights = [*theirs[:25], *waiting, *theirs[27:]]
+    # A log from before there were cycles says the same.
+    uncounted = [replace(one, cycle=None) for one in lights]
+    # Another laptop has each second twice, once with what it hears in some other place.
+    far = in_view(0, 3000)
+    laptop = walk(LONGER, **LAPTOP)
+    twice = [*laptop, *(replace(one, cycle=1000 + one.cycle, networks=far) for one in laptop)]
+    # Or each scan by two notebooks, one of them with every corner a place behind.
+    behind = [(name, at, when) for (name, at, _), (*_, when) in pairwise(corners)]
+    token = SECOND.partition("/")[2]
+    both = [
+        each
+        for name, noted in (("una", corners), ("otra", behind))
+        for each in by_notebook(laptop, name, *noted, token=token)
+    ]
+    for prints in (lights, uncounted, [*mine, *twice], [*mine, *both]):
+        assert told(as_one(prints)) == told(as_one(prints[::-1]))
+    assert len(passes_in(lights)) == len(passes_in(uncounted)) == 5
+
+
+def test_somebody_who_waits_on_a_block_is_on_it_that_time():
+    # Who hardly moves would be at the end of the block an hour later, and has all of the next time
+    # down it in that hour. As the two that had the most time in common, the wait went with that.
+    square = [("Rubio y Alfa", A), ("Rubio y Bravo", B), ("Sosa y Bravo", (100, 100))]
+    corners = each_80_s([*square, ("Sosa y Alfa", (0, 100)), *square[:2]])
+    theirs = by_notebook(walk([(name, at) for name, at, _ in corners]), "suya", *corners)
+    waiting = []
+    for nth, one in enumerate(theirs[1:5]):
+        lat, lon = where(2 + nth / 10, 0)
+        place = replace(one.place, fraction=0.02 + nth / 1000, lat=lat, lon=lon)
+        waiting.append(replace(one, place=place, source="mia"))
+    times = [(began, ended) for began, ended, _ in passes_in([*waiting, *theirs[5:]])]
+    assert times == [(4, 76), (80, 156), (160, 236), (240, 316), (320, 396)]
+
+
+def test_a_stop_is_one_by_two_notebooks():
+    log, (alfa, bravo, charlie) = walk(LONGER), each_80_s(ALONG)
+    mine = by_notebook(log, "mia", alfa, bravo, (*bravo[:2], 120))
+    theirs = by_notebook(log, "suya", alfa, bravo, (*bravo[:2], 140), (*charlie[:2], 220))
+    assert passes_in(put_together(mine, theirs)) == [
+        (0, 76, (ALFA, BRAVO)),
+        (80, 136, (BRAVO, BRAVO)),
+        (140, 220, (BRAVO, CHARLIE)),
+    ]
+
+
+def test_each_part_of_a_block_that_the_map_has_in_two_is_a_pass_of_its_own():
+    # One of them has the corner halfway and the other does not, so what that one has as one block
+    # is two of the map, and each of those is one time down it whichever of the two has the scan.
+    log, (alfa, bravo, charlie) = walk(ALONG), each_80_s(ALONG)
+    mine, theirs = by_notebook(log, "mia", alfa, bravo), by_notebook(log, "suya", alfa, charlie)
+    assert passes_in(put_together(mine, theirs)) == [
+        (0, 80, (ALFA, BRAVO)),
+        (84, 156, (BRAVO, CHARLIE)),
+    ]
+    late = by_notebook(log, "tarde", alfa, (*bravo[:2], 92), charlie)
+    assert passes_in(put_together(mine, late, theirs)) == [
+        (0, 88, (ALFA, BRAVO)),
+        (92, 156, (BRAVO, CHARLIE)),
+    ]
+
+
+def test_a_pass_of_a_map_that_does_not_say_its_notebooks_is_of_one_block():
+    # One from before the sources has the two of them for one. Two blocks of one number are two
+    # all the same, and so are those of a map that something else made, with one name for a walk.
+    log, (alfa, bravo, charlie) = walk(ALONG), each_80_s(ALONG)
+    mine, theirs = (
+        by_notebook(log, "", alfa, KIOSK, bravo),
+        by_notebook(log, "", alfa, bravo, charlie),
+    )
+    both = put_together(mine, theirs)
+    assert len({one.walk for one in both}) == 2 and len(passes_in(both)) == 3
+    alike = [replace(one, walk="de ayer") for one in log]
+    assert len(passes_in(alike)) == len({one.recording for one in alike}) == 2
+    # And what names no pass goes on naming none.
+    unnamed = [replace(one, walk="", cycle=None) for one in theirs]
+    assert {one.walk for one in as_one([*both, *unnamed])[len(both) :]} == {""}
+    # Of what does not say when it was there is no telling which pass it is of. Those come last.
+    timeless = [replace(one, time=None) for one in theirs]
+    names = [one.walk.rpartition("#")[2] for one in as_one([*timeless, *mine])]
+    assert set(names[len(theirs) :]) == {"0", "1"} and min(names[: len(theirs)]) == "2"
+
+
+def test_what_another_laptop_heard_is_of_the_pass_whichever_notebook_has_it():
+    log, corners = walk(LONGER), each_80_s(LONGER)
+    halves = by_notebook(log, "una", *corners[:4]), by_notebook(log, "otra", *corners[2:])
+    read = as_one([*put_together(*halves), *walk(LONGER, **LAPTOP)])
+    assert len({one.outing for one in read}) == 1 and map_summary(read).walks == 5
+    cards = {}
+    for one in read:
+        cards.setdefault(one.walk, set()).add(one.recording)
+    assert [len(each) for each in cards.values()] == [2] * 5
+
+
+def somebody_out(any_of):
+    """Some corners of a town in the order that somebody was at them, and when that was."""
+    at, seconds, way = (2, 2), 0, (0, 1)
+    been = [(at, seconds)]
+    for _ in range(any_of.randint(4, 10)):
+        ways = [way, way, (-way[0], -way[1]), (way[1], way[0]), (-way[1], -way[0])]
+        way = any_of.choice([(a, b) for a, b in ways if 0 <= at[0] + a < 4 and 0 <= at[1] + b < 4])
+        at, seconds = (at[0] + way[0], at[1] + way[1]), seconds + any_of.randint(60, 110)
+        been.append((at, seconds))
+    return been
+
+
+def a_notebook_of(any_of, name, been, log):
+    """A notebook of a walk from some corner of it to another, with some of them late and without
+    some of the ones that it went straight on at: each scan that it has a place for, with its name
+    and with from which to which of all the corners that the walk was at its block goes."""
+    first, last = sorted(any_of.sample(range(len(been)), 2))
+    corners, which = [], []
+    for at in range(first, last + 1):
+        (row, column), seconds = been[at]
+        if first < at < last and any_of.random() < 0.3:
+            (up, left), (down, right) = been[at - 1][0], been[at + 1][0]
+            if (up == down) != (left == right):
+                continue
+        name_of_it = f"Calle {row} y {column}"
+        corners.append(
+            (name_of_it, (100 * column, 100 * row), seconds + any_of.choice((0, 0, 3, 17)))
+        )
+        which.append(at)
+    legs = list(pairwise(which))
+    return [
+        (one, name, legs[int(one.walk.rpartition("#")[2])])
+        for one in by_notebook(log, name, *corners, placed=False)
+    ]
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_each_time_down_a_block_has_a_name_and_each_name_is_one_time(seed):
+    # With no coordinates a block is the two corners that a notebook has for its ends, and from
+    # which to which of all that the walk was at it goes says which time down it that was.
+    any_of = random.Random(seed)
+    for _ in range(30):
+        been = somebody_out(any_of)
+        log = [
+            Fingerprint(Place("", "", 0.0), (), time=NOON + timedelta(seconds=second), cycle=second)
+            for second in range(0, been[-1][1] + 20, 4)
+        ]
+        names = ("una", "otra", "tercera")[: any_of.randint(2, 3)]
+        notebooks = [a_notebook_of(any_of, name, been, log) for name in names]
+        found, twice = {}, any_of.random() < 0.2  # as `cat` has them, each scan by all of them
+        for one, name, leg in (each for notebook in notebooks for each in notebook):
+            found.setdefault((one.cycle, name if twice else ""), (one, name, leg))
+        # One scan alone does not say which way it was gone down, and that is for another test.
+        many = Counter((name, leg) for _, name, leg in found.values())
+        kept = [(one, leg) for one, name, leg in found.values() if many[name, leg] > 1]
+        prints, legs = [one for one, _ in kept], [leg for _, leg in kept]
+        read = as_one(prints)
+        assert [one.as_written for one in read] == prints
+        which = {(one.walk, leg) for one, leg in zip(read, legs, strict=True)}
+        assert len(which) == len({name for name, _ in which}) == len({leg for _, leg in which})
+        # Whatever order the map has them in, and read again.
+        assert told(as_one(any_of.sample(prints, len(prints)))) == told(read) == told(as_one(read))
 
 
 # --- what reads a map ------------------------------------------------------------

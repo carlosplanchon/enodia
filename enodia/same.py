@@ -16,6 +16,10 @@ where they are, that is what tells one from another (`Corners`).
 A walk is somebody going down some streets once. Two laptops that went along are two logs, each
 with a name of its own, and what they heard is one thing that happened. Taken for two walks
 they agree as no two days do, and the map looks better than it is (`one_walk_each`).
+
+And a log can be in a map by two notebooks, each of which counts the blocks that it has. One time
+down a block is then a number in the one and another number in the other, and two blocks can have
+the same (`_each_pass_once`).
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from itertools import pairwise
+from itertools import combinations, pairwise
 from math import cos, inf, radians
 from statistics import fmean
 from typing import TYPE_CHECKING, NamedTuple
@@ -63,6 +67,10 @@ AT_ONCE = timedelta(seconds=10)
 HEARD_BY_BOTH = 0.5
 # How many of those it takes to say that two recordings were.
 LEAST_AT_ONCE = 5
+# Two times down a block are two though the one seems to be over this long after the other began. A
+# map has how far along each scan is to four digits, and when the walk was at an end of the block
+# comes out of that some tenths of a second sooner or later.
+OVER_BY_S = 1.0
 
 # What a corner of others is called next to one of the same name in a notebook, where the two are
 # two places (`in_the_words_of`).
@@ -634,6 +642,7 @@ def one_walk_each(prints: Sequence[Fingerprint]) -> list[Fingerprint]:
     Two people who set out together and part are two walks. What they went down together is one
     pass, all the same, and each of the others is one for each.
     """
+    prints = _each_pass_once(prints)
     recordings: dict[str, list[Fingerprint]] = {}
     outings, walks = _Names(), _Names()
     for one in prints:
@@ -660,6 +669,118 @@ def one_walk_each(prints: Sequence[Fingerprint]) -> list[Fingerprint]:
 
 # The scans of one recording that say when they were taken, in order.
 _Timed = Sequence[tuple[datetime, "Fingerprint"]]
+
+
+class _Down(NamedTuple):
+    """One time down a block as one notebook has it, by the scans that a map has there by it."""
+
+    notebook: str
+    first: float  # when the first of those scans was taken, by the clock
+    last: float  # and the last
+    began: float  # and from when to when they say that the walk was on the block
+    ended: float
+    way: int  # 1 from the end that a map has first to the other, -1 back, 0 where they do not say
+
+    @classmethod
+    def of(cls, notebook: str, scans: _Timed) -> _Down:
+        """A notebook has somebody go down a block at one pace, or near it, so the first scan there
+        and the last say when they were at each of its ends."""
+        (began, one), (ended, other) = scans[0], scans[-1]
+        first, last, start = began.timestamp(), ended.timestamp(), one.place.fraction
+        gone = other.place.fraction - start
+        if not gone or first == last:  # two scans of one second can be some metres apart
+            return cls(notebook, first, last, first, last, 0)
+        whole = (last - first) / gone  # less than nought where it was walked from the other end
+        ends = first - start * whole, first + (1 - start) * whole
+        return cls(notebook, first, last, min(ends), max(ends), 1 if gone > 0 else -1)
+
+    def apart(self, other: _Down) -> float:
+        """How long there is between the scans of the one and those of the other."""
+        return max(self.first - other.last, other.first - self.last)
+
+    def until(self, other: _Down) -> float:
+        """How long there is from when the one is over to when the other begins, and less than
+        nought where both have somebody on the block at once."""
+        return max(self.began - other.ended, other.began - self.ended)
+
+    def is_another(self, other: _Down) -> bool:
+        """Whether two of these can be no one time down the block: a notebook that has both counted
+        two, and so are one each way, and one that was over before the other began."""
+        if self.notebook == other.notebook:
+            return True
+        both_say = self.way and other.way
+        return bool(both_say and (self.way != other.way or self.until(other) >= -OVER_BY_S))
+
+
+def _each_pass_once(prints: Sequence[Fingerprint]) -> Sequence[Fingerprint]:
+    """The fingerprints of a map with each time that a walk went down a block by a name of its own.
+
+    A pass goes by its number in the notebook, and two notebooks of one walk do not count alike.
+    One begins later, or has a corner more. So where a map was put together of the two
+    (`enodia.merge`), what was one time down a block went by two numbers and counted for two, and
+    two blocks went by one. A look at the corner between those two was then of both (`Look`), and
+    the answer was on the one that it was not on.
+
+    The passes of such a walk go by the order that they were made in. Two notebooks have one where
+    they have it on the same block and going the same way, and each has somebody there when the
+    other does. Of a single scan there is no telling the way, so it is of whatever there is on that
+    block right before it or right after. The nearest go together first, and never two of which
+    something says that they are another time each.
+    """
+    recordings: dict[str, dict[_Block, list[Fingerprint]]] = {}
+    for one in prints:
+        name = one.as_written.outing
+        if name and one.walk:
+            blocks = recordings.setdefault(walk_of(name), {})
+            blocks.setdefault((notebook_of(one), one.walk, one.place.key), []).append(one)
+    names: dict[_Block, str] = {}
+    for blocks in recordings.values():
+        notebooks, walks = ({block[at] for block in blocks} for at in (0, 1))
+        if len(notebooks) == 1 and len(walks) == len(blocks):
+            continue
+        outing = min(one.as_written.outing for some in blocks.values() for one in some)
+        for number, some in enumerate(_passes_of(blocks)):
+            names.update(dict.fromkeys(some, f"{outing}#{number}"))
+    found = []
+    for one in prints if names else ():
+        walk = names.get((notebook_of(one), one.walk, one.place.key), one.walk)
+        found.append(one if walk == one.walk else replace(one, walk=walk, written=one.as_written))
+    return found or prints
+
+
+def _passes_of(blocks: Mapping[_Block, Iterable[Fingerprint]]) -> list[set[_Block]]:
+    """The times that one walk went down a block, in the order that they were made, each as what
+    the notebooks that have it have of it."""
+    scans = {block: _in_order(some) for block, some in blocks.items()}
+    down = {block: _Down.of(block[0], some) for block, some in scans.items() if some}
+    times = sorted(when.timestamp() for some in scans.values() for when, _ in some)
+    there: dict[tuple[str, str], list[_Block]] = {}
+    for block in sorted(down):
+        there.setdefault(block[2], []).append(block)
+
+    def are_near(one: _Down, other: _Down) -> bool:
+        """Whether both have somebody on the block at once, or the one goes on where the other
+        leaves off: with no scan of the walk in between, whatever that would be on."""
+        before, after = sorted((one, other), key=lambda each: each.first)
+        return one.until(other) < 0 or (
+            bisect_right(times, before.last) >= bisect_left(times, after.first)
+        )
+
+    near = sorted(
+        (down[one].apart(down[other]), one, other)
+        for some in there.values()
+        for one, other in combinations(some, 2)
+        if not down[one].is_another(down[other]) and are_near(down[one], down[other])
+    )
+    passes = {block: {block} for block in blocks}
+    for _, one, other in near:
+        ours, theirs = passes[one], passes[other]
+        if not any(down[each].is_another(down[that]) for each in ours for that in theirs):
+            ours |= theirs
+            passes.update(dict.fromkeys(theirs, ours))
+    began = {block: down[block].first if block in down else inf for block in blocks}
+    each_once = {min(some): some for some in passes.values()}.values()
+    return sorted(each_once, key=lambda some: min((began[block], block) for block in some))
 
 
 def made_beside(
@@ -697,8 +818,16 @@ def made_beside(
 
 
 def _in_order(some: Iterable[Fingerprint]) -> _Timed:
+    """The ones of some fingerprints that say when they were, by the clock. Those of one second go
+    by their cycle, and one scan that two notebooks have by what each says of it. Left as the map
+    has them, its passes went by other names when its lines were in another order."""
     timed = ((one.time, one) for one in some if one.time is not None)
-    return sorted(timed, key=lambda each: each[0])
+
+    def by_the_clock(each: tuple[datetime, Fingerprint]) -> tuple[datetime, int, str, float]:
+        when, one = each
+        return when, one.cycle or 0, one.walk, one.place.fraction
+
+    return sorted(timed, key=by_the_clock)
 
 
 def _during_each_other(

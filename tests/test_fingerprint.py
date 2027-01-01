@@ -2317,20 +2317,18 @@ def test_a_walk_that_scanned_rarely_gets_a_look_of_one_scan():
 
 @pytest.mark.parametrize("first", [True, False], ids=["before", "after"])
 def test_what_has_nothing_in_common_with_a_scan_has_no_say_in_where_it_is(first):
-    # Two notebooks of one walk, put together. Each calls a block of its own the second of the
-    # walk, and one of them has no coordinates, so a look at the corner where the one goes on from
-    # the other has scans with them and without. Those with them weighed nought between them all,
-    # which is what the coordinates of the answer were divided by.
+    # Two notebooks of one walk, put together, that have some scans each of one time down a block,
+    # and one of them has no coordinates. Those with them weighed nought between them all, which is
+    # what the coordinates of the answer were divided by.
     when = datetime(2026, 9, 5, 17, 5, tzinfo=TZ)
     one, other = when, when + timedelta(seconds=5)
     there = mark(0.9, net("Z"), walk="paseo#1", when=one if first else other)
     there = replace(there, place=replace(there.place, lat=-34.9, lon=-56.2))
-    near = mark(
-        0.1, net("A"), walk="paseo#1", street=("Bravo", "Charlie"), when=other if first else one
-    )
+    near = mark(0.1, net("A"), walk="paseo#1", when=other if first else one)
+    (look,) = fingerprint.looks_at([there, near], [net("A")], floor=0.1)
+    assert len(look.scans) == 2
     found = locate_scan([there, near], [net("A")], floor=0.1)
-    assert found is not None and found.place.coordinates is None
-    assert (found.place.stretch, found.place.fraction) == (("Bravo", "Charlie"), 0.1)
+    assert found is not None and found.place.coordinates is None and found.place.fraction == 0.1
 
 
 def test_a_similarity_is_not_a_share_of_the_evidence():

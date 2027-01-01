@@ -449,6 +449,35 @@ def test_a_walk_that_a_map_has_by_two_notebooks_is_one_outing(three):
     assert one_way == other_way and "3 outings." in unwrapped(one_way[0])
 
 
+def test_a_pass_that_a_map_has_by_two_notebooks_is_one_witness(three, tmp_path):
+    # The other notebook has the last block alone, which is its first and the third of the one
+    # that has them all. What each had of it was a pass of its own, so the block was said to have
+    # been gone down twice, and an answer there to rest on two passes.
+    mapa, folder = three
+    *_, left, reached = (folder / "cccc.txt").read_text(encoding="utf-8").splitlines()
+    again, other = folder / "otra.txt", tmp_path / "otro.jsonl"
+    again.write_text(f"# El último tramo, otra vez\n{left}\n{reached}\n", encoding="utf-8")
+    add_to_map(other, folder / "cccc.jsonl", again)
+    known, sources, files = of(mapa, folder)
+    theirs, sources_of_it, _ = of(other, folder)
+    when = theirs[2].time  # from here on it is by the other
+    first = [one.as_written for one in known if THIRD not in one.outing or one.time < when]
+    both = as_one([*first, *(one for one in theirs if one.time >= when)])
+    assert len(both) == len(known) and len({one.source for one in both}) == 4
+    sources |= sources_of_it
+    (block,) = blame_stretches(both, sources, "02 03", files).stretches
+    assert block.times == 1 and [one.lines for one in block.passes] == [(24, 26), (27, 35)]
+    assert [one.between for one in block.passes] == [(5, 6), (2, 3)]
+    # An answer there is told as it is with one notebook: with two more of those scans by the
+    # other, the four that are most like it are still of one pass, on lines 24 to 28.
+    mine, now = (
+        format_answer(blame_answer(some, sources, [view(230)], files)).partition("\n\nThose out")
+        for some in (known, both)
+    )
+    assert mine[0] == now[0] and " 4  24-28  5-6\n" in now[0]
+    assert all(f"{name}.txt\n    placed by the clock" in now[2] for name in ("cccc", "otra"))
+
+
 def test_a_source_that_says_nothing_but_who_gave_the_walk_is_none_to_look_for(tmp_path, three):
     # As a merge leaves one of a map from before there were sources, with somebody's name on it.
     known = fingerprints(blocks=1)

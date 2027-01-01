@@ -1509,7 +1509,7 @@ class _WalksOfAMap:
             heard = in_the_words_of(scans, _but_for(scans, theirs)) if len(points) > 1 else []
             if not heard:
                 continue
-            words = tuple((one.walk, one.place.stretch) for one in heard)
+            words = tuple((one.time, one.walk, one.place.stretch) for one in heard)
             asked = _Walk(points, scans, heard, around.get(words))
             around[words] = asked.around
             yield points, asked

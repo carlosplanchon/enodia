@@ -11,8 +11,10 @@ from types import SimpleNamespace
 import pytest
 from test_geotag import at
 from test_replay import in_view, spot
+from test_same import by_notebook, each_80_s
+from test_same import walk as gone
 
-from enodia import cli, dataset
+from enodia import cli, corners, dataset
 from enodia.corners import (
     Block,
     CornersChecked,
@@ -49,6 +51,7 @@ from enodia.fingerprint import (
 from enodia.merge import merge_maps
 from enodia.netlog import read_log
 from enodia.reconcile import NotebookError, Waypoint, button_marks, reconcile
+from enodia.same import as_one
 from enodia.upgrade import Files
 
 # The names that three walks down Calle Real gave themselves, and how many seconds each of its
@@ -1537,6 +1540,34 @@ def test_what_others_heard_has_a_say_whatever_they_call_the_corners(tmp_path, ma
     assert found.heard == same_words.heard > 0 and found.outings == same_words.outings
     assert off(found) == off(same_words) == {5: pytest.approx(30, abs=1)}
     assert found.points[5].name == "05 y Real"  # as its own notebook has it
+
+
+def test_what_was_heard_on_the_way_there_is_not_taken_for_that_of_the_way_back():
+    # Two who met half way, went down a block together and back, and parted. Each notebook of the
+    # one is asked by what the other heard without that one, so the first of them without the way
+    # there and the second without the way back. What is left for each has the same blocks in the
+    # same order, as many scans in each and the same names, and by those alone it was worked out
+    # for the first of the two and taken for what there was for the second.
+    west = [(f"Rubio y {n}", (100 * n - 300, 0)) for n in range(4)]
+    north = [(f"Sosa y {n}", (0, 100 * n)) for n in range(1, 4)]
+    south = [(f"Terra y {n}", (0, 100 * n - 400)) for n in range(1, 4)]
+    shared = [west[-1], ("Rubio y 4", (100, 0)), west[-1]]
+    known = []
+    for name, path in (
+        ("mia", [*west[:-1], *shared, *north]),
+        ("suya", [*south, *shared, *west[-2::-1]]),
+    ):
+        noted = [(corner, at, when - 1) for corner, at, when in each_80_s(path)]
+        for half, some in (("una", noted[:5]), ("otra", noted[4:])):
+            known += by_notebook(gone(path), f"{name}, {half}", *some, token=name)
+    known = as_one(known)
+    mine, theirs = dict.fromkeys(one.outing for one in known)
+    walks = corners._WalksOfAMap(known, {})
+    for walk, other in ((mine, theirs), (theirs, mine)):
+        going, coming = [asked for _, asked in walks._set_against(walk, other)]
+        block = "rubio y 3", "rubio y 4"
+        assert going.ways[block] == (20, -1.0) and coming.ways[block] == (20, 1.0)
+        assert going.around is not coming.around
 
 
 def test_each_of_two_laptops_is_asked_by_its_own_notebook(tmp_path, mapa):

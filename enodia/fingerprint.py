@@ -230,6 +230,17 @@ class Fingerprint:
         return heard_in(self.networks)
 
     @cached_property
+    def recording(self) -> object:
+        """Which recording of its pass it is of, or "" where it names no walk.
+
+        What two laptops heard going down one block is one pass of it and two recordings, and a
+        look is at one of them (`Look`): the scans of one card beside those of another are not what
+        the walk heard there, and a scan like the one and not like the other is as like the walk as
+        it is that one. What one card heard is one, by however many notebooks the map has it.
+        """
+        return (self.walk, walk_of(self.as_written.outing), self.place.key) if self.walk else ""
+
+    @cached_property
     def _by_frequency(self) -> Mapping[int | None, frozenset[str]]:
         found: dict[int | None, set[str]] = {}
         for network in self.networks:
@@ -1394,10 +1405,10 @@ def _spread_of(places: Sequence[Place]) -> float | None:
 def _gather(pairs: Sequence[tuple[float, Place]]) -> tuple[Place, float]:
     """The weighted middle of a set of matched places, and how spread out they were.
 
-    One that has nothing in common with the scan says nothing of where that is, nor of which
-    block it is on. Two notebooks of one walk, put together, can have two blocks under the name
-    of one pass, one of them with no coordinates. Where the scans that had any had nothing in
-    common with the one asked about, this divided by nought.
+    One that has nothing in common with the scan says nothing of where that is. Two notebooks of
+    one walk, put together, can have some scans of a pass each, and one of the two no coordinates.
+    Where the scans that had any had nothing in common with the one asked about, this divided by
+    nought.
     """
     pairs = [(score, place) for score, place in pairs if score > 0.0]
     total = sum(score for score, _ in pairs)
@@ -1593,24 +1604,12 @@ def _walks(fingerprints: Iterable[Fingerprint]) -> list[list[Fingerprint]]:
 
     Each walk speaks once (`Look`), and a fingerprint that names no walk is a
     walk by itself. One that two laptops recorded is a list for each of them
-    (`_recorded_as`), and it speaks once all the same (`_one_each`).
+    (`Fingerprint.recording`), and it speaks once all the same (`_one_each`).
     """
     walks: dict[object, list[Fingerprint]] = {}
     for one in fingerprints:
-        walks.setdefault(_recorded_as(one) or id(one), []).append(one)
+        walks.setdefault(one.recording or id(one), []).append(one)
     return list(walks.values())
-
-
-def _recorded_as(one: Fingerprint) -> object:
-    """Which recording of its walk a fingerprint is of, or "" where it names no walk.
-
-    What two laptops heard going down one block is one pass of it and two recordings, and a look
-    is at one of them: the scans of one card beside those of another are not what the walk heard
-    there, and a scan like the one and not like the other is as like the walk as it is that one.
-    """
-    if one.written is None or not one.walk:
-        return one.walk
-    return one.walk, one.written.walk
 
 
 def _looks(
@@ -3481,7 +3480,7 @@ class LiveRun:
         walks: dict[object, list[tuple[float, int]]] = {}
         for at, one in enumerate(self.fingerprints):
             if one.walk and one.time is not None:
-                walks.setdefault(_recorded_as(one), []).append((one.time.timestamp(), at))
+                walks.setdefault(one.recording, []).append((one.time.timestamp(), at))
             else:
                 walks[at] = [(0.0, at)]  # a look by itself
         return [

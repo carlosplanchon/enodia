@@ -3122,12 +3122,13 @@ second. In the half that the next map brought they had parted, and a few lines b
 that the map has two walks. That is told by all that there is of them now.
 
 Of the odder maps that the merge itself was tried on, below, two of the first 1,180 reports stopped
-half way, and that was of what locates a scan, which the report asks. A pass down a block goes by
+half way, and that was of what locates a scan, which the report asks. A pass down a block went by
 its number in the notebook. Two notebooks of one walk that begin at one corner, one of which ends
-sooner and has a corner more by then, have two blocks of one number there, and with coordinates in
-only one of the two a look at that corner has scans with them and without. Where the ones with them
+sooner and has a corner more by then, had two blocks of one number there, and with coordinates in
+only one of the two a look at that corner had scans with them and without. Where the ones with them
 had nothing in common with the scan, they weighed nought, and the place was divided by that. What
-has nothing in common with a scan has no say in where it is any more.
+has nothing in common with a scan has no say in where it is any more. Those two blocks are two
+passes by now, as is told below, and one pass can still have scans of both kinds.
 
 **What was put right has to say so.** `--replace` took the lines of a walk out and put others in,
 and left no trace of it. Between that map and a copy of it from a month before there was then
@@ -3174,6 +3175,40 @@ both had. The map from before that has them in both, and put together with it th
 out was the better of the two and came back for those. And with the notebook of one of the two
 copies it did nothing. The map had each scan where that notebook has it, which was taken to be all
 that was asked, and the other copy stayed.
+
+**And one time down a block is one, by however many notebooks.** It went by the number that the
+block has in its notebook, and two notebooks of one walk do not count alike: one begins two corners
+later, or has a corner that the other went straight on at. So a block with some of its scans by each
+was gone down twice to `--map-blame`, and with a single outing in the map `--check-map` held out
+half of that time down it and located that half by the other. And two blocks could have one number.
+A scan is set against what was heard around one point of a pass ([one walk, one
+look](#one-walk-one-look)). Where the two notebooks met that was of both blocks, and five seconds
+past the corner the answer was still on the block before it. In maps made at random of one walk by
+two notebooks or three, where it is known which time down which block each scan was of, 849 of the
+1,034 times down a block with scans by more than one notebook went by two numbers, and 110 numbers
+were of two blocks.
+
+A number says nothing outside of its notebook, so the passes of such a walk are numbered when the
+map is read, in the order they were made. What two notebooks have is one pass where it is on one
+block, going the same way, with somebody there by the one when there is by the other. Each scan is
+by one of the two, so when somebody was there is worked out from the first and the last that each of
+them has, at the pace between those. The way is what tells the most. People turn round at a corner,
+and the end of the way there and the beginning of the way back are on one block, five seconds apart:
+without it 177 names were of two times down a block. With it they are 39, and 37 of those are with a
+card that scans every half a minute or less often. A notebook can have a single scan on a block
+then, which does not say which way it was, and that goes with what is next to it. Three of the 1,034
+still have two names. And the names are the same ones in whatever order the map has its lines.
+
+The ones with the least time between their scans go together first. For a while it was the ones that
+had the most time on the block in common. But whoever waits some steps into a block hardly moves,
+and at that pace is at the end of it an hour later, so what the wait had the most in common with was
+the next time that they went down it.
+
+What was heard around a point is what the card heard there, whichever notebook has each scan. By one
+notebook at a time, what is around the place where the two meet is two looks of fewer scans each.
+With two notebooks of the third outing of Dolores that say the same and have three scans each in
+turns, 17 of 279 scans of the second outing had the answer then that they have with one notebook.
+With the scans of both in one look, all of them do.
 
 **What nobody knows is said to be so.** What Enodia 0.16.0 or earlier put in a map says nothing of
 how it was placed. It goes in as it was, with a source that says that nothing is known of it, and

@@ -970,7 +970,9 @@ said of that is the same in whatever order they were given.
 
 **A walk can end up by two notebooks**, where the better of them begins at a later corner than the
 other, or ends at an earlier one: each scan is by the better one that has a place for it. It is one
-walk all the same, to `--check-map` as to the rest, and `--map-blame` names the two.
+walk all the same, to `--check-map` as to the rest, and one time down a block is one where some of
+its scans are by each. `--map-blame` names the two notebooks, and with the name of a street it has
+what is by each of them on a row of its own, with the lines of that notebook.
 
 **What was put right stays so.** The map says of a walk what it was put in the place of, how many
 times that was done, and which scans had a place before and have none now. A copy from before that,
