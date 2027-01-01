@@ -1392,7 +1392,14 @@ def _spread_of(places: Sequence[Place]) -> float | None:
 
 
 def _gather(pairs: Sequence[tuple[float, Place]]) -> tuple[Place, float]:
-    """The weighted middle of a set of matched places, and how spread out they were."""
+    """The weighted middle of a set of matched places, and how spread out they were.
+
+    One that has nothing in common with the scan says nothing of where that is, nor of which
+    block it is on. Two notebooks of one walk, put together, can have two blocks under the name
+    of one pass, one of them with no coordinates. Where the scans that had any had nothing in
+    common with the one asked about, this divided by nought.
+    """
+    pairs = [(score, place) for score, place in pairs if score > 0.0]
     total = sum(score for score, _ in pairs)
     fraction = sum(score * place.fraction for score, place in pairs) / total
     spread = sum(score * abs(place.fraction - fraction) for score, place in pairs) / total

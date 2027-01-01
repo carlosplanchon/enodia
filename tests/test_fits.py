@@ -1,12 +1,15 @@
 """Whether what others heard agrees with what was made of a walk that two maps had in two ways."""
 
+from itertools import count, permutations
+
 import pytest
 from test_astray import FOURTH, ON_COLÓN, ROUND, corner, down, there, town_in, went
 from test_corners import FIRST, ran
 
+from enodia import fits
 from enodia.diff import check_theirs, diff_maps
 from enodia.fingerprint import add_to_map
-from enodia.fits import CornersCompared, Stands, stands_told
+from enodia.fits import CornersCompared, Stands, stands_told, weigh_merge
 from enodia.merge import merge_maps
 
 
@@ -133,12 +136,17 @@ def test_two_that_have_all_of_it_alike_have_nothing_to_be_asked():
 def test_a_merge_that_took_the_one_that_fits_is_said_to_have(town, two, tmp_path, capsys):
     mine = with_walk(town, tmp_path)
     said = ran(capsys, "--map", mine, "--map-merge", mine.parent / "bien.jsonl")
-    assert "do not have alike" not in said  # the two have it by the same notes
+    assert " fit" not in said  # the two have it by the same notes
     said = ran(capsys, "--map", mine, "--map-merge", two[1])
     kept = "They stay where the map has them" in said
-    told = "of the 4 corners that the two do not have alike fit what 2 other walks heard "
-    now = f"aaaa1111: 4 {told}as the map has them now."
-    otherwise = f"aaaa1111: 4 {told}as the map had them, and not as the map has them now. "
+    now = (
+        f"aaaa1111: 4 of the 4 corners that the map and {two[1]} do not have alike fit what 2 "
+        "other walks heard as the map has them now."
+    )
+    otherwise = (
+        "aaaa1111: 4 of the 4 corners that the map had otherwise fit what 2 other walks heard as "
+        "it had them, and not as it has them now. "
+    )
     assert said.count(now) == kept and said.count(otherwise) == (not kept)
 
 
@@ -159,44 +167,139 @@ def test_a_wrong_one_that_somebody_put_in_the_place_of_the_right_is_told(
     said = ran(capsys, "--map", mine, "--map-merge", theirs)
     assert f"They are where {theirs} has them now" in said
     assert (
-        "aaaa1111: 4 of the 4 corners that the two do not have alike fit what 2 other walks heard "
-        "as the map had them, and not as the map has them now. --map-add LOG NOTEBOOK --replace, "
-        "with the notebook that it went by, puts it back."
+        "aaaa1111: 4 of the 4 corners that the map had otherwise fit what 2 other walks heard as "
+        "it had them, and not as it has them now. --map-add LOG NOTEBOOK --replace, with the "
+        "notebook that it went by, puts it back."
     ) in said
     # And the walk is one that the map just got as it is now, but it is no new one.
     assert "walk added" not in said
     # The other way round it stays as it was, and there it is another way that puts it right.
-    said = ran(capsys, "--map", theirs, "--map-merge", with_walk(town, tmp_path))
+    good = with_walk(town, tmp_path)
+    said = ran(capsys, "--map", theirs, "--map-merge", good)
     assert (
-        "fit what 2 other walks heard as " in said
-        and " has them, and not as the map has them now. --replace puts it, and each other walk "
-        "that both have, as "
-        in said
-    )
+        f"aaaa1111: 4 of the 4 corners that the map and {good} do not have alike fit what 2 other "
+        f"walks heard as {good} has them, and not as the map has them now. --replace puts it, and "
+        f"each other walk that both have, as {good} has it."
+    ) in said
     # With --replace the one of the other map is taken whatever it is.
     mine.write_bytes(before)
     ran(capsys, "--map", mine, "--map-merge", right, "--replace")
     said = ran(capsys, "--map", mine, "--map-merge", two[1], "--replace")
-    assert "as the map had them, and not as the map has them now. --map-add LOG" in said
+    assert "as it had them, and not as it has them now. --map-add LOG" in said
+
+
+def copy_of(mapa, called):
+    path = mapa.with_name(f"{called}.jsonl")
+    path.write_bytes(mapa.read_bytes())
+    return path
+
+
+def wrong_one_that_wins(over):
+    """A map with the walk that another has right, by a notebook that has four of its corners on
+    the street beside it and goes before. Nothing but their letters says which of the two does."""
+    for number in count():
+        folder = over.parent / f"mal-{number}"
+        log, note = went(folder, down("Real"), noted=ON_COLÓN)
+        note.write_text(f"{note.read_text(encoding='utf-8')}# {number}\n", encoding="utf-8")
+        path = folder / "suyo.jsonl"
+        add_to_map(path, log, note)
+        (merged,) = merge_maps(copy_of(over, f"prueba-{number}"), [path])
+        if merged.walks[0].as_it_came:
+            return path
+
+
+def told_of_it(capsys, mapa, *maps):
+    """What a merge of some maps at once says of which of the ways of the walk fits."""
+    _, *said = ran(capsys, "--map", mapa, "--map-merge", *maps).split(" aaaa1111: ")
+    return said
+
+
+def test_a_wrong_one_and_the_same_put_right_at_once_are_told_of_what_they_make(
+    town, tmp_path, capsys
+):
+    # As the maps of somebody from before and from after they put a walk right are. By what there
+    # was with the first of them in it, the map had been better off as it was, and it was told how
+    # to put it back. And right after, by what there was with the second, that it was right.
+    mine = with_walk(town, tmp_path)
+    wrong = wrong_one_that_wins(mine)
+    right = copy_of(wrong, "corregido")
+    add_to_map(right, *went(tmp_path / "bien", down("Real")), instead=True)
+    for order in permutations((wrong, right)):
+        mapa = copy_of(mine, f"con {order[0].stem} primero")
+        (said,) = told_of_it(capsys, mapa, *order)
+        assert said == (
+            f"4 of the 4 corners that the map and {wrong} do not have alike fit what 2 other "
+            "walks heard as the map has them now."
+        )
+
+
+def test_that_the_map_was_better_off_is_told_once_where_a_third_has_it_right_too(
+    town, tmp_path, capsys
+):
+    mine = with_walk(town, tmp_path)
+    wrong, same = wrong_one_that_wins(mine), copy_of(mine, "igual")
+    for order in permutations((wrong, same)):
+        mapa = copy_of(mine, f"con {order[0].stem} primero")
+        (said,) = told_of_it(capsys, mapa, *order)
+        assert said == (
+            "4 of the 4 corners that the map had otherwise fit what 2 other walks heard as it had "
+            "them, and not as it has them now. --map-add LOG NOTEBOOK --replace, with the notebook "
+            "that it went by, puts it back."
+        )
+    # To a map that had none of it, it is that one that has it right, and there is the way.
+    for order in permutations((wrong, same)):
+        mapa = copy_of(town, f"sin ella, {order[0].stem} primero")
+        (said, *_) = told_of_it(capsys, mapa, *order)
+        assert said.startswith(
+            f"4 of the 4 corners that the map and {same} do not have alike fit what 2 other walks "
+            f"heard as {same} has them, and not as the map has them now. --map-merge {same} "
+            f"--replace puts it, and each other walk that both have, as {same} has it."
+        )
+
+
+def test_each_other_way_that_there_was_of_a_walk_is_asked_about_once(town, tmp_path, monkeypatch):
+    # However many of them have it so, and in the one order whatever that of the maps was.
+    asked = []
+    monkeypatch.setattr(
+        fits, "corners_compared", lambda now, other, _: asked.append((now.spelled, other.spelled))
+    )
+    mine, *others = (with_walk(town, tmp_path, noted={nth: ("Colón", nth)}) for nth in range(2, 5))
+    others.append(copy_of(others[0], "otra vez"))
+    orders = set()
+    for order in permutations(others):
+        merged = merge_maps(mapa := copy_of(mine, order[0].stem + " primero"), order)
+        assert list(weigh_merge(merged, [])) == [] and mapa.exists()
+        orders.add(tuple(asked))
+        asked.clear()
+    (each,) = orders
+    assert len(each) == len(set(each)) == 2 and len({now for now, _ in each}) == 1
 
 
 def test_where_each_has_a_corner_wrong_it_is_told_of_the_two(town, tmp_path, capsys):
     mine = with_walk(town, tmp_path, noted={3: ("Colón", 3)})
     theirs = with_walk(town, tmp_path, noted={8: ("Colón", 8), 9: ("Colón", 9)})
     said = ran(capsys, "--map", mine, "--map-merge", theirs)
-    assert (
-        "aaaa1111: 2 of the 3 corners that the two do not have alike fit what 2 other walks heard "
-        f"as the map had them, and 1 as {theirs} has them. --map-diff tells them one by one, with "
-        "a copy of the map from before."
-    ) in said
+    # By which of the two it is now is for their letters to say, and it is told as it is.
+    if "They stay where the map has them" in said:
+        assert (
+            f"aaaa1111: 2 of the 3 corners that the map and {theirs} do not have alike fit what 2 "
+            f"other walks heard as the map has them now, and 1 as {theirs} has it. --map-diff "
+            f"{theirs} tells them one by one."
+        ) in said
+    else:
+        assert (
+            "aaaa1111: 1 of the 3 corners that the map had otherwise fits what 2 other walks heard "
+            "as it has it now, and 2 as it had them. --map-diff tells them one by one, with a copy "
+            "of the map from before."
+        ) in said
 
 
 def test_one_corner_is_told_as_one(town, two, tmp_path, capsys):
     mine = with_walk(town, tmp_path, noted={3: ("Colón", 3)})
     said = ran(capsys, "--map", mine, "--map-merge", two[0], "--replace")
     assert (
-        "aaaa1111: the one corner that the two do not have alike fits what 2 other walks heard as "
-        "the map has it now."
+        "aaaa1111: the one corner that the map had otherwise fits what 2 other walks heard as it "
+        "has it now."
     ) in said
 
 
@@ -204,7 +307,7 @@ def test_nothing_is_said_of_a_walk_that_nobody_else_was_near(two, tmp_path, caps
     right, wrong = two
     mapa = tmp_path / "mapa.jsonl"
     mapa.write_bytes(right.read_bytes())
-    assert "do not have alike" not in ran(capsys, "--map", mapa, "--map-merge", wrong)
+    assert " fit" not in ran(capsys, "--map", mapa, "--map-merge", wrong)
 
 
 # --- The walks that only the other map has -----------------------------------------

@@ -296,7 +296,8 @@ def _walk_compared(
             placings.append(PlacingsCompared(one.source, other.source, len(both), said, corners))
     known = [one for one in metres if one is not None]
     every_kind = sum(apart.values(), Counter())
-    would = walks_merged(ours, theirs, [one for one in merged if one.walk == walk])
+    put = [(None, {walk: ours}), (None, {walk: theirs})]
+    would = walks_merged(put, 1, [one for one in merged if one.walk == walk])
     return WalkCompared(
         _called(ours),
         min(every, default=None),

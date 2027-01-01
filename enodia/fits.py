@@ -17,16 +17,17 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from math import isfinite
+from pathlib import Path
 from typing import NamedTuple
 
 from enodia.blame import SAME_PLACE_M, called_short, filled
 from enodia.compare import listed
 from enodia.corners import Misnoted, NotedChecked, check_noted
 from enodia.fingerprint import Fingerprint
-from enodia.merge import MapMerged, WalkMerged, read_as
+from enodia.merge import MapMerged, read_as, to_have_it_so
 from enodia.netlog import counted, shown
 from enodia.noted import CornerNoted, Noted, corners_noted, is_late, seconds_later
-from enodia.placings import Placed, prints_of
+from enodia.placings import Placed, prints_of, when_of
 from enodia.reconcile import distance_metres
 from enodia.same import ANOTHER_PLACE_M, SAME_CORNER_M
 
@@ -416,54 +417,70 @@ def stands_told(stands: Sequence[Stands | None], that: str) -> str:
     return f"By {by} the walk was {where}."
 
 
-def weigh_merge(merged: Iterable[MapMerged], known: Sequence[Fingerprint]) -> Iterator[str]:
-    """Whether what was made of each walk that two maps had in two ways is what fits, each as it is
-    worked out: some seconds a walk.
+def weigh_merge(merged: Sequence[MapMerged], known: Sequence[Fingerprint]) -> Iterator[str]:
+    """Whether what a map has now of each walk that it was given in two ways is what fits, each as
+    it is worked out: some seconds a walk.
 
-    :param merged: what came of putting some maps into another (`merge_maps`).
+    What it has is set against each other way that there was of the walk, once however many had it
+    so. And walk by walk, which is the one order whatever that of the maps was.
+
+    :param merged: what came of putting some maps into it (`merge_maps`).
     :param known: that one as it is now (`read_map`).
     """
-    for one in merged:
-        for walk in one.walks:
-            corners = walk.placings and corners_compared(*walk.placings, known)
-            if corners is not None:
-                told = weighed_told(walk, corners, shown(str(one.path)))
-                if told:
-                    yield filled(told)
+    two_ways = [
+        (when_of(walk.began), walk.outing, str(two.whose or ""), two)
+        for one in merged
+        for walk in one.walks
+        for two in walk.placings
+    ]
+    told = set()
+    for _, outing, _, two in sorted(two_ways, key=lambda each: each[:3]):
+        both = two.now.spelled, two.other.spelled
+        corners = None if both in told else corners_compared(two.now, two.other, known)
+        told.add(both)
+        if corners is not None:
+            said = weighed_told(outing, corners, two.whose, len(merged) == 1)
+            if said:
+                yield filled(said)
 
 
-def weighed_told(walk: WalkMerged, corners: CornersCompared, path: str) -> str:
-    """Whether the walk itself and what others heard agree with how a map has it now, after another
-    that had it otherwise was put into that (`merge_maps`), or nothing where neither says.
+def weighed_told(
+    outing: str, corners: CornersCompared, whose: Path | None = None, alone: bool = True
+) -> str:
+    """Whether the walk itself and what others heard agree with how a map has it now, and not with
+    another way that there was of it, or nothing where neither says.
 
-    :param corners: what the notebooks that the two placed it by do not have alike, that of the map
+    :param corners: what the notebooks that the two are by do not have alike, that of the map
         first (`corners_compared`).
+    :param whose: which of the maps that were put into it has the other, or None for what it had.
+    :param alone: whether that was the only one.
     """
-    as_it_was, as_it_came, many = corners.votes
-    if not as_it_was and not as_it_came:
+    now, before, many = corners.votes
+    if not now and not before:
         return ""
-    name = called_short(walk.outing)
-    of_them = f"of the {counted(many, 'corner')} that the two do not have alike"
-    if as_it_was and as_it_came:
-        return (
-            f"{name}: {as_it_was} {of_them} fit {corners.by} as the map had them, and {as_it_came} "
-            f"as {path} has them. --map-diff tells them one by one, with a copy of the map from "
-            "before."
-        )
-    fit = f"{max(as_it_was, as_it_came)} {of_them} fit {corners.by}"
-    if many == 1:
-        fit = f"the one corner that the two do not have alike fits {corners.by}"
-    if walk.elsewhere_by is None:  # some of it is now as the one has it, and some as the other
-        whose = "the map had" if as_it_was else f"{path} has"
-        return f"{name}: {fit} as {whose} {'it' if many == 1 else 'them'}."
-    now = bool(walk.as_it_came)
-    if now is bool(as_it_came):
-        return f"{name}: {fit} as the map has {'it' if many == 1 else 'them'} now."
-    if now:
-        otherwise = "as the map had"
-        put = "--map-add LOG NOTEBOOK --replace, with the notebook that it went by, puts it back."
+    if whose is None:
+        which, here, there = "the map had otherwise", "it has", "it had"
+        tells = "--map-diff tells them one by one, with a copy of the map from before"
+        puts = "--map-add LOG NOTEBOOK --replace, with the notebook that it went by, puts it back"
     else:
-        otherwise = f"as {path} has"
-        put = f"--replace puts it, and each other walk that both have, as {path} has it."
-    them = "it" if many == 1 else "them"
-    return f"{name}: {fit} {otherwise} {them}, and not as the map has {them} now. {put}"
+        path = shown(str(whose))
+        which, here, there = f"the map and {path} do not have alike", "the map has", f"{path} has"
+        tells = f"--map-diff {path} tells them one by one"
+        puts = (
+            f"{to_have_it_so(path, alone)} puts it, and each other walk that both have, as {path} "
+            "has it"
+        )
+
+    def them(those: int) -> str:
+        return "it" if those == 1 else "them"
+
+    fit = now or before
+    those = "the one corner" if many == 1 else f"{fit} of the {many} corners"
+    said = f"{called_short(outing)}: {those} that {which} {'fits' if fit == 1 else 'fit'}"
+    if now and before:
+        said += f" {corners.by} as {here} {them(now)} now, and {before} as {there} {them(before)}"
+        return f"{said}. {tells}."
+    if now:
+        return f"{said} {corners.by} as {here} {them(now)} now."
+    it = them(before)
+    return f"{said} {corners.by} as {there} {it}, and not as {here} {it} now. {puts}."

@@ -16,14 +16,19 @@ them came from, and two maps with the same walks are the same file, to the last 
 made them and in whatever order. For that every choice made here goes by what the maps say, and
 never by which was given first. Where nothing says which of two placings of a walk is right it is
 still the same one for everybody, and the report says that nothing did.
+
+The report is of that map as well. It goes through what was put in one by one, and what it says of
+each is how that stands with all of them in (`walks_merged`), whichever of them had the last word.
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
 from statistics import median
 from typing import Any, NamedTuple
@@ -47,6 +52,7 @@ from enodia.fingerprint import (
 from enodia.netlog import counted, shown
 from enodia.placings import (
     MapError,
+    Moment,
     Otherwise,
     Placed,
     Scan,
@@ -63,7 +69,7 @@ from enodia.placings import (
     when_of,
 )
 from enodia.reconcile import corner_streets, distance_metres, folded, is_stop, plain_name
-from enodia.same import Corners, as_one, notebook_of
+from enodia.same import Corner, Corners, as_one, notebook_of
 from enodia.sources import (
     Source,
     file_called,
@@ -71,6 +77,7 @@ from enodia.sources import (
     precedence,
     replaced_to_json,
     times_over,
+    without_place,
 )
 
 # Fewer access points than this, on the streets that two maps both have, are too few for it to
@@ -138,14 +145,24 @@ class Ways(NamedTuple):
     has: Source  # and the one that was put into it
 
 
+class NowAndNot(NamedTuple):
+    """Two placings of a walk: the one that a map goes by, and one that it does not."""
+
+    now: Placed
+    other: Placed
+    # Which of the maps that were put into it that one is of, or None where the map had it so.
+    whose: Path | None
+
+
 @dataclass(frozen=True)
 class WalkMerged:
-    """What became of a walk of one map in the one that it was put into."""
+    """What became of a walk of one map in the one that it was put into, with whatever else was
+    put into that at a time (`walks_merged`)."""
 
     outing: str  # what the map calls it
     began: datetime | None
     known: bool  # whether the map had it before
-    fingerprints: int  # that it has of it now
+    fingerprints: int  # that it has of it now, or that came where it had none
     came: int  # and how many of those are scans that it had none of
     gone: int  # scans that it had, and that have no place in it now
     left: int  # scans of the one that came that did not go in, since the map gives them no place
@@ -156,6 +173,8 @@ class WalkMerged:
     renamed: int = 0
     apart_m: float | None = None
     as_it_came: int = 0
+    # And how many are as one that went in after it has them, by which that is.
+    as_after: tuple[tuple[Path, int], ...] = ()
     # How many have coordinates now and had none in the map, how many had some there and have
     # none now, and for how many it is the map that came that has them, and the other goes without.
     located: int = 0
@@ -169,9 +188,9 @@ class WalkMerged:
     lost_by: Ways | None = None
     without_by: Ways | None = None
     given_by: tuple[str, ...] = ()
-    # The two placings themselves, of the map and of the one that came, that have the most of the
-    # scans that are otherwise, for whoever asks which of the two fits (`enodia.fits`).
-    placings: tuple[Placed, Placed] | None = field(default=None, repr=False, compare=False)
+    # Every two placings that have some of the scans that are otherwise, the ones of the most of
+    # them first, for whoever asks which of the two fits (`enodia.fits`).
+    placings: tuple[NowAndNot, ...] = field(default=(), repr=False, compare=False)
 
     @property
     def is_as_it_was(self) -> bool:
@@ -197,6 +216,25 @@ class StreetsMerged:
     far: tuple[tuple[str, str, float], ...] = ()
 
 
+# A map, by its path or None for the one that the others are put into, and how it has each walk.
+Walks = tuple[Path | None, Mapping[str, Sequence[Placed]]]
+
+
+class Ended(NamedTuple):
+    """The map that some maps made of one, for what each of them has to do with it to be told."""
+
+    corners: Corners
+    # Where it has the scans that there were before one of those, and where the ones of the walks
+    # that came with that one. By scan and not by walk: of a walk that there was the half of, the
+    # other half came with it as well, and the map was said to have had the streets of that.
+    had: Sequence[Fingerprint]
+    came: Sequence[Fingerprint]
+    # What the walks that there were before it have a place for (`_noted_in`).
+    ours: AbstractSet[tuple[str, str]]
+    was: Corners  # and the corners that the map had before any of them
+    told: AbstractSet[tuple[str, str]]  # what goes by another name, as said with the ones before
+
+
 @dataclass(frozen=True)
 class MapMerged:
     """What came of putting one map into another."""
@@ -212,6 +250,14 @@ class MapMerged:
     # The walks added that are one with one that the map had, as two laptops recorded it, each
     # by its name and by that of the other.
     beside: tuple[tuple[str, str], ...] = ()
+
+
+class _Put(NamedTuple):
+    """One map as it went into another."""
+
+    path: Path
+    had: list[Placed]  # what the other had by then
+    came: list[Placed]  # and what went into it
 
 
 def merge_maps(
@@ -240,7 +286,7 @@ def merge_maps(
         placed = once_each(placed)
         again = held - how_many(placed)
         _of_one_naming([(Path(map_path), placed), *((path, came) for path, came, _ in maps)])
-        merged = []
+        first, puts = placed, []
         for path, came, rest in maps:
             came, had = once_each(came), placed
             known = {one.walk for one in had}
@@ -251,21 +297,9 @@ def merge_maps(
                     else replace(one, source=replace(one.source, given_by=(given_by,)))
                     for one in came
                 ]
-            placed = once_each([*had, *(_instead(had, came) if instead else came)])
-            outings, beside = _walks_now(had, placed)
-            merged.append(
-                MapMerged(
-                    path,
-                    walks_merged(had, came, placed),
-                    streets_merged(had, [one for one in came if one.walk not in known]),
-                    outings,
-                    how_many(placed),
-                    instead,
-                    again,
-                    beside,
-                )
-            )
-            again = 0  # which is of the map as it was, and said once
+            came = _instead(had, came) if instead else came
+            placed = once_each([*had, *came])
+            puts.append(_Put(path, had, came))
             lines += rest
         written, prints = in_lines(placed, lines)
         after = as_bytes(written)
@@ -277,26 +311,89 @@ def merge_maps(
             )
         if after != before:
             put_in_place(target, after)
+    return _all_told(first, puts, placed, instead, again)
+
+
+def _all_told(
+    first: list[Placed], puts: Sequence[_Put], placed: list[Placed], instead: bool, again: int
+) -> list[MapMerged]:
+    """What came of each of some maps, by the map that all of them made.
+
+    :param first: what that had before any of them was put into it, and `placed` what it has.
+    :param again: how many fingerprints went out of it for its having some scan more than once.
+    """
+    each: list[Walks] = [(None, by_walk(first)), *((put.path, by_walk(put.came)) for put in puts)]
+    known = [{one.walk for one in put.had} for put in puts]
+    added = [
+        [one for one in put.came if one.walk not in had]
+        for put, had in zip(puts, known, strict=True)
+    ]
+    # The corners of a whole map need not be looked for where no walk is new to it.
+    new_to_it = any(had and new for had, new in zip(known, added, strict=True))
+    now, was = (
+        Corners(prints_of(some), sources_of(some)) if new_to_it else None
+        for some in (placed, first)
+    )
+    merged, told, walks = [], set(), _counted_once(placed)
+    for at, (put, had, new) in enumerate(zip(puts, known, added, strict=True), 1):
+        came, ended = {one.walk for one in new}, None
+        if now and was:
+            before = [one for _, some in each[:at] for ways in some.values() for one in ways]
+            ours = _noted_in(prints_of(one for one in placed if one.walk in had), located=True)
+            there_were = _as_it_has_them(placed, by_walk(before))
+            ended = Ended(now, there_were, _as_it_has_them(placed, by_walk(new)), ours, was, told)
+        streets = streets_merged(put.had, new, ended)
+        told = told.union(streets.renamed)
+        beside = {
+            (name, other)
+            for logs in walks
+            for walk, name in logs
+            for held, other in logs
+            if walk in came and held in had
+        }
+        merged.append(
+            MapMerged(
+                put.path,
+                walks_merged(each, at, placed),
+                streets,
+                len(walks),
+                how_many(placed),
+                instead,
+                again if at == 1 else 0,  # which is of the map as it was, and said once
+                tuple(sorted(beside)),
+            )
+        )
     return merged
 
 
-def _walks_now(
-    had: Iterable[Placed], placed: Sequence[Placed]
-) -> tuple[int, tuple[tuple[str, str], ...]]:
-    """How many walks a map has, with each that two laptops recorded once (`enodia.same`), and
-    which of those that it did not have before are one with one that it had."""
+def _as_it_has_them(
+    placed: Iterable[Placed], walks: Mapping[str, Sequence[Placed]]
+) -> list[Fingerprint]:
+    """Where a map has each scan that some placings of its walks have as well."""
+    return [
+        scan.one
+        for one in placed
+        for when, scan in each_scan([one] if one.walk in walks else [])
+        if in_any(walks[one.walk], when, scan)
+    ]
+
+
+def _counted_once(placed: Sequence[Placed]) -> list[set[tuple[str, str]]]:
+    """The walks that a map has, with each that two laptops recorded once (`enodia.same`): each
+    log that one is of, by its walk and what it is called.
+
+    Of a map with all that goes into it. Two that were side by side in the half of a walk that
+    one map has can have parted in the half that the next one brings.
+    """
     called = {
         one.as_written.outing: one.outing for one in as_one(prints_of(placed), sources_of(placed))
     }
-    before = {one.walk for one in had}
-    walks: dict[str, tuple[set[str], set[str]]] = {}
+    walks: dict[str, set[tuple[str, str]]] = {}
     for one in placed:
         if one.scans:
             name = next(iter(one.scans.values()))[0].one.outing
-            ours, came = walks.setdefault(called[name] or one.walk, (set(), set()))
-            (ours if one.walk in before else came).add(called_short(name))
-    beside = {(new, old) for ours, came in walks.values() for new in came for old in ours}
-    return len(walks), tuple(sorted(beside))
+            walks.setdefault(called[name] or one.walk, set()).add((one.walk, called_short(name)))
+    return list(walks.values())
 
 
 def _of_one_naming(maps: Iterable[tuple[Path, Sequence[Placed]]]) -> None:
@@ -327,65 +424,154 @@ def _of_one_naming(maps: Iterable[tuple[Path, Sequence[Placed]]]) -> None:
 
 
 def walks_merged(
-    had: Iterable[Placed], came: Iterable[Placed], placed: Iterable[Placed]
+    maps: Sequence[Walks], at: int, placed: Iterable[Placed]
 ) -> tuple[WalkMerged, ...]:
-    """What became of each walk that came, given what the map had and what it has now."""
-    before, after = by_walk(had), by_walk(placed)
-    walks = []
-    for walk, ways in by_walk(came).items():
-        held, now = before.get(walk, ()), after[walk]
-        scans = each_scan(now)
+    """What became of each walk of one of the maps that were put into another at a time.
+
+    Where a scan is now is where the best of all of them has it, and that may be one that went in
+    later. It was told map by map, by what there was of the other with each of them in. Of a
+    notebook that somebody had late in one map and right in the next, the report said that the
+    scans were where the first of the two has them, that they had been better off before and how
+    to have them so again, and after that that they were where the second does.
+
+    So a walk is told by two things. Where the map has a scan as this one does, it is told with
+    what there was in its place before. And where it has it otherwise, with what there is now. In
+    300 sets of three or four maps made at random 127 of the 1,483 things that were said of a walk
+    had not been so.
+
+    :param maps: what the one that they were put into had, and what each of them has, in the order
+        that they went in.
+    :param at: which of them it is.
+    :param placed: what the map has with all of them in it.
+    """
+    now, walks = by_walk(placed), []
+    for walk, ways in maps[at][1].items():
+        here = now[walk]
+        scans = each_scan(here)
         if not scans:
             continue
+        first = min((scan.one for _, scan in scans), key=lambda one: when_of(one.time))
+        told = first.outing, first.time
+        had = [(path, one) for path, some in maps[:at] for one in some.get(walk, ())]
+        if not had:
+            many, given = len(each_scan(ways)), ways[0].source.given_by
+            walks.append(WalkMerged(*told, False, many, many, 0, 0, given_by=given))
+            continue
+        held = [one for _, one in had]
+        whose = {one.order: path for path, one in reversed(had)}  # the first that has each
         otherwise: list[Otherwise] = []  # each scan that both had and not in the one place
+        two: list[NowAndNot] = []  # and by which placings each of those is
         # Each that only one of them has coordinates for, by whether that is the map, and whether
         # it has them now.
         only_one: dict[tuple[bool, bool], list[tuple[Placed, Placed]]] = {}
+        after: Counter[Path] = Counter()
         as_it_came = came_in = 0
-        for each in scans:
-            ours, theirs = in_any(held, *each), in_any(ways, *each)
-            came_in += ours is None
-            if ours is None or theirs is None:
-                continue
-            found = placed_otherwise(ours, theirs)
-            if found is not None:
-                otherwise.append(found)
-                as_it_came += each[1].one.place.kept == theirs[1].one.place.kept
-            had_some, came_with, has_some = (
-                scan.one.place.coordinates is not None for scan in (ours[1], theirs[1], each[1])
-            )
-            if had_some != came_with:
-                only_one.setdefault((had_some, has_some), []).append((ours[0], theirs[0]))
+        for one in here:
+            for each in each_scan([one]):
+                was, theirs = in_any(held, *each), in_any(ways, *each)
+                if theirs is None:
+                    continue
+                if was is None:
+                    came_in += 1
+                    continue
+                if each[1].line == was[1].line == theirs[1].line:
+                    continue
+                when, now_at = each[0], (one, each[1])
+                before, as_theirs = _has_it_so(held, when, now_at), _has_it_so(ways, when, now_at)
+                ours = was if as_theirs and not before else now_at
+                found = placed_otherwise(ours, (theirs[0], each[1]) if as_theirs else theirs)
+                if found is not None:
+                    otherwise.append(found)
+                    other = (was[0], whose[was[0].order]) if as_theirs else (theirs[0], maps[at][0])
+                    two.append(NowAndNot(one, *other))
+                    as_it_came += as_theirs
+                    if not as_theirs and not before:
+                        later = (
+                            path
+                            for path, some in maps[at + 1 :]
+                            if path and _has_it_so(some.get(walk, ()), when, now_at)
+                        )
+                        after.update(islice(later, 1))
+                had_some, came_with, has_some = (
+                    scan.one.place.coordinates is not None for scan in (ours[1], theirs[1], each[1])
+                )
+                if had_some != came_with:
+                    only_one.setdefault((had_some, has_some), []).append((ours[0], theirs[0]))
         known = [one.metres for one in otherwise if one.far and one.metres is not None]
         located, lost, without = (
             only_one.get(each, []) for each in ((False, True), (True, False), (False, False))
         )
-        some_of_each = 0 < as_it_came < len(otherwise)
-        first = min((scan.one for _, scan in scans), key=lambda one: when_of(one.time))
+        stayed = len(otherwise) - as_it_came - after.total()
+        some_of_each = sum(many > 0 for many in (as_it_came, stayed, *after.values())) > 1
         walks.append(
             WalkMerged(
-                first.outing,
-                first.time,
-                walk in before,
+                *told,
+                True,
                 len(scans),
                 came_in,
-                sum(in_any(now, *each) is None for each in each_scan(held)),
-                sum(in_any(now, *each) is None for each in each_scan(ways)),
+                _went_out(next(some[walk] for _, some in maps if walk in some), held, ways, here),
+                sum(in_any(here, *each) is None for each in each_scan(ways)),
                 len(otherwise),
                 sum(not one.far for one in otherwise),
                 median(known) if known else None,
                 as_it_came,
+                tuple(after.most_common()),
                 len(located),
                 len(lost),
                 len(without),
                 None if some_of_each else _the_most((one.had, one.has) for one in otherwise),
                 _the_most(lost),
                 _the_most(without),
-                now[0].source.given_by,
-                _the_two((one.had, one.has) for one in otherwise),
+                here[0].source.given_by,
+                _each_two(two),
             )
         )
     return tuple(sorted(walks, key=lambda one: (when_of(one.began), one.outing)))
+
+
+def _has_it_so(ways: Iterable[Placed], when: Moment, now_at: tuple[Placed, Scan]) -> bool:
+    """Whether any of some placings of a walk has a scan of it where a map has it, and with
+    coordinates if that has it with some."""
+    here = now_at[1].one.place.kept
+    return any(
+        same.one.place.kept == here
+        or (
+            (here.coordinates is None) == (same.one.place.coordinates is None)
+            and placed_otherwise(now_at, (one, same)) is None
+        )
+        for one in ways
+        for same in one.all_of(when, now_at[1])
+    )
+
+
+def _each_two(two: Iterable[NowAndNot]) -> tuple[NowAndNot, ...]:
+    """Every two placings once, given the ones of each scan, the ones of the most of them first."""
+    times: Counter[tuple[Any, ...]] = Counter()
+    found = {}
+    for one in two:
+        both = one.now.order, one.other.order, str(one.whose or "")
+        times[both] += 1
+        found[both] = one
+    return tuple(found[both] for both in sorted(found, key=lambda both: (-times[both], both)))
+
+
+def _went_out(
+    first: Iterable[Placed], held: Iterable[Placed], ways: Iterable[Placed], here: Iterable[Placed]
+) -> int:
+    """How many scans of a walk went out of a map for what one of some says of them, and have no
+    place in what it has `here` in the end.
+
+    :param first: the walk as the first of them that has it does. Of the scans that only another
+        has it is told with that one that they did not go in.
+    :param held: each way that there was of it before that one, whose `ways` are.
+    """
+    nowhere = [one for one in here if without_place(one.source)]
+    said = {one.spelled for one in ways} - {one.spelled for one in held}
+    return sum(
+        next((one.spelled for one in nowhere if one.has_a_say(*each)), None) in said
+        for each in each_scan(first)
+        if in_any(here, *each) is None
+    )
 
 
 def _the_two(pairs: Iterable[tuple[Placed, Placed]]) -> tuple[Placed, Placed] | None:
@@ -405,24 +591,32 @@ def _the_most(pairs: Iterable[tuple[Placed, Placed]]) -> Ways | None:
     return None if both is None else Ways(both[0].source, both[1].source)
 
 
-def streets_merged(had: Sequence[Placed], came: Sequence[Placed]) -> StreetsMerged:
+def streets_merged(
+    had: Sequence[Placed], came: Sequence[Placed], ended: Ended | None = None
+) -> StreetsMerged:
     """What some walks that came have to do with the ones that a map had, street by street and
     corner by corner, or nothing where there is none of the one or of the other.
 
     With the corners as whoever reads the map finds them (`enodia.same`), and not by what each
-    notebook calls them.
+    notebook calls them. Of the map that there is now, where that is given: a block of one of
+    those walks is two where another that went in has the corner between them, and it is down
+    another street where that one has the walk put right.
+
+    :param ended: that map, where it may be of more than those.
     """
     ours, theirs = prints_of(had), prints_of(came)
     if not ours or not theirs:  # and the corners of a whole map need not be looked for
         return StreetsMerged()
     corners = Corners([*ours, *theirs], {**sources_of(had), **sources_of(came)})
-    down, went = (_down_each(map(corners.placed, prints)) for prints in (ours, theirs))
+    there, its, others = (corners, ours, theirs) if ended is None else ended[:3]
+    down, went = (_down_each(map(there.placed, prints)) for prints in (its, others))
     both = down.keys() & went.keys()
     before, now = (
         {key for stretch in both for one in some[stretch] for key in one.keys}
         for some in (down, went)
     )
-    renamed, far = _names_merged(corners, Corners(ours, sources_of(had)), theirs)
+    was = Corners(ours, sources_of(had)) if ended is None else ended.was
+    renamed, far = _names_merged(corners, was, ours, theirs, ended)
     return StreetsMerged(
         len(went),
         len(both),
@@ -443,38 +637,82 @@ def _down_each(prints: Iterable[Fingerprint]) -> dict[tuple[str, str], list[Fing
     return found
 
 
+def _noted_in(prints: Iterable[Fingerprint], located: bool = False) -> set[tuple[str, str]]:
+    """Which corners some notebooks have, each by the notebook and what that calls it.
+
+    :param located: only the ones that it says where they are.
+    """
+    return {
+        (notebook_of(one), name)
+        for one in prints
+        if not located or one.as_written.place.coordinates is not None
+        for name in one.as_written.place.key
+    }
+
+
 def _names_merged(
-    now: Corners, before: Corners, came: Iterable[Fingerprint]
+    both: Corners,
+    was: Corners,
+    had: Sequence[Fingerprint],
+    came: Iterable[Fingerprint],
+    ended: Ended | None = None,
 ) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str, float], ...]]:
     """What has another name on a map of two than one of the two had for it, given its corners,
-    those of the map that there was, and what was put into that.
+    those of the map that there was, and what each of the two has.
 
     Its two streets the other way round are no other name to whoever reads it, and nor is where
     it is after the one that it has.
+
+    :param ended: the map that there is, where that is not of the two and no more. Each corner
+        is called what it goes by there, since the notebook that one of the two had its name from
+        may be in it no longer, and another may have gone in.
     """
-    theirs = set(map(notebook_of, came))
-    was = {
-        (notebook, folded(words)): corner
-        for corner, by_whom in before.noted().items()
+    known, theirs = _noted_in(had), set(map(notebook_of, came))
+    called = {
+        (notebook, folded(words)): corner.name
+        for corner, by_whom in was.noted().items()
         for notebook, words in by_whom.items()
     }
-    named = {name: corner for (_, name), corner in was.items()}
-    renamed, far = set(), set()
+    now, ours, told = both, _noted_in(had, located=True), set()
+    if ended is not None:
+        now, ours, told = ended.corners, ended.ours, ended.told
+    there_is: dict[tuple[str, str], list[Corner]] = {}
+    named: dict[str, list[Corner]] = {}  # by each name that a walk of the one has for it
     for corner, by_whom in now.noted().items():
-        said = {words for notebook, words in by_whom.items() if notebook in theirs}
-        had = {
-            was[notebook, folded(words)].name
-            for notebook, words in by_whom.items()
-            if (notebook, folded(words)) in was
-        }
-        if said and had:
-            other = {words for words in said | had if read_as(words) != read_as(corner.name)}
-            renamed |= {(words, corner.name) for words in other}
-        for words in () if had else said:
-            there = named.get(folded(words))
-            if there is not None and there.where is not None and corner.where is not None:
-                far.add((words, corner.name, distance_metres(*there.where, *corner.where)))
+        for notebook, words in by_whom.items():
+            one = notebook, folded(words)
+            there_is.setdefault(one, []).append(corner)
+            if one in ours:
+                named.setdefault(folded(words), []).append(corner)
+    renamed, far = set(), set()
+    for corner, by_whom in both.noted().items():
+        each = {(notebook, folded(words)): words for notebook, words in by_whom.items()}
+        said = {one: words for one, words in each.items() if one[0] in theirs}
+        # A notebook that was in two towns has one of the name in each.
+        those = [place for one in said for place in there_is.get(one, ())]
+        if not those:
+            continue  # it is not on the map, with another placing of its walks in after
+        here = min(those, key=lambda one: _from_one_to(corner, one) or 0.0)
+        ours_too = each.keys() & known
+        if ours_too:
+            # What the map called it is told with the first of them that has that corner.
+            calls = {(called[one], here.name) for one in ours_too if one in called} - told
+            calls |= {(words, here.name) for words in said.values()}
+            renamed |= {one for one in calls if read_as(one[0]) != read_as(here.name)}
+            continue
+        for (_, name), words in said.items():
+            away = [_from_one_to(here, one) for one in named.get(name, ()) if one != here]
+            far_from = [metres for metres in away if metres is not None]
+            if far_from:
+                far.add((words, here.name, min(far_from)))
     return tuple(sorted(renamed)), tuple(sorted(far))
+
+
+def _from_one_to(one: Corner, other: Corner) -> float | None:
+    """How far apart two corners are, where it is known of both where they are."""
+    if one.where is None or other.where is None:
+        return None
+    return distance_metres(*one.where, *other.where)
 
 
 def read_as(name: str) -> list[str]:
@@ -497,20 +735,28 @@ REASONS = (
 NO_REASON = "there is nothing to choose by, and it is the same for anybody who has the two"
 
 
-def format_merge(map_path: str | Path, merged: Iterable[MapMerged]) -> str:
+def format_merge(map_path: str | Path, merged: Sequence[MapMerged]) -> str:
     """What came of putting some maps into another, for a person to read."""
     said = []
-    for one in merged:
+    for nth, one in enumerate(merged, 1):
         path = shown(str(one.path))
-        now = f"{counted(one.outings, 'walk')} and {counted(one.fingerprints, 'fingerprint')}"
-        lines = [*_walks_told(one, path), f"The map has {now} now."]
+        lines = _walks_told(one, path, len(merged) == 1)
+        if nth == len(merged):  # which is what it has once all of them are in
+            now = f"{counted(one.outings, 'walk')} and {counted(one.fingerprints, 'fingerprint')}"
+            lines.append(f"The map has {now} now.")
         head = f"{path} put in {shown(str(map_path))}:"
         said.append("\n".join([head, *(filled(line, "  ") for line in lines)]))
         said += ["\n".join(lines) for lines in _streets_told(one.streets, path)]
     return "\n\n".join(said)
 
 
-def _walks_told(merged: MapMerged, path: str) -> list[str]:
+def to_have_it_so(path: str, alone: bool) -> str:
+    """What puts the walks of a map as one that went into it has them. That one by itself, since
+    of several at a time it is the last that has a walk that they would be as."""
+    return "--replace" if alone else f"--map-merge {path} --replace"
+
+
+def _walks_told(merged: MapMerged, path: str, alone: bool) -> list[str]:
     added = [walk for walk in merged.walks if not walk.known]
     known = [walk for walk in merged.walks if walk.known]
     same = [walk for walk in known if walk.is_as_it_was]
@@ -531,7 +777,8 @@ def _walks_told(merged: MapMerged, path: str) -> list[str]:
     if same:
         were = "was" if len(same) == 1 else "were"
         lines.append(f"{counted(len(same), 'walk')} {were} there already, each scan where it is.")
-    return lines + [_told(walk, path, merged.instead) for walk in known if walk not in same]
+    how = merged.instead, to_have_it_so(path, alone)
+    return lines + [_told(walk, path, *how) for walk in known if walk not in same]
 
 
 def _heard_there(streets: StreetsMerged, who: str) -> str:
@@ -550,8 +797,11 @@ def _heard_there(streets: StreetsMerged, who: str) -> str:
     )
 
 
-def _told(walk: WalkMerged, path: str, instead: bool) -> str:
-    """What became of a walk that both maps had, and that is not the same in the two."""
+def _told(walk: WalkMerged, path: str, instead: bool, puts: str) -> str:
+    """What became of a walk that both maps had, and that is not the same in the two.
+
+    :param puts: what would have it as the one that came does (`to_have_it_so`).
+    """
     when = "" if walk.began is None else f" of {walk.began:%Y-%m-%d}"
     said = f"{called_short(walk.outing)}{when} was there already"
     if walk.elsewhere:
@@ -561,10 +811,10 @@ def _told(walk: WalkMerged, path: str, instead: bool) -> str:
             said += f", and the two have other names for the streets of {many}. "
         else:
             said += f", and the two have {many} in two places{far}. "
-        said += _which_way(walk, path, instead)
+        said += _which_way(walk, path, instead, puts)
     else:
         said += "."
-    said += _on_the_ground(walk, path, instead)
+    said += _on_the_ground(walk, path, instead, puts)
     if walk.came:
         said += f" {counted(walk.came, 'scan')} that the map did not have came in."
     if walk.gone:
@@ -572,12 +822,12 @@ def _told(walk: WalkMerged, path: str, instead: bool) -> str:
     if walk.left:
         said += (
             f" {counted(walk.left, 'scan')} of {path} did not go in: the map has the walk put "
-            f"right, with no place for any of those. --replace has it as {path} does."
+            f"right, with no place for any of those. {puts} has it as {path} does."
         )
     return said
 
 
-def _on_the_ground(walk: WalkMerged, path: str, instead: bool) -> str:
+def _on_the_ground(walk: WalkMerged, path: str, instead: bool, puts: str) -> str:
     """What became of the coordinates of the scans that only one of the two maps had them for."""
     of_its, said = f"of its {walk.fingerprints} scans", ""
 
@@ -597,23 +847,33 @@ def _on_the_ground(walk: WalkMerged, path: str, instead: bool) -> str:
     if walk.without:
         said += (
             f" {walk.without} {of_its} have coordinates in {path} and none in the "
-            f"map{why(walk.without_by, False)}. --replace has them as {path} does."
+            f"map{why(walk.without_by, False)}. {puts} has them as {path} does."
         )
     return said
 
 
-def _which_way(walk: WalkMerged, path: str, instead: bool) -> str:
+def _which_way(walk: WalkMerged, path: str, instead: bool, puts: str) -> str:
     """In which of two places, or under which names, the map has the scans of a walk now, and
     why so."""
     where = "as" if walk.renamed == walk.elsewhere else "where"
+    later = [(many, shown(str(one))) for one, many in walk.as_after]
     if walk.elsewhere_by is None:
-        return (
-            f"{walk.as_it_came} of them are {where} {path} has them now, and the rest {where} "
-            "the map had them."
-        )
-    had, has = "the ones that the map had", f"the ones of {path}"
+        each = [(walk.as_it_came, path)]
+        each += [(many, f"{who}, which went in after it,") for many, who in later]
+        rest = walk.elsewhere - sum(many for many, _ in each)
+        said = [f"{many} of them are {where} {who} has them now" for many, who in each if many]
+        said += [f"and the rest {where} the map had them"] if rest else []
+        return f"{', '.join(said)}."
+    was = walk.elsewhere_by.had if walk.as_it_came else None
+    whose = next((two.whose for two in walk.placings if two.other.source == was), None)
+    who = "the map" if whose is None else shown(str(whose))
+    had = "the ones that the map had" if whose is None else f"the ones of {who}"
+    has = f"the ones of {path}"
     if walk.as_it_came:
         now, others = f"They are {where} {path} has them now", had
+    elif later:
+        ((_, who),) = later
+        now, others = f"They are {where} {who}, which went in after it, has them now", has
     else:
         now, others = f"They stay {where} the map has them", has
     if instead:
@@ -622,11 +882,11 @@ def _which_way(walk: WalkMerged, path: str, instead: bool) -> str:
     if why:
         return f"{now}: {why}."
     went_by = _went_by(*walk.elsewhere_by)
-    by = "" if went_by is None else f": the map went by {went_by[0]}, and {path} by {went_by[1]}"
+    by = "" if went_by is None else f": {who} went by {went_by[0]}, and {path} by {went_by[1]}"
     otherwise = (
         "--map-add LOG NOTEBOOK --replace puts them by the notebook that is"
         if walk.as_it_came
-        else f"--replace puts them {where} {path} has them"
+        else f"{puts} puts them {where} {path} has them"
     )
     return (
         f"Nothing says which are right{by}. {now}, which is the same for anybody who has the "
@@ -747,7 +1007,7 @@ def format_added(
     ]
     books = set(map(notebook_of, own))
     rest = [one for one in known if notebook_of(one) not in books]
-    renamed, far = _names_merged(Corners(known, sources), Corners(rest, sources), own)
+    renamed, far = _names_merged(Corners(known, sources), Corners(rest, sources), rest, own)
     said += _names_told(renamed, far, shown(notebook))
     return "\n\n".join("\n".join(lines) for lines in said)
 

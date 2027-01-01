@@ -4,6 +4,7 @@ import json
 import random
 from collections import Counter
 from dataclasses import replace
+from datetime import timedelta
 from itertools import count, pairwise, permutations
 
 import pytest
@@ -44,7 +45,15 @@ from enodia.fingerprint import (
 )
 from enodia.merge import StreetsMerged, format_added, format_merge, merge_maps
 from enodia.netlog import SeenNetwork, one_line
-from enodia.placings import MapError, how_many, in_lines, read_placed
+from enodia.placings import (
+    MapError,
+    Scan,
+    how_many,
+    in_lines,
+    placed_otherwise,
+    read_placed,
+)
+from enodia.reconcile import is_stop
 from enodia.sources import (
     FileRead,
     Placing,
@@ -167,8 +176,8 @@ def test_maps_with_no_walk_in_common_are_one_after_the_other_by_when_they_were(
     assert [one.read_bytes() for one in maps] == were
     mapa = tmp_path / "mapa.jsonl"
     first, second = merge_maps(mapa, maps[:2])
-    assert (first.outings, first.fingerprints) == (1, 33)
-    assert (second.outings, second.fingerprints) == (2, 66)
+    for each in (first, second):  # what the map has with the two of them in it
+        assert (each.outings, each.fingerprints) == (2, 66)
     (one,) = second.walks
     assert (one.outing, one.began) == (f"{at(A_DAY + 10).isoformat()}/{OTHERS[0]}", at(A_DAY + 10))
     assert (one.known, one.fingerprints, one.came, one.gone, one.elsewhere) == (
@@ -1554,6 +1563,330 @@ def test_a_walk_of_one_second_is_told_from_a_copy_of_it_by_its_cycles(tmp_path, 
     assert len(read_map(in_every_order(together, old))) == 2
 
 
+# --- some of them at a time -----------------------------------------------------
+
+
+def one_that_wins(walk, together, over, text, name):
+    """A map with the walk by a notebook that says so much and goes before that of another map,
+    where there is nothing but their letters to choose by."""
+    for number in count():
+        mapa = walk(f"{name}-{number}", f"{text}# {number}\n")
+        if places(together(over, mapa)) == places(mapa):
+            return mapa
+
+
+def told_of_each(mapa, *maps, **how):
+    """What came of the one walk of each of some maps that are put into another at once, and how
+    that is told, but for what the map has in the end."""
+    merged = merge_maps(mapa, maps, **how)
+    said = format_merge("mapa.jsonl", merged).partition("\n  The map has ")[0]
+    for one in maps:
+        said = said.replace(f"{one}", one.name)
+    each = [
+        " ".join(block.split()).partition(" put in mapa.jsonl: ")[2] for block in said.split("\n\n")
+    ]
+    return {one.path: (one.walks[0], block) for one, block in zip(merged, each, strict=True)}
+
+
+ONCE = "those were put right once, and the ones"  # which is why the scans go where they do
+
+
+def put_right(walk, name):
+    """A map that had a corner of its walk late and has it right, with that said."""
+    was = walk(name, f"{NOTEBOOK}# {name}\n")
+    return walk(f"{name} bien", RIGHT, into=was, instead=True)
+
+
+def test_what_was_put_right_has_the_last_word_whichever_of_two_goes_first(walk, together):
+    # Somebody had a corner late in the map that they sent, and right in the next, and the two went
+    # in at once. By what there was with the first of them in it the scans were where that one has
+    # them, and it was told how to have them back where they had never left.
+    mine = walk("mia", RIGHT)
+    late = one_that_wins(walk, together, mine, NOTEBOOK, "tarde")
+    right = walk("bien", RIGHT, into=together(late), instead=True)
+    one_way, other_way = together(mine), together(mine)
+    told = told_of_each(one_way, late, right)
+    assert told == told_of_each(other_way, right, late)
+    assert one_way.read_bytes() == other_way.read_bytes() and places(one_way) == places(mine)
+    one, said = told[late]
+    assert (one.elsewhere, one.as_it_came, one.as_after) == (31, 0, ())
+    assert said.endswith(
+        f"They stay where the map has them: those were put in the place of the ones of {late.name}."
+    )
+    assert told[right][1] == "1 walk was there already, each scan where it is."
+
+
+def test_what_went_in_after_and_has_the_scans_is_named(walk, together):
+    mine, theirs = walk("mia"), walk("suya", NOTEBOOK.replace("17:01:50", "17:01:35"))
+    right = put_right(walk, "buena")
+    told = told_of_each(mapa := together(mine), theirs, right)
+    assert places(mapa) == places(right)
+    one, said = told[theirs]
+    assert (one.elsewhere, one.as_it_came, one.as_after) == (31, 0, ((right, 31),))
+    assert said.endswith(
+        f"They are where buena.jsonl, which went in after it, has them now: {ONCE} of suya.jsonl "
+        "never."
+    )
+    # What the map had there is told with the one that took its place, and is no other for that.
+    last, then = told[right]
+    assert (last.elsewhere, last.as_it_came, last.as_after) == (31, 31, ())
+    assert f"They are where buena.jsonl has them now: {ONCE} that the map had never." in then
+    # The other way round it was there by then, and the same is told of it.
+    told = told_of_each(together(mine), right, theirs)
+    assert told[right] == (last, then)
+    assert f"They stay where the map has them: {ONCE} of suya.jsonl never." in told[theirs][1]
+    # Where the map had none of the walk, what the second of them took the place of has a name.
+    told = told_of_each(together(), theirs, right)
+    assert told[theirs][1] == "1 walk added, 33 fingerprints."
+    assert f"They are where buena.jsonl has them now: {ONCE} of suya.jsonl never." in told[right][1]
+
+
+def test_with_replace_it_is_the_last_of_them_that_has_a_walk(walk, together):
+    mine, right, theirs = walk("mia"), put_right(walk, "buena"), walk("suya", NOTEBOOK + "# suya\n")
+    told = told_of_each(mapa := together(mine), right, theirs, instead=True)
+    assert places(mapa) == places(theirs) == places(mine)
+    # Which is where the map had them, and then nothing came of the two but that it says so.
+    assert told[theirs][1] == "1 walk was there already, each scan where it is."
+    assert told[right][1].endswith(
+        "They stay where the map has them, in the place of the ones of buena.jsonl."
+    )
+    told = told_of_each(
+        mapa := together(mine), theirs, right, put_right(walk, "otra"), instead=True
+    )
+    assert places(mapa) == places(right)
+    assert told[theirs][1].endswith(
+        "They are where buena.jsonl, which went in after it, has them now, in the place of the "
+        "ones of suya.jsonl."
+    )
+
+
+def test_some_scans_stay_and_some_are_where_one_that_went_in_after_has_them(walk, together):
+    first, rest = in_two(together, put_right(walk, "buena"), 15)
+    mine, theirs = walk("mia"), walk("suya", NOTEBOOK.replace("17:01:50", "17:01:35"))
+    one, said = told_of_each(together(mine), first, theirs, rest)[theirs]
+    ((after, many),) = one.as_after
+    assert after == rest and 0 < many < one.elsewhere
+    assert one.as_it_came == 0 and one.elsewhere_by is None
+    assert said.endswith(
+        f"{many} of them are where {rest.name}, which went in after it, has them now, and the "
+        "rest where the map had them."
+    )
+    # Or all of them, some by each of the two.
+    one, said = told_of_each(together(mine), theirs, first, rest)[theirs]
+    assert sorted(path.name for path, _ in one.as_after) == sorted((first.name, rest.name))
+    assert sum(many for _, many in one.as_after) == one.elsewhere == 31
+    assert said.count("which went in after it, has them now") == 2 and "the rest" not in said
+
+
+def test_a_scan_that_went_out_is_told_with_the_first_that_says_so_and_no_other(walk, together):
+    # Both have the walk put right by the one notebook, that ends before its last scans.
+    mine, right = walk("mia"), walk("suya", NOTEBOOK + "# suya\n")
+    walk("suya bien", FIRST_HALF, into=right, instead=True)
+    later = together(right)
+    walk("martes", outing=OTHERS[0], day=1, into=later)
+    for order in ((right, later), (later, right)):
+        merged = merge_maps(mapa := together(mine), order)
+        gone = [one.gone for block in merged for one in block.walks if one.known]
+        assert gone == [len(read_map(mine)) - len(read_map(right)), 0] and gone[0] > 0
+        assert len(read_map(mapa)) == len(read_map(later))
+
+
+def test_every_two_ways_of_a_walk_are_kept_and_the_ones_of_the_most_scans_first(walk, together):
+    # Each half of it by a notebook of its own, and the whole by another, which both are against.
+    halves = walk("primera", FIRST_HALF)
+    walk("segunda", SECOND_HALF, into=halves)
+    whole = walk("entera", NOTEBOOK.replace("17:01:50", "17:01:35"))
+    for mine, theirs in ((halves, whole), (whole, halves)):
+        (merged,) = merge_maps(mapa := together(mine), [theirs])
+        (one,) = merged.walks
+        notebooks = [{way.source.placed.notebook.file for way in two[:2]} for two in one.placings]
+        assert sorted(map(sorted, notebooks)) == [
+            ["entera.txt", "primera.txt"],
+            ["entera.txt", "segunda.txt"],
+        ]
+        # The second corner was passed after the first half of the scans, and not before it.
+        many = Counter(row.get("source") for row in lines(halves)[1:] if "fraction" in row)
+        (_, more), (_, less) = many.most_common()
+        assert more > less and "primera.txt" in notebooks[0] and len(read_map(mapa)) == 33
+
+
+def test_how_to_have_a_walk_as_one_of_some_maps_is_to_put_that_one_in_by_itself(walk, together):
+    # With all of them again and --replace it would be as the last of them that has it.
+    mine, same = walk("mia", RIGHT), walk("igual", RIGHT + "# igual\n")
+    wins = one_that_wins(walk, together, together(mine, same), NOTEBOOK, "gana")
+    told = told_of_each(mapa := together(mine), same, wins)
+    assert places(mapa) == places(wins)
+    assert told[same][1].endswith(
+        f"Nothing says which are right: {wins.name} went by {wins.stem}.txt, and igual.jsonl by "
+        f"igual.txt. They are where {wins.name}, which went in after it, has them now, which is "
+        "the same for anybody who has the two, and --map-merge igual.jsonl --replace puts them "
+        "where igual.jsonl has them."
+    )
+    assert f"the map went by mia.txt, and {wins.name} by {wins.stem}.txt." in told[wins][1]
+    # Where it is the only one it is that command again.
+    said = told_of_each(mapa, same)[same][1]
+    assert said.endswith("two, and --replace puts them where igual.jsonl has them.")
+
+
+def test_what_the_map_has_is_told_once_with_all_of_them_in(walk, together):
+    maps = [walk("lunes"), walk("martes", outing=OTHERS[0], day=1)]
+    said = format_merge("mapa.jsonl", merge_maps(together(), maps))
+    assert said.count("The map has") == 1
+    assert said.endswith("\n  The map has 2 walks and 66 fingerprints now.")
+
+
+def test_who_a_walk_is_from_is_who_the_map_that_it_came_in_says(walk, together):
+    # Two people gave it, which is what the map has of it in the end.
+    given = [together(walk(name), given_by=name) for name in ("Ana", "Luis")]
+    told = told_of_each(mapa := together(), *given)
+    assert {one.given_by for one in read_sources(mapa).values()} == {("Ana", "Luis")}
+    assert told[given[0]][1] == "1 walk added, 33 fingerprints, from Ana."
+
+
+# One more corner, in the middle of the first block.
+ONE_MORE = NOTEBOOK.replace("\n", "\n17:00:50 A y Bis @ -34.900000, -56.199600\n", 1)
+
+
+def some_maps(chance, folder):
+    """Four maps with some of three walks, by notebooks that have the second corner at one time or
+    another, one of them with a corner more, and some with half of the walk or no coordinates for
+    some of its corners."""
+    folder.mkdir()
+    walk, maps = walks_in(folder), []
+    for number in range(4):
+        mapa = None
+        for day, name in enumerate((NAME, *OTHERS)):
+            for instead in (False, True):
+                if chance.random() < (0.3 if instead else 0.8):
+                    late = chance.choice((":01:20", ":01:30", ":01:50", ":02:00"))
+                    text = ONE_MORE if number == day + 1 else NOTEBOOK
+                    text = text.replace(":01:50", late) + f"# {number} {instead}\n"
+                    if chance.random() < 0.3:
+                        text = bare(text, *chance.sample(("A y B", "A y C", "A y D"), 2))
+                    if chance.random() < (0.6 if instead else 0.1):
+                        text = "".join(text.splitlines(keepends=True)[:2])
+                    called = f"{number}-{day}-{instead}"
+                    mapa = walk(called, text, name, day, into=mapa, instead=instead)
+        maps += [mapa] if mapa else []
+    return maps
+
+
+def each_scan_of(mapa):
+    """Where a map has each scan of each walk, in the words of its own notebook: a block is in two
+    parts in a map where another has a corner in the middle of it, and the scan is where it was."""
+    found = {}
+    for one in read_map(mapa):
+        found.setdefault(outing_token(one.outing), {})[one.time, one.cycle] = one.as_written
+    return found
+
+
+def apart(one, other):
+    """Whether two maps have a scan in two places, or under two names."""
+    return placed_otherwise((None, Scan("", one)), (None, Scan("", other))) is not None
+
+
+def has(one):
+    return one.place.coordinates is not None
+
+
+def holds(made, now, came, held):
+    """That what is said of a walk is what comes out of the maps themselves, and which of it is of
+    any scan.
+
+    :param now: where the map has each scan with all of them in it, `came` where the one that it
+        is said of does, and `held` where the map had it before any of them and where each of the
+        ones that went in before that one has it.
+    """
+
+    def so(scan, some):
+        return not apart(now[scan], some[scan]) and has(now[scan]) == has(some[scan])
+
+    both = [scan for scan in now.keys() & came.keys() if any(scan in some for some in held)]
+    had = {scan: next(some[scan] for some in held if scan in some) for scan in both}
+    before = {scan for scan in both if any(scan in some and so(scan, some) for some in held)}
+    new = [scan for scan in both if so(scan, came) and scan not in before]
+    moved = sum(apart(had[scan], now[scan]) for scan in new)
+    counts = {
+        "elsewhere": moved + sum(apart(now[scan], came[scan]) for scan in both),
+        "as_it_came": moved,
+        "as_after": sum(apart(now[scan], came[scan]) for scan in both if scan not in before),
+        "located": sum(has(now[scan]) and not has(had[scan]) for scan in new),
+        "lost": sum(has(had[scan]) and not has(now[scan]) for scan in new),
+        "without": sum(has(came[scan]) and not has(now[scan]) for scan in both),
+        "came": sum(all(scan not in some for some in held) for scan in now.keys() & came.keys()),
+        "left": len(came.keys() - now.keys()),
+    }
+    said = {what: getattr(made, what) for what in counts}
+    assert said | {"as_after": sum(many for _, many in made.as_after)} == counts
+    return Counter(what for what, many in counts.items() if many)
+
+
+def streets_hold(streets, prints, held, came):
+    """That what is said of the streets of the walks that a map got is so of the map that there
+    is, given each scan that there was before, in any of some maps, and the ones that came."""
+    down, went = {}, {}
+    for one in prints:
+        name, scan = outing_token(one.outing), (one.time, one.cycle)
+        for side, maps in ((down, held), (went, [came])):
+            if any(scan in some.get(name, ()) for some in maps) and not is_stop(*one.place.key):
+                side.setdefault(one.place.key, set()).update(one.keys)
+    both = down.keys() & went.keys()
+    before, now = (set().union(*(some[key] for key in both)) for some in (down, went))
+    counts = len(went), len(both), len(now), len(now & before)
+    assert (streets.stretches, streets.known, streets.heard, streets.alike) == counts
+    return Counter(streets=1)
+
+
+def test_what_is_said_of_each_map_is_so_of_the_one_that_all_of_them_make(tmp_path):
+    # In whatever order they go in. It went by what there was with each of them in and not the
+    # rest, and in 300 sets of maps like these 127 of the 1,483 things said of a walk were not so.
+    seen, together = Counter(), maps_in(tmp_path)
+    for seed in range(6):
+        first, *rest = some_maps(random.Random(seed), tmp_path / f"{seed}")
+        each = {one: each_scan_of(one) for one in (first, *rest)}
+        pairs = set()
+        for order in permutations(rest):
+            merged = merge_maps(mapa := together(first), order)
+            whole, before, gone = each_scan_of(mapa), [each[first]], Counter()
+            prints = read_map(mapa)
+            pairs.add(
+                frozenset(
+                    (two.now.spelled, two.other.spelled)
+                    for one in merged
+                    for walk in one.walks
+                    for two in walk.placings
+                )
+            )
+            for one in merged:
+                for made in one.walks:
+                    name = outing_token(made.outing)
+                    held = [some[name] for some in before if name in some]
+                    assert made.known == bool(held)
+                    if held:
+                        seen += holds(made, whole[name], each[one.path][name], held)
+                    gone[name] += made.gone
+                    for path, many in made.as_after:
+                        now, after = whole[name], each[path][name]
+                        alike = [
+                            s for s in now.keys() & after.keys() if not apart(now[s], after[s])
+                        ]
+                        assert len(alike) >= many and path in order[order.index(one.path) + 1 :]
+                names = {outing_token(walk.outing) for walk in one.walks if not walk.known}
+                if names:
+                    new = {name: each[one.path][name] for name in names}
+                    seen += streets_hold(one.streets, prints, before, new)
+                before.append(each[one.path])
+            for name, now in whole.items():
+                # Each that went out is told of once, with the one that says it has no place, and of
+                # one that only a later one had it is told with that one that it did not go in.
+                had = next(some[name] for some in before if name in some)
+                assert gone[name] == len(had.keys() - now.keys())
+            seen["gone"] += gone.total() > 0
+        # Which two ways of a walk there are to choose from is no matter of the order either.
+        assert len(pairs) == 1
+    assert min(seen.values()) > 5 and len(seen) == 10
+
+
 # --- what the two maps have in common ------------------------------------------
 
 
@@ -1573,6 +1906,37 @@ def test_what_the_walks_that_came_have_in_common_with_the_map_is_said(walk, toge
     assert (merged.streets.stretches, merged.streets.known, merged.streets.heard) == (2, 0, 0)
     said = format_merge("mapa.jsonl", [merged])
     assert "It went down 2 stretches, none of which the map had." in said
+
+
+def test_the_streets_that_a_walk_went_down_are_the_ones_of_the_map_that_there_is(walk, together):
+    # Somebody noted a corner in the middle of a block, and so it is two for whoever went down it.
+    # Of a walk that went in before that one it was told that it had gone down one fewer.
+    mine, theirs = walk("lunes"), walk("martes", outing=OTHERS[0], day=1)
+    more = walk("jueves", ONE_MORE, OTHERS[1], 3)
+    for order in permutations((theirs, more)):
+        merged = merge_maps(mapa := together(mine), order)
+        assert len({one.place.key for one in read_map(mapa)}) == 3
+        assert [(one.streets.stretches, one.streets.known) for one in merged] == [(3, 3)] * 2
+
+
+def test_the_streets_that_the_map_had_are_those_of_the_scans_that_there_were(walk, together):
+    # The map has the first half of a walk. One brings the rest of that and the first half of
+    # another, which was down one street, and one the whole of a third, which was down the two. The
+    # corner was passed between two scans, for none to be at the end of the one and the other.
+    whole = NOTEBOOK.replace("17:01:50", "17:01:48")
+    half = "".join(whole.splitlines(keepends=True)[:2])
+    mine, theirs = walk("media", half), walk("entera", whole)
+    walk("martes", half, OTHERS[0], 1, into=theirs)
+    more = walk("jueves", whole, OTHERS[1], 3)
+
+    def told(*maps):
+        merged = merge_maps(together(mine), maps)
+        return [(one.streets.stretches, one.streets.known) for one in merged]
+
+    assert told(theirs, more) == [(1, 1), (2, 2)]
+    assert told(more, theirs) == [(2, 1), (1, 1)]
+    # And where the rest of the first comes with the third, the map had none of that before.
+    assert told(together(theirs, more)) == [(2, 1)]
 
 
 def renumbered(records):
@@ -1696,6 +2060,97 @@ def test_only_the_corners_that_the_new_walks_have_are_told(tmp_path):
     assert merged.streets.renamed == (("El almacén", "Avenida Rubio y 2"),)
 
 
+def test_a_corner_goes_by_what_it_does_with_all_of_them_in(tmp_path):
+    # The second has the street of a corner that the other two have by the name of its shop. What
+    # was told with the first was that it goes by what the map had for it, which it no longer did.
+    shop, street = tmp_path / "pepe.jsonl", tmp_path / "avenida.jsonl"
+    write_map(shop, days([("Sosa y 9", (200, 90)), ("El almacén de Pepe", (200, 0))], 2))
+    write_map(street, days([("Avenida Rubio y 2", (200, 0)), ("Avenida Rubio y 3", (300, 0))], 3))
+    mine = days([("Rubio y 1", (100, 0)), ("El almacén", (200, 0))], 0)
+    mine += days([("Avenida Rubio y 1", (100, 0)), ("Sosa y 1", (100, 90))], 1)
+    theirs, ours = ((name, "Avenida Rubio y 2") for name in ("El almacén de Pepe", "El almacén"))
+    for order, told in (
+        ([shop, street], [(ours, theirs), ()]),
+        ([street, shop], [(ours,), (theirs,)]),
+    ):
+        mapa = tmp_path / f"{order[0].stem}-primero.jsonl"
+        write_map(mapa, mine)
+        merged = merge_maps(mapa, order)
+        assert "Avenida Rubio y 2" in names_in(read_map(mapa))
+        # What the map called it is told with the first that has it, and once.
+        assert [one.streets.renamed for one in merged] == told
+
+
+@pytest.mark.parametrize("two", [False, True], ids=["of one map", "of two at once"])
+def test_a_corner_goes_by_no_name_of_a_notebook_that_the_map_has_no_more(two, walk, together):
+    # The walk that the map had is by another notebook from then on. What a new one calls its
+    # corners is set against what there was before, and they were told to go by the names of that.
+    mine = walk("mia", NOTEBOOK.replace("A y", "Avenida A y"))
+    right = walk("suya", NOTEBOOK + "# suya\n")
+    walk("suya bien", into=right, instead=True)
+    new = walk("martes", outing=OTHERS[0], day=1, into=None if two else right)
+    merged = merge_maps(mapa := together(mine), [new, right] if two else [right])
+    assert names_in(read_map(mapa)) == {"A y B", "A y C", "A y D"}
+    assert merged[0].streets.renamed == tuple((f"Avenida A y {n}", f"A y {n}") for n in "BCD")
+
+
+def test_what_a_map_called_a_corner_on_the_way_is_told_to_nobody(walk, together):
+    # The first of the two has the walk that the map had with its corners in other words, and the
+    # second has it in others yet. Nobody ever had a map that called them what the first does.
+    mine = walk("mia", NOTEBOOK.replace("A y", "Avenida A y"))
+    once = walk("una", NOTEBOOK + "# una\n")
+    walk("una bien", NOTEBOOK.replace("A y", "Calle A y"), into=once, instead=True)
+    twice = together(once)
+    walk("otra bien", NOTEBOOK + "# otra\n", into=twice, instead=True)
+    walk("martes", outing=OTHERS[0], day=1, into=twice)
+    first, second = merge_maps(mapa := together(mine), [once, twice])
+    assert names_in(read_map(mapa)) == {"A y B", "A y C", "A y D"}
+    assert first.streets.renamed == second.streets.renamed == ()
+
+
+@pytest.mark.parametrize("towns", [(0, 1), (1, 0)], ids=["the map's first", "the map's last"])
+def test_a_notebook_that_was_in_two_towns_has_a_corner_of_one_name_in_each(towns, tmp_path):
+    # The one in the town of the map is the map's own. The other is as far from it as the towns are,
+    # and from the nearest of them where the map has one of the name in two.
+    bases = {}, {"base": (-34.9, -54.1)}
+    went = [
+        replace(one, time=one.time + timedelta(hours=3 * nth), walk=f"{one.walk} of {nth}")
+        for nth, town in enumerate(towns)
+        for one in days(MINE, 1, **bases[town])
+    ]
+    write_map(theirs := tmp_path / "martes.jsonl", went)
+    for called, more in (("one", []), ("two", days(MINE, 2, **ANOTHER_TOWN))):
+        write_map(mapa := tmp_path / f"{called}.jsonl", [*days(MINE, 0), *more])
+        (merged,) = merge_maps(mapa, [theirs])
+        assert merged.streets.renamed == ()
+        assert {words for words, *_ in merged.streets.far} == {name for name, _ in MINE}
+        assert {round(away / 1000) for *_, away in merged.streets.far} == {192}
+        assert {name for _, name, _ in merged.streets.far} <= names_in(read_map(mapa))
+
+
+def test_a_corner_that_the_map_gets_from_two_of_the_walks_is_not_far_from_itself(walk, together):
+    # The notebook that the map had ends before it, and the one that came has the rest of it.
+    mine, theirs = walk("mia", FIRST_HALF), walk("suya", NOTEBOOK + "# suya\n")
+    walk("martes", outing=OTHERS[0], day=1, into=theirs)
+    (merged,) = merge_maps(mapa := together(mine), [theirs])
+    assert names_in(read_map(mapa)) == {"A y B", "A y C", "A y D"}
+    assert merged.streets.far == merged.streets.renamed == ()
+
+
+@pytest.mark.parametrize(("name", "told"), [("A y", 3), ("Z y", 0)], ids=["has", "had"])
+def test_a_corner_is_told_to_be_far_from_one_that_is_on_the_map(name, told, walk, together):
+    # Of two towns. The walk of the first goes in again by another notebook, with the new one.
+    mine, theirs = walk("mia"), walk("suya", NOTEBOOK + "# suya\n")
+    walk("suya bien", NOTEBOOK.replace("A y", name) + "#\n", into=theirs, instead=True)
+    far = NOTEBOOK.replace("-34.9", "-33.9")
+    walk("martes", far, outing=OTHERS[0], day=1, into=theirs)
+    (merged,) = merge_maps(mapa := together(mine), [theirs])
+    there = names_in(read_map(mapa))
+    assert len({one.place.key for one in read_map(mapa)}) == 4
+    assert [round(away / 1000) for *_, away in merged.streets.far] == [111] * told
+    assert {as_told for _, as_told, _ in merged.streets.far} <= there
+
+
 def test_how_far_a_corner_is_from_one_that_is_nowhere_is_not_told(tmp_path):
     # The map says nothing of where its own is, so it is that of one of the two towns.
     mapa, theirs = tmp_path / "mapa.jsonl", tmp_path / "martes.jsonl"
@@ -1783,7 +2238,6 @@ def test_the_command_puts_maps_together_and_says_what_came_of_each(walk, tmp_pat
         f"""\
 {was} put in {mapa}:
   1 walk added, 33 fingerprints, from María José.
-  The map has 1 walk and 33 fingerprints now.
 
 {other} put in {mapa}:
   1 walk added, 33 fingerprints, from María José. It went down 2 stretches, all of which
@@ -2264,6 +2718,40 @@ def test_a_walk_that_another_laptop_recorded_is_told_to_be_the_one_walk(walk, to
     assert "The map has 1 walk and 66 fingerprints now." in said
     # Of one that the map had already nothing is said again.
     assert merge_maps(mapa, [mapa])[0].beside == ()
+
+
+@pytest.mark.parametrize("parted", [True, False], ids=["part", "meet"])
+def test_two_laptops_are_told_to_be_of_one_walk_by_all_that_there_is_of_the_two(
+    parted, walk, together
+):
+    # One map has the first half of what the other laptop recorded, and another the whole of it.
+    # By the half alone it was told that the two count as one walk, and below that the map has two.
+    def heard(scan):
+        together_then = (scan["cycle"] <= 14) is parted
+        return [
+            one if together_then else {**one, "bssid": one["bssid"].replace(":00:00:", ":ee:ee:")}
+            for one in scan["networks"]
+        ]
+
+    records = [{**one, "networks": heard(one)} for one in scans(OTHERS[0], **MADE_WITH)]
+    mine = walk("lunes")
+    half = walk("mitad", FIRST_HALF, OTHERS[0], records=records)
+    whole = walk("entera", outing=OTHERS[0])
+    assert len({one.outing for one in read_map(together(mine, half))}) == (1 if parted else 2)
+    for order in permutations((half, whole)):
+        merged = merge_maps(mapa := together(mine), order)
+        many = len({one.outing for one in read_map(mapa)})
+        assert many == (2 if parted else 1) and {one.outings for one in merged} == {many}
+        one_walk = () if parted else ((OTHERS[0][:8], NAME[:8]),)
+        assert [one.beside for one in merged] == [one_walk, ()]
+
+
+def test_that_two_logs_are_of_one_walk_is_told_with_the_map_that_the_second_came_in(walk, together):
+    mine, laptop = walk("lunes"), walk("laptop", outing=OTHERS[0])
+    another = walk("martes", outing=OTHERS[1], day=1)
+    for order in permutations((laptop, another)):
+        told = {one.path: one.beside for one in merge_maps(together(mine), order)}
+        assert told == {laptop: ((OTHERS[0][:8], NAME[:8]),), another: ()}
 
 
 def test_a_walk_that_goes_in_is_told_what_the_map_makes_of_it(walk, tmp_path):

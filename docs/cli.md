@@ -922,8 +922,8 @@ maria.jsonl put in mine.jsonl:
   were put in the place of the ones of maria.jsonl.
   The map has 3 walks and 4808 fingerprints now.
 
-outing-b09716b3fb44: the one corner that the two do not have alike fits the pace of the
-walk and what 2 other walks heard as the map has it now.
+outing-b09716b3fb44: the one corner that the map and maria.jsonl do not have alike fits
+the pace of the walk and what 2 other walks heard as the map has it now.
 
 2026-12-23T02:06:04-03:00/outing-1a011ea7b86a, given by María
   None of the 51 corners of its notebook looks noted at the wrong time or in the wrong
@@ -963,6 +963,11 @@ it is the same file, to the last byte. A map that is put in again changes nothin
 each go on with a map of their own, and send it to the other whenever they like. Nothing in the map
 says which was put into which. It says what its walks are, and where each of them came from.
 
+**Of several at a time** each is told by itself, and by the map that all of them make. Where the
+scans of a walk are as one that went in after it has them, that one is named. Each other way that
+there was of a walk is set against what was heard once, however many of them have it so, and what is
+said of that is the same in whatever order they were given.
+
 **A walk can end up by two notebooks**, where the better of them begins at a later corner than the
 other, or ends at an earlier one: each scan is by the better one that has a place for it. It is one
 walk all the same, to `--check-map` as to the rest, and `--map-blame` names the two.
@@ -973,9 +978,10 @@ however old, puts none of them back, and the report says how many were left out.
 of a walk that it was put right.
 
 **`--replace`** has each walk that both have as the map that is put in has it, whatever the list
-above says of the two, and that counts as putting it right. A scan that had no place in the map gets
-the one that it has there, and one that has no place there goes out. Coordinates that the walk had
-in the map and has not there are gone with it, which the report says.
+above says of the two, and that counts as putting it right. Of several at a time it is as the last
+of them that has it, so to have it as one of them put in that one alone. A scan that had no place in
+the map gets the one that it has there, and one that has no place there goes out. Coordinates that
+the walk had in the map and has not there are gone with it, which the report says.
 
 **`--from`** says who the walks that go in are from, and `--map-add` takes it too. The map keeps it,
 `--map-blame` says it, and whoever is given the map from there on has it as well. It is said of what

@@ -3089,6 +3089,46 @@ two fits what the others heard, and where that is the one that it did not take i
 to have it. [`--map-diff`](#a-map-has-the-notebook-that-it-was-made-by) says it beforehand, and
 `--replace` is for whoever is to settle it.
 
+**What is said is said of the map that there is.** Several maps can go in at once, and each was told
+by what there was with that one in and not the rest. It was so at the time, and the next of them
+could make it not so. Somebody had a corner of the second outing of Dolores 31 seconds late in one
+map and put right in the next, and the two went into a map that had it right all along. Of the first
+it was said that the scans were where that has them, that the corner had fitted better before, and
+how to put it back. Of the second it was said that the corner fits as it is. With the two given the
+other way round it said only that, and the map was the same one to the last byte. In 300 sets of
+three or four maps made at random 127 of the 1,483 things that were said of a walk were not so of
+the map that was written. So all of them go in first, and then each is told by where its scans are
+in the end: with what there was before it where they are as it has them, and else with what has
+them, by its name where that went in after. Every two ways of a walk that there were to choose from
+come out of that whatever the order, and which of them fits is asked once of each. Every number that
+was told of 7,070 walks, in all the orders of 300 such sets, was then worked out from the maps
+alone, and each was so.
+
+It was the same with what a corner goes by, and for that one map was enough. What a new walk calls
+its corners was set against the notebooks that the map had before, and where one of those had made
+way for another in the same merge, the corner was told to go by a name that it had lost. With maps
+made at random out of notebooks that do not call them alike, of 382 corners that were told to go by
+another name, or to be far from one of theirs, 80 were called what no corner of the map is, and of
+494 with two maps at once, 214. The name is now the one that it has on the map that was written.
+
+And with what a walk has in common with the map. Whoever notes a corner in the middle of a block
+makes two of it for everybody who went down it, so a walk that went in before that one had been down
+one more than was told of it. And the scans that the map had were counted on the streets where it
+had had them, when the same merge had moved some of them to another. With maps made at random out of
+notebooks that do not all have the same corners, what was told of that was not so of the map that
+was written for 24 of 152 maps that went in by themselves, and for 63 of 210 that went in two at a
+time. Two laptops were told to have recorded one walk by the half of it that one map had of the
+second. In the half that the next map brought they had parted, and a few lines below it was said
+that the map has two walks. That is told by all that there is of them now.
+
+Of the odder maps that the merge itself was tried on, below, two of the first 1,180 reports stopped
+half way, and that was of what locates a scan, which the report asks. A pass down a block goes by
+its number in the notebook. Two notebooks of one walk that begin at one corner, one of which ends
+sooner and has a corner more by then, have two blocks of one number there, and with coordinates in
+only one of the two a look at that corner has scans with them and without. Where the ones with them
+had nothing in common with the scan, they weighed nought, and the place was divided by that. What
+has nothing in common with a scan has no say in where it is any more.
+
 **What was put right has to say so.** `--replace` took the lines of a walk out and put others in,
 and left no trace of it. Between that map and a copy of it from a month before there was then
 nothing to tell which was the later one by, and half of the time the correction would have been
