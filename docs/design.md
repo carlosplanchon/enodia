@@ -3207,22 +3207,44 @@ first, five minutes before, and there was nothing to check the map with.
 Which way a scan was is now what the rest of its notebook says. A notebook is its corners one after
 another, so the one that two blocks in a row have in common is where the walk went from the one to
 the other, and where it is known which way a block was gone down so it is of the ones beside it.
-Where nothing says it, the scan is of a time down the block that was going on by then, or of one
-that is as far from it in time as somebody at that pace takes to get from the one to the other. That
-is give or take half a minute, since two people do not note a corner at the same second. Otherwise
-it is of another time. In those maps, and in what is left of each with one street, with one block or
-with a quarter of the scans, these are the names that were of two times down a block and the times
-that had two names:
+Where nothing says it, the scan is of a time down the block that was going on by then. If none was,
+there are two things that it can be, and each says how long there would be between the two scans.
+One time down the block is as long as it takes to get from the one to the other, give or take half a
+minute, since two people do not note a corner at the same second, and half of what it takes, since
+nobody goes down every block at one pace. There and back is as long as it takes to go on to the
+corner and come back. The scan is of that time down the block where the first of these fits, and the
+second does not fit better by more than a quarter of what the block takes. Otherwise it is of
+another. In those maps, and in what is left of each with one street, with one block or with a
+quarter of the scans, these are the names that were of two times down a block and the times that had
+two names:
 
 | What the map has | Names of two times, before | now | Times with two names, before | now |
 |---|---|---|---|---|
-| the whole walk | 39 | 2 | 3 | 6 |
-| one street of it | 27 | 1 | 1 | 4 |
-| one block of it | 13 | 0 | 0 | 1 |
-| a quarter of its scans | 98 | 7 | 5 | 4 |
+| the whole walk | 39 | 2 | 3 | 8 |
+| one street of it | 27 | 1 | 1 | 5 |
+| one block of it | 13 | 0 | 0 | 3 |
+| a quarter of its scans | 98 | 5 | 5 | 4 |
 
-What is left is mostly a single scan less than half a minute from where somebody turned round, with
-nothing to say which way it was, or a notebook that does not have the corner that they turned at.
+How long it takes to go down a block is by the metre. For a while it was by the block, whatever that
+measured: the median of those of the walk, or eighty seconds where nothing of it said. Every block
+of the three outings of Dolores is from 91 m to 118 m long, and the ones of the maps made at random
+were of 100 m and 90 m, so nothing showed it. But somebody who walks down one of 200 m at 1.25 m/s
+is there for 160 seconds. With a scan every five metres, and one of them by each of two notebooks,
+303 of the 780 pairs that those can be were two times down it, and of one of 400 m it was 2,417 of
+3,160. None is now. How long a block is, some notebook of the map says, of that walk or of any
+other. Where none has coordinates it is taken for 100 m, and with nothing else in the map 258 of
+those 780 are still two times. And how long the walk takes to go a metre is in every two scans of it
+on one block, and in the last of a block and the first of the next, which by bicycle and with a slow
+card is all that there is.
+
+In 18,000 more maps made at random, of towns whose blocks are from 40 m to 400 m long, on foot and
+by bicycle, with a scan from every second to every minute and a half, and with half of the corners
+noted to the second and the others up to 25 seconds late, 1,941 names and times were wrong before,
+whole and cut in those three ways. By how long a block takes it was 614, and now it is 480.
+
+The names of two times that are left are nearly all of a single scan, and of the way there or the
+way back that it is not of. The times with two names are mostly where one of the notebooks does not
+have the corner at an end of the block, or has it twenty seconds or more from where the other does.
 And the names are the same ones in whatever order the map has its lines.
 
 The ones with the least time between their scans go together first. For a while it was the ones that
