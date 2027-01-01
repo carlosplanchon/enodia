@@ -57,6 +57,7 @@ from enodia.geocode import Crossing, read_crossings
 from enodia.netlog import LogRecord, SeenNetwork, counted, outing_shown, shown
 from enodia.reconcile import distance_metres, folded, is_stop, named
 from enodia.replay import AsRecorded, Moment, Rerun, RunCheckError, Ways, in_words
+from enodia.same import length_of
 from enodia.sources import Source, by_what, file_called, times_over
 from enodia.streets import east_north
 from enodia.upgrade import Files, from_here
@@ -341,8 +342,8 @@ class MapStretch:
 
     @property
     def length_m(self) -> float | None:
-        lengths = (one.place.length_m for each in self.passes for one in each.fingerprints)
-        return next((length for length in lengths if length is not None), None)
+        """How long it is, by the notebooks that say (`enodia.same.length_of`)."""
+        return length_of(one for each in self.passes for one in each.fingerprints)
 
     @property
     def middle(self) -> tuple[float, float] | None:

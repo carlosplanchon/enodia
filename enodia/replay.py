@@ -69,6 +69,7 @@ from enodia.netlog import (
     text,
 )
 from enodia.reconcile import Estimate, LastHeard, estimate_from, merged_scans, signal_weight
+from enodia.same import notebook_of
 from enodia.streets import Line, distance_metres, east_north, line_length_m, nearest_point
 from enodia.track import DOUBTFUL, Beside, GpsTrack
 
@@ -319,24 +320,48 @@ def tenth(fraction: float) -> int:
     return int(fraction * 10)
 
 
-def _drawn(places: Sequence[Place]) -> Line | None:
+def _drawn(on_it: Iterable[Fingerprint]) -> Line | None:
     """A block as the map has it: its two ends, and the middle of each tenth in between.
 
     From where its fingerprints were taken, which follow the street where the map was
     made with `--streets`. A straight line fitted to them would cut the corner of a
     block that bends, and put somebody walking down it off the map.
+
+    Each notebook has the street from the first of its own to the last, straight on from
+    one tenth to the next that it has some in, and it is drawn in the middle of them, as
+    the line that answers are put on is (`enodia.fingerprint.stretch_lines`). By all of
+    the fingerprints alike, a street that two notebooks have ten metres apart was drawn
+    from three to five metres from its answers. And with a notebook counted only in the
+    tenths where it has some, it went to and fro wherever a slow card has none.
     """
-    known = sorted((one.fraction, where) for one in places if (where := one.coordinates))
+    known = sorted(
+        (one.place.fraction, where, notebook_of(one))
+        for one in on_it
+        if (where := one.place.coordinates)
+    )
     if not known:
         return None
-    tenths: dict[int, list[tuple[float, float]]] = {}
-    for fraction, where in known:
-        tenths.setdefault(tenth(fraction), []).append(where)
+    notebooks: dict[str, dict[int, list[tuple[float, float]]]] = {}
+    for fraction, where, notebook in known:
+        notebooks.setdefault(notebook, {}).setdefault(tenth(fraction), []).append(where)
+    streets = [{at: _middle(some) for at, some in own.items()} for own in notebooks.values()]
     middles = [
-        (mean(lat for lat, _ in taken), mean(lon for _, lon in taken))
-        for _, taken in sorted(tenths.items())
+        _middle([_had(own, at) for own in streets if min(own) <= at <= max(own)])
+        for at in sorted({at for own in streets for at in own})
     ]
     return known[0][1], *middles, known[-1][1]
+
+
+def _had(street: Mapping[int, tuple[float, float]], at: int) -> tuple[float, float]:
+    """Where a notebook has a tenth of a block, or between which two of the others that it has."""
+    before, after = max(one for one in street if one <= at), min(one for one in street if one >= at)
+    share = (at - before) / max(after - before, 1)
+    (lat, lon), (next_lat, next_lon) = street[before], street[after]
+    return lat + share * (next_lat - lat), lon + share * (next_lon - lon)
+
+
+def _middle(places: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    return mean(lat for lat, _ in places), mean(lon for _, lon in places)
 
 
 class Blocks:
@@ -345,9 +370,9 @@ class Blocks:
     def __init__(self, fingerprints: Sequence[Fingerprint]) -> None:
         if not fingerprints:
             raise RunCheckError("there is nothing in the map")
-        places: dict[tuple[str, str], list[Place]] = {}
+        places: dict[tuple[str, str], list[Fingerprint]] = {}
         for one in fingerprints:
-            places.setdefault(one.place.key, []).append(one.place)
+            places.setdefault(one.place.key, []).append(one)
         drawn = {key: _drawn(on_it) for key, on_it in places.items()}
         # Each with its length, which says without measuring that a place is nowhere near it.
         self.lines = {
@@ -356,10 +381,10 @@ class Blocks:
         if not self.lines:
             raise RunCheckError("the map has no coordinates to set against a GPS")
         # The two ends of each as they were written, which the keys are not (`Place.key`).
-        self.names = {key: places[key][0].stretch for key in self.lines}
+        self.names = {key: places[key][0].place.stretch for key in self.lines}
         # The tenths that the points of each are the middles of, but for its two ends.
         self.tenths = {
-            key: sorted({tenth(one.fraction) for one in places[key] if one.coordinates})
+            key: sorted({tenth(one.place.fraction) for one in places[key] if one.place.coordinates})
             for key in self.lines
         }
         self.unplaced = len(drawn) - len(self.lines)

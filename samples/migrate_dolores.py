@@ -22,7 +22,7 @@ SNAPSHOT = "78b71626ea25426b0167b7cb44add86a8da40f80"
 OUTINGS = (
     ("dolores", "20260922", "1.0.3", "all", None, "button", "movement"),
     ("dolores_busy", "20261203", "1.0.3", "busy", 1, "button", "movement"),
-    ("dolores_gps", "20261223", "1.0.8", "busy", None, "gps", "clock"),
+    ("dolores_gps", "20261223", "1.0.9", "busy", None, "gps", "clock"),
 )
 
 

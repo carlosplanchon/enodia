@@ -2636,7 +2636,7 @@ outings heard the same either of them can go, and one with little of the answer 
 on its block. So the map is asked again without each of them, which costs as much as the answer did.
 With those two maps the outing that an answer was more of had 83% of it at the median, and without
 that one 71 of the 258 answers were on another block or were none. Without the other 34 were. And of
-the 221 that had an answer either way, in 25 it was the other that changed it more
+the 221 that had an answer either way, in 27 it was the other that changed it more
 (`dolores-gps-blame.txt`). It is asked without the five that have the most of the answer and without
 the ones that chose the block, and no others. Down a street that somebody walks every day each of a
 hundred outings has a hundredth of the answer, and any of them can go.
@@ -3231,11 +3231,16 @@ of the three outings of Dolores is from 91 m to 118 m long, and the ones of the 
 were of 100 m and 90 m, so nothing showed it. But somebody who walks down one of 200 m at 1.25 m/s
 is there for 160 seconds. With a scan every five metres, and one of them by each of two notebooks,
 303 of the 780 pairs that those can be were two times down it, and of one of 400 m it was 2,417 of
-3,160. None is now. How long a block is, some notebook of the map says, of that walk or of any
-other. Where none has coordinates it is taken for 100 m, and with nothing else in the map 258 of
-those 780 are still two times. And how long the walk takes to go a metre is in every two scans of it
-on one block, and in the last of a block and the first of the next, which by bicycle and with a slow
-card is all that there is.
+3,160. None is now.
+
+How long a block is, some notebook of the map says, of that walk or of any other, and each of them
+[says it once](#a-corner-is-where-it-is-whatever-it-is-called). By the median of the scans on it,
+which it was, how many times a walk went down a block was up to somebody else's card: two scans
+alone were of two times where one walk had it of 100 m with 25 scans and another of 120 m with 24,
+and of one time where those were 26. Where none has coordinates it is taken for 100 m, and with
+nothing else in the map 258 of those 780 are still two times. And how long the walk takes to go a
+metre is in every two scans of it on one block, and in the last of a block and the first of the
+next, which by bicycle and with a slow card is all that there is.
 
 In 18,000 more maps made at random, of towns whose blocks are from 40 m to 400 m long, on foot and
 by bicycle, with a scan from every second to every minute and a half, and with half of the corners
@@ -3412,6 +3417,22 @@ with one scan a block, 542 had a corner of one town for that of another. There i
 Two corners that are called otherwise are not found to be one by such a block, since that takes
 knowing where they are.
 
+**A notebook has its say once, however many scans it placed.** How long a block is and where it goes
+follow from where its two corners are, and every scan that a notebook placed there has both from it.
+Where two notebooks do not have the corners in the same places, to work either out over the scans is
+to take the word of the one whose card scans the most, and that is how it was done. The second
+outing of Dolores has five scans for each one of the first. So a block is now as long as the median
+of what its notebooks say. And the line that answers are put on goes through the middle of where
+they have it: each has one of its own, by its scans, and says where that begins and where it ends.
+One with a single scan there says where that was, and nothing of the other end. The street that is
+drawn on a terminal, and that a run is set against beside a GPS, is in the middle of them as well,
+for the answers to be on it.
+
+The three notebooks of Dolores have each corner at the same place, so nothing showed it. With those
+of the second outing moved, as below, and the answers to the third set against its GPS, they were
+off by 16 m on average where each corner was up to 15 m from its place, and they are off by 14 m.
+With up to 20 m it was 16 m and it is 15 m. In both, nine in ten are within 26 m, where it was 28 m.
+
 **It has one name, which is for people to read.** The report of a check, the log of a run and the
 street that somebody asks `--map-blame` about all go by it. It is what the oldest notebook that has
 the corner calls it, so a map goes on calling its corners what it did when a walk is added to it. By
@@ -3440,7 +3461,7 @@ with the names the other way round and every corner moved by some metres at rand
 20 m off, which was as far as they were moved, and none was taken for another. By their names the 31
 blocks of the two outings are 62. Located on those the third outing was on the right block in 90 of
 a hundred of its answers, where it is 92 with one notebook for both, and with the corners put
-together it is 92 again. With them 10 m off it is 92 against 88, and 20 m off 87 against 84. With
+together it is 92 again. With them 10 m off it is 92 against 88, and 20 m off 88 against 84. With
 one corner in two left out as well, the answers are 13 m off on average instead of 18. That notebook
 was made out of the real one. There has been no map of anybody else to try it on, and what two
 people write down may differ in ways that nobody has thought of here.

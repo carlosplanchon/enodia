@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
   "dataset_id": "dolores-20261223-01",
-  "dataset_version": "1.0.8",
-  "parent_sha256": "2944d8dd2396981cbb932d0e1edccf375fb6297ce44f32cdd1770325556a02d7",
+  "dataset_version": "1.0.9",
+  "parent_sha256": "716a11cff4b0af9f127d2b2ccbcc9bf853e9d33f30dfeb3c3bb8690ee700aa89",
   "source_commit": "78b71626ea25426b0167b7cb44add86a8da40f80",
   "captures": [
     {
@@ -152,7 +152,7 @@
     "dolores-gps-blame.txt": {
       "role": "result",
       "bytes": 1531,
-      "sha256": "a989902c696d777b59fbf59e4cbd392f8d21ec2869c30b4d2e6a82326403bd8a"
+      "sha256": "117caabaebc636382cd72d161581a8bd03aaf59abc53d97e272256e129dc40ad"
     },
     "dolores-gps-cards.txt": {
       "role": "result",
@@ -212,7 +212,7 @@
     "dolores-gps-names.txt": {
       "role": "result",
       "bytes": 2546,
-      "sha256": "413156b147e4faf309291eb18cd4e5c6cd6ff19e13c61fad194fa6a1d6767ea7"
+      "sha256": "526f3b91157a9d4c6b544cfc611c7a6ac49588963f8e81b299ac2a5db25497c0"
     },
     "dolores-gps-networks.csv": {
       "role": "result",
@@ -307,7 +307,7 @@
     "dolores-gps-walking-pace.txt": {
       "role": "result",
       "bytes": 4106,
-      "sha256": "06e4619a78f74a81d8eb5116d0872737b146269ed45925c08216cc64968193e8"
+      "sha256": "0e4cf2cc62ae6d0f8ff274da7f47163539f5952dd37aaf2eba86c3ad067e012f"
     },
     "draw_shape.py": {
       "role": "script",
@@ -317,8 +317,8 @@
     "README.md": {
       "role": "readme",
       "bytes": 18848,
-      "sha256": "20186f5cf593f4215e3a10ba7d8e7f1bc4ed646535bceb4452e6d8e77b22283f"
+      "sha256": "f37d87ceada3b48c168a2616415350da7adde9ad2d755d54e15deeba339e7186"
     }
   },
-  "manifest_sha256": "716a11cff4b0af9f127d2b2ccbcc9bf853e9d33f30dfeb3c3bb8690ee700aa89"
+  "manifest_sha256": "40d0df2d4dc8a378f57f5381e2c9d50857c9215c1671e3c320e18301d72cde41"
 }

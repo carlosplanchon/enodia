@@ -819,11 +819,26 @@ def _each_pass_once(prints: Sequence[Fingerprint], corners: Corners) -> Sequence
 
 def _lengths_of(prints: Iterable[Fingerprint]) -> dict[tuple[str, str], float]:
     """How long each block of a map is, in metres, of those that some notebook says it of."""
-    said: dict[tuple[str, str], list[float]] = {}
+    on_it: dict[tuple[str, str], list[Fingerprint]] = {}
     for one in prints:
+        on_it.setdefault(one.place.key, []).append(one)
+    return {block: long for block, some in on_it.items() if (long := length_of(some))}
+
+
+def length_of(on_it: Iterable[Fingerprint]) -> float | None:
+    """How long a block of a map is, in metres, by the fingerprints on it, or None where no
+    notebook of theirs says: the median of what they say, and each of them says it once.
+
+    That is how far a notebook has one corner from the other, and every scan that was placed by it
+    has it. It was the median of the scans, so of two notebooks that do not have a block alike it
+    was as long as the one said whose card scans the most. With a scan more of somebody else's walk
+    on it, one time that another walk went down the block was two.
+    """
+    said: dict[str, set[float]] = {}
+    for one in on_it:
         if one.place.length_m:
-            said.setdefault(one.place.key, []).append(one.place.length_m)
-    return {block: median(some) for block, some in said.items()}
+            said.setdefault(notebook_of(one), set()).add(one.place.length_m)
+    return median(map(median, said.values())) if said else None
 
 
 def _passes_of(down: Mapping[_Block, _Down], blocks: Iterable[_Block]) -> list[set[_Block]]:

@@ -3583,6 +3583,19 @@ def test_the_levels_without_a_length_take_a_block_of_a_hundred_metres():
     assert placed is not None and placed.place.fraction == pytest.approx(0.05, abs=0.011)
 
 
+def test_a_stretch_is_fitted_by_how_long_its_notebooks_have_it():
+    # With a point each two metres. It was as long as the first of them said, so the fit was another
+    # one where the lines of the map were in another order.
+    known = [
+        replace(one, source=f"{length}")
+        for length in (80.0, 300.0, 100.0)
+        for one in graded_block(length)
+    ]
+    for some in (known, known[::-1]):
+        profile = fingerprint.Levels.of(some).profile(known[0].place.key)
+        assert profile is not None and len(profile.grid) == 51
+
+
 def test_the_levels_choose_only_where_the_map_has_data():
     # Walked for its first third only: the far end is not chosen, however the
     # fit carries on past the last fingerprint.
@@ -4340,6 +4353,65 @@ def test_the_lines_of_a_map_are_the_ones_the_pace_keeps_its_answers_to():
     lines = fingerprint.stretch_lines(known)
     assert set(lines) == {Place("Alfa", "Bravo", 0.5).key}
     assert fingerprint.Pace.of(known).lines == lines
+
+
+def placed_by(notebook, *fractions, north=0.0, bend=0.0):
+    """Some scans that a notebook has on a block of a hundred metres: how many it has that north of
+    CENTRE, and how many more at the middle of it where the block bends."""
+    return [
+        Fingerprint(
+            Place("Alfa", "Bravo", one, *point(100 * one, north + 4 * bend * one * (1 - one))),
+            (net("A"),),
+            source=notebook,
+        )
+        for one in fractions
+    ]
+
+
+def north_of(known, *fractions):
+    """How many metres north of CENTRE the line of that block is, at each of some fractions of it,
+    which are as far to the east as they are down the block."""
+    (line,) = fingerprint.stretch_lines(known).values()
+    places = [fingerprint._on(line, one) for one in fractions]
+    east = [point(100 * one, 0)[1] for one in fractions]
+    assert [lon for _, lon in places] == pytest.approx(east, abs=1e-7)
+    return [(lat - CENTRE[0]) * EARTH_RADIUS_M * radians(1) for lat, _ in places]
+
+
+TENTHS = [nth / 10 for nth in range(11)]
+
+
+@pytest.mark.parametrize("scans", [2, 11, 101])
+def test_a_street_is_in_the_middle_of_where_its_notebooks_have_it(scans):
+    # Ten metres from one another. It was where the one had it that has the most scans there: with a
+    # hundred and one, for three of the other, it was thirty centimetres from that one.
+    fast = placed_by("una", *(nth / (scans - 1) for nth in range(scans)))
+    slow = placed_by("otra", *TENTHS[1::4], north=10)
+    assert north_of([*fast, *slow], 0.0, 0.5, 1.0) == pytest.approx([5, 5, 5], abs=0.01)
+
+
+def test_one_scan_moves_a_street_where_it_is_and_not_at_the_other_end():
+    # It has as much to say of that end as the other notebook, which has the street from one end to
+    # the other. Were each scan to weigh what it is of those of its notebook, it would move that end
+    # by three quarters of what there is between the two, and the other end the other way.
+    alone = placed_by("otra", 0.05, north=10)
+    near, far = north_of([*placed_by("una", *TENTHS), *alone], 0.05, 1.0)
+    assert near == pytest.approx(5, abs=0.5) and far == pytest.approx(0, abs=0.5)
+
+
+def test_the_line_of_a_street_that_bends_goes_by_every_scan_of_a_notebook():
+    # And not from the first to the last, which at the middle is twenty metres from the street.
+    assert north_of(placed_by("una", *TENTHS, bend=20), 0.0, 0.5, 1.0) == pytest.approx([12] * 3)
+
+
+def test_the_scans_of_a_street_that_are_at_one_place_are_no_line():
+    # By one notebook, which goes by it twice and has it otherwise each time, or by one each.
+    twice = [*placed_by("una", 0.2, north=-3), *placed_by("una", 0.2, north=3)]
+    other = placed_by("otra", 0.2, north=10)
+    assert fingerprint.stretch_lines(twice) == fingerprint.stretch_lines([*twice, *other]) == {}
+    # There is one from there to where another notebook has a scan.
+    there = placed_by("otra", 0.8, north=10)
+    assert north_of([*twice, *there], 0.2, 0.8) == pytest.approx([0, 10], abs=0.01)
 
 
 def test_how_far_off_an_answer_may_be_goes_by_how_it_matched_how_old_it_is_and_whose_it_is():

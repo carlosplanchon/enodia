@@ -88,7 +88,7 @@ from enodia.reconcile import (
     signal_weight,
     swept_by_any,
 )
-from enodia.same import as_one, made_beside, on_the_ground
+from enodia.same import as_one, length_of, made_beside, notebook_of, on_the_ground
 from enodia.sources import (
     PLACED_BY,
     FileRead,
@@ -2009,21 +2009,42 @@ class _Walking:
 StretchLine = tuple[float, float, float, float]
 
 
-def _line(places: Sequence[Place]) -> StretchLine | None:
+def _line(on_stretch: Iterable[Fingerprint]) -> StretchLine | None:
     """A straight line of latitude and longitude against the fraction, fitted to one stretch.
 
-    Least squares over every fingerprint of the stretch that has coordinates,
-    so the fraction a run is kept to has a place on the map: a block is a
-    straight line more often than not, and two passes a few metres apart
-    average into the middle of the street. None without two distinct fractions
-    to fit it to.
+    So the fraction a run is kept to has a place on the map: a block is a
+    straight line more often than not. Each notebook has one of its own, by
+    least squares over every fingerprint it placed there with coordinates, and
+    says by it where that begins and where it ends. The line of the stretch is
+    by least squares over what they say, so two that have a street a few metres
+    apart average into the middle of it. None without two distinct fractions to
+    fit it to.
+
+    It was over the fingerprints of all of them, which put the street where the
+    notebook had it whose card scans the most. The second outing of Dolores has
+    five scans for each one of the first. With its corners moved by up to 15 m
+    the answers to the third were 16 m from its GPS on average, and are 14 m
+    (`samples/dolores_gps/check_names.py`).
     """
-    known = [(one.fraction, where) for one in places if (where := one.coordinates) is not None]
-    if len({fraction for fraction, _ in known}) < 2:
-        return None
+    notebooks: dict[str, list[tuple[float, tuple[float, float]]]] = {}
+    for one in on_stretch:
+        if (where := one.place.coordinates) is not None:
+            notebooks.setdefault(notebook_of(one), []).append((one.place.fraction, where))
+    said = []
+    for some in notebooks.values():
+        line, along = _fitted(some), [fraction for fraction, _ in some]
+        said += [(end, _on(line, end)) for end in sorted({min(along), max(along)})]
+    return _fitted(said) if len({end for end, _ in said}) > 1 else None
+
+
+def _fitted(known: Sequence[tuple[float, tuple[float, float]]]) -> StretchLine:
+    """The line of least squares through some places of a stretch, each with its fraction of it,
+    or with no slope through the middle of them where they are all at one."""
     mean_f = sum(fraction for fraction, _ in known) / len(known)
     mean_lat = sum(where[0] for _, where in known) / len(known)
     mean_lon = sum(where[1] for _, where in known) / len(known)
+    if len({fraction for fraction, _ in known}) < 2:
+        return mean_lat, 0.0, mean_lon, 0.0
     square = sum((fraction - mean_f) ** 2 for fraction, _ in known)
     lat = sum((fraction - mean_f) * (where[0] - mean_lat) for fraction, where in known) / square
     lon = sum((fraction - mean_f) * (where[1] - mean_lon) for fraction, where in known) / square
@@ -2032,10 +2053,10 @@ def _line(places: Sequence[Place]) -> StretchLine | None:
 
 def stretch_lines(fingerprints: Sequence[Fingerprint]) -> dict[tuple[str, str], StretchLine]:
     """A line fitted to each stretch of a map that has two fractions with coordinates to fit."""
-    by_stretch: dict[tuple[str, str], list[Place]] = {}
+    by_stretch: dict[tuple[str, str], list[Fingerprint]] = {}
     for one in fingerprints:
-        by_stretch.setdefault(one.place.key, []).append(one.place)
-    return {key: line for key, places in by_stretch.items() if (line := _line(places))}
+        by_stretch.setdefault(one.place.key, []).append(one)
+    return {key: line for key, some in by_stretch.items() if (line := _line(some))}
 
 
 class Pace:
@@ -2461,7 +2482,7 @@ def _hears(listened_on: AbstractSet[int] | None, on: Iterable[int | None]) -> bo
 
 def _length_of(on_stretch: Iterable[Fingerprint]) -> float:
     """How long a stretch is, in metres, or a block where nothing in the map says."""
-    return next((one.place.length_m for one in on_stretch if one.place.length_m), BLOCK_M)
+    return length_of(on_stretch) or BLOCK_M
 
 
 def _around(parts: _Heard, point: float, length: float) -> tuple[list[float], list[float]]:
@@ -2577,7 +2598,7 @@ def _profile(
     return _Profile(
         tuple(grid),
         {key: tuple(each) for key, each in shares.items()},
-        _line([one.place for one in on_stretch]),
+        _line(on_stretch),
         along.on,
         {
             there: tuple(sum(weights[at] for at in who) for weights in near)

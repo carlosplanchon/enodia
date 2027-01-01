@@ -1561,6 +1561,53 @@ def test_how_long_a_block_is_may_be_in_another_notebook():
     assert len({one.walk for one in as_one([*both, *walk(block, OTHER, LATER)])[:2]}) == 1
 
 
+def that_say(*said):
+    """What others have of the first block of the street: for each time that one went down it, how
+    many metres it is to them, with how many scans, of which outing and by which notebook."""
+    found = []
+    for nth, (metres, scans, outing, notebook) in enumerate(said):
+        block = [ALONG[0], ("Rubio y Bravo", (metres, 0))]
+        began, every = LATER + timedelta(hours=nth), metres / WALKED_MS / scans
+        some = walk(block, outing, began, notebook, every=every)[:scans]
+        found += [replace(one, walk=f"{outing}#{nth}") for one in some]
+    return found
+
+
+@pytest.mark.parametrize(
+    ("said", "times"),
+    [
+        ([(100, 25, OTHER, ""), (120, 24, THIRD, "")], 1),
+        ([(100, 25, OTHER, ""), (120, 26, THIRD, "")], 1),
+        ([(100, 90, OTHER, ""), (120, 1, THIRD, "")], 1),
+        ([(100, 25, OTHER, "una"), (120, 24, OTHER, "otra")], 1),
+        ([(100, 25, OTHER, "")] * 3 + [(120, 25, THIRD, "")], 1),
+        ([(100, 25, OTHER, ""), (120, 24, OTHER, "")], 1),
+        ([(98, 9, OTHER, ""), (100, 9, OTHER, ""), (120, 90, OTHER, "")], 2),
+        ([(100, 1, OTHER, "una"), (100, 1, OTHER, "otra"), (120, 90, THIRD, "")], 2),
+        ([(100, 1, OTHER, ""), (100, 1, SECOND, ""), (120, 90, THIRD, "")], 2),
+    ],
+    ids=[
+        "a scan less",
+        "a scan more",
+        "many more",
+        "of one walk",
+        "more times down it",
+        "one that has it two ways",
+        "one that has it three ways",
+        "most of them",
+        "most of those of a map that does not say which they are",
+    ],
+)
+def test_each_notebook_says_how_long_a_block_is_once(said, times):
+    # The two of this walk do not say, and their scans are of one time down the block where it is
+    # of a hundred and ten metres and of two where it is of a hundred. It went by the median of all
+    # the scans there, so by whoever had a card that scans the most.
+    log, corners = walk(ALONG[:2], speed=0.625), [(*ALONG[0], 0), (*ALONG[1], 160)]
+    mine, theirs = (unplaced(by_notebook(log, name, *corners)) for name in ("mia", "suya"))
+    read = as_one([mine[1], theirs[-1], *that_say(*said)])
+    assert len({one.walk for one in read[:2]}) == times
+
+
 def test_a_block_that_the_map_has_in_two_is_as_long_as_both():
     # One that says neither how long its blocks are nor that there is a corner half way down one.
     # By the half that each scan of it is on it went at half the pace that it did, and then one scan

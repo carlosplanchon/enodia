@@ -15,11 +15,11 @@ one notebook for both          31      1429 (99%)           1321 (92%)         1
 With each corner once, by where it is
                            blocks   given a place   on the right block   mean error   median error   nine in ten within
 where they were                31      1429 (99%)           1321 (92%)         13 m           12 m                 24 m
-off by up to 5 m               31      1429 (99%)           1315 (92%)         13 m           12 m                 25 m
-off by up to 10 m              31      1427 (99%)           1314 (92%)         13 m           12 m                 25 m
-off by up to 15 m              31      1432 (98%)           1264 (88%)         16 m           14 m                 28 m
-off by up to 20 m              31      1416 (99%)           1226 (87%)         16 m           15 m                 28 m
-10 m, one in two out           31      1430 (99%)           1311 (92%)         13 m           11 m                 25 m
+off by up to 5 m               31      1430 (99%)           1318 (92%)         13 m           12 m                 24 m
+off by up to 10 m              31      1427 (99%)           1318 (92%)         13 m           12 m                 24 m
+off by up to 15 m              31      1433 (98%)           1284 (90%)         14 m           13 m                 26 m
+off by up to 20 m              31      1426 (99%)           1262 (88%)         15 m           14 m                 26 m
+10 m, one in two out           31      1431 (99%)           1312 (92%)         13 m           11 m                 25 m
 
 With the names as they are
                            blocks   given a place   on the right block   mean error   median error   nine in ten within

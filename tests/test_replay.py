@@ -27,6 +27,7 @@ from enodia.fingerprint import (
     read_map,
     shifted,
     similarity,
+    stretch_lines,
     without_walk,
     write_map,
 )
@@ -57,7 +58,7 @@ from enodia.replay import (
 )
 from enodia.replay import scan_at as which_scan
 from enodia.same import as_one
-from enodia.streets import distance_metres
+from enodia.streets import distance_metres, nearest_point
 from enodia.track import GpsTrack
 
 # Calle Real runs east for a kilometre and a half, a corner every hundred metres, and a
@@ -1894,6 +1895,41 @@ def scan_at(second, metres):
     """A scan of a run, by the clock of the time of day alone."""
     networks = list(map(network_from_json, in_view(metres)))
     return LogRecord(event="scan", time=at(second), networks=networks)
+
+
+def had_by(notebook, north, *fractions):
+    """What a notebook has on a block of a hundred metres, so many north of the street."""
+    ends = "Real y 00", "Real y 01"
+    places = [Place(*ends, one, *spot(100 * one, north), 100.0) for one in fractions]
+    return [Fingerprint(one, (), source=notebook) for one in places]
+
+
+TENTHS = [nth / 10 + 0.05 for nth in range(10)]  # the middle of each
+
+
+@pytest.mark.parametrize("slow", [20, 5])
+def test_a_street_is_drawn_where_its_answers_are_put(slow):
+    # Two notebooks have it ten metres from one another, and the card of one of them made five scans
+    # or more for each one of the other. Drawn by all of the scans it was three metres or more from
+    # the line that the answers are put on, which is in the middle of the two. And by each in the
+    # tenths where it has one, with the slower card it was five metres from it in every other tenth.
+    fast = had_by("una", 0, *((nth + 0.5) / 100 for nth in range(100)))
+    known = [*fast, *had_by("otra", 10, *((nth + 0.5) / slow for nth in range(slow)))]
+    ((drawn, _),), (line,) = Blocks(known).lines.values(), stretch_lines(known).values()
+    for tenths in range(2, 10):
+        answer = tuple(a + b * tenths / 10 for a, b in (line[:2], line[2:]))
+        assert nearest_point(drawn, answer)[2] == pytest.approx(0, abs=0.1)
+        assert distance_metres(*answer, *spot(10 * tenths, 5)) == pytest.approx(0, abs=0.1)
+
+
+def test_a_notebook_has_a_street_from_its_first_scan_to_its_last():
+    # One that was down a third of it, and has it farther and farther to the north, says nothing of
+    # the rest, which is drawn as the other has it.
+    other = had_by("otra", 4, TENTHS[0]) + had_by("otra", 10, TENTHS[3])
+    (((_, *middles, end), _),) = Blocks([*had_by("una", 0, *TENTHS), *other]).lines.values()
+    assert end == spot(95, 0)
+    for nth, middle in enumerate(middles):
+        assert middle == pytest.approx(spot(10 * nth + 5, 2 + nth if nth <= 3 else 0), abs=1e-7)
 
 
 def test_an_answer_is_set_against_where_the_gps_was_and_not_where_it_was_last(tmp_path):

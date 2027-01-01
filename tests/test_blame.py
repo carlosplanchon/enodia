@@ -666,6 +666,21 @@ def test_each_scan_of_a_pass_is_told_with_its_line_and_what_others_heard_for_it(
     assert "earlier" not in format_stretches(two_cards, scans=True)
 
 
+def test_a_stretch_is_as_long_as_its_notebooks_have_it_between_them():
+    # Each says it once. It was as long as it is to the one that went down it first.
+    mine, theirs = fingerprints(blocks=1), fingerprints(blocks=1, outing="otra", days=3)[:2]
+    theirs = [replace(one, place=replace(one.place, length_m=120.0)) for one in theirs]
+    for known in ([*mine, *theirs], [*theirs, *mine]):
+        report = format_stretches(blame_stretches(known, {}, "real", Files([])))
+        assert report.startswith("Real, 00 to 01, 110 m:\n")
+    # Nothing is said of one that no notebook says it of, nor of a stop, which goes nowhere.
+    unsaid = [replace(one, place=replace(one.place, length_m=None)) for one in mine]
+    stop = replace(mine[0], place=Place("Real y 00", "Real y 00", 0.0, *spot(0), 0.0))
+    for known, title in ((unsaid, "Real, 00 to 01:"), ([stop], 'a stop at "Real y 00":')):
+        report = format_stretches(blame_stretches(known, {}, "real", Files([])))
+        assert report.startswith(f"{title}\n")
+
+
 def test_how_far_apart_two_places_are():
     here = Place("Real y 00", "Real y 01", 0.2, *spot(20), 100.0)
     there = replace(here, fraction=0.5, lat=spot(50)[0], lon=spot(50)[1])
