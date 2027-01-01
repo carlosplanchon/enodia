@@ -88,7 +88,14 @@ from enodia.reconcile import (
     signal_weight,
     swept_by_any,
 )
-from enodia.same import as_one, length_of, made_beside, notebook_of, on_the_ground
+from enodia.same import (
+    as_one,
+    length_of,
+    made_beside,
+    notebook_of,
+    on_the_ground,
+    who_say_where,
+)
 from enodia.sources import (
     PLACED_BY,
     FileRead,
@@ -2009,7 +2016,7 @@ class _Walking:
 StretchLine = tuple[float, float, float, float]
 
 
-def _line(on_stretch: Iterable[Fingerprint]) -> StretchLine | None:
+def _line(on_stretch: Sequence[Fingerprint]) -> StretchLine | None:
     """A straight line of latitude and longitude against the fraction, fitted to one stretch.
 
     So the fraction a run is kept to has a place on the map: a block is a
@@ -2027,7 +2034,7 @@ def _line(on_stretch: Iterable[Fingerprint]) -> StretchLine | None:
     (`samples/dolores_gps/check_names.py`).
     """
     notebooks: dict[str, list[tuple[float, tuple[float, float]]]] = {}
-    for one in on_stretch:
+    for one in who_say_where(on_stretch):
         if (where := one.place.coordinates) is not None:
             notebooks.setdefault(notebook_of(one), []).append((one.place.fraction, where))
     said = []

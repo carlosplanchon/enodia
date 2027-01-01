@@ -621,6 +621,197 @@ def test_a_notebook_with_no_coordinates_is_of_one_town():
     assert names_in(read[-len(theirs) :]) == names_in(read[: len(here)])
 
 
+def far_from(known, was):
+    """How many metres from where a walk was a map has each scan of it, or None where it has it
+    nowhere."""
+    found = []
+    for one, there in zip(known, was, strict=True):
+        here = one.place.coordinates
+        found.append(here and distance_metres(*here, *there.place.coordinates))
+    return found
+
+
+def test_a_notebook_with_no_coordinates_is_where_others_have_its_corners():
+    # Nobody else went down the block of the middle, and the map had both ends of it. An answer by
+    # what this walk heard there was on that block and nowhere on the ground.
+    was = walk(MINE, THIRD, LATER)
+    first, last = walk(MINE[:2]), walk(MINE[2:], OTHER, LATER + timedelta(days=1))
+    others, silent = [*first, *last], unplaced(was)
+    read = as_one([*others, *silent])
+    own = read[len(others) :]
+    assert max(far_from(own, was)) < 0.5
+    assert all(isclose(one.place.length_m, 100.0, abs_tol=0.5) for one in own)
+    for east in (110, 150, 190):
+        place = locate_scan(read, in_view(east, 0)).place
+        assert place.key == ("rubio y bravo", "rubio y charlie")
+        assert distance_metres(*place.coordinates, *where(east, 0)) < 5.0
+    # The others are the very ones that were given, and this one says what its notebook does, which
+    # is what goes into a file and what there is to judge that notebook by.
+    assert all(one is given for one, given in zip(read, others, strict=False))
+    assert [one.as_written for one in own] == silent
+    assert [*map(fingerprint_to_json, own)] == [*map(fingerprint_to_json, silent)]
+    assert as_one(read) == read and Corners(read).noted() == Corners([*others, *silent]).noted()
+    assert in_the_words_of(first, own) == in_the_words_of(first, silent)
+    # With one of its two corners there is no telling where a block is.
+    for some, block in ((first, was[0]), (last, was[-1])):
+        own = as_one([*some, *silent])[len(some) :]
+        assert keys(one for one in own if one.place.coordinates) == {block.place.key}
+        assert [one for one in own if not one.place.coordinates] == [
+            one for one in silent if one.place.key != block.place.key
+        ]
+
+
+def test_a_block_is_as_long_as_whoever_says_has_it_and_else_as_far_as_from_corner_to_corner():
+    # The first goes round a square, which the straight line between its two corners does not.
+    mine = [replace(one, place=replace(one.place, length_m=130.0)) for one in walk(MINE[:2])]
+    read = as_one([*mine, *walk(MINE[2:], OTHER, LATER), *unplaced(walk(MINE, THIRD, LATER))])
+    long = {one.place.key: one.place.length_m for one in read if one.outing == THIRD}
+    assert long["rubio y alfa", "rubio y bravo"] == 130.0
+    assert long["rubio y bravo", "rubio y charlie"] == pytest.approx(100.0, abs=0.1)
+    # And one that does say how long it is and not where, as one made to share, is as it says.
+    shared = [
+        replace(one, place=replace(one.place, lat=0.001, lon=0.001, length_m=104.0))
+        for one in walk(MINE, THIRD, LATER)
+    ]
+    read = as_one([*mine, *walk(MINE[2:], OTHER, LATER), *shared])[-len(shared) :]
+    assert {one.place.length_m for one in read} == {104.0}
+    assert max(far_from(read, walk(MINE))) < 0.5
+
+
+def test_a_stop_of_a_notebook_with_no_coordinates_is_at_the_corner_that_others_have():
+    was = walk([MINE[0], MINE[0], MINE[1]], OTHER, LATER)
+    read = as_one([*walk(MINE[:2]), *unplaced(was)])[-len(was) :]
+    assert is_stop(*read[0].place.stretch) and read[0].place.length_m == 0.0
+    assert max(far_from(read, was)) < 0.5
+
+
+def test_a_long_block_with_no_coordinates_is_where_others_have_each_part_of_it():
+    along = [(f"Rubio y {n}", (100 * n, 0)) for n in range(5)]
+    was = walk([along[0], along[3], along[4]], OTHER, LATER)
+    mine = walk(along)
+    read = as_one([*mine, *unplaced(was)])[len(mine) :]
+    assert keys(read) == keys(mine) and max(far_from(read, was)) < 0.5
+    assert all(isclose(one.place.length_m, 100.0, abs_tol=0.5) for one in read)
+
+
+@pytest.mark.parametrize("share", [0.05, 0.5, 0.95])
+def test_a_slow_card_was_at_a_corner_by_the_scan_that_it_has_nearest_to_it(share):
+    # Which can be at the other end of the block, and there is no other of that pass.
+    was = one_a_block(walk(MINE, OTHER, LATER), share)
+    others = [*walk(MINE[:2]), *walk(MINE[2:], THIRD, LATER)]
+    read = as_one([*others, *unplaced(was)])[len(others) :]
+    assert len(read) == 3 and max(far_from(read, was)) < 0.5
+
+
+def and_heard(prints, *names):
+    """Some fingerprints with these networks as well, heard wherever they were."""
+    also = heard(*((name, OLD_BAND) for name in names)).networks
+    return [replace(one, networks=(*one.networks, *also)) for one in prints]
+
+
+def test_a_walk_of_another_town_is_not_put_in_this_one_by_the_names_of_its_corners():
+    # Most towns have these streets, and it says nowhere that it was in another. With the phone of
+    # whoever went there too, which is a network for each of its two bands.
+    phone = "Ana", "Ana 5G"
+    here = and_heard(walk(MINE), *phone)
+    there = and_heard(unplaced(walk(MINE, OTHER, LATER, **ANOTHER_TOWN)), *phone)
+    assert as_one([*here, *there]) == [*here, *there]
+    # Nor is one of this town where a corner that it noted wrongly is, and the rest of it is where
+    # it was: it turned at Bravo to the south, and wrote the corner of Delta that is to the north.
+    turned = walk([*MINE[:2], ("Delta y Bravo", (100, -400))], THIRD, LATER)
+    there_is = walk([("Delta y Bravo", (100, 400)), ("Delta y Charlie", (200, 400))], OTHER)
+    read = as_one([*walk(MINE), *there_is, *unplaced(turned)])[-len(turned) :]
+    found = far_from(read, turned)
+    assert {one.place.key for one, far in zip(read, found, strict=True) if far is None} == {
+        ("delta y bravo", "rubio y bravo")
+    }
+    assert max(far for far in found if far is not None) < 0.5
+    # What it heard at the end that it set out from says nothing of the other, which it wrote as
+    # the corner that is round this one.
+    mine = walk([MINE[0], ("Sosa y Alfa", (0, 100))])
+    silent = unplaced(walk([MINE[0], ("Sosa y Alfa", (400, 0))], OTHER, LATER))
+    assert as_one([*mine, *silent]) == [*mine, *silent]
+
+
+@pytest.mark.parametrize(
+    ("both", "ours", "theirs", "there"),
+    [
+        (3, 30, 30, True),
+        (3, 31, 31, False),
+        (4, 31, 31, True),
+        (3, 30, 400, True),
+        (3, 400, 30, True),
+        (2, 4, 4, False),
+        (3, 3, 3, True),
+    ],
+)
+def test_how_much_two_walks_have_to_have_heard_at_a_corner_to_have_been_at_the_one(
+    both, ours, theirs, there
+):
+    def hearing(prints, whose, many):
+        some = [*range(both), *(f"{whose} {nth}" for nth in range(many - both))]
+        return and_heard([replace(one, networks=()) for one in prints], *map(str, some))
+
+    mine = hearing(walk(MINE[:2]), "mía", theirs)
+    silent = hearing(unplaced(walk(MINE[:2], OTHER, LATER)), "suya", ours)
+    read = as_one([*mine, *silent])[len(mine) :]
+    assert {one.place.coordinates is not None for one in read} == {there}
+
+
+def test_what_was_heard_from_the_middle_of_a_block_on_is_of_the_corner_that_is_to_that_side():
+    # A card does not hear each time all that there is, and the scan nearest to the corner may have
+    # had none of what somebody else did.
+    def heard_at(prints, *names):
+        some = [one for one in prints if one.place.fraction in (0.1, 0.4, 0.6, 0.9)]
+        return [
+            and_heard([replace(one, networks=())], *(f"{name} {nth}" for nth in range(3)))[0]
+            for one, name in zip(some, names, strict=True)
+        ]
+
+    mine = heard_at(walk(MINE[:2]), "a", "b", "c", "d")
+    silent = heard_at(unplaced(walk(MINE[:2], OTHER, LATER)), "w", "b", "c", "z")
+    assert all(one.place.coordinates for one in as_one([*mine, *silent]))
+    other = heard_at(unplaced(walk(MINE[:2], OTHER, LATER)), "b", "x", "y", "c")
+    assert all(one.place.coordinates for one in as_one([*mine, *other]))
+    crossed = heard_at(unplaced(walk(MINE[:2], OTHER, LATER)), "c", "x", "y", "b")
+    assert as_one([*mine, *crossed]) == [*mine, *crossed]
+
+
+def test_how_many_blocks_of_a_walk_are_where_others_have_their_corners():
+    mine = walk(MINE[:2])
+    silent = unplaced(walk([MINE[0], *MINE], OTHER, LATER))
+    read = as_one([*mine, *silent])
+    assert is_stop(*read[len(mine)].place.stretch) and read[len(mine)].place.coordinates
+    # One of its three. The stop that it began with is no block, and nor is that one without
+    # coordinates of its own to both, since one of them has some.
+    assert same.by_the_corners_of_others(read[len(mine) :]) == (3, 1)
+    assert same.by_the_corners_of_others(read) == (2, 0)
+    assert same.by_the_corners_of_others(mine) == same.by_the_corners_of_others([]) == (0, 0)
+
+
+def test_a_notebook_says_of_a_corner_that_it_has_where_it_is_of_which_town_it_is():
+    # `--geocode` did not find Bravo, and Alfa it did. What it heard from there on is none of what
+    # was heard there by anybody, itself included, as by a card that was sweeping another band.
+    def of_another_band(prints):
+        return [replace(one, networks=heard(("otra", NEW_BAND)).networks) for one in prints]
+
+    was = walk([("Rubio y Zelmar", (-100, 0)), *MINE[:2]], OTHER, LATER)
+    given = without(was, "Rubio y Bravo")
+    given[:20] = of_another_band(given[:20])
+    mine = walk([MINE[1], ("Sosa y Bravo", (100, 100))])
+    read = as_one([*mine, *given])[len(mine) :]
+    assert max(far_from(read, was)) < 0.5
+    # By one scan as well, which does not say where the corner is and does that it is around there.
+    first, last = given[10:11], given[20:]
+    assert keys(first) == keys(given[:20]) and keys(first) != keys(last)
+    alfa = of_another_band(walk([MINE[0], ("Sosa y Alfa", (0, 100))], THIRD, LATER))
+    read = as_one([*mine, *alfa, *first, *last])[len(mine) + len(alfa) :]
+    assert max(far_from(read, [*was[10:11], *was[20:]])) < 0.5
+    assert as_one([*mine, *alfa, *last]) == [*mine, *alfa, *last]
+    # And where it says of neither, it is not.
+    assert as_one([*mine, *unplaced(given)]) == [*mine, *unplaced(given)]
+
+
 def test_corners_with_made_up_coordinates_go_by_their_names():
     # Without --keep-places a walk made to share has its first crossing at nought and nought, and
     # two of them at that are no nearer to one another than any two streets are.
@@ -1559,6 +1750,15 @@ def test_how_long_a_block_is_may_be_in_another_notebook():
     both = [mine[2], theirs[77]]
     assert len(passes_in(both)) == 2
     assert len({one.walk for one in as_one([*both, *walk(block, OTHER, LATER)])[:2]}) == 1
+    # Or had its two corners, and went down others that end there.
+    somebody = unplaced(walk(block, OTHER, LATER))
+    across = [
+        one
+        for nth, (name, (east, _)) in enumerate(block)
+        for one in days([(name, (east, 0)), (f"Sosa y {nth}", (east, 100))], 9 + nth)
+    ]
+    assert len({one.walk for one in as_one([*both, *somebody])[:2]}) == 2
+    assert len({one.walk for one in as_one([*both, *somebody, *across])[:2]}) == 1
 
 
 def that_say(*said):

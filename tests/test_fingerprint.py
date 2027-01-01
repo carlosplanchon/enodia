@@ -4404,6 +4404,25 @@ def test_the_line_of_a_street_that_bends_goes_by_every_scan_of_a_notebook():
     assert north_of(placed_by("una", *TENTHS, bend=20), 0.0, 0.5, 1.0) == pytest.approx([12] * 3)
 
 
+def by_its_corners(known):
+    """Some scans of a notebook that has no coordinates for them, where others have the corners."""
+    return [
+        replace(one, written=replace(one, place=replace(one.place, lat=None, lon=None)))
+        for one in known
+    ]
+
+
+def test_a_street_is_where_those_who_say_where_it_goes_have_it():
+    # Whoever does not is straight from corner to corner, as nobody said that it was.
+    bent = placed_by("una", *TENTHS, bend=20)
+    straight = by_its_corners(placed_by("otra", *TENTHS))
+    assert north_of([*bent, *straight], 0.0, 0.5, 1.0) == pytest.approx([12] * 3)
+    assert north_of(straight, 0.0, 1.0) == pytest.approx([0, 0], abs=0.01)
+    # One scan says where it was and not which way the street goes, and there is that of the others.
+    near, far = north_of([*placed_by("una", 0.1, north=3), *straight], 0.0, 1.0)
+    assert 0 < far < near < 3
+
+
 def test_the_scans_of_a_street_that_are_at_one_place_are_no_line():
     # By one notebook, which goes by it twice and has it otherwise each time, or by one each.
     twice = [*placed_by("una", 0.2, north=-3), *placed_by("una", 0.2, north=3)]

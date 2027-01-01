@@ -2673,13 +2673,16 @@ class AtRandom:
 def places_of(path):
     """Where each scan of each walk of a map is, and by which source: more than once, if so.
 
+    As it is written there, and not where the corners of others have one that is nowhere.
+
     A scan is told from the one that it shares a second with by what it heard, since each of
     these heard an access point of its own. By its second alone, as this was, no more was seen
     of what became of the two than the map did."""
     sources, found = read_sources(path), {}
     for one in read_map(path):
         walk = walk_of(one.outing, sources.get(one.source))
-        found.setdefault((walk, one.time, one.keys), []).append((one.source, one.place))
+        there = one.source, one.as_written.place
+        found.setdefault((walk, one.time, one.keys), []).append(there)
     return found
 
 
@@ -2801,6 +2804,40 @@ def test_a_walk_that_goes_in_is_told_what_the_map_makes_of_it(walk, tmp_path):
     assert len({one.as_written.outing for one in read_map(mapa)}) == 2 and told(NAME) == ""
     # And of a walk that is not there, nothing.
     assert format_added(read_map(mapa), read_sources(mapa), "nadie/0", "nada.txt") == ""
+
+
+@pytest.mark.parametrize(
+    ("has", "text", "said"),
+    [
+        (NOTEBOOK, NOTEBOOK, "2 stretches: the map has all of them where {}."),
+        (
+            FIRST_HALF,
+            NOTEBOOK,
+            (
+                "2 stretches: the map has 1 of them where {}, and the other 1 nowhere. --geocode "
+                "gives a notebook its own."
+            ),
+        ),
+        (NOTEBOOK, FIRST_HALF, "1 stretch: the map has it where {}."),
+        ("", NOTEBOOK, ""),
+    ],
+    ids=["all of them", "some of them", "the one there is", "none"],
+)
+def test_a_walk_with_no_coordinates_is_told_where_the_map_has_it(walk, has, text, said, capsys):
+    def of_no_place(notebook):
+        return "".join(f"{row.partition(' @')[0]}\n" for row in notebook.splitlines())
+
+    mapa = walk("lunes", has or of_no_place(NOTEBOOK))
+    walk("martes", of_no_place(text), OTHERS[0], 1, into=mapa)
+    known, sources = read_map(mapa), read_sources(mapa)
+    (name,) = {one.as_written.outing for one in known if OTHERS[0] in one.as_written.outing}
+    told = " ".join(format_added(known, sources, name, "martes.txt").split())
+    said = said and f"has no coordinates for {said.format('other notebooks have the corners')}"
+    assert told == (said and f"martes.txt {said}")
+    # As it is of each walk of a map, but for what to do about it.
+    report = " ".join(said_by(capsys, "--map", mapa, "--map-blame").split())
+    assert report.count("has no coordinates for") == bool(said)
+    assert not said or f"its notebook {said.partition('.')[0]} log " in report
 
 
 def test_the_command_that_adds_a_walk_says_what_the_map_makes_of_it(walk, tmp_path, capsys):

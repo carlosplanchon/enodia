@@ -33,7 +33,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, NamedTuple
 
-from enodia.blame import called_short, filled
+from enodia.blame import called_short, filled, with_no_coordinates
 from enodia.compare import listed
 from enodia.fingerprint import (
     Fingerprint,
@@ -69,7 +69,7 @@ from enodia.placings import (
     when_of,
 )
 from enodia.reconcile import corner_streets, distance_metres, folded, is_stop, plain_name
-from enodia.same import Corner, Corners, as_one, notebook_of
+from enodia.same import Corner, Corners, as_one, by_the_corners_of_others, notebook_of
 from enodia.sources import (
     Source,
     file_called,
@@ -986,7 +986,8 @@ def format_added(
     known: Sequence[Fingerprint], sources: Mapping[str, Source], outing: str, notebook: str
 ) -> str:
     """What a map makes of a walk that was just put into it that the walk does not say, or
-    nothing: which walk it is one with, and the corners that go by another name than its own.
+    nothing: which walk it is one with, where it was by the corners of other notebooks, and the
+    corners that go by another name than its own.
 
     :param known: the map as it is with the walk in it (`read_map`).
     :param outing: what the walk is called there (`add_to_map`).
@@ -1005,6 +1006,10 @@ def format_added(
         for other in sorted(others)
         if walk_of(other) != walk_of(outing)
     ]
+    unsaid, by_others = by_the_corners_of_others(own)
+    if by_others:
+        gives = "" if by_others == unsaid else " --geocode gives a notebook its own."
+        said.append([filled(f"{with_no_coordinates(unsaid, by_others, shown(notebook))}.{gives}")])
     books = set(map(notebook_of, own))
     rest = [one for one in known if notebook_of(one) not in books]
     renamed, far = _names_merged(Corners(known, sources), Corners(rest, sources), rest, own)

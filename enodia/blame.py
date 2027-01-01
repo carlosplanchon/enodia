@@ -57,7 +57,7 @@ from enodia.geocode import Crossing, read_crossings
 from enodia.netlog import LogRecord, SeenNetwork, counted, outing_shown, shown
 from enodia.reconcile import distance_metres, folded, is_stop, named
 from enodia.replay import AsRecorded, Moment, Rerun, RunCheckError, Ways, in_words
-from enodia.same import length_of
+from enodia.same import by_the_corners_of_others, length_of
 from enodia.sources import Source, by_what, file_called, times_over
 from enodia.streets import east_north
 from enodia.upgrade import Files, from_here
@@ -372,6 +372,10 @@ class MapOuting:
     recorded_as: tuple[str, ...] = ()
     # Which of the datasets at hand have the files of each of its sources, by the name of that.
     kept: Mapping[str, tuple[Kept, ...]] = field(default_factory=dict, compare=False, repr=False)
+    # How many of its stretches its own notebooks have no coordinates for, and how many of those are
+    # where other notebooks have their corners (`enodia.same.by_the_corners_of_others`).
+    unsaid: int = 0
+    by_others: int = 0
 
     @property
     def logs(self) -> tuple[str, ...]:
@@ -462,6 +466,7 @@ def _outings(
                     )
                     for each in said
                 },
+                *by_the_corners_of_others(each for one in walked for each in one.fingerprints),
             )
         )
     return tuple(sorted(found, key=lambda one: inf if one.began is None else one.began.timestamp()))
@@ -904,6 +909,18 @@ def _kept_where(kept: Kept) -> str:
     return listed(["here" if path == "." else f"in {path}" for path in there])
 
 
+def with_no_coordinates(unsaid: int, by_others: int, whose: str) -> str:
+    """Where a map has the stretches that a notebook has no coordinates for, given how many those
+    are, how many of them are where others have the corners, and what that notebook is called."""
+    found = "all of them" if by_others == unsaid else f"{by_others} of them"
+    left = unsaid - by_others
+    return (
+        f"{whose} has no coordinates for {counted(unsaid, 'stretch', 'stretches')}: the map has "
+        f"{'it' if unsaid == 1 else found} where other notebooks have the corners"
+        + (f", and the other {left} nowhere" if left else "")
+    )
+
+
 def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str]:
     """Each outing with where it came from and what recorded it, and with what the map has of
     each where it is the `whole` map that is asked about."""
@@ -919,6 +936,10 @@ def _outings_said(outings: Iterable[MapOuting], whole: bool = False) -> list[str
             if one.alone:
                 has += f", {one.alone} of which no other outing has been down"
             lines.append(filled(has, "    "))
+            if one.by_others:
+                lines.append(
+                    filled(with_no_coordinates(one.unsaid, one.by_others, "its notebook"), "    ")
+                )
         if len(one.logs) > 1:
             many = f"{len(one.logs)} logs of the same walk, made at once: it counts as one"
             lines.append(filled(many, "    "))
@@ -1010,13 +1031,23 @@ def _in_its_words(passes: Iterable[MapPass]) -> list[str]:
     def along(each: Fingerprint) -> float:
         return each.place.fraction
 
+    def as_far(each: Fingerprint) -> bool:
+        """Whether it is as far down the stretch as its notebook has it, from either end."""
+        here, there = each.place.fraction, each.as_written.place.fraction
+        return any(isclose(here, far, abs_tol=1e-6) for far in (there, 1 - there))
+
     said = []
     for one in passes:
         here, there = one.place, one.called
         back = replace(there, name_from=there.name_to, name_to=there.name_from)
         if stretch_called(here) in (stretch_called(there), stretch_called(back)):
             continue
-        part = here.length_m and there.length_m and not isclose(here.length_m, there.length_m)
+        # By how long the two are, or where the notebook has no coordinates to say so, by its scans.
+        part = (
+            not isclose(here.length_m, there.length_m)
+            if here.length_m and there.length_m
+            else not all(map(as_far, one.fingerprints))
+        )
         first, last = min(one.fingerprints, key=along), max(one.fingerprints, key=along)
         turned = first.as_written.place.fraction > last.as_written.place.fraction
         said.append(

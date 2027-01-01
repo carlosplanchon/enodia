@@ -468,10 +468,11 @@ changes nothing, neither in the map nor in the answer.
 
 By itself it says what the map is made of. Each outing comes with who walked it, where
 [`--walker`](#on-the-walk) said so, and who it is from, its files, how it was placed and what it was
-recorded with. After them come the stretches, those that the fewest outings have been down first,
-and of those the ones where that was longest ago. The top of that list is where walking again would
-do the map the most good. An outing is a whole walk, and a pass is one time that it went
-down a stretch. These are the maps of the three walks of Dolores put in one file:
+recorded with, and of one whose notebook has no coordinates how many of its stretches are [where
+others have the corners](#two-people-one-map). After them come the stretches, those that the fewest
+outings have been down first, and of those the ones where that was longest ago. The top of that list
+is where walking again would do the map the most good. An outing is a whole walk, and a pass is one
+time that it went down a stretch. These are the maps of the three walks of Dolores put in one file:
 
 ```text
 map.jsonl: 4808 fingerprints, 126 passes over 41 stretches, 3 outings.
@@ -1209,6 +1210,22 @@ A corner with no coordinates has only its name, and is the one of the map that i
 Of two that are, it is the one with more of its notebook around. For it the names do have to agree,
 letter case and accents aside. [`--geotag`](#putting-the-notebook-on-the-map-from-a-gps) and
 [`--geocode`](#putting-the-notebook-on-the-map) are what gives a notebook its coordinates.
+
+**A walk with no coordinates is on the plan where the others have its corners.** What it heard down
+a block goes on the line from one of the two to the other, so an answer that rests on it has a place
+to be drawn at. To be called the same is not enough for that, since 18 de Julio y Artigas is a
+corner of most towns: the walk has to have heard, at both ends of the block, some of what the others
+heard there. Where it did not, or nobody has one of the two, the block is told by its names and is
+on no plan. `--map-add` says how many there are of each, and `--map-blame` says it of each outing:
+
+```text
+carlos.txt has no coordinates for 41 stretches: the map has 31 of them where other notebooks
+have the corners, and the other 10 nowhere. --geocode gives a notebook its own.
+```
+
+It is worked out each time that the map is read, and changes nothing in it. So the other ten are on
+the plan from the day that somebody with coordinates goes past their corners, and a notebook that
+`--geocode` has been over goes in with `--replace`.
 
 **A walk is one, however many laptops recorded it.** Two that went along are two logs, and there can
 be a notebook for each. Put both in, since each card heard something that the other did not. The map

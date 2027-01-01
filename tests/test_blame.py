@@ -1815,9 +1815,11 @@ def test_a_stretch_is_told_in_other_words_from_the_end_that_the_map_has_it_from(
     ]
 
 
-def test_what_a_notebook_calls_a_stretch_is_told_where_that_is_another_name(tmp_path):
+@pytest.mark.parametrize("located", [True, False], ids=["with coordinates", "with none"])
+def test_what_a_notebook_calls_a_stretch_is_told_where_that_is_another_name(located, tmp_path):
     # Whoever goes to its lines looks for "Real y 00" and finds the avenue, or one block of two
-    # hundred metres where the map has two.
+    # hundred metres where the map has two. With no coordinates that one was told to be each of
+    # the two of the map, since its notebook does not say how long it is.
     folder, mapa = tmp_path / "paseos", tmp_path / "mapa.jsonl"
     add_to_map(mapa, *walked(folder, FIRST, 0, [0, 1, 2]))
     add_to_map(mapa, *walked(folder, THIRD, 60, [0, 1, 2]))
@@ -1825,8 +1827,9 @@ def test_what_a_notebook_calls_a_stretch_is_told_where_that_is_another_name(tmp_
     note.write_text(note.read_text("utf-8").replace("Real y", "Avenida Real y"), encoding="utf-8")
     add_to_map(mapa, log, note)
     log, note = walked(folder, LAPTOP, 90, [0, 1, 2])
-    rows = note.read_text("utf-8").splitlines(keepends=True)
-    note.write_text("".join(row for row in rows if "y 01" not in row), encoding="utf-8")
+    rows = [row for row in note.read_text("utf-8").splitlines() if "y 01" not in row]
+    rows = rows if located else [row.partition(" @")[0] for row in rows]
+    note.write_text("\n".join(rows) + "\n", encoding="utf-8")
     add_to_map(mapa, log, note)
     known, sources, files = of(mapa, folder)
     said = format_stretches(blame_stretches(known, sources, "real", files))

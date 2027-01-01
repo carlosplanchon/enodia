@@ -1932,6 +1932,24 @@ def test_a_notebook_has_a_street_from_its_first_scan_to_its_last():
         assert middle == pytest.approx(spot(10 * nth + 5, 2 + nth if nth <= 3 else 0), abs=1e-7)
 
 
+def test_a_street_is_drawn_as_those_who_say_where_it_goes_have_it():
+    # And not by a notebook with no coordinates, which has it straight from corner to corner. The
+    # tenths are those of whoever it is drawn by, since a plan goes by the two of them at once.
+    said = had_by("una", 0, *TENTHS[::4])
+    straight = [
+        replace(one, written=replace(one, place=replace(one.place, lat=None, lon=None)))
+        for one in had_by("otra", 10, *TENTHS)
+    ]
+    both, alone = Blocks([*said, *straight]), Blocks(said)
+    assert (both.lines, both.tenths) == (alone.lines, alone.tenths)
+    assert both.unplaced == 0 and [*both.tenths.values()] == [[0, 4, 8]]
+    # Where there is nobody else it is drawn by that one.
+    blocks = Blocks(straight)
+    (((first, *middles, last), _),) = blocks.lines.values()
+    assert [*blocks.tenths.values()] == [[*range(10)]] and len(middles) == 10
+    assert (first, last) == (spot(5, 10), spot(95, 10))
+
+
 def test_an_answer_is_set_against_where_the_gps_was_and_not_where_it_was_last(tmp_path):
     # At 10 m/s the last position there is when the scan is made is five metres back, and
     # the run was right to the metre.

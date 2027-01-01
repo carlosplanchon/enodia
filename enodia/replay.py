@@ -69,7 +69,7 @@ from enodia.netlog import (
     text,
 )
 from enodia.reconcile import Estimate, LastHeard, estimate_from, merged_scans, signal_weight
-from enodia.same import notebook_of
+from enodia.same import notebook_of, who_say_where
 from enodia.streets import Line, distance_metres, east_north, line_length_m, nearest_point
 from enodia.track import DOUBTFUL, Beside, GpsTrack
 
@@ -373,7 +373,8 @@ class Blocks:
         places: dict[tuple[str, str], list[Fingerprint]] = {}
         for one in fingerprints:
             places.setdefault(one.place.key, []).append(one)
-        drawn = {key: _drawn(on_it) for key, on_it in places.items()}
+        drawn_by = {key: who_say_where(on_it) for key, on_it in places.items()}
+        drawn = {key: _drawn(on_it) for key, on_it in drawn_by.items()}
         # Each with its length, which says without measuring that a place is nowhere near it.
         self.lines = {
             key: (line, line_length_m(line)) for key, line in drawn.items() if line is not None
@@ -384,7 +385,9 @@ class Blocks:
         self.names = {key: places[key][0].place.stretch for key in self.lines}
         # The tenths that the points of each are the middles of, but for its two ends.
         self.tenths = {
-            key: sorted({tenth(one.place.fraction) for one in places[key] if one.place.coordinates})
+            key: sorted(
+                {tenth(one.place.fraction) for one in drawn_by[key] if one.place.coordinates}
+            )
             for key in self.lines
         }
         self.unplaced = len(drawn) - len(self.lines)

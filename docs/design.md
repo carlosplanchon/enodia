@@ -3475,6 +3475,39 @@ it is the one that more of the walks of the map went to. By each name on its own
 somebody who sent no coordinates could be in two towns. `--geotag` and `--geocode` are what gives a
 notebook its own.
 
+**A walk with no coordinates is where the others have its corners.** Each of its scans is at some
+share of the way from one corner to another, and where other notebooks say where those two are, that
+is a point on the ground. Nobody was told it. An answer that rested on such a walk was on a block
+that the map knew both ends of, and there was nowhere to draw it. Now each of its scans is on the
+straight line from the one corner to the other. In a map of the first two outings of Dolores with no
+coordinates for the second, 212 of the 1,430 answers to the third had no place. They all have one
+now, and are as far from its GPS as with the coordinates of both, 13.9 m on average.
+
+But it is by its name that a corner of that notebook is the one that the others have, and there is
+an 18 de Julio y Artigas in most towns. A walk of another town would be drawn in this one, and a
+place that is wrong on a map is worse than none. So the walk has to have been at both corners of the
+block, by what it heard: of what was heard there on the blocks that end at each, by it and by those
+who say where they were, the two must have three networks in common at least, and a tenth of what
+the one that heard less did. Two outings of Dolores have half of that in common at a corner that
+they came to down two different blocks, and two corners 400 m apart hardly ever a twentieth. It is
+three because of the phone that somebody carries, which is there in any town with a network for each
+of its bands. With any one of the three outings without its coordinates and one of the other two
+with them, all of the 186 blocks that both ends were known of were found, and with a single scan on
+each as well. With its corners called as others that are more than 400 m away, and a phone along,
+one block in 2,278 was. Where a card gives no address a network goes by its name, and there are
+names that are everywhere, so less is known: one corner in ten that far away passes by those, and it
+takes two.
+
+A notebook that has coordinates for some of its corners, as where `--geocode` did not find the rest,
+was at those because it says so. And what it does not catch is a corner that was written down for
+the next one, since what is heard at one and at the other is much the same.
+
+What is worked out so is not a thing that the notebook said. It is not in the file, and it counts
+for nothing wherever the map asks its notebooks something: where a corner is, how long a block is,
+or how a street goes, which is not straight because nobody said that it bends. And since it is
+worked out each time that a map is read, a walk from last year has its place the day that somebody
+with coordinates goes past.
+
 ## A walk is one, however many recorded it
 
 Two laptops that went along are two logs, each with the name that it drew for itself, and by those
