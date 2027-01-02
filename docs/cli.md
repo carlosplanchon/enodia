@@ -176,25 +176,26 @@ A check of `--reconcile` is printed in place of the report of the walk, so none 
 what goes with that report: `--csv`, `--geojson`, `--svg` and `--scans`. `--check-passes` is the one
 of them that places the access points, and so the one that takes `--path-loss`.
 
-`--check-map` needs a map with at least two passes in it, and holds out one outing at a time, or
-one pass down one stretch when the map holds a single outing, never a single scan, since a
-scan's neighbour was taken five seconds later and sees almost the same networks. A walk that the map
-has by two notebooks, one for each half of it, is one outing, and so is one that [two laptops
-recorded](#two-people-one-map), each with a log of its own. Its table has
-six columns: each scan alone by networks, by signal as well, by signal with the card calibrated
-on the run, with the scans before it settling a tie or choosing the path, the two ways
-`--sequence` names, and at a walking pace, the way `--locate --watch` runs. `--card-offset DB`
-hears every held-out scan as a card reading that many dB higher, or lower when negative, would
-hear it, which is what another card costs each column and what calibrating wins back. Its row
-"pulled in, near a corner" is how far the answers to scans taken near a corner land towards the
-middle of the block, on average, and negative past the corner, the answers that went into the
-block next door counted too. Its row "within the band" is how many answers were no further from
-where the scan was taken, in a straight line, than the band `--live-map` draws around them on foot,
-10 m and 15 m more for all the similarity short of a perfect match. It promises two in three on a
-block the map has. One walked only once is not in the rest of the map, and its scans land on the
-block next door, so a map of a single outing holds fewer. It is given only for matching by networks
-weighed by rarity, the one way it was measured. [The methodology notes](methodology.md) say what
-each of the three can and cannot tell you.
+`--check-map` needs a map with at least two passes in it, and holds out one outing at a time, or one
+pass down one stretch when the map holds a single outing, never a single scan, since a scan's
+neighbour was taken five seconds later and sees almost the same networks. A walk that the map has by
+two notebooks, one for each half of it, is one outing, and so is one that [two laptops
+recorded](#two-people-one-map), each with a log of its own. What is left is the map as it would be
+had that one never been in it, with nothing of what it says of the others, such as where a walk with
+no coordinates was. Its table has six columns: each scan alone by networks, by signal as well, by
+signal with the card calibrated on the run, with the scans before it settling a tie or choosing the
+path, the two ways `--sequence` names, and at a walking pace, the way `--locate --watch` runs.
+`--card-offset DB` hears every held-out scan as a card reading that many dB higher, or lower when
+negative, would hear it, which is what another card costs each column and what calibrating wins
+back. Its row "pulled in, near a corner" is how far the answers to scans taken near a corner land
+towards the middle of the block, on average, and negative past the corner, the answers that went
+into the block next door counted too. Its row "within the band" is how many answers were no further
+from where the scan was taken, in a straight line, than the band `--live-map` draws around them on
+foot, 10 m and 15 m more for all the similarity short of a perfect match. It promises two in three
+on a block the map has. One walked only once is not in the rest of the map, and its scans land on
+the block next door, so a map of a single outing holds fewer. It is given only for matching by
+networks weighed by rarity, the one way it was measured. [The methodology notes](methodology.md) say
+what each of the three can and cannot tell you.
 
 Those three go by your own walks. With the log of a GPS that went along there is a fourth, which
 goes by where you really were: [checking a run against a GPS](#checking-a-run-against-a-gps).
@@ -563,12 +564,12 @@ The pace of the run then moved the answer 4 m.
 Those passes are what the block was chosen by, each by the few seconds of it that sounded the most
 like the scan, and the ones that sounded like it down other blocks are listed after them. How far
 along the block it is was decided apart, by `--along`, and so is said apart. What the answer would
-be without each outing is asked of the map again with that one taken out, since where two outings
-say the same thing either of them can go, however much of the answer it has. Where more than five
-have a part in it the five with the most are named and the others counted together, and it is those
-five and the ones whose passes are listed that are taken out. It goes by the `--match`, `--weigh`,
-`--along` and `--sequence` that the answer goes by. When nothing is enough like the scan to answer
-with, it says what came nearest.
+be without each outing is asked of the map again as it would be had that one never been in it, since
+where two outings say the same thing either of them can go, however much of the answer it has. Where
+more than five have a part in it the five with the most are named and the others counted together,
+and it is those five and the ones whose passes are listed that are taken out. It goes by the
+`--match`, `--weigh`, `--along` and `--sequence` that the answer goes by. When nothing is enough
+like the scan to answer with, it says what came nearest.
 
 `--locate LOG` is about the last scan of the log. `--at` is about any other: it gives the answer that
 the run had after that one, by its number, which is the one that `--tui` shows, or by the time,
@@ -1742,8 +1743,9 @@ You are between "Carlos María Solari y Grito de Asencio" and "Treinta y Tres Or
 ```
 
 - **The map** is taken as it was when the run began, as far as it says. The walk itself is left out
-  of it, as it always is, and so are the ones walked since. The log has the SHA-256 of the file that
-  the run was on, and when the one at hand is another and nothing was left out of it, that is said.
+  of it, as it always is, and so are the ones walked since, with the corners that they gave it. The
+  log has the SHA-256 of the file that the run was on, and when the one at hand is another and
+  nothing was left out of it, that is said.
 - **With `--at`**, `--map-blame` says what the answer rests on, by the options that the run had at
   that scan. Where the answer comes out otherwise now, that is not told, since it would be of
   another one.

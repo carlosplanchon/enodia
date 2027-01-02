@@ -89,11 +89,14 @@ from enodia.reconcile import (
     swept_by_any,
 )
 from enodia.same import (
+    Corners,
     as_one,
+    corners_of,
     length_of,
     made_beside,
     notebook_of,
     on_the_ground,
+    one_again,
     who_say_where,
 )
 from enodia.sources import (
@@ -3834,8 +3837,89 @@ class Rest(list[Fingerprint]):
 
     def __init__(self, fingerprints: Iterable[Fingerprint]) -> None:
         super().__init__(fingerprints)
+        self.corners = corners_of(fingerprints)  # the ones it goes by, where it was made one
+        # Those of the map that it is the rest of, and how that has each of these.
+        self._whole: tuple[Corners, Sequence[Fingerprint]] | None = None
         self.answers: dict[tuple[object, ...], tuple[Rarity | None, list[Candidate]]] = {}
         self._levels: dict[bool, Levels] = {}
+
+    @classmethod
+    def of(cls, known: Sequence[Fingerprint], left: Sequence[Fingerprint]) -> Self:
+        """What is left of a map when the others of its fingerprints go out of it, which is the map
+        that there would be had those never been in it.
+
+        What a map that was read has of each is worked out of all of them (`enodia.same`): what its
+        corners are called, where a long block is cut, and where a walk was whose notebook has no
+        coordinates. With no more done than to take a walk out, the rest still had all that it
+        says. Of two walks down one block, the one with no coordinates, every answer to the other
+        was where that very one says that the block is. With that moved by a hundred metres in its
+        notebook the answers moved as much, and the error they were given was what it had been.
+
+        A list that nobody made one has nothing of that in it, and is left as it is.
+        """
+        if len(left) == len(known):
+            return cls(known)
+        corners = corners_of(known)
+        if corners is None and all(one.written is None for one in left):
+            return cls(left)
+        rest = cls(as_one(left, None if corners is None else corners.sources))
+        rest._whole = None if corners is None else (corners, left)
+        return rest
+
+    @cached_property
+    def _otherwise(self) -> dict[tuple[str, str], list[Fingerprint]]:
+        """What it has on each of the blocks that the map that it is the rest of has otherwise."""
+        on_it: dict[tuple[str, str], list[Fingerprint]] = {}
+        for one in self:
+            on_it.setdefault(one.place.key, []).append(one)
+        pairs = () if self._whole is None else zip(self, self._whole[1], strict=True)
+        other = {
+            one.place.key
+            for one, was in pairs
+            if (one.place.stretch, one.place.fraction) != (was.place.stretch, was.place.fraction)
+        }
+        return {block: on_it[block] for block in other}
+
+    @cached_property
+    def _outings(self) -> dict[str, str]:
+        """What the map that it is the rest of calls each of its outings."""
+        pairs = () if self._whole is None else zip(self, self._whole[1], strict=True)
+        return {one.outing: was.outing for one, was in pairs}
+
+    def told(self, found: Location | None) -> Location | None:
+        """One of its answers in the words of the map that it is the rest of, for it to be set
+        against where that has whoever asked.
+
+        The two can have one corner under two names, and one block in three pieces where the corners
+        in between are of the walk that is out. An answer on the right block was on another street
+        then. Where it is on the ground is what it was, and so is what it rests on.
+        """
+        if found is None or self._whole is None:
+            return found
+        whole, _ = self._whole
+
+        def said(place: Place, outings: Collection[str] = ()) -> tuple[Place, float]:
+            """A place in those words, and how many times the block of it there goes into this."""
+            beside = self._otherwise.get(place.key)
+            if beside is None or self.corners is None:
+                return place, 1.0
+            # By the notebook of a walk that the answer rests on, since one corner of this, by its
+            # name, can be two of the other.
+            one = next((one for one in beside if one.outing in outings), beside[0])
+            noted = self.corners.put_back(place, one)
+            return whole.placed(noted).place, self.corners.share_of(one) / whole.share_of(noted)
+
+        place, times = said(found.place, found.outings)
+        other, alone = found.alternative, found.alone
+        return replace(
+            found,
+            place=place,
+            spread=found.spread * abs(times),
+            alternative=None if other is None else said(other)[0],
+            alone=None if alone is None else said(alone)[0],
+            outings=tuple(sorted({self._outings.get(name, name) for name in found.outings})),
+            rival=None,  # which is for the levels, and they have had their say
+        )
 
     @cached_property
     def weights(self) -> Rarity:
@@ -3905,20 +3989,20 @@ class Lookups:
 
     def __init__(self, fingerprints: Sequence[Fingerprint]) -> None:
         self.fingerprints = fingerprints
+        self.known = one_again(fingerprints)  # in whose words the answers are told
         self._rest: dict[str, Rest] = {}
 
     def rest(self, key: str, by_outing: bool) -> Rest:
-        """The map with the outing, or the walk, `key` held out, and with every pass of somebody
-        else that was made together with one of its own (`enodia.same`)."""
+        """The map as it would be had the outing, or the walk, `key` never been in it, nor any
+        pass of somebody else that was made together with one of its own (`enodia.same`)."""
         if key not in self._rest:
-            held = {one.walk for one in self.fingerprints if _held_with(one, by_outing) == key} - {
-                ""
-            }
-            self._rest[key] = Rest(
+            held = {one.walk for one in self.known if _held_with(one, by_outing) == key} - {""}
+            left = [
                 one
-                for one in self.fingerprints
+                for one in self.known
                 if _held_with(one, by_outing) != key and one.walk not in held
-            )
+            ]
+            self._rest[key] = Rest.of(self.known, left)
         return self._rest[key]
 
 
@@ -3961,7 +4045,8 @@ def without_walk(
         ),
     )
     outings, walks = (outings | those) - {""}, (walks | passes) - {""}
-    rest = Rest(one for one in beside if one.outing not in outings and one.walk not in walks)
+    left = [one for one in beside if one.outing not in outings and one.walk not in walks]
+    rest = Rest.of(fingerprints, left)
     called = {one.as_written.outing for one in own}
     called |= {one.as_written.outing for one in beside if one.outing in outings}
     return rest, tuple(sorted(called))
@@ -3980,11 +4065,11 @@ def as_of(
     def later(one: Fingerprint) -> bool:
         return one.time is not None and one.time >= when
 
-    known = list(fingerprints)
+    known = fingerprints if isinstance(fingerprints, list) else list(fingerprints)
     since = {one.outing for one in known if one.outing and later(one)}
     # One that names no outing goes by itself, as it does wherever a map is taken apart.
-    rest = Rest(one for one in known if one.outing not in since and not later(one))
-    return rest, tuple(sorted(since))
+    left = [one for one in known if one.outing not in since and not later(one)]
+    return Rest.of(known, left), tuple(sorted(since))
 
 
 def check_map(
@@ -4061,9 +4146,9 @@ def check_map(
         # `shifted` rounding the first level to a whole decibel, and came back
         # from there as a ValueError or an OverflowError about a conversion.
         raise ValueError(f"card_offset is a finite number of decibels, not {card_offset!r}")
-    by_outing = _by_outing(fingerprints)
+    by_outing = _by_outing(lookups.known)
     groups: dict[str, list[Fingerprint]] = {}
-    for one in fingerprints:
+    for one in lookups.known:
         groups.setdefault(_held_with(one, by_outing), []).append(one)
     if len(groups) < 2:
         return []
@@ -4101,7 +4186,7 @@ def check_map(
                 if pace is not None:
                     # A scan without a time is taken to be one cycle after the last.
                     found = pace.keep(found, one.time.timestamp() if one.time else index * 5.0)
-                measured = _measure(one, found, f"{key} {card}")
+                measured = _measure(one, rest.told(found), f"{key} {card}")
                 results.append(replace(measured, corrected_db=corrected))
     return results
 

@@ -132,9 +132,26 @@ _Meant = tuple[float, _Where | None, int]
 _Turn = tuple[bool, float, str]
 
 
-def as_one(
-    prints: Sequence[Fingerprint], sources: Mapping[str, Source] | None = None
-) -> list[Fingerprint]:
+class AsOne(list["Fingerprint"]):
+    """The fingerprints of a map with each corner and each walk in it under one name (`as_one`), and
+    the corners that they go by.
+
+    All of that is worked out of the whole of a map. So what is left of one when a walk goes out of
+    it is not the rest of these, each of which may be called what that walk calls it, or be where
+    that walk says that it is. It takes working it out again (`enodia.fingerprint.Rest.of`).
+    """
+
+    def __init__(self, prints: Iterable[Fingerprint], corners: Corners) -> None:
+        super().__init__(prints)
+        self.corners = corners
+
+
+def corners_of(prints: Iterable[Fingerprint]) -> Corners | None:
+    """The corners that some fingerprints go by, or None of a list that nobody made one."""
+    return getattr(prints, "corners", None)
+
+
+def as_one(prints: Sequence[Fingerprint], sources: Mapping[str, Source] | None = None) -> AsOne:
     """The fingerprints of a map with each corner and each walk in it under one name, and with
     those that their own notebook has no coordinates for where others have the corners.
 
@@ -143,7 +160,17 @@ def as_one(
     what its owner calls it and not by what somebody does whose walk they were given.
     """
     corners = Corners(prints, sources)
-    return one_walk_each(corners.located([corners.placed(one) for one in prints]), corners)
+    placed = corners.located([corners.placed(one) for one in prints])
+    return AsOne(one_walk_each(placed, corners), corners)
+
+
+def one_again(prints: Sequence[Fingerprint]) -> Sequence[Fingerprint]:
+    """Some fingerprints that somebody picked out of a map that was read, or put together out of
+    several, made one again as they are now. A map as it was read is one already, and a list that
+    nobody made one is left as it is."""
+    if corners_of(prints) is None and any(one.written is not None for one in prints):
+        return as_one(prints)
+    return prints
 
 
 # --- Which corner is which -----------------------------------------------------
@@ -208,7 +235,8 @@ class Corners:
         whole: bool = False,
     ) -> None:
         self._whole = whole  # with each block of a notebook left as long as it has it
-        self._given = {name for name, one in (sources or {}).items() if one.given_by}
+        self.sources = sources or {}
+        self._given = {name for name, one in self.sources.items() if one.given_by}
         blocks: dict[_Block, list[Place]] = {}
         # In which order the notebooks have a say: one's own, and then by when each was begun.
         self._turn: dict[str, _Turn] = {}
@@ -241,15 +269,19 @@ class Corners:
         self._by_name_alone(told, named)
         self._first = self._found_to_be_one()
         # From which corner to which each block goes, and every two that somebody has been from
-        # the one to the other of.
+        # the one to the other of. Not where one of them is of another town, and it is by its name
+        # alone that it is that one: on the way there from here is any corner that happens to be.
         goes = {block: self._ends_in_the_map(block, ends[block]) for block in blocks}
-        self._walked = {frozenset(both) for both in goes.values() if both[0] != both[1]}
+        gone = {block for block, both in goes.items() if ends[block][0] or self._near_by(*both)}
+        self._walked = {frozenset(goes[block]) for block in gone if len({*goes[block]}) == 2}
         self._corners = self._each_once()
         self._north = sorted(
             (one.where, at) for at, one in self._corners.items() if one.where is not None
         )
         self._ways: dict[tuple[int, int], tuple[tuple[float, int], ...]] = {}
-        self._parts = {block: self._as_the_map_has(block, *both) for block, both in goes.items()}
+        self._parts = {
+            block: self._as_the_map_has(block, *both, block in gone) for block, both in goes.items()
+        }
 
     def _rank(self, notebooks: Collection[str]) -> tuple[int, int]:
         """How much a thing has going for it that these notebooks say: how many of them are of
@@ -429,11 +461,18 @@ class Corners:
 
         return corner(key[0], ends[0]), corner(key[1], ends[1])
 
-    def _as_the_map_has(self, block: _Block, here: int, there: int) -> tuple[_Part, ...]:
+    def _near_by(self, here: int, there: int) -> bool:
+        """Whether two of the corners noted are around one another, as far as anybody says."""
+        one, other = self._noted[here].about, self._noted[there].about
+        return one is None or other is None or distance_metres(*one, *other) <= AROUND_M
+
+    def _as_the_map_has(
+        self, block: _Block, here: int, there: int, gone: bool
+    ) -> tuple[_Part, ...]:
         """A block of a notebook in the words of the map, from its first end to its second, or
         nothing where those are its own."""
         *_, key = block
-        passed = () if self._whole else self._on_the_way(here, there)
+        passed = self._on_the_way(here, there) if gone and not self._whole else ()
         names = [self._corners[at].name for at in (here, *(at for _, at in passed), there)]
         if not passed and tuple(map(folded, names)) == key:
             return ()
@@ -505,6 +544,26 @@ class Corners:
         walk = said.walk if len(parts) == 1 or not said.walk else f"{said.walk}/{at + 1}"
         return replace(said, place=there, walk=walk, written=said)
 
+    def put_back(self, place: Place, beside: Fingerprint) -> Fingerprint:
+        """A place of the map as the notebook of a fingerprint that is on the same block of it has
+        it, which is `placed` the other way round."""
+        said = beside.as_written
+        parts = self._parts[notebook_of(said), said.walk, said.place.key]
+        first, share, along = 0.0, 1.0, place.fraction
+        if parts:
+            part = parts[_which_of(parts, said.place)]
+            first, share = part.first, part.last - part.first
+            if folded(part.start) > folded(part.end):
+                along = 1.0 - along
+        there = replace(
+            said.place,
+            fraction=first + along * share,
+            lat=place.lat,
+            lon=place.lon,
+            length_m=None if place.length_m is None else place.length_m / share,
+        )
+        return replace(said, place=there)
+
     def share_of(self, one: Fingerprint) -> float:
         """How much of the block that its notebook has a fingerprint on the one of the map is, and
         less than nought where the map has that from its other end."""
@@ -560,13 +619,17 @@ class Corners:
     ) -> set[tuple[str, str]]:
         """Which of some corners of the map a notebook was at, each asked by the two: those that
         another of its blocks says where they are, and those where it heard what the ones who do
-        say heard there (`HEARD_THERE`, `OF_WHAT_WAS_HEARD`)."""
-        been = {
+        say heard there (`HEARD_THERE`, `OF_WHAT_WAS_HEARD`).
+
+        Of the ones asked about and no others. A block with one scan says how far from there its
+        corners can be, and where nobody says more than that of one the map has no place for it."""
+        says = {
             (notebook, folded(self._corners[self._first[at]].name))
             for (_, notebook), there in self._meant.items()
             for _, where, at in there
             if where is not None
         }
+        been = says & set(asked)
         # What was heard at each, by each notebook that does not say where it was, and by all of
         # those that do together.
         heard: dict[tuple[str | None, str], set[str]] = {}

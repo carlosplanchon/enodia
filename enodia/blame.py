@@ -47,6 +47,7 @@ from enodia.fingerprint import (
     Location,
     Look,
     Place,
+    Rest,
     format_location,
     how_near,
     located,
@@ -57,7 +58,7 @@ from enodia.geocode import Crossing, read_crossings
 from enodia.netlog import LogRecord, SeenNetwork, counted, outing_shown, shown
 from enodia.reconcile import distance_metres, folded, is_stop, named
 from enodia.replay import AsRecorded, Moment, Rerun, RunCheckError, Ways, in_words
-from enodia.same import by_the_corners_of_others, length_of
+from enodia.same import by_the_corners_of_others, length_of, one_again
 from enodia.sources import Source, by_what, file_called, times_over
 from enodia.streets import east_north
 from enodia.upgrade import Files, from_here
@@ -660,6 +661,7 @@ def blame_answer(
     are two things: where two outings say the same, either can go.
     """
     *_, scan = scans
+    fingerprints = one_again(fingerprints)
 
     def answer(known: Sequence[Fingerprint]) -> Location | None:
         return located(known, scans, sequence, by_signal, by_rarity, along)
@@ -688,10 +690,11 @@ def blame_answer(
     had_a_say += [look.outing for look in looks if look.place.key == key]
     without = []
     for outing in dict.fromkeys(had_a_say) if found is not None else ():
-        rest = [one for one in fingerprints if one.outing != outing]
-        if not rest:
+        left = [one for one in fingerprints if one.outing != outing]
+        if not left:
             break  # it is the only one, and there is no map without it to ask
-        other = answer(rest)
+        rest = Rest.of(fingerprints, left)
+        other = rest.told(answer(rest))
         away = None if found is None or other is None else away_m(found.place, other.place)
         without.append(Without(outing, other, away))
     mentioned = {*had_a_say, *(look.outing for look in looks)}

@@ -977,6 +977,44 @@ def test_an_answer_that_rests_on_one_outing_is_nothing_without_it():
     assert "Without before nothing on the map would be like the scan." in format_answer(blame)
 
 
+def test_an_answer_without_a_walk_is_of_the_map_that_never_had_it():
+    # Of the one that has no coordinates nobody knows where it was without the other, and that went
+    # on saying it once it was out. So the answer was told to be the same without either.
+    silent, placed = fingerprints(2, "antes", bare=range(2)), fingerprints(2, "otra", days=2)
+    blame = blame_answer(as_one([*silent, *placed]), {}, [view(130)], Files([]))
+    without = {one.outing: one for one in blame.without}
+    assert without["antes"].found.place.coordinates is not None
+    assert without["otra"].found.place == replace(blame.found.place, lat=None, lon=None)
+    assert all(one.away_m == pytest.approx(0, abs=1e-6) for one in without.values())
+    # With somebody else who has one corner more, and calls the rest otherwise, it is still told in
+    # the words of the map: without either of them, by the names and the corners that the two give.
+    longer = [
+        replace(
+            one,
+            outing="otra",
+            walk="otra",
+            place=replace(
+                one.place,
+                name_from="01 y Real",
+                name_to="03 y Real",
+                fraction=(one.place.fraction + (one.place.name_from == "Real y 02")) / 2,
+                length_m=200.0,
+            ),
+        )
+        for one in fingerprints(3, days=2)
+        if one.place.name_from != "Real y 00"
+    ]
+    known = as_one([*fingerprints(3, "antes"), *longer])
+    blame = blame_answer(known, {}, [view(130)], Files([]))
+    assert blame.found.place.stretch == ("Real y 01", "Real y 02")
+    assert [one.found.place.stretch for one in blame.without] == [blame.found.place.stretch] * 2
+    assert all(one.away_m < 15 for one in blame.without)
+    said = unwrapped(format_answer(blame))
+    assert "y Real" not in said and "otra" in said
+    # And of the fingerprints of a map that somebody has in a list of their own the same is said.
+    assert blame_answer([*known], {}, [view(130)], Files([])) == blame
+
+
 def test_with_no_answer_the_nearest_to_one_are_told(three):
     # Half of what is in view is of this place and the other half of none: enough to be told
     # what it is like, and not to say where.

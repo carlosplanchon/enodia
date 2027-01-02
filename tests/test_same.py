@@ -16,6 +16,7 @@ from enodia.fingerprint import (
     Fingerprint,
     InView,
     LiveRun,
+    Location,
     Lookups,
     Place,
     as_of,
@@ -44,7 +45,7 @@ from enodia.same import (
     in_the_words_of,
     notebook_of,
 )
-from enodia.sources import FileRead, Source
+from enodia.sources import FileRead, Source, walk_of
 from enodia.streets import distance_metres
 
 BASE = -34.9, -56.2
@@ -597,6 +598,33 @@ def test_a_corner_with_no_coordinates_is_of_the_town_that_the_rest_of_its_notebo
     assert keys(read[-1:]) == {("rubio y alfa", "rubio y zelmar")}
 
 
+def test_by_its_name_alone_no_corner_is_on_the_way_to_another_town():
+    # Nobody else has that corner but in a town to the west of this, two hundred kilometres on. All
+    # of the street is on the straight line there, so a block that goes north was cut at each
+    # corner of it, and what was heard on it was on the street.
+    west = BASE[0], BASE[1] - 2.5
+    there = days([("Bravo y Zelmar", (0, 0)), ("Yí y Zelmar", (0, 90))], 1, base=west)
+    for corners in (
+        [MINE[1], ("Bravo y Zelmar", (100, 90)), MINE[0]],  # and by the two blocks that it has
+        [("Charlie y Rubio", C), ("Bravo y Zelmar", (200, 90))],  # and by those of the others
+    ):
+        theirs = days(corners, 5)
+        for street in ([], days(MINE, 2, 3)):
+            read = as_one([*there, *street, *without(theirs, "Bravo y Zelmar")])
+            blocks = {frozenset(key) for key in keys(read[-len(theirs) :])}
+            assert len(blocks) == len(corners) - 1
+            assert all("bravo y zelmar" in block for block in blocks)
+    # With the place of both in the notebook it is what it says, as somebody has on a train.
+    far = -2.5 * METRES_A_DEGREE * cos(radians(BASE[0]))
+    train = days([MINE[1], ("Bravo y Zelmar", (far, 0))], 5, every=20_000)
+    read = as_one([*there, *days(MINE, 2, 3), *train])
+    assert keys(read[-1:]) == {("bravo y zelmar", "rubio y alfa")}
+    # But not for somebody who has gone from there to one of that name, which is no part of that.
+    other = days([("Alfa y Sosa", (0, -90)), MINE[0], ("Bravo y Zelmar", (0, 90))], 6)
+    read = as_one([*there, *without(other, "Bravo y Zelmar"), *train])
+    assert keys(read[-1:]) == {("bravo y zelmar", "rubio y bravo")}
+
+
 def test_a_notebook_with_no_coordinates_is_of_one_town():
     # Somebody else's, as they sent it. Each of its names by itself went to the town with more
     # walks by it, and one walk was in two towns.
@@ -701,6 +729,23 @@ def test_a_slow_card_was_at_a_corner_by_the_scan_that_it_has_nearest_to_it(share
     others = [*walk(MINE[:2]), *walk(MINE[2:], THIRD, LATER)]
     read = as_one([*others, *unplaced(was)])[len(others) :]
     assert len(read) == 3 and max(far_from(read, was)) < 0.5
+
+
+def test_a_corner_that_is_no_further_than_a_block_from_somewhere_is_nowhere_for_sure():
+    # One scan on a block says that its corners are no further from there than it is long, which is
+    # not where they are. With the corner after one of those with no coordinates, and the next two
+    # known of by others, a map with the two walks could not be read at all.
+    street = [("Rubio y 1", A), ("Rubio y 2", B), ("Rubio y 3", C), ("Rubio y 4", (300, 0))]
+    was = walk(street, OTHER, LATER)
+    slow = one_a_block(was, 0.5)
+    others = walk(street[2:])
+    read = as_one([*others, *without(slow, "Rubio y 3")])
+    known, unknown, found = read[len(others) :]
+    assert known.place == slow[0].place and unknown.place.coordinates is None
+    assert far_from([found], slow[2:])[0] < 1.0
+    # Who has been there and says where that is gives a place to the block in between.
+    read = as_one([*walk(street[1:]), *without(slow, "Rubio y 3")])
+    assert max(far_from(read[-3:], slow)) < 1.0
 
 
 def and_heard(prints, *names):
@@ -2335,6 +2380,206 @@ def test_a_map_as_it_was_has_neither_of_the_logs_of_a_walk_that_was_not_over():
     mine, laptop, other = walk(ALONG), walk(ALONG, **LAPTOP), walk(ALONG, OTHER, LATER)
     rest, since = as_of(as_one([*mine, *laptop, *other]), NOON + timedelta(minutes=2))
     assert list(rest) == [] and since == (mine[0].outing, OTHER)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_what_is_left_of_a_map_is_the_map_that_never_had_the_walk(seed):
+    # Whatever goes out said something of the others: what their corners are called, where a long
+    # block of theirs is cut, in which town they were, and where, for who has no coordinates. It was
+    # all still there, so a map was checked against a walk with what that very walk says of it.
+    any_of, said = random.Random(seed), 0
+    for _ in range(8):
+        walks = [
+            [replace(one, source=one.outing) for one in somebody(any_of, day)[0]]
+            for day in range(any_of.randint(3, 6))
+        ]
+        sources = {
+            one.source: Source(one.source, "", FileRead(), given_by=("Ana",) * any_of.randint(0, 1))
+            for one, *_ in walks
+        }
+        known = as_one([one for each in walks for one in each], sources)
+        lookups = Lookups(known)
+        for out in walks:
+            others = [one for each in walks if each is not out for one in each]
+            never = told(as_one(others, sources))
+            rest, itself = without_walk(known, records_of(out))
+            assert told(rest) == never and itself == (out[0].outing,)
+            held = lookups.rest(walk_of(out[0].outing), by_outing=True)
+            assert told(held) == never
+            left = [one for one in known if one.outing != out[0].outing]
+            said += told(left) != never
+            # And in the words of the whole map each of them is where that has it, or as near to it
+            # as the two have the corners: on the same block, or on the next one at their corner.
+            for one, was in zip(held, left, strict=True):
+                place = held.told(Location(one.place, 1.0, 1, 0.0, outings=(one.outing,))).place
+                assert place.coordinates == one.place.coordinates
+                if place.key == was.place.key:
+                    assert isclose(place.fraction, was.place.fraction, abs_tol=0.1)
+                    if was.as_written.place.length_m:
+                        assert isclose(place.length_m, was.place.length_m, rel_tol=0.15)
+                else:
+                    assert {*place.key} & {*was.place.key}
+                    assert all(min(at, 1 - at) < 0.1 for at in (place.fraction, was.place.fraction))
+        # And as it was on each of those days, with what had been walked by then.
+        rest = known
+        for day in reversed(range(len(walks))):
+            before = told(as_one([one for each in walks[:day] for one in each], sources))
+            for some in (known, rest):
+                rest, since = as_of(some, NOON + timedelta(days=day))
+                assert told(rest) == before and walks[day][0].outing in since
+                assert len(since) == (len(walks) - day if some is known else 1)
+    assert said > 10
+
+
+def test_no_answer_to_a_walk_goes_by_what_its_own_notebook_says():
+    # The street is known by somebody who has no coordinates, and the end of it by another who has.
+    # With the walk that was held out still saying where the first had been, every answer to it was
+    # where it says that it was itself. With its notebook a hundred metres off the answers were as
+    # much off, and the error that they were given was the same.
+    others = [*unplaced(walk(MINE)), *walk(MINE[2:], THIRD, LATER)]
+    own = walk(MINE, OTHER, LATER + timedelta(days=5))
+    north = 100 / METRES_A_DEGREE
+    # Only of the ones that somebody else has the place of is it known that two names are of one.
+    ways = {mine: mine for mine, _ in MINE} | {
+        mine: theirs for (mine, _), (theirs, _) in zip(MINE[2:], THEIRS[2:], strict=True)
+    }
+    notebooks = {
+        "as it was": own,
+        "all of it off": [
+            replace(one, place=replace(one.place, lat=one.place.lat + north)) for one in own
+        ],
+        "other names": [in_other_words(one, ways) for one in own],
+        "a corner less": walk([MINE[0], *MINE[2:]], OTHER, LATER + timedelta(days=5)),
+        "no coordinates": unplaced(own),
+    }
+    answers = {}
+    for called, prints in notebooks.items():
+        known = as_one([*others, *prints])
+        results = [one for one in check_map(known) if one.outing == OTHER]
+        answers[called] = [
+            (one.found.place.coordinates, one.found.score, one.found.matches) for one in results
+        ]
+        assert not any(one.wrong_stretch or one.abstained for one in results)
+        assert {one.found.place.key for one in results} <= keys(known)
+        # What is off is told to be where somebody else says where the block is, and only there.
+        off = 100 if called == "all of it off" else 0
+        for one in results:
+            if one.error_m is not None:
+                wrong = one.error_m - off * (one.found.place.coordinates is not None)
+                assert abs(wrong) < 15
+    first, *rest = answers.values()
+    assert rest == [first] * 4
+    # Nobody else says where the street is, and somebody does say where the end of it is.
+    assert Counter(where is None for where, *_ in first) == {True: 40, False: 20}
+
+
+def in_other_words(one, ways):
+    """A fingerprint by a notebook that calls each corner what `ways` has for it."""
+    place = one.place
+    start, end, fraction = canonical(ways[place.name_from], ways[place.name_to], place.fraction)
+    return replace(one, place=replace(place, name_from=start, name_to=end, fraction=fraction))
+
+
+def test_an_answer_is_told_in_the_words_of_the_map_that_was_asked():
+    # The corners go by what the older of the two calls them, and the long block of the other is cut
+    # where that one has a corner. With it out of the map neither is so, and an answer on the right
+    # block was on another street. That one has the long block from its other end as well, and is
+    # half a scan behind, for a scan at a corner to be as like the block before as the next.
+    late = [("Yí y Rubio", (-2.5, 0)), ("Charlie y Rubio", C), ("Charlie y Delta", D)]
+    older = walk(MINE)
+    known = as_one([*older, *walk(late, OTHER, LATER)])
+    assert keys(known) == keys(older)
+    rest = Lookups(known).rest(walk_of(older[0].outing), by_outing=True)
+    assert keys(rest) == {("charlie y rubio", "yi y rubio"), ("charlie y delta", "charlie y rubio")}
+    results = check_map(known)
+    assert not any(one.abstained or one.wrong_stretch or one.error_m > 15 for one in results)
+    other = [one.found.alternative for one in results if one.found.alternative]
+    assert other and {place.key for place in other} <= keys(known)
+    # Where it is on the block of the map is where it is on the ground, and as far as that is long.
+    ends = {folded(name): at for name, at in MINE}
+    for place in [one.found.place for one in results] + other:
+        (east, north), (to_east, to_north) = (ends[corner] for corner in place.key)
+        east, north = (
+            a + place.fraction * (b - a) for a, b in ((east, to_east), (north, to_north))
+        )
+        assert distance_metres(*place.coordinates, *where(east, north)) < 3.0
+        assert isclose(place.length_m, 100.0, abs_tol=3.0)
+    # And so is all that an answer has of a place: a quarter of the way back is on the second half.
+    (long,) = {one.place.stretch for one in rest if "Yí y Rubio" in one.place.stretch}
+    here, there = Place(*long, 0.25, *where(150, 0), 200.0), Place(*long, 0.9, *where(20, 0), 200.0)
+    found = rest.told(Location(here, 0.8, 1, 0.1, there, outings=(OTHER,), settled=2, alone=here))
+    assert found.place == found.alone != found.alternative and found.settled == 2
+    assert isclose(found.place.metres(found.spread), here.metres(0.1), abs_tol=0.5)
+    for place, block, share, east in (
+        (found.place, MINE[1:3], 0.5, 150),
+        (found.alternative, MINE[:2], 0.2, 20),
+    ):
+        assert place.stretch == tuple(name for name, _ in block)
+        assert isclose(place.fraction, share, abs_tol=0.02)
+        assert place.coordinates == where(east, 0) and isclose(place.length_m, 100.0, abs_tol=2.0)
+    assert rest.told(None) is None
+
+
+def test_an_answer_is_by_the_notebook_that_it_rests_on_where_that_is_of_another_corner():
+    # With no coordinates a notebook is of the town that the map has, and with a walk of its own
+    # town in it of that one. So one block of what is left is two of the map, and which of the two
+    # an answer is on is for the walk to say that heard it.
+    there = [*MINE, ("Delta y Zelmar", (100, 100))]
+    silent = unplaced(walk(there, THIRD, LATER, **ANOTHER_TOWN))
+    others = [*walk([*MINE, ("Delta y Yí", (300, 100))]), *silent]
+    known = as_one([*others, *walk(there, OTHER, LATER + timedelta(days=1), **ANOTHER_TOWN)])
+    rest = Lookups(known).rest("bbbb", by_outing=True)
+    for prints, alike in ((rest, 3), (known, 0)):
+        first, second = (
+            keys(one for one in prints if one.outing == outing)
+            for outing in (others[0].outing, THIRD)
+        )
+        assert len(first & second) == alike
+    results = [one for one in check_map(known) if one.outing == OTHER]
+    assert len(results) == 80 and {one.found.outings for one in results} == {(THIRD,)}
+    assert not any(one.wrong_stretch for one in results)
+
+
+def test_what_is_backed_by_the_walk_that_it_is_of_is_told_so_by_whichever_laptop():
+    # One walk by two laptops, the first of which was on for no more than a block. With that block
+    # held out what is left goes by the name that the other gave it, as if it were another walk.
+    first, second = walk(LONGER)[:20], walk(LONGER, **LAPTOP)
+    known = as_one([*first, *second])
+    (outing,) = {one.outing for one in known}
+    assert outing == first[0].outing
+    held = check_map(known)
+    assert {name for one in held if one.found for name in one.found.outings} == {outing}
+    assert all(one.own_outing_only for one in held if one.found)
+
+
+def test_a_list_that_nobody_made_one_is_asked_as_it_is():
+    mine, theirs = walk(MINE), walk(THEIRS, OTHER, LATER)
+    rests = [
+        Lookups([*mine, *theirs]).rest("bbbb", by_outing=True),
+        without_walk([*mine, *theirs], records_of(theirs))[0],
+        as_of(iter([*mine, *theirs]), LATER)[0],
+    ]
+    for rest in rests:
+        assert all(one is was for one, was in zip(rest, mine, strict=True))
+    assert all(one.wrong_stretch for one in check_map([*mine, *theirs]))
+    third = walk(MINE, THIRD, LATER + timedelta(days=1))
+    rest = Lookups([*mine, *theirs, *third]).rest("cccc", by_outing=True)
+    assert all(one is was for one, was in zip(rest, [*mine, *theirs], strict=True))
+    # And what somebody picked out of a map that was read is made one again. Here the names are by
+    # the one that is not there any more, and where the first had been is by the two others.
+    older, silent = walk(THEIRS, THIRD, NOON - timedelta(days=1)), unplaced(mine)
+    placed = walk(MINE, OTHER, LATER)
+    known = [one for one in as_one([*older, *placed, *silent]) if one.outing != THIRD]
+    assert type(known) is list and not keys(known) & keys(silent)
+    assert list(without_walk(known, records_of(placed))[0]) == silent
+    assert list(as_of(known, LATER)[0]) == silent
+    held = check_map(known)
+    assert not any(one.wrong_stretch or one.abstained for one in held)
+    assert [one.found.place.coordinates is None for one in held] == [True] * 60 + [False] * 60
+    # With nothing of it out it is what was given.
+    another_day = records_of(walk(MINE, "x/eeee", LATER + timedelta(days=3)))
+    rest, itself = without_walk(known, another_day)
+    assert itself == () and all(one is was for one, was in zip(rest, known, strict=True))
 
 
 def test_two_logs_of_one_second_are_not_one_walk_twice():

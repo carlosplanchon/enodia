@@ -963,6 +963,27 @@ def test_the_map_of_a_run_as_its_log_has_it_is_the_one_there_was_by_then(tmp_pat
         of_log(log, later, as_recorded=False).again(AsRecorded())
 
 
+def test_what_a_run_said_is_on_the_streets_as_the_map_had_them_then(tmp_path):
+    # Somebody went down that street since, and noted a corner half way down each block. On the map
+    # of today each of those is two, and no answer of the run was on any: with that walk taken out
+    # its corners stayed, and none of the scans could be set against the GPS.
+    log, track = lived(tmp_path, {1: Ways()}), GpsTrack(gps(tmp_path, route(WALKED)))
+    later = []
+    for one in fingerprints(outing=SINCE, days=-4):
+        place, second = one.place, one.place.fraction >= 0.5
+        middle = f"{place.name_from} bis"
+        half = {"name_from": middle} if second else {"name_to": middle}
+        place = replace(place, fraction=2 * place.fraction - second, length_m=50.0, **half)
+        later.append(replace(one, place=place, walk=f"{one.walk}-{second}"))
+    known = as_one([*fingerprints(), *later])
+    assert len({one.place.key for one in known}) == 30
+    rerun = of_log(log, known, track=track)
+    assert rerun.since == (SINCE,) and list(rerun.run.fingerprints) == fingerprints()
+    check = rerun.check()
+    assert len(check.compared) == 72 and not check.left
+    assert check.compared == of_log(log, track=track).check().compared
+
+
 @pytest.mark.parametrize(
     ("sealed", "changed"), [("ab" * 32, False), ("cd" * 32, True), (None, None)]
 )

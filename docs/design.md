@@ -55,6 +55,7 @@ one feature with somebody else's privacy on the line and its decisions fill a pa
 | why two maps put together are the same file whoever does it | *Two maps are one, whoever puts them together* |
 | why what is taken out of a map goes into another, and what stays in it all the same | *A map comes apart by its lines* |
 | why a corner is the same one whatever each notebook calls it | *A corner is where it is, whatever it is called* |
+| why a map with a walk held out is worked out again, and not the rest of it as it was | *A corner is where it is, whatever it is called* |
 | why two laptops on one walk do not count for two days | *A walk is one, however many recorded it* |
 | how two maps say which corner was noted at two times with no notebook at hand | *A map has the notebook that it was made by* |
 | what an export promises and what it cannot | [Publishing a walk](export.md) |
@@ -1505,12 +1506,14 @@ within a step of a mark, with real errors of 5 to 13 m.
 
 So a map with more than one outing holds out an outing at a time, and its scans are located
 from the other outings only, which is the question anybody asks of a map: does it know this
-street from another day. A map with a single outing still holds out a walk, since that is all
-there is to hold out, and the report goes on saying that such a result is the map recognising
-a walk rather than a place. And an answer on a stretch that shares a mark with the true one
-is placed across a mark rather than on a different street: its error is measured through the
-mark they share, in metres when both places have coordinates, and it is counted
-in a row of its own.
+street from another day. The others are as they would be had that outing never been in the map, so
+nothing that it says of them is in there either ([a corner is where it
+is](#a-corner-is-where-it-is-whatever-it-is-called)). A map with a single outing still holds out a
+walk, since that is all there is to hold out, and the report goes on saying that such a result is
+the map recognising a walk rather than a place. And an answer on a stretch that shares a mark with
+the true one is placed across a mark rather than on a different street: its error is measured
+through the mark they share, in metres when both places have coordinates, and it is counted in a row
+of its own.
 
 ## A street is more than one way
 
@@ -2299,9 +2302,12 @@ the reasons for the one that it did.
 
 **The map is as it was, as far as it says.** A walk is left out of the map that it is gone through
 on, or each of its scans finds itself. A run that is gone through as it went had none of the walks
-that came after it either, so they are left out as well, by the times of their scans. A map does not
-say when a walk was put in it, and one that was walked before the run and put in after it is taken
-for one that the run had. That the map is another is then for the SHA-256 to say.
+that came after it either, so they are left out as well, by the times of their scans, with all that
+they say of the rest. With a walk since then that had a corner half way down each block every one of
+them was two, and that went on being so once it was out: none of the 72 answers of a run could be
+set against its GPS, since there was no such block as it had said. A map does not say when a walk
+was put in it, and one that was walked before the run and put in after it is taken for one that the
+run had. That the map is another is then for the SHA-256 to say.
 
 **It has to be asked for.** A log is gone through again to see what other ways, or another map,
 would have made of the walk, and what the run said does not tell that. But whoever gives none of the
@@ -3472,8 +3478,12 @@ to be the one with the most of the others of its notebook within five kilometres
 have coordinates, as for one that `--geocode` did not find among others that it did, or in a
 notebook that has none, of the ones that only one of the two towns has. Where both have all of them
 it is the one that more of the walks of the map went to. By each name on its own, one walk of
-somebody who sent no coordinates could be in two towns. `--geotag` and `--geocode` are what gives a
-notebook its own.
+somebody who sent no coordinates could be in two towns. Where nobody has a corner called so but in
+another town it goes by that one, and the name is all that it has from it. The corners that there
+are on the straight line to there are not on the way. A block that goes north was cut at a corner to
+the north-west of it, since the town with its other end was 240 km off in that direction, and what
+had been heard on it was on another street. `--geotag` and `--geocode` are what gives a notebook its
+own.
 
 **A walk with no coordinates is where the others have its corners.** Each of its scans is at some
 share of the way from one corner to another, and where other notebooks say where those two are, that
@@ -3507,6 +3517,34 @@ for nothing wherever the map asks its notebooks something: where a corner is, ho
 or how a street goes, which is not straight because nobody said that it bends. And since it is
 worked out each time that a map is read, a walk from last year has its place the day that somebody
 with coordinates goes past.
+
+**What is left of a map without a walk is worked out again.** `--check-map` asks a map about each of
+its outings with that one held out. A run is gone through again without its own walk, and with
+`--as-recorded` without the ones that came after it, and `--map-blame` asks what an answer would be
+without each outing. All of them took the rest as the whole map had it, and all that is told here
+was in that: what a corner is called, where a long block is cut, which town a name is of, and where
+the walks with no coordinates were. So whatever was out was still there. Of two walks down one
+street, the one with no coordinates, every answer to the other was where that very one says that the
+street is. With all of its corners 100 m further north in its notebook the answers were 100 m
+further north, and the check gave them the half a metre of error that it had given them before. In a
+map of the first and the third outings of Dolores, with no coordinates for the third, 472 answers to
+the first were on its block or on the next one, and 444 of those had their place by what the first
+itself says.
+
+Now the rest is the map that there would be had that walk never been in it, which is what the file
+says without its lines, and none of those 444 has a place. Of an answer with none there is how far
+along its block it is, which comes to metres where the block has a length: 271 of the 472 are
+measured so, and all of them are where both notebooks have their coordinates. To work it out again
+takes some hundredths of a second in the biggest of the maps of Dolores.
+
+**Its answers are told in the words of the whole map.** With no more than that the check was wrong
+the other way. A corner may go by what the walk that is out calls it, and a long block be cut where
+that one has a corner. Without it the rest has them otherwise, and an answer on the very block was
+on another street. So each is put in the words of the notebook of a walk that it rests on, and from
+those in the ones of the map. It is where it was on the ground, which is for the rest to say. In 288
+maps made up at random, with each of their walks out in turn, what was left had 22,311 of its
+178,148 scans otherwise than the whole does. Put so, all of them are on the block that the whole has
+them on, but for 2 that are at a corner and went to the next one.
 
 ## A walk is one, however many recorded it
 
